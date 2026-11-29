@@ -66,6 +66,15 @@ def test_validate_json_reports_errors_as_data(tmp_path, capsys):
     assert out["errors"][0]["where"].startswith("circuits.bell.ops") and "out of range" in out["errors"][0]["message"]
 
 
+def test_a_wrong_reference_is_reported_at_the_output_that_holds_it():
+    doc = BELL.replace("outputs:\n  histogram: ${tasks.readout.counts}",
+                       "outputs:\n  good: ${tasks.readout.counts}\n  first: ${tasks.readout.counts[0]}\n"
+                       "  missing: ${tasks.nothing.counts}")
+    errors = {e["where"]: e["message"] for e in agent.validate(document=doc)["errors"]}
+    assert set(errors) == {"outputs.first", "outputs.missing"}
+    assert "drop the [0]" in errors["outputs.first"] and "no task 'nothing'" in errors["outputs.missing"]
+
+
 def test_plan_json_and_the_approval_code_follow_the_effective_document(capsys):
     def code(*extra):
         assert cli.main(["plan", str(EX / "02-sweep.qwl.yaml"), "--json", *extra]) == 0

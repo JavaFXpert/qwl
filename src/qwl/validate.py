@@ -678,8 +678,10 @@ def analyze(surface) -> Analysis:
     cdeps = {c: {r.head for r in find_refs({k: v for k, v in spec.items() if k != "ops"})
                  if r.root == "circuits" and r.head in circuits} for c, spec in circuits.items()}
     _toposort(list(circuits), cdeps, E, "circuits")
-    check_refs(doc.get("outputs") or {}, "outputs")
-    check_refs(observables, "observables")
+    for key, value in (doc.get("outputs") or {}).items():       # name the entry, so a fix can go straight to it
+        check_refs(value, f"outputs.{key}")
+    for key, value in observables.items():
+        check_refs(value, f"observables.{key}")
 
     # --- ordering -------------------------------------------------------------------
     top = [t["name"] for t in doc["tasks"]]

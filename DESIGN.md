@@ -469,7 +469,14 @@ re-attaching to it on resume, and reading dry-run usage.
 Run through the official MCP client library: the agent server's handshake, its
 tool listing, a validate-fix-simulate exchange, refused submissions, and
 background runs that are followed, interrupted and resumed (with a classical
-workload). The server has not been tried inside Grok Bot.
+workload).
+
+Run on a Grok Bot by the repository's owner, on simulators: setup, six requests
+in English answered correctly, and a document with five planted mistakes
+repaired from the validator's messages. All eight documents the Bot wrote were
+valid on the first attempt, including two (Grover's search and a bit-flip code)
+that are not among the card's examples. No agent has yet used the hardware
+tools.
 
 Generated and syntax-checked only: everything that needs IBM credentials, a
 QPU, a Slurm cluster, an MPI launcher, the Functions catalog or the
