@@ -1,0 +1,168 @@
+"""A Model Context Protocol server for QWL, so AI agents can define, check and run workloads.
+
+Start it with ``qwl mcp``. It speaks MCP over standard input and output
+(JSON-RPC 2.0, one message per line) and needs no package beyond QWL itself.
+Tools that only inspect or simulate are always available. ``qwl_submit``, the
+one tool that uses QPU time, works only when the server was started with
+``--allow-submit``.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import traceback
+
+from . import __version__, agent
+
+PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+
+INSTRUCTIONS = """\
+QWL is a declarative language for quantum workloads on IBM Quantum computers. To carry out a request:
+1. Call qwl_card once to learn the language, then write the workload as a QWL document (YAML).
+2. Call qwl_validate. Fix every error it reports and validate again.
+3. Call qwl_simulate to check the logic on a simulator. This is free and never contacts IBM.
+4. For a real quantum computer: call qwl_plan with the backend, show the person the plan (and, if they want a
+   cost estimate, the result of qwl_dry_run), and WAIT for their explicit approval.
+5. Only after approval, call qwl_submit with the approval_code from that plan. Then use qwl_collect to follow
+   the run; jobs can queue for a long time, so it is normal to come back later.
+Never submit to a QPU on your own initiative, and never put an API key in a workload or in the conversation."""
+
+_DOC = {
+    "document": {"type": "string", "description": "The workload as QWL YAML text. Give this or 'path', not both."},
+    "path": {"type": "string", "description": "Path of a workload file on the server's machine. Use this when the "
+                                              "workload refers to other files (its own code, OpenQASM files)."},
+    "inputs": {"type": "object", "description": "Values for the workload's declared inputs, by name."},
+}
+_BACKEND = {"type": "string", "description": "IBM backend name such as ibm_kingston, or least_busy."}
+_SIMULATOR = {"type": "string", "description": "'ideal' (exact, the default), 'aer', or a fake backend such as "
+                                               "FakeManilaV2 (a simulated device with noise)."}
+
+
+def _schema(properties, required=()):
+    return {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}
+
+
+TOOLS = [
+    {"name": "qwl_card", "fn": lambda: {"card": agent.card()}, "read_only": True,
+     "description": "The one-page description of the QWL language with worked English-to-QWL examples. "
+                    "Read it before writing a workload.",
+     "inputSchema": _schema({})},
+    {"name": "qwl_validate", "fn": agent.validate, "read_only": True,
+     "description": "Check a QWL workload without running anything. Returns valid=true with a summary, or "
+                    "valid=false with errors, each saying where the problem is and how to fix it.",
+     "inputSchema": _schema({**_DOC, "backend": _BACKEND, "simulator": _SIMULATOR})},
+    {"name": "qwl_draw", "fn": agent.draw, "read_only": True,
+     "description": "Draw the workload's circuits as text diagrams, to show the person what was built.",
+     "inputSchema": _schema({**_DOC, "circuit": {"type": "string", "description": "One circuit; default all."},
+                             "compiled": {"type": "boolean", "description": "Draw as compiled for the target."},
+                             "simulator": _SIMULATOR})},
+    {"name": "qwl_simulate", "fn": agent.simulate, "read_only": True,
+     "description": "Run the workload on a local simulator and return its outputs. Free; never contacts IBM. "
+                    "A backend named in the document is replaced by the ideal simulator for this run.",
+     "inputSchema": _schema({**_DOC, "simulator": _SIMULATOR,
+                             "timeout_seconds": {"type": "integer", "minimum": 1, "default": 300}})},
+    {"name": "qwl_plan", "fn": agent.plan, "read_only": True,
+     "description": "Describe what would run, where and in what order. For an IBM backend it also returns the "
+                    "approval_code that qwl_submit requires. Show the plan to the person before submitting.",
+     "inputSchema": _schema({**_DOC, "backend": _BACKEND, "simulator": _SIMULATOR})},
+    {"name": "qwl_dry_run", "fn": agent.dry_run, "read_only": False, "open_world": True,
+     "description": "Ask IBM Quantum to validate and price the workload's jobs without running them. Uses the "
+                    "person's IBM account but no QPU time. Returns estimated usage, not measurement results. "
+                    "Not available in session mode or on every IBM plan.",
+     "inputSchema": _schema({**_DOC, "backend": _BACKEND,
+                             "timeout_seconds": {"type": "integer", "minimum": 1, "default": 600}}, ["backend"])},
+    {"name": "qwl_submit", "fn": agent.submit, "read_only": False, "open_world": True,
+     "description": "Start the workload on an IBM quantum computer. THIS USES QPU TIME, WHICH MAY COST MONEY. "
+                    "Call it only after the person has seen the plan from qwl_plan and explicitly approved it, "
+                    "and pass that plan's approval_code with the same document, inputs and backend. Returns a "
+                    "run_id at once; the run continues in the background.",
+     "inputSchema": _schema({**_DOC, "backend": _BACKEND,
+                             "approval_code": {"type": "string", "description": "From qwl_plan for this exact run."}},
+                            ["backend", "approval_code"])},
+    {"name": "qwl_collect", "fn": agent.collect, "read_only": False,
+     "description": "Progress and results of a submitted run: IBM job IDs, finished tasks and, once complete, the "
+                    "outputs. Without run_id it lists recent runs. With resume=true it continues an interrupted "
+                    "run without resubmitting jobs that were already submitted.",
+     "inputSchema": _schema({"run_id": {"type": "string"}, "resume": {"type": "boolean", "default": False}})},
+]
+_BY_NAME = {t["name"]: t for t in TOOLS}
+
+
+def _listing():
+    out = []
+    for t in TOOLS:
+        out.append({"name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"],
+                    "annotations": {"readOnlyHint": t["read_only"], "destructiveHint": False,
+                                    "openWorldHint": bool(t.get("open_world"))}})
+    return out
+
+
+def _call(name, arguments):
+    tool = _BY_NAME.get(name)
+    if tool is None:
+        return _result({"error": f"unknown tool '{name}'"}, True)
+    allowed = tool["inputSchema"]["properties"]
+    unknown = sorted(set(arguments) - set(allowed))
+    if unknown:
+        return _result({"error": f"unknown argument(s) {unknown}; {name} takes {sorted(allowed)}"}, True)
+    try:
+        return _result(tool["fn"](**arguments), False)
+    except agent.ToolError as e:
+        return _result({"error": str(e)}, True)
+    except Exception as e:  # a bug here must not take the server down or leak a traceback into the protocol
+        traceback.print_exc(file=sys.stderr)
+        return _result({"error": f"{type(e).__name__}: {e}"}, True)
+
+
+def _result(payload, is_error):
+    return {"content": [{"type": "text", "text": json.dumps(payload, indent=2, default=str)}],
+            "structuredContent": json.loads(json.dumps(payload, default=str)), "isError": is_error}
+
+
+def handle(message):
+    """One JSON-RPC message in; the reply out, or None for a notification."""
+    method, ident = message.get("method"), message.get("id")
+    if ident is None:
+        return None                                        # notifications get no reply
+    params = message.get("params") or {}
+    if method == "initialize":
+        asked = params.get("protocolVersion")
+        result = {"protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "qwl", "title": "QWL quantum workloads", "version": __version__},
+                  "instructions": INSTRUCTIONS}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": _listing()}
+    elif method == "tools/call":
+        result = _call(params.get("name"), params.get("arguments") or {})
+    else:
+        return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"method not found: {method}"}}
+    return {"jsonrpc": "2.0", "id": ident, "result": result}
+
+
+def serve(allow_submit=False, stdin=None, stdout=None):
+    """Serve MCP on standard input and output until the client closes the connection."""
+    agent.ALLOW_SUBMIT = bool(allow_submit)
+    stdin = stdin or sys.stdin
+    wire = stdout or sys.stdout
+    sys.stdout = sys.stderr                                # nothing but protocol messages may reach the wire
+    print(f"qwl {__version__} MCP server ready; QPU submission {'ENABLED' if allow_submit else 'disabled'}; "
+          f"files under {agent.home()}", file=sys.stderr, flush=True)
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+        else:
+            batch = message if isinstance(message, list) else [message]
+            replies = [r for r in (handle(m) for m in batch if isinstance(m, dict)) if r is not None]
+            reply = (replies if isinstance(message, list) else replies[0]) if replies else None
+        if reply is not None:
+            wire.write(json.dumps(reply, separators=(",", ":"), ensure_ascii=False) + "\n")
+            wire.flush()

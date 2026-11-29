@@ -1,0 +1,47 @@
+# Learn the Pauli-Lindblad noise of each unique layer, then hand the learned
+# maps to the Executor and inject them at a chosen scale. Scales above one
+# amplify noise (the raw material of PEA-style extrapolation); the same
+# plumbing with negative scales is what PEC uses.
+qwl: "0.3"
+name: noise-learning
+description: Layer noise learning followed by noise-injected execution at two amplification levels.
+
+target:
+  simulator: FakeManilaV2         # noise learning needs a device with fixed qubits
+  seed: 7
+  mode: session                   # learn and use the noise model while it is fresh
+  max_time: 30m
+
+circuits:
+  ghz:
+    qubits: 3
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - measure_all
+    boxing:
+      enable_gates: true
+      enable_measures: true
+      inject_noise_targets: gates                  # tag two-qubit layers with a noise reference
+      inject_noise_strategy: uniform_modification  # ...whose rates can be scaled per run
+
+tasks:
+  learn:
+    learn_noise: ghz
+    options:
+      num_randomizations: 32
+      shots_per_randomization: 128
+      layer_pair_depths: [0, 1, 2, 4, 16, 32]
+
+  amplified:
+    execute:
+      - {circuit: ghz, randomizations: 64, samplex_arguments: {noise_scales: 0.5}}
+      - {circuit: ghz, randomizations: 64, samplex_arguments: {noise_scales: 2.0}}
+    shots: 128
+    noise_maps: ${tasks.learn.noise_maps}          # keyed by box noise reference
+
+outputs:
+  layers_learned: ${tasks.learn.noise_maps}
+  half_noise: ${tasks.amplified.counts[0][0]}
+  double_noise: ${tasks.amplified.counts[1][0]}

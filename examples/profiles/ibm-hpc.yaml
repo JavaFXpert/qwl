@@ -1,0 +1,26 @@
+# Profile for 10-diagonalization: IBM QPU plus HPC classical compute, in one
+# Slurm allocation (accelerator style). Everything a move from the laptop to
+# the cluster changes is in this file; the workload itself is untouched.
+target:
+  backend: ibm_kingston
+
+inputs:
+  sites: 24
+  shots: 20000
+
+runtime:
+  type: slurm
+  coupling: tight                 # one allocation holds the CPUs and the QPU
+  qpu_access: qrmi                # reach the QPU through the site's QRMI
+  qpu: [ibm_kingston]             # -> #SBATCH --qpu=ibm_kingston
+  partition: hybrid
+  venv: $HOME/.venvs/qwl
+  state_dir: /scratch/$USER/qwl/diagonalization
+  resources:
+    walltime: 4h
+
+tasks:
+  refine:
+    repeat:
+      solve:
+        resources: {cpus: 48, memory: 180G}

@@ -1,0 +1,33 @@
+# Calling a pre-built function from the IBM Quantum Functions catalog.
+# `args` are handed to the function unchanged; each function documents its
+# own. A function runs on IBM Quantum Platform, so this example names a
+# backend and needs an account; it has no local form.
+# With  service: managed_workflow  the same task calls a workflow you uploaded.
+qwl: "0.3"
+name: catalog-function
+description: Solve a small QUBO with a catalog optimization function.
+
+inputs:
+  problem:                         # QUBO in the function's own format
+    type: any
+    default:
+      "()": -3.0
+      "(0,)": 2.0
+      "(1,)": 1.0
+      "(0, 1)": -2.5
+      "(1, 2)": 1.5
+
+target:
+  backend: ibm_kingston
+
+tasks:
+  solve:
+    invoke: kipu-quantum/iskay-quantum-optimizer
+    args:
+      problem: ${inputs.problem}
+      problem_type: binary
+      backend_name: ${target.backend_name}
+      options: {shots: 5000, num_iterations: 5}
+
+outputs:
+  solution: ${tasks.solve.result}

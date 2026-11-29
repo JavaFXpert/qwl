@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qwl"
+version = "0.3.0"
+description = "A declarative workload language for Qiskit on IBM Quantum"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pyyaml>=6", "jsonschema>=4.18"]
+
+[project.optional-dependencies]
+# Three sizes, matching the three kinds of target. The compiler itself needs none of them.
+ideal = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import"]
+ibm = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import",
+       "qiskit-ibm-runtime>=0.52", "samplomatic>=0.18", "qiskit-noise-learning", "qiskit-ibm-catalog>=0.22"]
+hpc = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import",
+       "qiskit-ibm-runtime>=0.52", "samplomatic>=0.18", "qiskit-noise-learning", "qiskit-ibm-catalog>=0.22",
+       "qrmi[ibm]"]
+test = ["pytest", "mcp"]            # mcp: the client library the agent tests drive the server with
+
+[project.scripts]
+qwl = "qwl.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+qwl = ["data/*.json", "data/*.md"]

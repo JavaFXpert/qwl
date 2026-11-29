@@ -1,0 +1,165 @@
+# QWL — a declarative workload language for Qiskit on IBM Quantum
+
+Describe a quantum workload in one YAML file: the circuits, what to do with
+them, and where to run. QWL checks the file and turns it into a plain Qiskit
+script, and into Slurm or IBM managed-workflow files when the classical side
+runs on a cluster or in IBM's cloud.
+
+```yaml
+qwl: "0.3"
+name: bell
+
+circuits:
+  bell:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - measure_all
+
+tasks:
+  readout:
+    sample: bell
+    shots: 1024
+
+outputs:
+  histogram: ${tasks.readout.counts}
+```
+
+```
+$ qwl run bell.qwl.yaml
+histogram
+  00  ████████████████████████████████  533  (52.1%)
+  11  █████████████████████████████     491  (47.9%)
+```
+
+(Counts vary from run to run; add `target: {seed: 37}` to get exactly these.)
+
+The same file runs in three places, unchanged:
+
+```
+qwl run bell.qwl.yaml                               # ideal simulator: no account, exact
+qwl run bell.qwl.yaml --simulator FakeManilaV2      # simulated IBM device, with its noise
+qwl run bell.qwl.yaml --backend ibm_kingston        # an IBM QPU
+```
+
+## Install
+
+Python 3.10 or newer. From the unpacked folder, pick one:
+
+```
+pip install ".[ideal]"     # compiler + Qiskit + Aer: everything in the first half of the tutorial
+pip install ".[ibm]"       # adds the IBM primitives, samplomatic, noise learning, the Functions catalog
+pip install ".[hpc]"       # adds QRMI, for Slurm clusters with a quantum resource
+pip install .              # the compiler alone (validate, plan, compile); it needs only PyYAML and jsonschema
+```
+
+Then:
+
+```
+qwl new hello                  # writes hello.qwl.yaml
+qwl run hello.qwl.yaml
+```
+
+## What a workload can say
+
+| You want to | Write | Example |
+|---|---|---|
+| Sample a circuit | `sample` | `01-bell`, `02-sweep` |
+| Estimate observables, with error mitigation options | `estimate` | `03-estimate` |
+| Branch on measurements inside a circuit | `if`, `for`, `while`, `reset` ops | `04-feedforward`, `09-active-correction` |
+| Run a variational algorithm | `minimize` | `05-vqe` |
+| Loop between quantum jobs and classical code | `repeat` | `06-feedback-search` |
+| Control twirling and execution exactly (Executor, samplomatic) | `execute` | `07-directed-execution` |
+| Learn and inject noise | `learn_noise` | `08-noise-learning` |
+| Call your Python, or a Qiskit addon | `compute` | `10-diagonalization` |
+| Start an external or MPI program | `launch` | `11-diagonalization-pipeline` |
+| Keep your side free of Python, with a solver in C++ or any language | `launch`, inline circuits | `13-native-solver` |
+| Call an IBM Quantum Functions catalog function | `invoke` | `12-catalog-function` |
+| Run the classical side on Slurm with a QPU (QRMI) | `runtime: {type: slurm}` | `profiles/ibm-hpc.yaml` |
+| Run it as an IBM managed workflow | `runtime: {type: managed_workflow}` | `profiles/ibm-managed.yaml` |
+
+## Use it from an AI agent
+
+QWL is also the step between a request in English and a run on a quantum
+computer. `qwl mcp` serves eight tools over the Model Context Protocol, so an
+agent such as Grok Bot or Claude can write a workload, have it checked, simulate
+it, show you the plan, and submit to a QPU only after you approve.
+
+```
+qwl mcp                    # define, validate, draw, simulate, plan
+qwl mcp --allow-submit     # also submit to IBM QPUs, after your approval
+```
+
+The server needs nothing beyond this package. Submission is off unless you turn
+it on, and a submission must carry the code of the plan that was shown.
+[AGENTS-SETUP.md](AGENTS-SETUP.md) has the setup for Grok Bot and other agents;
+`skill/quantum-workload/SKILL.md` is the procedure the agent follows, and
+`qwl card` prints the one-page language description it learns from.
+
+## Commands
+
+```
+qwl new NAME                 write a starter workload
+qwl validate FILE            check everything that can be checked without running
+qwl plan FILE                what runs where, in what order
+qwl draw FILE [CIRCUIT]      draw the circuits
+qwl show FILE                the Qiskit code this workload becomes
+qwl run FILE                 run on this machine      (--resume, --dry-run, --task, --json)
+qwl compile FILE -o DIR      write the script and the deployment files
+qwl card                     the one-page language card
+qwl mcp                      serve QWL to AI agents (Model Context Protocol)
+```
+
+`validate` and `plan` take `--json` for machine-readable results.
+
+Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
+`--backend` and `--simulator` choose the target.
+
+## How it is put together
+
+* The language is small: seven main sections and ten verbs. A workload says *what*
+  (`circuits`, `observables`, `tasks`, `outputs`, `inputs`) separately from
+  *where* (`target` for the quantum side, `runtime` for the classical side).
+* Moving a workload is a matter of a profile, never of editing it. The
+  diagonalization example runs on a laptop as written and on an IBM QPU with a
+  Slurm cluster with `-f profiles/ibm-hpc.yaml`.
+* The language names no programming language. Circuits, observables and
+  classical steps all have forms that are plain data or plain programs, and
+  where a workload does call Python the word `python` is written as a key.
+* `qwl` is a compiler. The script it generates is Python (the one Qiskit
+  interface that covers the whole language today); it imports Qiskit and
+  nothing of QWL, so it can be read, audited, and run where QWL is not installed.
+* Runs are recoverable: job IDs are recorded before waiting, loop iterations
+  are checkpointed, and `--resume` continues without resubmitting.
+* A workload file never holds a credential.
+
+## What has been exercised
+
+The test suite (120 tests) runs every local path on simulators: all examples
+except the catalog call, the ideal and device targets, sweeps, feed-forward,
+the Executor, noise learning, `repeat` (including nested and resumed), file and
+stdin hand-off to external programs, and the dry-run flow. The agent server is
+driven by the official MCP client library: handshake, tool listing, a
+validate-fix-simulate exchange, refused submissions, and background runs that
+are interrupted and resumed.
+
+Nothing in this package has been run against IBM hardware, a Slurm cluster,
+MPI, the Functions catalog or the managed-workflow service, and the agent
+server has not been tried inside Grok Bot. Those paths are
+generated from the installed packages' interfaces and syntax-checked; job
+re-attachment and dry-run usage are tested with stand-in jobs.
+[SPEC.md section 15](SPEC.md#15-coverage) lists every capability with its
+status.
+
+## Documents
+
+* [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
+* [SPEC.md](SPEC.md) — the reference.
+* [DESIGN.md](DESIGN.md) — the reasoning, and how this version combines two earlier designs.
+* [AGENTS-SETUP.md](AGENTS-SETUP.md) — running workloads from an AI agent: Grok Bot, Claude, any MCP client.
+* `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
+
+```
+pip install ".[ibm,test]" qiskit-addon-sqd && pytest tests      # run the tests
+```

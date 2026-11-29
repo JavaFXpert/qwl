@@ -1,0 +1,15 @@
+# Profile for 10-diagonalization: IBM QPU plus IBM-managed classical compute.
+# `qwl compile` then produces deploy.py and the uploaded source/ directory.
+target:
+  backend: ibm_kingston
+
+inputs:
+  sites: 24
+  shots: 20000
+
+runtime:
+  type: managed_workflow
+  title: ising-diagonalization
+  compute_profile: {cpu: 24, memory: 120}        # resolved against the instance's profile catalog
+  include: [lib]                                 # user code uploaded with the entrypoint
+  tags: [qwl, sqd]

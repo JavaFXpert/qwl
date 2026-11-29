@@ -1,0 +1,1129 @@
+# QWL 0.3 reference
+
+QWL (Quantum Workload Language) is a declarative language for workloads that
+run on IBM Quantum computers through Qiskit. A workload is one YAML or JSON
+document. The `qwl` compiler checks it and turns it into a standalone Qiskit
+script, plus Slurm or managed-workflow files when the workload asks for them.
+
+This is the reference. [TUTORIAL.md](TUTORIAL.md) teaches the language in
+order; [DESIGN.md](DESIGN.md) explains why it is shaped this way.
+
+Language version 0.3, checked against `qiskit` 2.6, `qiskit-ibm-runtime` 0.52,
+`samplomatic` 0.21, `qiskit-aer` 0.18, `qiskit-ibm-catalog` 0.22,
+`qiskit-serverless` 0.38 and `qrmi` 0.28.
+
+## 1. The model on one page
+
+A workload says **what** to compute and **where** to compute it, in separate
+sections.
+
+| Section | Says | Required |
+|---|---|---|
+| `circuits` | The quantum circuits. | for quantum tasks |
+| `observables` | Operators to take expectation values of. | for `estimate`, `minimize` |
+| `tasks` | What to do with them. Each task is one **verb**. | yes |
+| `outputs` | Which values are the result of the workload. | no |
+| `inputs` | Named values a run can be given from outside. | no |
+| `target` | The quantum side: which simulator or QPU, and how jobs are submitted. | no |
+| `runtime` | The classical side: this machine, a Slurm cluster, or an IBM managed workflow. | no |
+
+There are ten verbs.
+
+| Verb | Does | Runs on |
+|---|---|---|
+| `sample` | Measure circuits; return histograms and bitstrings. | simulator or QPU |
+| `estimate` | Expectation values of observables. | simulator or QPU |
+| `execute` | Run a program exactly as written through the Executor primitive. | device simulator or QPU |
+| `learn_noise` | Learn layer noise models. | device simulator or QPU |
+| `calibrate` | Ask for a recalibration inside a session. | QPU |
+| `minimize` | Variational optimisation over an estimator. | simulator or QPU |
+| `compute` | Call a Python function of yours. | classical |
+| `launch` | Start an external program, optionally under MPI. | classical |
+| `invoke` | Call a function in the IBM Quantum Functions catalog, or an uploaded managed workflow. | IBM Quantum Platform |
+| `repeat` | Run a group of tasks in a loop until a condition holds. | — |
+
+There are three kinds of target, and a workload moves between them without
+being edited (section 5).
+
+| Target | Written as | Needs |
+|---|---|---|
+| Ideal simulator | nothing (the default) | `qiskit`, `qiskit-aer` |
+| Device simulator | `simulator: FakeManilaV2` or `simulator: aer` | plus `qiskit-ibm-runtime`, `samplomatic` |
+| IBM backend | `backend: ibm_kingston` | plus an IBM Quantum account, or QRMI on a cluster |
+
+**The language is written in its own terms**, not in those of the Python
+libraries underneath: a sweep is a range (`{from: 0, to: pi, points: 21}`), a
+number may be written `pi/2`, and results have plain names (`values`,
+`std_errors`, `evaluations`).
+
+**The language does not assume a programming language.** Qiskit can be driven
+from Python and, through its C API, from C, C++ and other compiled languages,
+and the classical half of a quantum-centric supercomputing workload is often
+C++ or Fortran. So every part of a workload has a form that names no language,
+and where a workload does name code in a particular language, the language is
+written down as a key:
+
+| Part | Forms that name no language | Language-specific form |
+|---|---|---|
+| Circuit | inline `ops`, OpenQASM (`qasm3`, `qasm_file`), `qpy_file`, `library` | `python: module:function` |
+| Observable | inline `paulis` or `sparse`, a JSON `file` | `python: module:function` |
+| Classical step | `launch`: any program, exchanging text, JSON and files | `compute: {python: module:function}` |
+| Extra packages | — | `requires: {python: {...}}` |
+
+A workload that uses only the middle column depends on no language; example
+`13-native-solver` is one, with a C++ solver. Today `python` is the only
+language key. Others can be added without changing anything else.
+
+Two things are passed through rather than modelled. Settings handed to a
+Qiskit or IBM interface (`options`, `transpile`, `boxing`,
+`optimizer.options`) are spelled as that interface spells them, so a new
+option needs no change to the language. And the object Qiskit returned is kept
+as `result` beside every task's named outputs.
+
+The language is one thing and a compiler for it another. This package's
+compiler emits a Python script, because Qiskit's Python interface is the one
+that covers everything the language can say (section 15 has the details).
+
+The compiler output follows the Qiskit pattern *map → optimize → execute →
+post-process*: circuits and observables are the map stage, compilation for the
+target is the optimize stage, quantum tasks execute, classical tasks
+post-process.
+
+## 2. Document layout
+
+```yaml
+qwl: "0.3"                 # required
+name: my-workload          # required: lowercase letters, digits, - and _
+description: Free text.
+labels: {team: chem}       # free-form strings
+
+inputs: {...}              # section 4
+target: {...}              # section 5
+circuits: {...}            # section 6
+observables: {...}         # section 7
+defaults: {...}            # section 8.12
+tasks: {...}               # section 8
+outputs: {...}             # section 10
+runtime: {...}             # section 9
+requires: {python: {...}}  # extra packages your code needs: name -> version specifier
+```
+
+Circuits, observables, tasks and inputs are mappings from a name to a
+definition. Names are lowercase identifiers (`^[a-z][a-z0-9_]*$`). A task may
+not be named after a reference root (`inputs`, `tasks`, `circuits`,
+`observables`, `target`, `loop`, `task`, `env`).
+
+Unknown keys are errors, with a suggestion when a known key is close. Top-level
+keys starting with `x-` are ignored and are yours to use. A key written twice
+in one mapping is an error (YAML itself would silently keep the last one).
+Numbers such as `1e-6` are read as numbers.
+
+## 3. References
+
+A reference selects a value produced elsewhere. It is written `${root.path}`.
+
+```
+ref  := "${" root ( "." name | "[" integer "]" | "['" text "']" )* "}"
+```
+
+| Root | Form | Value |
+|---|---|---|
+| `inputs` | `${inputs.shots}` | A workload input. |
+| `tasks` | `${tasks.<task>.<output>...}` | An output of a task (section 8 lists them). |
+| `circuits` | `${circuits.<name>}` | The circuit as written. `.isa` is the compiled circuit, `.boxed` the boxed one. |
+| `observables` | `${observables.<name>}` | The observable as a `SparsePauliOp`. |
+| `target` | `${target.backend}`, `${target.backend_name}` | The backend object, or its name. |
+| `loop` | `${loop.index}`, `${loop.state.<var>}` | Inside a `repeat`: iteration number (from 0) and carried state. |
+| `task` | `${task.dir}` | Inside a `launch` task: its own directory, where `files` are written. |
+| `env` | `${env.HOME}` | An environment variable, read when the workload runs. |
+
+Rules:
+
+* A reference **selects and never calls**. `.name` reads a mapping key when the
+  value is a mapping and an attribute otherwise; `[i]` indexes.
+* A string that is exactly one reference takes the referenced value with its
+  type. A reference inside a longer string becomes text:
+  `"--bits=${task.dir}/bits.npy"`.
+* References are resolved when the workload runs, not when it is compiled.
+* A reference to a task makes the referring task depend on it. **Tasks run in
+  the order their references imply**, not in the order they are written. This
+  holds at the top level and inside a `repeat`.
+* Inside YAML flow collections (`{...}`, `[...]`) a reference must be quoted:
+  `args: {sites: "${inputs.sites}"}`. The loader says so when it sees the mistake.
+
+## 4. Inputs
+
+```yaml
+inputs:
+  shots: 1024                                   # short form: the kind of value is taken from the default
+  sites: {type: integer, default: 24, description: Chain length}
+```
+
+Types in the long form are `integer`, `number`, `text`, `boolean`, `list` and `any`.
+An input is changed without editing the document in four ways: a profile,
+`--set name=value` on `qwl`, `--set` on the generated `workload.py`, and, for a
+managed workflow, `deploy.py --set`. `--set` is checked: a number stays a
+number, and an unknown name is an error.
+
+Inputs can be used anywhere a value is expected, including gate parameters
+(`- rx(${inputs.angle}): 0`) and loop counts in circuits (`- for: ${inputs.rounds}`).
+
+## 5. Target
+
+`target` describes the quantum side of the run.
+
+```yaml
+target:
+  simulator: FakeManilaV2          # or: backend: ibm_kingston     (at most one of the two)
+  seed: 37
+  mode: batch                      # job (default) | batch | session
+  max_time: 30m                    # lifetime of the batch or session
+  max_execution_time: 600          # per-job cap, seconds
+  dry_run: false
+  use_fractional_gates: false
+  calibration_id: qec_experimental
+  min_qubits: 100                  # with backend: least_busy
+  transpile: {optimization_level: 2}
+  account: {...}
+```
+
+### 5.1 The three targets
+
+**No `simulator` and no `backend`: the ideal simulator.** The script uses
+Qiskit's reference primitives: `BackendSamplerV2` over `AerSimulator` for
+`sample`, and `StatevectorEstimator` for `estimate` and `minimize`. It needs
+`qiskit` and `qiskit-aer` only, and no account. Expectation values are exact
+(standard deviation 0). Because there is no noise, `options` and `precision`
+are not applied; the compiler says so once and the document stays valid, so the
+same file moves on unchanged. `execute`, `learn_noise`, `calibrate` and dry
+runs need the IBM execution stack and are rejected here with a pointer to the
+next rung. `estimate` and `minimize` drop final measurements and cannot use
+circuits that branch on mid-circuit measurements.
+
+**`simulator: Fake<Name>` or `simulator: aer`: a device simulator.** The script
+uses the same IBM primitives as on hardware (`qiskit_ibm_runtime.Sampler`,
+`Estimator`, `Executor`), in local testing mode. A fake backend (any class in
+`qiskit_ibm_runtime.fake_provider`, for example `FakeManilaV2`) carries a real
+coupling map, gate durations and a noise model. `aer` is a noiseless Aer
+simulator restricted to the gate set of current IBM processors
+(`cz rz sx x id`), so compilation and twirling behave as on a QPU;
+`simulator: {aer: {method: matrix_product_state}}` passes arguments to
+`AerSimulator`. Options, twirling, mitigation, the Executor, noise learning (on
+a fake backend) and the dry-run flow all work here. `simulator: ideal` names the
+default explicitly.
+
+**`backend: <name>`: an IBM backend.** The script connects with
+`IBMQuantumComputeService` (section 5.5), or through QRMI when the runtime is a
+Slurm cluster (section 9.2). `backend: least_busy` picks the least busy
+operational device, optionally with `min_qubits`.
+
+On the command line, `--simulator KIND` and `--backend NAME` set the target for
+one invocation. In a profile or on the command line, naming a backend replaces
+an inherited simulator and the other way round, so the rest of `target` (seed,
+mode, limits) carries over.
+
+### 5.2 Seed
+
+`seed` seeds transpilation on every target and sampling on a local simulator,
+so a local run repeats exactly. Two things stay random: hardware outcomes, and
+the randomizations that twirling and noise learning draw (so a mitigated
+estimate on a device simulator repeats closely, not digit for digit).
+
+### 5.3 Mode
+
+All quantum tasks of one process share the mode.
+
+* `job`: each task submits one job and waits for it.
+* `batch`: top-level tasks that do not depend on each other submit their jobs
+  together and only then wait, so the jobs queue side by side.
+* `session`: one session holds the QPU between jobs. Use it for `minimize`,
+  for `repeat` loops and for `calibrate`.
+
+`max_time` (seconds, or `90s`, `30m`, `2h`, `1d`) limits the batch or session.
+The mode has no effect on the ideal simulator. Under QRMI the session behaviour
+belongs to the site's resource configuration and `mode` is not applied (the
+compiler warns).
+
+### 5.4 Limits and dry runs
+
+`max_execution_time` caps every quantum job, in seconds.
+
+A **dry run** asks IBM Quantum Compute Service to validate a job and estimate
+its cost without using QPU time. The service still returns result objects, but
+they hold randomized mock data. QWL therefore treats a dry run as a different
+kind of outcome:
+
+* a dry-run task reports `job_id`, `usage_seconds` and `usage_resource_units`
+  (read with `job.usage()` and `job.usage(resource_units=True)` once the job has
+  finished, as IBM documents) and **no measurement outputs**;
+* a task that needs the results of a dry-run task is not run;
+* a `repeat` stops after the submissions of its first iteration; `minimize` is not run;
+* the workload prints a usage report (also written to `dry-run.json`) instead
+  of `outputs`, and nothing from a dry run is saved as a task result.
+
+Three ways to ask: `dry_run: true` on a task, `target.dry_run: true`, or
+`--dry-run` on `qwl run` or the generated script.
+
+IBM offers dry runs in job and batch modes, not in sessions, on the Flex,
+Premium and On-Prem plans; the validator rejects a dry run in session mode. A
+backend named `mock_<name>` is a cloud mock device that returns random data, so
+every quantum task against one runs as a dry run. Dry runs are not offered
+through QRMI by this compiler, and the ideal simulator has nothing to price.
+
+### 5.5 Account
+
+```yaml
+target:
+  backend: ibm_kingston
+  account:
+    name: research                   # a saved account
+    channel: ibm_quantum_platform
+    instance: crn:v1:...
+    region: us-east
+    plans_preference: [premium]
+    token_env: QISKIT_IBM_TOKEN      # environment variable that holds the API key
+```
+
+With no `account`, the default saved account is used. The schema has no key for
+a token: credentials come from a saved account or from the environment variable
+named by `token_env`. A workload file never contains a secret.
+
+### 5.6 Compilation defaults and hardware features
+
+* `transpile` holds defaults for every circuit (section 6).
+* `use_fractional_gates: true` requests the backend with fractional gates. On
+  IBM Quantum Compute Service the script then folds `rzz` angles into the range
+  the hardware accepts (`convert_to_rzz_valid_pub`) for circuits without
+  control flow.
+* `calibration_id` selects a named calibration, such as an experimental one for
+  error-correction workloads.
+
+## 6. Circuits
+
+A circuit has exactly one source.
+
+| Source | Meaning |
+|---|---|
+| `ops` | Inline gate list (below). |
+| `qasm3` | Inline OpenQASM 3 text. |
+| `qasm_file` | Path to an OpenQASM 2 or 3 file; the version is read from the header. |
+| `qpy_file` | Path to a QPY file; `index` selects a circuit (default 0). |
+| `library` | `{name, args}`: a function or class in `qiskit.circuit.library`. |
+| `python` | `module:function` returning a `QuantumCircuit`, with keyword `args`. |
+
+Relative paths and user modules are resolved against the directory of the
+workload document.
+
+Modifiers, valid with any source:
+
+* `measure_all: true` appends a measurement of every qubit.
+* `transpile:` overrides `target.transpile` for this circuit. The keys are the
+  keyword arguments of `generate_preset_pass_manager` (`optimization_level`,
+  `seed_transpiler`, `initial_layout`, `layout_method`, `routing_method`,
+  `translation_method`, `scheduling_method`, `approximation_degree`, ...), plus
+  `skip: true` for a circuit that is already compiled for the target.
+* `boxing:` groups the compiled circuit into annotated boxes with samplomatic,
+  for `execute` and `learn_noise`. The keys are the keyword arguments of
+  `generate_boxing_pass_manager` (`enable_gates`, `enable_measures`,
+  `twirling_group`, `twirling_strategy`, `inject_noise_targets`,
+  `inject_noise_strategy`, `measure_annotations`, ...). A circuit with `boxing`
+  can still be sampled and estimated; the boxes are used only by the verbs that
+  understand them.
+
+Each circuit exists in up to three forms, built on demand and cached: as
+written, compiled for the target (ISA), and boxed.
+
+**Derived circuits.** The `args` of a `python` source may reference another
+circuit, so a transformation is itself a circuit:
+
+```yaml
+circuits:
+  base: {qubits: 2, ops: [{h: 0}, {cx: [0, 1]}, measure_all]}
+  checked:
+    python: mytools:add_checks          # receives and returns a QuantumCircuit
+    args: {circuit: "${circuits.base.isa}"}
+    transpile: {skip: true}
+```
+
+### 6.1 Inline circuits
+
+```yaml
+circuits:
+  teleport:
+    qubits: {msg: 1, link: 2}          # or an integer: one register named q
+    clbits: {bell: 2, out: 1}          # or an integer: one register named c
+    parameters: [alpha, {vector: phi, length: 2}]
+    ops:
+      - ry(alpha): "msg[0]"
+      - cx: ["link[0]", "link[1]"]
+      - measure: {"msg[0]": "bell[0]"}
+```
+
+A **bit** is an integer (index in circuit order), `"reg[i]"`, or `"reg"` for a
+whole register where a list of bits is accepted.
+
+An **op** is one of:
+
+| Form | Meaning |
+|---|---|
+| `- h: 0` | Gate on a qubit. A one-qubit gate given a list broadcasts: `- h: [0, 1, 2]`. |
+| `- cx: [0, 1]` | Multi-qubit gate; the list has exactly as many qubits as the gate. |
+| `- rz(theta/2): 0` | Gate parameters go in parentheses, as in OpenQASM. |
+| `- measure: {0: 0, "q[1]": "c[1]"}` | Mapping of qubit to clbit. Registers map whole: `{data: final}`. |
+| `- measure_all` | Measure every qubit into a new register `meas`. |
+| `- reset: [0, 1]` | Reset. |
+| `- barrier` / `- barrier: [0, 1]` | Barrier on all or some qubits. |
+| `- delay: {duration: 16, unit: dt, qubits: [1]}` | Delay; units `dt`, `s`, `ms`, `us`, `ns`, `ps`. |
+| `- if: "c[0] == 1"` with `then:` and optional `else:` | Feed-forward within the shot. |
+| `- for: 25` with `do:` | Run the body that many times, kept as a loop on hardware. The count may be a reference. |
+| `- while: "c == 3"` with `do:` | While loop. |
+| `- box: [ops]` with optional `annotations:` | A hand-written samplomatic box. |
+| `- instruction: {python: "module:Class", args: {...}, qubits: [...], clbits: [...]}` | Any other instruction, for example `qiskit_ibm_runtime.circuit:MidCircuitMeasure`. |
+
+The roles in an op are written, not positional: parameters sit in the gate's
+parentheses, qubits after the colon, and a measurement names which qubit goes
+to which clbit.
+
+Gates are the Qiskit standard gates that are also `QuantumCircuit` methods:
+`ccx ccz ch cp crx cry crz cs csdg cswap csx cu cx cy cz dcx ecr h id iswap p r
+rcccx rccx rx rxx ry ryy rz rzx rzz s sdg swap sx sxdg t tdg u x y z`.
+
+A **parameter expression** may contain numbers, `pi`, declared parameters,
+`vector[i]`, `+ - * / **`, parentheses and `${inputs.*}` references. Function
+calls and attribute access are rejected. Every name must be declared under
+`parameters`.
+
+A **condition** compares one clbit or one classical register with an integer:
+`"bell[0] == 1"`, `"syn == 3"`.
+
+**Annotations** on a box: `twirl` (`group`, `dressing`, `decomposition`),
+`inject_noise` (`ref`, `modifier_ref`, `site`), `change_basis` (`mode`, `ref`,
+`decomposition`, `dressing`). Write a bare name for defaults (`annotations:
+[twirl]`) or a mapping for arguments (`- twirl: {group: pauli}`). A circuit with
+hand-written `box` ops runs under `execute` and `learn_noise` only; prefer the
+`boxing` modifier, which keeps the circuit usable by every verb.
+
+A gate key that contains a comma, such as `u(a, b, c)`, must be quoted when it
+is written inside a YAML flow collection.
+
+## 7. Observables
+
+```yaml
+observables:
+  field: {paulis: {XIII: 1.0, IXII: 1.0}}                 # SparsePauliOp.from_list
+  chain: {num_qubits: 4, sparse: [[ZZ, [0, 1], 1.0]]}     # SparsePauliOp.from_sparse_list
+  big:   {file: hamiltonian.json}                         # Pauli terms from a JSON file
+  h:     {python: lib.ising:hamiltonian, args: {sites: "${inputs.sites}"}}
+```
+
+A `file` holds `{"num_qubits": n, "terms": [[label, [qubits], coefficient],
+...]}`, the same terms as the `sparse` form, so any tool in any language can
+produce a large Hamiltonian. An observable is written in this form too, when it
+is handed to a program or appears in the outputs.
+
+Observables are written for the circuit as written. The compiler applies the
+compiled circuit's layout before execution.
+
+## 8. Tasks
+
+`tasks` maps a task name to a task. **A task has exactly one verb key**, and
+the value of that key is what the verb acts on:
+
+```yaml
+tasks:
+  readout:
+    sample: bell          # verb: what it acts on
+    shots: 1024           # the verb's other fields
+```
+
+Fields every task accepts: `description`, and `needs: [task, ...]` for ordering
+that no reference expresses.
+
+The quantum verbs follow one pattern. The verb names **one circuit**, and the
+task's outputs are that circuit's results; or the verb holds **a list**, and
+every output is a list with one entry per circuit, in order. Fields that belong
+to one circuit (`bind`, `observables`, `randomizations`, ...) sit on the task
+in the first form and inside each entry in the second.
+
+Outputs have plain names (`counts`, `values`, `std_errors`, `job_id`, ...). The
+object Qiskit returned is always there too, as `result`.
+
+### 8.1 Binding parameters and the sweep
+
+`bind` gives values to circuit parameters, wherever a task names a circuit.
+
+```yaml
+bind:
+  alpha: 0.3                              # one value
+  beta: [0, pi/2, pi]                     # a sweep: a list of values
+  theta: {from: 0, to: pi, points: 21}    # a sweep: a range, both ends included
+  gamma: ${tasks.fit.result}              # any reference
+```
+
+Each key is a parameter name or a parameter-vector name. A value is:
+
+| Written | Meaning |
+|---|---|
+| a number | One value. |
+| a list of numbers | A **sweep**: the circuit runs once per value. |
+| `{from, to, points}` | A sweep of `points` evenly spaced values, including both ends. |
+| `{from, to, step}` | A sweep from `from` in steps of `step`, including `to` when a step lands on it. |
+| `{from, to, points, spacing: log}` | The same number of points, evenly spaced in ratio instead of in difference. |
+| a reference | Whatever the reference yields: one value or a list. |
+
+A **number** here may be an expression: `pi`, `pi/2`, `2*pi`, `-pi/4`, with
+`+ - * / **`, parentheses and `${inputs.*}`.
+
+For a parameter vector of length *n*, one value is a list of *n* numbers
+(`phi: [0.4, 0.8]`), and a sweep is a list of such lists.
+
+**Several swept parameters.** By default they advance **together**: they must
+have the same number of points, and point *i* takes the *i*-th value of each.
+`sweep: grid` runs every combination instead:
+
+```yaml
+scan:
+  estimate: probe
+  observables: z
+  bind:
+    a: [0, pi/2, pi]
+    b: {from: 0, to: 1, points: 5}
+  sweep: grid                # 3 x 5 = 15 points
+```
+
+Results take the shape of the sweep. A single sweep gives a list, one entry per
+point. A grid gives nested lists in the order the parameters are written: here
+`values.z[i][j]` belongs to the *i*-th value of `a` and the *j*-th of `b`. A
+circuit bound to single values, or with no parameters, runs at one point and
+gives one result, not a list.
+
+`sweep` is written beside `bind`. A whole `bind` may instead be one reference
+to a table computed elsewhere, with one row per point and one column per
+circuit parameter in the circuit's parameter order.
+
+### 8.2 `sample`
+
+```yaml
+readout: {sample: bell, shots: 1024}                 # one circuit
+
+run:                                                 # several circuits in one job
+  sample:
+    - {circuit: teleport, bind: {alpha: [0, pi/2, pi]}}
+    - ghz
+  shots: 2000
+```
+
+| Field | Meaning |
+|---|---|
+| `sample` | A circuit name, or a list of circuit names and `{circuit, bind}` entries. |
+| `bind`, `sweep` | Parameter values (8.1), in the one-circuit form. |
+| `shots` | Shots for the job. |
+| `options` | `SamplerOptions`, spelled as in qiskit-ibm-runtime. |
+| `dry_run` | See 5.4. |
+
+| Output | Value |
+|---|---|
+| `counts` | Histogram of joint bitstrings over all classical registers. At a single point: one dictionary. With a sweep: lists of dictionaries in the sweep shape, one histogram per point. Never pooled. |
+| `samples` | The joined `BitArray`, with the sweep shape. Pass this to solvers. |
+| `registers` | Mapping of register name to `BitArray`: `${tasks.run.registers.out}`. |
+| `result`, `job_id` | The `PrimitiveResult` and the job ID. |
+
+The validator knows these shapes. `${tasks.readout.counts[0]}` on a single-point
+circuit is rejected with "counts is the histogram itself", and an output of a
+list-form task used without an index is rejected too.
+
+### 8.3 `estimate`
+
+```yaml
+energy:
+  estimate: ansatz
+  observables: [zz_chain, x_field]
+  bind: {theta: {from: 0, to: pi, points: 21}, phi: [0.4, 0.8]}
+  precision: 0.02
+```
+
+| Field | Meaning |
+|---|---|
+| `estimate` | A circuit name, or a list of `{circuit, observables, bind}` entries. |
+| `observables` | An observable name or a list of names. |
+| `bind`, `sweep` | Parameter values (8.1). |
+| `precision` | Target precision for the job. |
+| `options` | `EstimatorOptions`: `resilience_level`, `resilience.zne*`, `resilience.pec*`, `twirling`, `dynamical_decoupling`, ... |
+
+| Output | Value |
+|---|---|
+| `values` | The expectation values, **keyed by observable name**, each in the shape of the sweep (a number at a single point): `${tasks.energy.values.zz_chain}`. |
+| `std_errors` | The standard error of each value, keyed and shaped the same way. |
+| `result`, `job_id` | The `PrimitiveResult` and the job ID. |
+
+Indexing by position (`values[0]`) or by an observable the task does not have
+is rejected by the validator.
+
+### 8.4 `execute`
+
+Runs a `QuantumProgram` through the Executor primitive exactly as described,
+with no implicit suppression or mitigation (IBM's directed execution model,
+which is in beta).
+
+```yaml
+run:
+  execute:
+    - {circuit: ghz, randomizations: 32}     # boxed circuit: a samplex item
+    - plain                                  # unboxed circuit: a circuit item
+  shots: 64
+```
+
+| Field | Meaning |
+|---|---|
+| `execute` | A circuit name, or a list of circuit names and item entries. |
+| `shots` | Required. Shots per item, or per randomization for samplex items. |
+| `meas_level` | `classified`, `kerneled`, `avg_kerneled` or `both`. |
+| `noise_maps` | Mapping of noise reference to `PauliLindbladMap`, normally `${tasks.<learner>.noise_maps}`. |
+| `options` | `ExecutorOptions`. |
+
+An item names a `circuit`. If the circuit is boxed (it has `boxing` or `box`
+ops) the item is a **samplex item**: the script builds the template and samplex
+and draws `randomizations: N` samples (or an explicit `shape`). Otherwise it is
+a **circuit item**. `as: circuit` or `as: samplex` forces the choice. Other item
+fields: `bind`, `chunk_size` and `samplex_arguments`. A samplex argument key
+without a reference suffix addresses a whole family:
+`samplex_arguments: {noise_scales: 2.0}` sets every `noise_scales.<ref>` input.
+
+| Output | Value |
+|---|---|
+| `counts` | Joint-bitstring histograms in the item's leading shape: one histogram for a circuit item, one per randomization for a samplex item. Measurement twirling records flipped bits together with the flips; `counts` has the flips undone. `null` for IQ readout. |
+| `result` | The raw `QuantumProgramResult`, including `measurement_flips.<register>` arrays. Raw twirled bits are **not** the circuit's outcomes until the flips are applied. |
+| `job_id` | The job ID. |
+
+### 8.5 `learn_noise`
+
+Learns a Pauli-Lindblad model for each unique box that carries an
+`inject_noise` annotation.
+
+| Field | Meaning |
+|---|---|
+| `learn_noise` | A boxed circuit, or a list of them. |
+| `implementation` | `client` (default; runs through the Executor) or `server`. |
+| `options` | `NoiseLearnerV3Options`. |
+
+Outputs: `result`, `job_id`, and `noise_maps` (noise reference to map), ready to
+pass to an `execute` task. Locally this verb needs a fake backend; plain Aer has
+no fixed qubits to learn on.
+
+### 8.6 `calibrate`
+
+`calibrate: target` requests an in-session recalibration of the backend
+(experimental in Qiskit). Field: `options`. Output: `job_id`. Requires
+`target.mode: session` and a real backend.
+
+### 8.7 `minimize`
+
+A variational loop: `scipy.optimize.minimize` over an estimator cost function.
+
+```yaml
+search:
+  minimize: hamiltonian              # the observable to minimise
+  circuit: ansatz
+  initial: {random: {seed: 3}}
+  optimizer: {method: COBYLA, max_iterations: 200}
+```
+
+| Field | Meaning |
+|---|---|
+| `minimize` | The cost observable. |
+| `circuit` | The ansatz. |
+| `initial` | Starting values: a list of numbers in the circuit's parameter order, `{random: {seed, low, high}}` (default range −π to π), or a reference. |
+| `optimizer` | `method` (default `COBYLA`; any method of `scipy.optimize.minimize`), `tolerance`, `max_iterations`, and `options`, which pass to the optimiser unchanged. |
+| `precision`, `options` | As for `estimate`. |
+
+| Output | Value |
+|---|---|
+| `parameters` | The best parameter values found, in the circuit's parameter order. |
+| `value` | The cost at those values. |
+| `evaluations` | How many times the cost was evaluated. |
+| `history` | The cost at every evaluation, in order. |
+
+### 8.8 `compute`
+
+Calls a function of yours with keyword arguments, inside the driver process.
+The function is named under its language; `python` is the one available.
+
+```yaml
+solve:
+  compute: {python: "lib.ising:merge_and_solve"}     # or an addon, e.g. qiskit_addon_sqd.qubit:solve_qubit
+  args: {samples: "${tasks.sample.samples}", hamiltonian: "${observables.hamiltonian}"}
+  resources: {cpus: 48, memory: 180G}
+```
+
+Output: `result`, the return value. Arguments are passed as live objects, so
+the samples arrive as a Qiskit `BitArray` and an observable as a
+`SparsePauliOp`, with nothing written to disk. This is how Qiskit's Python
+addons enter a workload. Packages of known addons are added to
+`requirements.txt` automatically; list others under `requires.python`.
+
+`compute` is the convenient form when the classical code is Python. Classical
+code in any other language is a program, started with `launch`.
+
+### 8.9 `launch`
+
+Starts an external program and waits for it. The program can be written in
+anything: this is the language-independent way to run classical code, and the
+usual one for compiled HPC solvers.
+
+```yaml
+diagonalize:
+  launch: [python, lib/diagonalize.py, "--bits=${task.dir}/bits.npy", "--sites=${inputs.sites}"]
+  files:
+    bits.npy: ${tasks.sample.samples}           # written into ${task.dir} before launch
+  capture: json
+  mpi: true
+  resources: {nodes: 4, mpi_tasks: 128, cpus: 8}
+```
+
+| Field | Meaning |
+|---|---|
+| `launch` | The argument list. References become strings. |
+| `files` | File name to value. Each value is written into the task's directory before launch; the extension picks the format (below). |
+| `stdin` | A value sent to the program as JSON on standard input. |
+| `env` | Extra environment variables. |
+| `capture` | `none` (default), `text`, or `json` (parse standard output as the result). Standard error always goes to the log. |
+| `timeout` | Stop the program after this long (`90s`, `30m`, ...). |
+| `mpi` | Start through the MPI launcher: `srun --kill-on-bad-exit=1 -n <mpi_tasks>` under Slurm (with `--input=0` when `stdin` is used, so one rank reads it), `mpirun -n <mpi_tasks>` otherwise. Change it with `runtime.mpi_launcher` or the `QWL_MPI_LAUNCHER` environment variable. |
+| `resources` | Classical resources (section 9.4). |
+
+| Extension | Written as |
+|---|---|
+| `.txt` | Text. Samples are written one bitstring per shot, one per line. |
+| `.json` | JSON, with arrays as lists. Samples are written as a histogram, an observable as its Pauli terms (section 7). |
+| `.npy` | For programs that read NumPy files: an array. Samples become a boolean matrix with one row per shot and one column per bit. |
+| `.pkl` | For Python programs only: a pickle of the object. |
+
+Samples from a sweep are pooled over its points in `.txt` and `.npy`.
+
+Two ways to hand data to a program, then: `files` for large data, `stdin` for a
+small request. The program runs in the workload's directory. `${task.dir}` is
+`<state directory>/<task name>`. Output: `result`.
+
+### 8.10 `invoke`
+
+Calls a remote function and waits for its result.
+
+```yaml
+solve:
+  invoke: kipu-quantum/iskay-quantum-optimizer     # provider/title in the IBM Quantum Functions catalog
+  args: {problem: "${inputs.problem}", backend_name: "${target.backend_name}"}
+
+refine:
+  invoke: my-refinement                            # a managed workflow you uploaded, by title
+  service: managed_workflow
+  args: {seed: 7}
+```
+
+`args` are passed unchanged; each function documents its own. Outputs:
+`result`, `job_id`. The job ID is journalled, so `--resume` re-attaches.
+
+### 8.11 `repeat`
+
+A loop between jobs: the inner tasks run on every iteration, and later
+iterations can depend on earlier results. (Feedback *within* a shot is written
+in the circuit, section 6.1.)
+
+```yaml
+refine:
+  repeat:
+    sample:
+      sample: evolve
+      bind: {k: "${loop.index}"}
+    solve:
+      compute: lib.ising:merge_and_solve
+      args: {samples: "${tasks.sample.samples}", prior: "${loop.state.bitstrings}"}
+  max_iterations: 8
+  state: {bitstrings: null}
+  update: {bitstrings: "${tasks.solve.result.bitstrings}"}
+  until: {change_in: "${tasks.solve.result.energy}", below: 1e-6}
+```
+
+| Field | Meaning |
+|---|---|
+| `repeat` | The inner tasks: a mapping, like `tasks`. Task names are unique across the whole workload. |
+| `max_iterations` | Required upper bound. |
+| `state` | Values carried between iterations, with their initial values. |
+| `update` | New state after each iteration. All right-hand sides are evaluated before any assignment. |
+| `until` | When to stop (below). Without it the loop runs `max_iterations` times. |
+
+`until` takes one of three forms:
+
+| Form | Stops when |
+|---|---|
+| `until: ${tasks.check.result.done}` | the referenced value is true |
+| `until: {value: <ref>, below: 0.001}` | the comparison holds; one of `below`, `at_most`, `above`, `at_least`, `equals` |
+| `until: {change_in: <ref>, below: 1e-6}` | the value moved by less than this since the previous iteration |
+
+* Inside the loop, `${tasks.<inner>...}` means the current iteration. After the
+  loop, it means the last iteration.
+* A value from the previous iteration is carried in `state`; an inner task
+  cannot refer to a task that runs later in the same iteration.
+* Repeats nest. `${loop.*}` refers to the nearest enclosing repeat; an inner
+  repeat starts afresh on every outer iteration.
+* Every completed iteration is checkpointed (section 10).
+
+Outputs: `iterations`, `state`, and `converged` (true when `until` stopped the
+loop, false when `max_iterations` did).
+
+### 8.12 Defaults
+
+```yaml
+defaults:
+  sample: {shots: 4096, options: {twirling: {enable_measure: true}}}
+  estimate: {precision: 0.02}
+```
+
+`defaults` gives `shots`, `precision` and `options` to every task of a verb
+(`sample`, `estimate`, `execute`, `learn_noise`, `minimize`). A task's own
+values win; options merge key by key.
+
+## 9. Runtime
+
+`runtime` says where the classical side of the workload runs and how it reaches
+the QPU. The default is `client`.
+
+### 9.1 `client`
+
+One process, wherever you start it. `qwl run` compiles and starts it;
+`qwl compile` writes `workload.py` for you to start. `state_dir` moves the state
+directory.
+
+### 9.2 `slurm`
+
+```yaml
+runtime:
+  type: slurm
+  coupling: tight            # tight (default) | loose
+  qpu_access: qrmi           # qrmi (default) | cloud
+  qpu: [ibm_kingston]        # resources for --qpu; defaults to target.backend
+  partition: hybrid
+  account: proj123
+  qos: normal
+  modules: [python/3.12]
+  venv: $HOME/.venvs/qwl
+  setup: ["export OMP_PROC_BIND=close"]
+  resources: {walltime: 4h}
+  sbatch: ["--exclusive"]    # extra directives, written verbatim
+  state_dir: /scratch/$USER/run1
+  mpi_launcher: srun --mpi=pmix
+```
+
+**Coupling** chooses between the two established quantum-HPC patterns.
+
+* `tight` — *accelerator style*. One allocation holds the CPUs and the QPU.
+  The compiler writes one `job.sbatch` that runs the whole workload. The
+  allocation takes the largest request of any task for each resource and the
+  sum of the task walltimes, unless `runtime.resources` says otherwise.
+  `repeat` requires this coupling. Tasks pass data in memory.
+* `loose` — *workflow style*. Every top-level task is its own job with its own
+  resources. The compiler writes `<task>.sbatch` per task and a `submit.sh`
+  that chains them with `--dependency=afterok`. Only jobs that contain a quantum
+  task request the QPU. Tasks pass data through the state directory, which must
+  be on a file system every job can see.
+
+**QPU access.** With `qrmi`, jobs request the QPU with `#SBATCH --qpu=<names>`
+(the option the SPANK plugin for QRMI adds) and the generated code reaches it
+through the Quantum Resource Management Interface: `QRMIService().resource(name)`,
+`qrmi.primitives.ibm.get_backend`, and the QRMI `ExecutorSampler`,
+`ExecutorEstimator` and `Executor`. Endpoints and credentials come from the
+site's QRMI configuration, not from the workload. With `cloud`, compute nodes
+call IBM Quantum Compute Service directly, which needs outbound network access
+and an account.
+
+### 9.3 `managed_workflow`
+
+```yaml
+runtime:
+  type: managed_workflow
+  title: ising-diagonalization
+  compute_profile: {cpu: 24, memory: 120, gpu: 1l40s}    # or a profile id string
+  include: [lib]                 # files and folders uploaded with the entrypoint
+  wheels: ["dist/*.whl"]         # your own wheels
+  env_vars: {OMP_NUM_THREADS: "8"}
+  tags: [sqd]
+```
+
+The compiler writes `source/entrypoint.py` (the workload, reading its inputs
+with `get_arguments`, reporting stages with `update_status` and saving
+`outputs` with `save_result`), copies `include` and any circuit files into
+`source/`, and writes `deploy.py`, which resolves the compute profile, uploads
+the workflow and starts a run. Managed workflows are a beta service; a job runs
+on one node for at most 24 hours with no outbound network access, and the
+validator applies the limits it can check.
+
+This deploys the *whole workload* as a managed workflow. To *call* a workflow
+that is already uploaded from inside another workload, use `invoke` with
+`service: managed_workflow`.
+
+### 9.4 Resources
+
+```yaml
+resources: {cpus: 8, memory: 240G, gpus: 1, nodes: 4, mpi_tasks: 128, walltime: 2h}
+```
+
+| Field | Slurm directive |
+|---|---|
+| `cpus` | `--cpus-per-task` |
+| `memory` | `--mem` |
+| `gpus` | `--gres=gpu:N` |
+| `nodes` | `--nodes` |
+| `mpi_tasks` | `--ntasks`, and `-n` of the MPI launcher |
+| `walltime` | `--time` |
+
+`compute` and `launch` tasks accept `resources`. They are requests for the
+scheduler; the client runtime ignores them, with a note.
+
+## 10. Outputs, state and recovery
+
+`outputs` names the final values of the workload. They are printed as JSON on
+standard output (progress goes to standard error) and written to
+`outputs.json` in the state directory. `qwl run` on a terminal shows them in a
+readable form instead, with histograms as bars; `--json` keeps the JSON. NumPy
+arrays become lists, samples become histograms, observables become their Pauli
+terms, and other objects are written with `repr`. The JSON is strict: a NaN or an infinity is written as
+`null`, with a note on standard error. In a managed workflow, `outputs` is the
+saved result.
+
+Inside one process, tasks hand each other live Python objects. Between
+processes, and for recovery, the **state directory** (default `.qwl/<name>`, or
+`runtime.state_dir`, or `QWL_STATE_DIR`) holds:
+
+| File | Written | Purpose |
+|---|---|---|
+| `<task>.pkl` | when a top-level task finishes | Its outputs, for `--task`, `--resume` and other Slurm jobs. |
+| `<task>.job.json` | after a job is submitted, before waiting for it | The job ID and, inside repeats, the iteration it belongs to. Written for tasks on real backends and for `invoke`. |
+| `<repeat>.loop.pkl` | after each iteration | Iteration number, state and that iteration's task outputs. |
+| `<task>/` | by a `launch` task | Its `files`. |
+| `fingerprint` | at start | Identifies the workload and input values the directory belongs to. |
+| `events.jsonl` | as things happen | One timestamped line per event: run started, task started, task submitted, job submitted (with its ID), task completed or failed, run completed, failed or interrupted. |
+| `outputs.json`, `dry-run.json` | at the end | Final values, or the dry-run report. |
+
+Result, journal and checkpoint files are written atomically. Pickles are a
+private exchange format between runs of the same generated script; do not load
+a state directory you do not trust.
+
+`qwl compile` and `qwl run` also write `workload.json`, the effective document
+after profiles and `--set`, and `plan.txt` next to the generated files, so a
+build records exactly what it was built from.
+
+**Before anything is submitted**, the script checks that the program of every
+`launch` task and the MPI launcher it needs can be found, and that an installed
+`qiskit-ibm-runtime` is recent enough, so a missing solver stops the run before
+QPU time is spent rather than after.
+
+**Running.** `python workload.py` runs everything and first clears results, job
+records, checkpoints and the event log of earlier runs. `--task NAME` runs one
+top-level task using saved upstream results, and discards saved results of
+tasks downstream of it. `--resume` continues an interrupted run:
+
+* finished top-level tasks are not run again;
+* a `repeat` continues after its last completed iteration (for nested repeats,
+  the interrupted inner loop continues and completed outer iterations are kept);
+* a task that had submitted a job but not collected the result fetches that job
+  by ID instead of submitting a new one. This applies to `sample`, `estimate`,
+  `execute` and `learn_noise` on IBM Quantum Compute Service and to `invoke`.
+  Jobs submitted through QRMI, simulator jobs and `minimize` evaluations are
+  submitted again.
+
+`--task` and `--resume` refuse a state directory whose fingerprint belongs to a
+different workload or to different input values, unless `--force` is given.
+
+**Errors.** The generated script prints full tracebacks, which is what a batch
+log needs. `qwl run` shortens them to one line naming the task (`-v` restores
+the traceback) and adds a hint for the common ones.
+
+## 11. Profiles
+
+A profile is a partial document merged on top of a workload:
+`qwl compile wl.yaml -f profiles/ibm-hpc.yaml`. Several `-f` apply in order.
+
+* Mappings merge key by key. Tasks, circuits and inputs are mappings, so a
+  profile changes one field of one task by naming it.
+* Any other value, including a list, replaces the base value.
+* `null` removes the key.
+* Under `target`, naming a `backend` removes an inherited `simulator`, and the
+  other way round.
+
+The intended split: the workload file describes the experiment and runs on the
+ideal simulator as it stands; profiles hold everything about where it runs
+(backend, runtime, partitions, modules, problem size, per-task resources and
+hardware-only options). `--backend NAME` and `--simulator KIND` are one-line
+profiles.
+
+## 12. Execution semantics
+
+1. Top-level tasks run in dependency order. Among independent tasks, document
+   order is kept. Cycles are an error. The same holds inside a `repeat`.
+2. Circuits are built, compiled and boxed on first use and cached for the
+   process.
+3. If any task to run is a quantum task, the mode (batch or session) is opened
+   once and shared by all of them.
+4. Each task reports its stage. Under a managed workflow the stage becomes the
+   job's sub-status.
+5. After the last task, `outputs` is evaluated, unless the run was a dry run.
+
+## 13. Validation
+
+`qwl validate` checks a document in two passes and reports every finding with
+its path. The second pass runs only when the first is clean.
+
+*Shape* (JSON Schema, in `schema/qwl-0.3.schema.json`): keys, types, required
+fields, one source per circuit and observable, one verb per task. Unknown keys
+get a suggestion.
+
+*Meaning*:
+
+* every reference resolves, to an output that the verb publishes, indexed the
+  way that output is shaped (8.2, 8.3);
+* gates exist and have the right number of parameters and qubits; bit indices
+  and register names are in range; expressions use declared parameters;
+* `bind` covers exactly the circuit's parameters, when they are known; ranges
+  and number expressions are well formed; parameters swept together have the
+  same number of points;
+* a sampled circuit has measurements; an observable has the circuit's width;
+* option names and enumerated values exist in the primitive (checked against a
+  snapshot of `qiskit-ibm-runtime` 0.52.1, regenerated by
+  `tools/snapshot_options.py`); when `qiskit-ibm-runtime` is installed, options
+  are also type- and range-checked by its own option models;
+* target rules: what the ideal simulator does not run or apply (5.1); noise
+  learning and dynamical decoupling need a fake or real backend, and the
+  server-side noise learner a real one; calibration needs a session and a real
+  backend; a dry run cannot be in a session;
+* placement rules: `repeat` needs tight coupling under Slurm; noise learning and
+  dry runs are not offered through QRMI by this compiler; a managed workflow job
+  runs on one node for at most 24 hours; `for` and `while` in a circuit run
+  under `sample` and `execute` only.
+
+Circuits from external sources (`qasm3`, files, `library`, `python`) are not
+inspected, so checks that need their parameters or width apply only to `ops`
+circuits.
+
+## 14. Command line
+
+| Command | What it does |
+|---|---|
+| `qwl new NAME` | Write a starter workload, `NAME.qwl.yaml`. |
+| `qwl validate FILE` | Check a workload. |
+| `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, packages and artifacts. |
+| `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
+| `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
+| `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--dry-run`, `--force`, `--json`, `-q`, `-v`. |
+| `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
+| `qwl schema` | Print the JSON Schema. |
+| `qwl card` | Print the one-page language card, for people and for AI agents. |
+| `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
+
+All but `new`, `schema`, `card` and `mcp` accept `-f PROFILE` (repeatable),
+`--set name=value`, `--backend NAME` and `--simulator KIND`.
+
+`qwl validate --json` and `qwl plan --json` print a machine-readable result and
+exit 0 or 1: `valid`, `errors` (each with `where` and `message`), `notes`, and
+for a valid workload its name, target, tasks in execution order with where each
+runs, inputs, outputs, packages, and an `approval_code` that identifies the
+effective document (workload, profiles, inputs and target together).
+
+Environment variables read by the generated script: `QWL_STATE_DIR`,
+`QWL_BASE_DIR` (where relative paths and user modules are resolved),
+`QWL_MPI_LAUNCHER`, `QWL_QUIET` and `QWL_BRIEF_ERRORS`.
+
+## 15. Coverage
+
+**Run** means the generated code was executed on a local simulator by the test
+suite. **Stand-in** means the logic was exercised with a substitute object in
+place of an IBM job. **Generated** means the code was built from the signatures
+of the installed packages and syntax-checked, but not executed, because it
+needs IBM Quantum credentials, hardware, a Slurm cluster or the
+managed-workflow service.
+
+| Capability | QWL construct | Status |
+|---|---|---|
+| Circuits: gates, registers, parameters, vectors | `circuits.*.ops` | Run |
+| OpenQASM 2/3, QPY, circuit library, user factories, derived circuits | `qasm3`, `qasm_file`, `qpy_file`, `library`, `python` | Run |
+| Transpilation settings, per circuit | `transpile` | Run |
+| Sweeps: lists, ranges, numbers written with `pi`, several parameters together or as a grid | `bind`, `sweep` | Run |
+| Sampling, with per-point histograms over sweeps | `sample` | Run (ideal and device simulators) |
+| Expectation values keyed by observable | `estimate` | Run; exact on the ideal simulator, checked against statevector values |
+| Twirling, readout mitigation, ZNE by gate folding | `estimate` `options` | Run (device simulator) |
+| Dynamical decoupling | `estimate` `options` | Run on a fake backend (it needs gate durations) |
+| PEA, PEC | `estimate` `options` | Names validated |
+| Batch and session modes | `target.mode` | Run (device simulator) |
+| Batch mode submits independent tasks before waiting | `target.mode: batch` | Run (order checked in the event log) |
+| Reproducible local runs | `target.seed` | Run |
+| Feedback within a shot: mid-circuit measurement, feed-forward, reset, loops | `measure`, `if`, `reset`, `for`, `while` | Run |
+| Feedback between jobs, with stopping conditions; nested | `repeat` | Run |
+| Directed execution: Executor, `QuantumProgram`, samplex items | `execute` | Run (device simulator) |
+| Executor counts with measurement flips undone | `execute` `counts` | Run; checked against `sample` |
+| Boxes and annotations (twirl, inject noise, change basis) | `boxing`, `box` | Run |
+| Layer noise learning and noise injection | `learn_noise`, `execute` `noise_maps` | Run on a fake backend (client implementation) |
+| Variational algorithms | `minimize` | Run |
+| Addons and classical post-processing (SQD projection) | `compute` | Run with `qiskit-addon-sqd` |
+| External programs with file and stdin hand-off, timeout | `launch` | Run |
+| A workload with no Python of the user's: inline circuit and observable, C++ solver | `launch`, example 13 | Run (built with the system C++ compiler) |
+| Observables read from and written to JSON | `observables.*.file`, `files` | Run |
+| MPI launch of external programs | `launch` `mpi` | Generated |
+| Dry runs | `dry_run`, `--dry-run` | Run on a device simulator (flow and report); usage calls stand-in; service figures not exercised |
+| Preflight, event log, strict JSON, brief errors | section 10 | Run |
+| Machine-readable validation and plans | `--json` | Run |
+| Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
+| Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload; the IBM submission itself is Generated |
+| Use from Grok Bot | AGENTS-SETUP.md | Not tried on a Bot |
+| Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
+| Job-ID journal and re-attachment | section 10 | Stand-in |
+| IBM backend through IBM Quantum Compute Service | `target.backend` | Generated |
+| Raw and soft readout | `execute` `meas_level`, `options.execution.meas_type` | Generated |
+| Fractional gates, calibration selection | `target.use_fractional_gates`, `target.calibration_id` | Generated |
+| In-session calibration | `calibrate` | Generated |
+| IBM Quantum Functions catalog; calling an uploaded managed workflow | `invoke` | Generated |
+| Slurm with QRMI, accelerator style | `runtime: slurm`, `coupling: tight` | Generated; workload logic run locally |
+| Slurm with QRMI, workflow style | `coupling: loose` | Generated; one-process-per-task mode run locally |
+| Deploying a workload as a managed workflow | `runtime: managed_workflow` | Generated |
+
+### Not modelled in 0.3
+
+* **A compiled driver.** The language names no programming language, but this
+  package has one compiler and it emits Python. A second code generator for
+  C or C++ against Qiskit's C API is possible in principle for the part of the
+  language that API covers; it has not been built. Until then the Python-free
+  path is: Python-free *workload*, Python *driver*.
+
+* **Classical expressions inside circuits** (`store`, typed variables, indexed
+  registers). Use an OpenQASM 3 or `python` circuit source.
+* **Custom mitigation pipelines** built with `qiskit-mitigation`. The pieces
+  exist (boxing, noise learning, noise injection, scaling); the estimators that
+  combine the results are `compute` tasks.
+* **Fault-tolerant compilation presets** (Clifford+T, Pauli-based computation).
+* **Resource-unit ceilings.** A dry run reports estimated usage; nothing
+  enforces a limit on it.
+* **Object stores and remote file systems.** Data moves in memory or through
+  the state directory; anything further is a `compute` or `launch` task of yours.
+* **Conditional tasks and fan-out** over a list of tasks. Sweeps cover the
+  common fan-out; branching between jobs is a `compute` task's decision.
+* **Shot noise on the ideal simulator's expectation values.** They are exact;
+  use a device simulator to see sampling and device noise.
+* **Re-attachment through QRMI**, and to the individual jobs of a `minimize`.
+
+## 16. Versioning and extension
+
+* `qwl: "0.3"` is required; any other value is rejected. The language is still
+  being designed, so versions are not expected to read each other's documents.
+* `x-` keys at the top level are reserved for users.
+* Primitive options are open by design: when Qiskit adds an option, regenerate
+  the snapshot and the option validates, with no language change.
+* New verbs and circuit sources are additive.
+
+## References
+
+* IBM Quantum Compute client (`qiskit-ibm-runtime`) release notes — https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/release-notes
+* Qiskit SDK release notes — https://quantum.cloud.ibm.com/docs/api/qiskit/release-notes
+* Directed execution model — https://quantum.cloud.ibm.com/docs/guides/directed-execution-model
+* Executor quickstart and options — https://quantum.cloud.ibm.com/docs/guides/get-started-with-executor , https://quantum.cloud.ibm.com/docs/guides/executor-options
+* Qiskit addons — https://quantum.cloud.ibm.com/docs/guides/addons
+* Dry-run jobs — https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/dry-run-jobs
+* SPANK plugin for QRMI — https://quantum.cloud.ibm.com/docs/guides/slurm-plugin
+* Run quantum workloads with QRMI — https://quantum.cloud.ibm.com/docs/tutorials/run-quantum-workloads-with-qrmi
+* Managed workflows — https://quantum.cloud.ibm.com/docs/managed-workflows

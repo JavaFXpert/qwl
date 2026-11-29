@@ -1,0 +1,24 @@
+# Profile for 11-diagonalization-pipeline: IBM QPU plus HPC, one Slurm job per
+# task (workflow style). Only the sampling job requests the QPU; the solver
+# gets four nodes and is started with srun.
+target:
+  backend: ibm_kingston
+
+inputs:
+  sites: 24
+  shots: 100000
+
+runtime:
+  type: slurm
+  coupling: loose                 # submit.sh + one .sbatch per task
+  qpu_access: qrmi
+  partition: batch
+  modules: [python/3.12, openmpi]
+  venv: $HOME/.venvs/qwl
+  state_dir: /scratch/$USER/qwl/diagonalization-pipeline     # shared file system: how results travel between jobs
+
+tasks:
+  diagonalize:
+    mpi: true                     # srun -n <mpi_tasks> python lib/diagonalize.py ...
+    env: {OMP_NUM_THREADS: "8"}
+    resources: {nodes: 4, mpi_tasks: 128, cpus: 8, gpus: 1, memory: 240G, walltime: 2h}

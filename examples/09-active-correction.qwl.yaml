@@ -1,0 +1,40 @@
+# Error-correction style control flow, all of it inside the circuit: repeated
+# stabilizer rounds with mid-circuit measurement, feed-forward correction and
+# reset, written as a loop the hardware runs without unrolling.
+# For a Nighthawk-class system add  -f profiles/nighthawk-qec.yaml .
+qwl: "0.3"
+name: active-correction
+description: Three-qubit bit-flip code with in-loop syndrome extraction and correction.
+
+inputs:
+  rounds: 5
+
+circuits:
+  bitflip:
+    qubits: {data: 3, anc: 2}
+    clbits: {syn: 2, final: 3}
+    ops:
+      - x: "data"                      # encode logical |1> as |111>
+      - for: ${inputs.rounds}
+        do:
+          - cx: ["data[0]", "anc[0]"]
+          - cx: ["data[1]", "anc[0]"]
+          - cx: ["data[1]", "anc[1]"]
+          - cx: ["data[2]", "anc[1]"]
+          - measure: {"anc[0]": "syn[0]", "anc[1]": "syn[1]"}
+          - if: "syn == 1"
+            then: [{x: "data[0]"}]
+          - if: "syn == 3"
+            then: [{x: "data[1]"}]
+          - if: "syn == 2"
+            then: [{x: "data[2]"}]
+          - reset: ["anc[0]", "anc[1]"]
+      - measure: {data: final}
+
+tasks:
+  memory:
+    sample: bitflip                    # for/while loops run under sample and execute
+    shots: 2000
+
+outputs:
+  final: ${tasks.memory.registers.final}

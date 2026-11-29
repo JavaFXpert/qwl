@@ -1,0 +1,1196 @@
+"""Lower an analysed workload to a standalone Qiskit Python script.
+
+The script follows the map -> optimize -> execute -> post-process pattern, has
+one function per task, and depends only on Qiskit packages, never on qwl.
+
+Three kinds of target share this generator:
+
+* ``ideal``  - Qiskit's reference primitives on an ideal simulator;
+* ``device`` - the IBM primitives in local testing mode (a fake backend or Aer);
+* ``cloud`` / ``qrmi`` - the IBM primitives on a QPU.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import pprint
+
+from . import __version__, refs
+from .refs import emit, emit_number, find_refs, whole_ref
+from .validate import QUANTUM, STAGE, Analysis, seconds
+
+SUBMITTING = ("sample", "estimate", "execute", "learn_noise")
+
+
+def _py(value, indent=4, width=96):
+    """Readable literal for plain data (no references inside)."""
+    return pprint.pformat(value, width=width, sort_dicts=False).replace("\n", "\n" + " " * indent)
+
+
+def _has_ref(value):
+    return bool(find_refs(value))
+
+
+def _lit(value, indent=4):
+    return emit(value) if _has_ref(value) else _py(value, indent)
+
+
+class Gen:
+    def __init__(self, a: Analysis, managed=False):
+        self.a, self.doc, self.managed = a, a.doc, managed
+        self.imports = {"import argparse", "import contextlib", "import datetime", "import functools",
+                        "import hashlib", "import inspect", "import json", "import math", "import os",
+                        "import pathlib", "import pickle", "import shutil", "import sys", "import numpy as np",
+                        "import qiskit"}
+        self.helpers = set()
+        self.rt = self.doc.get("runtime") or {"type": "client"}
+        self.target = self.doc["target"]
+        self.sim = self.target.get("sim")
+        self.ideal = a.access == "ideal"
+        self.local = a.local
+        self.mode = self.target.get("mode", "job")
+        self.seed = self.target.get("seed")
+        # Batch mode: independent tasks submit their jobs before any of them waits.
+        self.batch = self.mode == "batch" and a.access in ("device", "cloud")
+        self.commands = {}
+        fixed = self.target.get("backend") if not self.local else None
+        refs.STATIC["backend_name"] = fixed if fixed and fixed != "least_busy" else None
+
+    # ------------------------------------------------------------------ options
+    def options(self, task):
+        if self.ideal:
+            return {}
+        opts = dict(task.get("options") or {})
+        if task["type"] in ("sample", "estimate", "execute", "learn_noise", "minimize"):
+            if "max_execution_time" in self.target and "max_execution_time" not in opts:
+                opts["max_execution_time"] = self.target["max_execution_time"]
+            if self.local and self.seed is not None:
+                simopts = dict(opts.get("simulator") or {})
+                simopts.setdefault("seed_simulator", self.seed)
+                opts["simulator"] = simopts
+        return opts
+
+    # --------------------------------------------------------------------- bind
+    def bind(self, entry, circuit_expr):
+        """Code for the parameter values of one circuit: single values, sweeps and ranges."""
+        spec = entry.get("bind")
+        if spec is None:
+            return "None"
+        self.helpers.add("bind")
+        if whole_ref(spec) is not None:
+            return f"np.asarray({emit(spec)}, dtype=float)"
+        items = []
+        for k, v in spec.items():
+            if isinstance(v, dict):
+                args = [emit_number(v["from"]), emit_number(v["to"])]
+                args.append(f"points={emit_number(v['points'])}" if "points" in v else f"step={emit_number(v['step'])}")
+                if v.get("spacing") == "log":
+                    args.append("log=True")
+                items.append(f"{k!r}: _span({', '.join(args)})")
+            else:
+                items.append(f"{k!r}: {emit_number(v)}")
+        grid = ", grid=True" if entry.get("sweep") == "grid" else ""
+        return f"_bind({circuit_expr}, {{{', '.join(items)}}}{grid})"
+
+    # ------------------------------------------------------- submit / recover
+    def submit(self, t, call, fetch=None):
+        """Lines that submit a job, record its ID before waiting, and honour dry runs and --resume."""
+        name = t["name"]
+        dry_ok = self.a.access in ("device", "cloud") and t["type"] != "invoke"
+        if dry_ok:
+            call = call[:-1] + ("" if call[:-1].endswith("(") else ", ") + f"dry_run=_is_dry({name!r}))"
+        if fetch is None and self.a.access == "cloud":
+            fetch = "lambda job_id: _service().job(job_id)"
+        L = []
+        if fetch:
+            self.helpers.add("journal")
+            L.append(f"job = _attach({name!r}, _loop, {fetch}) or {call}")
+        else:
+            L.append(f"job = {call}")
+        if not self.local or t["type"] == "invoke":
+            self.helpers.add("journal")
+            L.append(f"_journal({name!r}, job, _loop)")
+        if self.batch and t["type"] in SUBMITTING:
+            L.append("yield  # submitted: in batch mode the driver submits this layer's other jobs before anyone waits")
+        if dry_ok:
+            L += [f"if _is_dry({name!r}):", "    return _dry(job)"]
+        return L
+
+    # -------------------------------------------------------------------- tasks
+    def task_fn(self, t):
+        body = getattr(self, f"t_{t['type']}")(t)
+        head = [f"def task_{t['name']}(S, mode, _loop=None):"]
+        if t.get("description"):
+            head.append(f"    {t['description']!r}")
+        return head + ["    " + ln if ln else "" for ln in body]
+
+    def _stage(self, t, default):
+        return f"_stage({default!r}, {t['name']!r})"
+
+    def _primitive(self, cls, t):
+        opts = self.options(t)
+        arg = f", options={_lit(opts, 8)}" if opts else ""
+        return f"{cls}(mode=mode{arg})"
+
+    def _sampler(self, t):
+        if self.ideal:
+            self.imports.add("from qiskit.primitives import BackendSamplerV2")
+            opt = f", options={{'seed_simulator': {self.seed}}}" if self.seed is not None else ""
+            return f"BackendSamplerV2(backend=mode{opt})"
+        self.use_primitive("Sampler")
+        return self._primitive("Sampler", t)
+
+    def _estimator(self, t):
+        if self.ideal:
+            self.imports.add("from qiskit.primitives import StatevectorEstimator")
+            return f"StatevectorEstimator(seed={self.seed!r})" if self.seed is not None else "StatevectorEstimator()"
+        self.use_primitive("Estimator")
+        return self._primitive("Estimator", t)
+
+    def _rzz(self, t, primitive):
+        """With fractional gates, fold parameterised rzz angles into the range the hardware accepts."""
+        entries = t.get("pubs") or []
+        if not (self.target.get("use_fractional_gates") and self.a.access == "cloud"):
+            return []
+        if any(self.a.circuits[p["circuit"]].dynamic for p in entries):
+            return []
+        self.imports.add("from qiskit_ibm_runtime.transpiler.passes.basis.fold_rzz_angle import convert_to_rzz_valid_pub")
+        return [f"pubs = [convert_to_rzz_valid_pub({primitive}, pub) for pub in pubs]"]
+
+    def t_sample(self, t):
+        self.helpers.add("counts")
+        L = [self._stage(t, "optimize"), "pubs = ["]
+        for pub in t["pubs"]:
+            c = f"_isa({pub['circuit']!r})"
+            b = self.bind(pub, c)
+            L.append(f"    ({c},)," if b == "None" else f"    ({c}, {b}),")
+        L += ["]", self._stage(t, "execute"), f"sampler = {self._sampler(t)}"]
+        L += self._rzz(t, "sampler")
+        kw = f", shots={emit(t['shots'])}" if "shots" in t else ""
+        L += self.submit(t, f"sampler.run(pubs{kw})")
+        pick = "[0]" if t["single"] else ""
+        L += ["result = job.result()",
+              "samples = [pub.join_data() for pub in result]",
+              "registers = [dict(pub.data.items()) for pub in result]",
+              f"return {{'result': result, 'job_id': _job_id(job), 'samples': samples{pick},",
+              f"        'counts': [_counts(s) for s in samples]{pick}, 'registers': registers{pick}}}"]
+        return L
+
+    def t_estimate(self, t):
+        self.helpers |= {"obs", "by_name"}
+        if self.ideal:
+            self.helpers.add("bare")
+        L = [self._stage(t, "optimize"), "pubs = []", f"names = {[p['observables'] for p in t['pubs']]!r}"]
+        for i, pub in enumerate(t["pubs"]):
+            name = pub["circuit"]
+            c = f"_bare({name!r})" if self.ideal else f"_isa({name!r})"
+            layout = "None" if self.ideal else f"{c}.layout"
+            L.append(f"values = {self.bind(pub, c)}")
+            L.append(f"observables = _obs_column(names[{i}], {layout}, values)")
+            L.append(f"pubs.append(({c}, observables) if values is None else ({c}, observables, values))")
+        L += [self._stage(t, "execute"), f"estimator = {self._estimator(t)}"]
+        L += self._rzz(t, "estimator")
+        kw = f", precision={emit(t['precision'])}" if "precision" in t and not self.ideal else ""
+        L += self.submit(t, f"estimator.run(pubs{kw})")
+        pick = "[0]" if t["single"] else ""
+        L += ["result = job.result()",
+              "values = [_by_name(n, pub.data.evs) for n, pub in zip(names, result)]",
+              "std_errors = [_by_name(n, pub.data.stds) for n, pub in zip(names, result)]",
+              f"return {{'result': result, 'job_id': _job_id(job), 'values': values{pick}, 'std_errors': std_errors{pick}}}"]
+        return L
+
+    def t_execute(self, t):
+        self.use_primitive("Executor")
+        self.imports.add("from samplomatic.quantum_program import QuantumProgram")
+        args = [f"shots={emit(t['shots'])}"]
+        if "noise_maps" in t:
+            args.append(f"noise_maps={emit(t['noise_maps'])}")
+        if "meas_level" in t:
+            args.append(f"meas_level={t['meas_level']!r}")
+        L = [self._stage(t, "optimize"), f"program = QuantumProgram({', '.join(args)})"]
+        for item in t["items"]:
+            name = item["circuit"]
+            info = self.a.circuits[name]
+            kind = item.get("as", "auto")
+            samplex = kind == "samplex" or (kind == "auto" and info.boxed)
+            chunk = f", chunk_size={emit(item['chunk_size'])}" if "chunk_size" in item else ""
+            if not samplex:
+                b = self.bind(item, f"_isa({name!r})")
+                arg = f", circuit_arguments={b}" if b != "None" else ""
+                L.append(f"program.append_circuit_item(_isa({name!r}){arg}{chunk})")
+                continue
+            self.helpers.add("samplex")
+            L.append(f"template, samplex = _samplex({name!r})")
+            parts = [f"{k!r}: {emit(v)}" for k, v in (item.get("samplex_arguments") or {}).items()]
+            b = self.bind(item, f"_boxed({name!r})")
+            if b != "None":
+                parts.append(f"'parameter_values': {b}")
+            sa = f", samplex_arguments=_samplex_args(samplex, {{{', '.join(parts)}}})" if parts else ""
+            shape = ""
+            if "randomizations" in item:
+                shape = f", shape=({emit(item['randomizations'])},)"
+            elif "shape" in item:
+                shape = f", shape={tuple(item['shape'])!r}"
+            L.append(f"program.append_samplex_item(template, samplex=samplex{sa}{shape}{chunk})")
+        L += [self._stage(t, "execute"), f"executor = {self._primitive('Executor', t)}"]
+        L += self.submit(t, "executor.run(program)")
+        self.helpers |= {"counts", "item_counts"}
+        circuits = [item["circuit"] for item in t["items"]]
+        pick = "[0]" if t["single"] else ""
+        if t.get("meas_level", "classified") == "classified":
+            counts = f"[_item_counts(data, _isa(name)) for data, name in zip(result, {circuits!r})]{pick}"
+        else:
+            counts = "None  # IQ data: read it from result[i][<register>]"
+        L += ["result = job.result()", f"counts = {counts}",
+              "return {'result': result, 'counts': counts, 'job_id': _job_id(job)}"]
+        return L
+
+    def t_learn_noise(self, t):
+        if t.get("implementation", "client") == "client":
+            self.imports.add("from qiskit_ibm_runtime.executor_noise_learner import NoiseLearnerV3")
+        else:
+            self.imports.add("from qiskit_ibm_runtime.noise_learner_v3 import NoiseLearnerV3")
+        self.imports |= {"import samplomatic", "import samplomatic.utils"}
+        L = [self._stage(t, "optimize"),
+             f"instructions = [inst for name in {t['circuits']!r} for inst in _boxed(name).data]",
+             "boxes = [inst for inst in samplomatic.utils.find_unique_box_instructions(instructions)",
+             "         if samplomatic.utils.get_annotation(inst.operation, samplomatic.InjectNoise) is not None]",
+             "if not boxes:",
+             "    raise RuntimeError(" + repr(f"task {t['name']}: no box carries an inject_noise annotation") + ")",
+             self._stage(t, "execute"),
+             f"learner = {self._primitive('NoiseLearnerV3', t)}"]
+        L += self.submit(t, "learner.run(boxes)")
+        L += ["result = job.result()",
+              "refs = [samplomatic.utils.get_annotation(inst.operation, samplomatic.InjectNoise).ref for inst in boxes]",
+              "return {'result': result, 'job_id': _job_id(job),",
+              "        'noise_maps': dict(zip(refs, result.to_pauli_lindblad_maps()))}"]
+        return L
+
+    def t_calibrate(self, t):
+        self.imports.add("from qiskit_ibm_runtime import Calibrator")
+        self.helpers.add("journal")
+        return [self._stage(t, "execute"), f"job = {self._primitive('Calibrator', t)}.run()",
+                f"_journal({t['name']!r}, job, _loop)",
+                "job.wait_for_final_state()", "return {'job_id': _job_id(job)}"]
+
+    def t_invoke(self, t):
+        cls = "ManagedWorkflowClient" if t["service"] == "managed_workflow" else "QiskitFunctionsCatalog"
+        self.imports.add(f"from qiskit_ibm_catalog import {cls}")
+        kw = self.account_kwargs(("name", "channel", "instance", "token"))
+        L = [self._stage(t, "execute"), f"client = {cls}({kw})", "",
+             "def submit():",
+             f"    function = client.load({t['function']!r})",
+             "    if function is None:",
+             "        raise RuntimeError(" + repr(f"task {t['name']}: '{t['function']}' was not found for this account") + ")",
+             "    return function.run("]
+        L += [f"        {k}={emit(v)}," for k, v in t["args"].items()]
+        L += ["    )", ""]
+        L += self.submit(t, "submit()", fetch="client.job")
+        L += ["result = job.result()", "return {'result': result, 'job_id': _job_id(job)}"]
+        return L
+
+    def t_compute(self, t):
+        mod, attr = t["call"].split(":", 1)
+        self.imports.add(f"import {mod}")
+        L = [self._stage(t, "post_process"), f"result = {mod}.{attr}("]
+        L += [f"    {k}={emit(v)}," for k, v in t["args"].items()]
+        L += [")", "return {'result': result}"]
+        return L
+
+    def t_launch(self, t):
+        self.imports.add("import subprocess")
+        self.helpers.add("files")
+        L = [self._stage(t, "post_process"), f"_dir = _task_dir({t['name']!r})"]
+        for fname, value in (t.get("files") or {}).items():
+            L.append(f"_write_file(_dir / {fname!r}, {emit(value)})")
+        L.append(f"argv = [{', '.join(f'str({emit(x)})' if whole_ref(x) is not None else emit(x) for x in t['run'])}]")
+        self.commands[t["name"]] = {"program": None if _has_ref(t["run"][0]) else t["run"][0], "launcher": None}
+        if t.get("mpi"):
+            self.imports.add("import shlex")
+            n = (t.get("resources") or {}).get("mpi_tasks", 1)
+            slurm = self.a.runtime == "slurm"
+            launcher = self.rt.get("mpi_launcher", "srun --kill-on-bad-exit=1" if slurm else "mpirun")
+            if "stdin" in t and slurm and "mpi_launcher" not in self.rt:
+                launcher += " --input=0"          # only rank 0 reads standard input
+            self.commands[t["name"]]["launcher"] = launcher
+            L.append(f"argv = shlex.split(os.environ.get('QWL_MPI_LAUNCHER', {launcher!r})) + ['-n', '{n}'] + argv")
+        env = t.get("env")
+        L.append(f"env = dict(os.environ, **{emit(env)})" if env else "env = dict(os.environ)")
+        cap = t.get("capture", "none")
+        extra = ""
+        if "stdin" in t:
+            extra += f", input=json.dumps({emit(t['stdin'])}, default=_jsonable)"
+        if "timeout" in t:
+            extra += f", timeout={seconds(t['timeout'])}"
+        if cap != "none":
+            extra = ", stdout=subprocess.PIPE" + extra      # stderr stays visible in the log
+        L.append(f"proc = subprocess.run(argv, env=env, cwd=BASE, check=True, text=True{extra})")
+        L.append({"json": "return {'result': json.loads(proc.stdout)}", "text": "return {'result': proc.stdout}",
+                  "none": "return {'result': {'returncode': proc.returncode}}"}[cap])
+        return L
+
+    def t_minimize(self, t):
+        self.imports.add("import scipy.optimize")
+        c, o = t["circuit"], t["observable"]
+        if self.ideal:
+            self.helpers.add("bare")
+        circuit = f"_bare({c!r})" if self.ideal else f"_isa({c!r})"
+        observable = f"_observable({o!r})" if self.ideal else f"_observable({o!r}).apply_layout(circuit.layout)"
+        init = t["initial"]
+        if isinstance(init, dict):
+            r = init["random"]
+            x0 = (f"np.random.default_rng({r.get('seed')!r}).uniform({emit_number(r.get('low', '-pi'))}, "
+                  f"{emit_number(r.get('high', 'pi'))}, circuit.num_parameters)")
+        else:
+            x0 = f"np.asarray({emit_number(init)}, dtype=float)"
+        opt = t.get("optimizer") or {}
+        kw = [f"method={opt.get('method', 'COBYLA')!r}"]
+        if "tolerance" in opt:
+            kw.append(f"tol={opt['tolerance']!r}")
+        options = dict(opt.get("options") or {})
+        if "max_iterations" in opt:
+            options.setdefault("maxiter", opt["max_iterations"])
+        if options:
+            kw.append(f"options={_py(options, 8)}")
+        prec = f", precision={emit(t['precision'])}" if "precision" in t and not self.ideal else ""
+        return [self._stage(t, "optimize"),
+                f"circuit = {circuit}",
+                f"observable = {observable}",
+                f"estimator = {self._estimator(t)}",
+                f"if _is_dry({t['name']!r}):",
+                "    return {'dry_run': True, 'skipped': True}  # an optimisation cannot be priced without running it",
+                "history = []",
+                "",
+                "def cost(x):",
+                f"    job = estimator.run([(circuit, [observable], [np.asarray(x, dtype=float)])]{prec})",
+                "    value = float(np.ravel(job.result()[0].data.evs)[0])",
+                "    history.append(value)",
+                "    return value",
+                "",
+                self._stage(t, "execute"),
+                f"x0 = {x0}",
+                f"res = scipy.optimize.minimize(cost, x0, {', '.join(kw)})",
+                "return {'parameters': [float(v) for v in res.x], 'value': float(res.fun),",
+                "        'evaluations': int(res.nfev), 'history': history}"]
+
+    def t_repeat(self, t):
+        self.helpers.add("loop")
+        children = [x["name"] for x in t["tasks"]]
+        inside = self.a.descendants(t["name"])
+        L = [f"_loop, _done = _restore({t['name']!r}, S, {_lit(t.get('state') or {}, 8)}, _loop)",
+             f"while not _done and _loop['index'] + 1 < {emit(t['max_iterations'])}:",
+             "    _loop['index'] += 1",
+             "    _log(" + repr(f"repeat {t['name']}: iteration ") + " + str(_loop['index'] + 1))"]
+        L += [f"    S[{n!r}] = _call({n!r}, S, mode, _loop)" for n in children]
+        L += [f"    if any(S[n].get('dry_run') for n in {children!r}):",
+              "        return {'dry_run': True, 'partial': True}  # a dry run stops after one iteration's submissions"]
+        if t.get("update"):
+            items = ", ".join(f"{k!r}: {emit(v)}" for k, v in t["update"].items())
+            L.append(f"    _loop['state'].update({{{items}}})")
+        until = t.get("until")
+        if until is None:
+            L.append("    _done = False")
+        elif isinstance(until, str):
+            L.append(f"    _done = bool({emit(until)})")
+        elif "change_in" in until:
+            L.append(f"    _done = _settled(_loop, {emit(until['change_in'])}, {emit(until['below'])})")
+        else:
+            op = next(k for k in until if k != "value")
+            L.append(f"    _done = _compare({emit(until['value'])}, {op!r}, {emit(until[op])})")
+        L.append(f"    _checkpoint({t['name']!r}, _loop, S, _done, {inside!r})")
+        L.append("return {'iterations': _loop['index'] + 1, 'state': dict(_loop['state']), 'converged': _done}")
+        return L
+
+    # ------------------------------------------------------------------ account
+    def account_kwargs(self, allowed):
+        acc = self.target.get("account") or {}
+        parts = [f"{k}={acc[k]!r}" for k in ("name", "channel", "instance", "region", "plans_preference", "tags")
+                 if k in acc and k in allowed]
+        if "token_env" in acc and "token" in allowed:
+            parts.append(f"token=os.environ[{acc['token_env']!r}]")
+        return ", ".join(parts)
+
+    def use_primitive(self, cls):
+        if self.a.access == "qrmi":
+            src = {"Sampler": "ExecutorSampler as Sampler", "Estimator": "ExecutorEstimator as Estimator",
+                   "Executor": "Executor"}[cls]
+            self.imports.add(f"from qrmi.primitives.ibm import {src}")
+        else:
+            self.imports.add(f"from qiskit_ibm_runtime import {cls}")
+
+    # ------------------------------------------------------------------- target
+    def target_code(self):
+        t, L = self.target, []
+        frac = bool(t.get("use_fractional_gates"))
+        if self.local:
+            L += ["@functools.cache", "def _backend():"]
+            kind = self.sim["kind"]
+            if kind == "fake":
+                cls = self.sim["fake"]
+                L += [f'    """A device simulator: {cls} carries a real coupling map and noise model."""',
+                      f"    from qiskit_ibm_runtime.fake_provider import {cls}", f"    return {cls}()"]
+            else:
+                L.append('    """The ideal simulator: no noise, no account. Name a backend to use an IBM QPU."""'
+                         if kind == "ideal" else '    """A device simulator on Aer, driven by the IBM primitives."""')
+                L.append("    from qiskit_aer import AerSimulator")
+                if kind == "aer":   # the gate set of current IBM processors, so compilation behaves as on a QPU
+                    args = {"basis_gates": ["cz", "rz", "sx", "x", "id"], **self.sim["aer"]}
+                    L.append(f"    return AerSimulator(**{_py(args, 8)})")
+                else:
+                    L.append("    return AerSimulator()")
+            return L
+        if self.a.access == "qrmi":
+            name = (self.rt.get("qpu") or [t.get("backend")])[0]
+            L += ["@functools.cache", "def _backend():",
+                  "    from qrmi.primitives import QRMIService",
+                  "    from qrmi.primitives.ibm import get_backend",
+                  f"    resource = QRMIService().resource({name!r})",
+                  "    if resource is None:",
+                  f"        raise RuntimeError('QRMI resource {name} is not available to this job; '",
+                  "                           'check the --qpu request and the site qrmi_config.json')",
+                  f"    return get_backend(resource, use_fractional_gates={frac})"]
+            return L
+        L += ["@functools.cache", "def _service():"]
+        if self.managed:
+            L += ["    from qiskit_serverless import get_runtime_service", "    return get_runtime_service()"]
+        else:
+            kw = self.account_kwargs(("name", "channel", "instance", "region", "plans_preference", "tags", "token"))
+            L += ["    from qiskit_ibm_runtime import IBMQuantumComputeService",
+                  f"    return IBMQuantumComputeService({kw})"]
+        L += ["", "", "@functools.cache", "def _backend():"]
+        if t.get("backend") == "least_busy":
+            kw = ["operational=True", "simulator=False"]
+            if "min_qubits" in t:
+                kw.insert(0, f"min_num_qubits={t['min_qubits']}")
+            if frac:
+                kw.append("use_fractional_gates=True")
+            L.append(f"    backend = _service().least_busy({', '.join(kw)})")
+        else:
+            kw = [repr(t["backend"])]
+            if frac:
+                kw.append("use_fractional_gates=True")
+            if t.get("calibration_id"):
+                kw.append(f"calibration_id={t['calibration_id']!r}")
+            L.append(f"    backend = _service().backend({', '.join(kw)})")
+        L += ["    _log(f'backend: {backend.name}')",
+              "    if getattr(backend, 'is_mock', False):  # a mock device returns random data",
+              "        global DRY_RUN",
+              "        DRY_RUN = True",
+              "        _log('mock device: every quantum task runs as a dry run')",
+              "    return backend"]
+        return L
+
+    def mode_code(self):
+        L = ["@contextlib.contextmanager", "def _mode():",
+             '    """Execution mode shared by the quantum tasks of one process."""']
+        if self.mode == "job" or self.ideal or self.a.access == "qrmi":
+            L.append("    yield _backend()")
+            return L
+        cls = "Batch" if self.mode == "batch" else "Session"
+        mt = f", max_time={seconds(self.target['max_time'])}" if "max_time" in self.target else ""
+        L += [f"    from qiskit_ibm_runtime import {cls}",
+              f"    with {cls}(backend=_backend(){mt}) as mode:",
+              "        yield mode"]
+        return L
+
+    # ---------------------------------------------------------------------- map
+    def map_code(self):
+        a, L = self.a, []
+        default_tp = self.target.get("transpile") or {}
+        tp, boxing = {}, {}
+        for name, info in a.circuits.items():
+            self.imports |= info.imports
+            spec = self.doc["circuits"][name]
+            L += [f"def _build_{name}():"]
+            if spec.get("description"):
+                L.append(f"    {spec['description']!r}")
+            L += ["    " + ln for ln in info.body] + ["    return qc", "", ""]
+            tp[name] = {**default_tp, **(spec.get("transpile") or {})}
+            if self.seed is not None:
+                tp[name].setdefault("seed_transpiler", self.seed)
+            if spec.get("boxing") and not self.ideal:
+                boxing[name] = spec["boxing"]
+            if info.source == "qasm_file":
+                self.helpers.add("qasm")
+        L += [f"_BUILDERS = {{{', '.join(f'{n!r}: _build_{n}' for n in a.circuits)}}}",
+              f"_TRANSPILE = {_py(tp)}"]
+        if boxing:
+            L.append(f"_BOXING = {_py(boxing)}")
+        L += ["", "",
+              "@functools.cache", "def _circuit(name):",
+              '    """The circuit as written (map stage)."""',
+              "    return _BUILDERS[name]()", "", "",
+              "@functools.cache", "def _isa(name):",
+              '    """The circuit compiled for the target (optimize stage)."""',
+              "    options = dict(_TRANSPILE[name])",
+              "    if options.pop('skip', False):",
+              "        return _circuit(name)",
+              "    from qiskit.transpiler import generate_preset_pass_manager",
+              "    return generate_preset_pass_manager(backend=_backend(), **options).run(_circuit(name))", "", ""]
+        if not self.ideal and (boxing or any(i.boxed for i in a.circuits.values())):
+            L += ["@functools.cache", "def _boxed(name):",
+                  '    """The ISA circuit with samplomatic boxes, when the workload asks for boxing."""']
+            if boxing:
+                L += ["    if name in _BOXING:",
+                      "        from samplomatic.transpiler import generate_boxing_pass_manager",
+                      "        return generate_boxing_pass_manager(**_BOXING[name]).run(_isa(name))"]
+            L += ["    return _isa(name)", "", ""]
+        obs = self.doc.get("observables") or {}
+        if obs:
+            self.imports.add("from qiskit.quantum_info import SparsePauliOp")
+            L += ["@functools.cache", "def _observable(name):"]
+            for name, spec in obs.items():
+                L.append(f"    if name == {name!r}:")
+                if "paulis" in spec:
+                    terms = ", ".join(f"({k!r}, {emit(v)})" for k, v in spec["paulis"].items())
+                    L.append(f"        return SparsePauliOp.from_list([{terms}])")
+                elif "sparse" in spec:
+                    terms = ", ".join(f"({t[0]!r}, {t[1]!r}, {emit(t[2])})" for t in spec["sparse"])
+                    L.append(f"        return SparsePauliOp.from_sparse_list([{terms}], num_qubits={emit(spec['num_qubits'])})")
+                elif "file" in spec:
+                    L += [f"        with open(_path({spec['file']!r}), encoding='utf-8') as fh:",
+                          "            data = json.load(fh)",
+                          "        return SparsePauliOp.from_sparse_list([tuple(term) for term in data['terms']],",
+                          "                                              num_qubits=data['num_qubits'])"]
+                else:
+                    mod, attr = spec["python"].split(":", 1)
+                    self.imports.add(f"import {mod}")
+                    kwargs = ", ".join(f"{k}={emit(v)}" for k, v in (spec.get("args") or {}).items())
+                    L.append(f"        return {mod}.{attr}({kwargs})")
+            L += ["    raise KeyError(name)", "", ""]
+        return L
+
+    HELPERS = {
+        "qasm": '''
+def _load_qasm(path):
+    """Load an OpenQASM file, choosing the importer from the version header."""
+    text = pathlib.Path(path).read_text()
+    if "OPENQASM 2" in text.split(";", 1)[0]:
+        return qiskit.QuantumCircuit.from_qasm_str(text)
+    from qiskit import qasm3
+    return qasm3.loads(text)
+''',
+        "bind": '''
+def _span(start, stop, points=None, step=None, log=False):
+    """A range of values from ``start`` to ``stop``, both ends included."""
+    if step is not None:
+        return start + step * np.arange(int(np.floor((stop - start) / step + 1e-9)) + 1)
+    return np.geomspace(start, stop, int(points)) if log else np.linspace(start, stop, int(points))
+
+
+def _bind(circuit, spec, grid=False):
+    """Named parameter values -> one table with a row of values per sweep point.
+
+    Keys name a parameter or a whole parameter vector. Swept parameters advance
+    together, point by point; with ``grid`` each swept parameter gets an axis of
+    its own, in the order written, so every combination is run.
+    """
+    params = list(circuit.parameters)
+    given = {}
+    for key, value in spec.items():
+        value = np.asarray(value, dtype=float)
+        scalar = [p for p in params if p.name == key]
+        vector = sorted((p for p in params if getattr(p, "vector", None) is not None and p.vector.name == key),
+                        key=lambda p: p.index)
+        if scalar:
+            given[key] = (scalar, value[..., None])
+        elif vector:
+            if value.shape[-1:] != (len(vector),):
+                raise ValueError(f"bind '{key}': a value has {len(vector)} numbers, one per element of the vector")
+            given[key] = (vector, value)
+        else:
+            raise KeyError(f"bind '{key}': circuit '{circuit.name}' has no such parameter")
+    missing = [p.name for p in params if not any(p in ps for ps, _ in given.values())]
+    if missing:
+        raise KeyError(f"circuit '{circuit.name}': no values bound for {missing}")
+    swept = [key for key, (_, value) in given.items() if value.ndim > 1]
+    if grid:
+        for axis, key in enumerate(swept):
+            ps, value = given[key]
+            if value.ndim != 2:
+                raise ValueError(f"bind '{key}': with 'sweep: grid' a swept parameter is one flat list of values")
+            given[key] = (ps, value.reshape((1,) * axis + (len(value),) + (1,) * (len(swept) - axis - 1) + (len(ps),)))
+    try:
+        shape = np.broadcast_shapes(*[value.shape[:-1] for _, value in given.values()])
+    except ValueError:
+        sizes = ", ".join(f"{key}: {len(given[key][1])}" for key in swept)
+        raise ValueError(f"bind: swept parameters advance together and need the same number of points ({sizes}); "
+                         "add 'sweep: grid' to run every combination") from None
+    columns = {}
+    for ps, value in given.values():
+        value = np.broadcast_to(value, shape + (len(ps),))
+        columns.update({p: value[..., i] for i, p in enumerate(ps)})
+    return np.stack([columns[p] for p in params], axis=-1)
+''',
+        "counts": '''
+def _counts(samples):
+    """Histograms with the shape of the sweep: one dict for a single point, nested lists otherwise."""
+    if samples.shape == ():
+        return samples.get_counts()
+    out = np.empty(samples.shape, dtype=object)
+    for index in np.ndindex(samples.shape):
+        out[index] = samples.get_counts(index)
+    return out.tolist()
+''',
+        "item_counts": '''
+def _item_counts(data, circuit):
+    """Histograms of one Executor item, joined over registers, in the item's leading shape.
+
+    Measurement twirling returns flipped bits together with the flips that were
+    applied; the flips are undone here, so the counts are those of the circuit.
+    """
+    from qiskit.primitives import BitArray
+
+    parts = []
+    for register in circuit.cregs:
+        bits = np.asarray(data[register.name]).astype(bool)
+        flips = f"measurement_flips.{register.name}"
+        if flips in data.keys():
+            bits = np.bitwise_xor(bits, np.asarray(data[flips]).astype(bool))
+        parts.append(BitArray.from_bool_array(bits, order="little"))
+    return _counts(BitArray.concatenate_bits(parts))
+''',
+        "obs": '''
+def _obs_column(names, layout, values):
+    """Observables, laid out for the compiled circuit, shaped (len(names), 1, ..., 1) to broadcast over the sweep."""
+    sweep = 0 if values is None else np.ndim(values) - 1
+    column = np.empty((len(names),) + (1,) * sweep, dtype=object)
+    for i, name in enumerate(names):
+        observable = _observable(name)
+        column[(i,) + (0,) * sweep] = observable if layout is None else observable.apply_layout(layout)
+    return column
+''',
+        "by_name": '''
+def _by_name(names, values):
+    """Estimator data keyed by observable name; each value has the shape of the sweep (a float if none)."""
+    values = np.asarray(values)
+    return {name: (float(values[i]) if values[i].ndim == 0 else values[i]) for i, name in enumerate(names)}
+''',
+        "samplex": '''
+@functools.cache
+def _samplex(name):
+    """(template circuit, samplex) for a boxed circuit."""
+    import samplomatic
+    return samplomatic.build(_boxed(name))
+
+
+def _samplex_args(samplex, args):
+    """Expand family keys: 'noise_scales' applies to every 'noise_scales.<ref>' input."""
+    names = [spec.name for spec in samplex.inputs().specs]
+    out = {}
+    for key, value in args.items():
+        if key in names:
+            out[key] = value
+            continue
+        family = [n for n in names if n.startswith(key + ".")]
+        if not family:
+            raise KeyError(f"samplex has no input '{key}'; inputs are {names}")
+        for n in family:
+            out.setdefault(n, value)
+    return out
+''',
+        "bare": '''
+@functools.cache
+def _bare(name):
+    """The circuit without its final measurements: what an exact statevector calculation needs."""
+    return _circuit(name).remove_final_measurements(inplace=False)
+''',
+        "journal": '''
+def _journal(name, job, loop=None):
+    """Record the provider job ID before waiting, so an interrupted run can find its job again."""
+    record = {"task": name, "job_id": _job_id(job), "iteration": _iteration(loop)}
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    _atomic(STATE_DIR / f"{name}.job.json", json.dumps(record).encode())
+    _event("job_submitted", **record)
+    _log(f"task {name}: job {record['job_id']}")
+
+
+def _attach(name, loop, fetch):
+    """With --resume, pick up the job this task already submitted instead of submitting (and paying) again."""
+    path = STATE_DIR / f"{name}.job.json"
+    if not (RESUME and path.exists()):
+        return None
+    record = json.loads(path.read_text())
+    if record.get("job_id") is None or record.get("iteration") != _iteration(loop):
+        return None
+    _log(f"task {name}: re-attaching to job {record['job_id']}")
+    return fetch(record["job_id"])
+''',
+        "files": '''
+def _task_dir(name):
+    """A directory of the task's own inside the state directory, for files handed to external programs."""
+    path = (STATE_DIR / name).resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _write_file(path, value):
+    """Materialise a value for an external program; the extension picks the format."""
+    if path.suffix == ".npy":
+        if hasattr(value, "to_bool_array"):  # BitArray -> (shots, bits) boolean matrix, pooled over any sweep
+            value = value.to_bool_array().reshape(-1, value.num_bits)
+        np.save(path, np.asarray(value))
+    elif path.suffix == ".txt" and hasattr(value, "get_bitstrings"):  # samples -> one bitstring per shot, per line
+        lines = [bits for index in np.ndindex(value.shape) for bits in value.get_bitstrings(index)]
+        _atomic(path, ("\\n".join(lines) + "\\n").encode())
+    elif path.suffix == ".json":
+        _atomic(path, json.dumps(value, default=_jsonable).encode())
+    elif path.suffix == ".pkl":
+        _atomic(path, pickle.dumps(value))
+    else:
+        _atomic(path, str(value).encode())
+''',
+        "loop": '''
+def _restore(name, S, initial, outer):
+    """State of a repeat at its start: fresh, or with --resume its last completed iteration."""
+    here = _iteration(outer) or []
+    path = STATE_DIR / f"{name}.loop.pkl"
+    if RESUME and path.exists():
+        saved = pickle.loads(path.read_bytes())
+        if saved["path"] == here:
+            S.update(saved["inner"])
+            _log(f"repeat {name}: resuming after iteration {saved['index'] + 1}")
+            return {"index": saved["index"], "state": saved["state"], "path": here, "memory": saved["memory"]}, saved["done"]
+    return {"index": -1, "state": initial, "path": here, "memory": None}, False
+
+
+def _checkpoint(name, loop, S, done, inner):
+    """Persist a completed iteration so an interrupted repeat continues instead of starting over."""
+    record = {"index": loop["index"], "state": loop["state"], "path": loop["path"], "memory": loop["memory"],
+              "done": done, "inner": {n: S[n] for n in inner if n in S}}
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        _atomic(STATE_DIR / f"{name}.loop.pkl", pickle.dumps(record))
+    except Exception as exc:
+        _log(f"repeat {name}: could not checkpoint: {exc}")
+
+
+def _compare(value, op, bound):
+    return {"below": value < bound, "at_most": value <= bound, "above": value > bound,
+            "at_least": value >= bound, "equals": value == bound}[op]
+
+
+def _settled(loop, value, tolerance):
+    """True once ``value`` has moved by less than ``tolerance`` since the previous iteration."""
+    value = float(value)
+    previous, loop["memory"] = loop["memory"], value
+    return previous is not None and abs(value - previous) < tolerance
+''',
+    }
+
+
+    # ------------------------------------------------------------------- module
+    def module(self):
+        a, doc = self.a, self.doc
+        task_blocks = []
+        for name, t in a.tasks.items():
+            task_blocks += self.task_fn(t) + ["", ""]
+        target = self.target_code()
+        mode = self.mode_code()
+        mapping = self.map_code()
+        inputs = {k: v["default"] for k, v in doc["inputs"].items()}
+        src_dir = os.path.dirname(os.path.abspath(doc.get("x-source", ".")))
+        if self.managed:
+            base = "os.path.dirname(os.path.abspath(__file__))"
+            state = f"os.environ.get('QWL_STATE_DIR', '/tmp/qwl/{doc['name']}')"
+        else:
+            base = f"os.environ.get('QWL_BASE_DIR', {src_dir!r})"
+            sd = self.rt.get("state_dir", os.path.join(".qwl", doc["name"]))
+            state = f"os.environ.get('QWL_STATE_DIR', {sd!r})"
+        members = {n: [n] + a.descendants(n) for n in a.order}
+        quantum = sorted(n for n in a.order if any(a.tasks[m]["type"] in QUANTUM for m in members[n]))
+        uses = {n: sorted(u for u in a.uses.get(n, ()) if u not in a.descendants(n)) for n in a.tasks}
+        dry_tasks = sorted(n for n, t in a.tasks.items() if t.get("dry_run"))
+        outputs = doc.get("outputs") or {}
+        canonical = json.dumps({k: v for k, v in doc.items() if k != "x-source"}, sort_keys=True, default=str)
+        fingerprint = hashlib.sha256(canonical.encode()).hexdigest()[:16]
+        needs = {}
+        if a.access in ("device", "cloud") and any(t["type"] in QUANTUM for t in a.tasks.values()):
+            needs["qiskit-ibm-runtime"] = "0.52"
+        if self.managed:
+            self.imports.add("import qiskit_serverless")
+
+        H = ["#!/usr/bin/env python3",
+             f'"""{doc["name"]} - generated by qwl {__version__} from {os.path.basename(doc.get("x-source", "?"))}.', ""]
+        if doc.get("description"):
+            H += [doc["description"].strip(), ""]
+        H += ["Do not edit: change the workload document and recompile.", '"""']
+        body = ["", f"NAME = {doc['name']!r}",
+                f"STATE_DIR = pathlib.Path(os.path.expandvars({state}))",
+                f"FINGERPRINT = {fingerprint!r}       # identifies the workload these results belong to",
+                f"DRY_RUN = {bool(self.target.get('dry_run', False))}             # --dry-run: price the quantum tasks, run nothing for real",
+                f"DRY_TASKS = {dry_tasks!r}",
+                "RESUME = False", "",
+                "# Workload inputs; override with --set name=value.",
+                f"INPUTS = {_py(inputs)}", "", "",
+                "def _log(message):",
+                "    if not os.environ.get('QWL_QUIET'):",
+                "        print(f'[qwl] {message}', file=sys.stderr, flush=True)", "", "",
+                "def _path(path):", "    return path if os.path.isabs(path) else os.path.join(BASE, path)", "", "",
+                "def _get(value, name):",
+                '    """Select ``name`` from a reference path: a mapping key, or else an attribute."""',
+                "    return value[name] if isinstance(value, dict) else getattr(value, name)", "", ""]
+        if self.managed:
+            body += ["_STATUS = {'map': qiskit_serverless.Job.MAPPING, 'optimize': qiskit_serverless.Job.OPTIMIZING_HARDWARE,",
+                     "           'execute': qiskit_serverless.Job.EXECUTING_QPU,",
+                     "           'post_process': qiskit_serverless.Job.POST_PROCESSING}", "", "",
+                     "def _stage(stage, task):", "    _log(f'{task}: {stage}')",
+                     "    qiskit_serverless.update_status(_STATUS[stage])", "", ""]
+        else:
+            body += ["def _stage(stage, task):", "    _log(f'{task}: {stage}')", "", ""]
+        body += ["# --- target " + "-" * 66] + target + ["", ""] + mode + ["", ""]
+        body += ["# --- circuits and observables " + "-" * 48] + mapping
+        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "files", "loop")
+        helper_src = "".join(self.HELPERS[h] for h in order if h in self.helpers)
+        if helper_src:
+            body += ["# --- helpers " + "-" * 65] + helper_src.strip("\n").split("\n") + ["", ""]
+        body += ["# --- tasks " + "-" * 67] + task_blocks
+        body += [DRIVER_MARK,
+                 f"ORDER = {a.order!r}",
+                 f"LAYERS = {(a.layers if self.batch else [[n] for n in a.order])!r}"
+                 + ("      # batch mode: a layer's jobs are submitted together" if self.batch else ""),
+                 f"MODE = {self.mode!r}",
+                 f"ACCESS = {a.access!r}",
+                 f"NEEDS = {needs!r}",
+                 f"COMMANDS = {_py(self.commands)}",
+                 f"FUNCS = {{{', '.join(f'{n!r}: task_{n}' for n in a.tasks)}}}",
+                 f"DEPS = {_py({n: sorted(a.deps[n]) for n in a.order})}",
+                 f"USES = {_py(uses)}",
+                 f"MEMBERS = {_py(members)}",
+                 f"QUANTUM = {quantum!r}", "", "",
+                 "def _outputs(S):",
+                 "    return {" + ", ".join(f"{k!r}: {emit(v)}" for k, v in outputs.items()) + "}", "", ""]
+        body += DRIVER.strip("\n").split("\n")
+        if self.managed:
+            body += ["", "", "if __name__ == '__main__':",
+                     "    INPUTS.update({k: v for k, v in qiskit_serverless.get_arguments().items() if k in INPUTS})",
+                     "    qiskit_serverless.save_result(run())"]
+        else:
+            body += ["", "", "if __name__ == '__main__':", "    main()"]
+        stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "inspect", "json", "math", "os",
+                  "pathlib", "pickle", "shlex", "shutil", "subprocess", "sys"}
+        first = sorted(i for i in self.imports if i.split()[1].split(".")[0] in stdlib)
+        rest = sorted(i for i in self.imports if i not in first and i.startswith("import ")) + \
+            sorted(i for i in self.imports if i not in first and i.startswith("from "))
+        boot = ["", "# Files and user modules named in the workload are resolved against BASE.",
+                f"BASE = {base}", "sys.path.insert(0, BASE)", ""]
+        return "\n".join(H + first + boot + rest + body) + "\n"
+
+
+DRIVER_MARK = "# --- driver: ordering, state, recovery " + "-" * 39
+
+DRIVER = r'''
+FAILED = None
+HINTS = {
+    "AccountNotFoundError": "\n  hint: save an IBM Quantum account once with QiskitRuntimeService.save_account(...),"
+                            " or name it under target.account; simulators need no account",
+    "ModuleNotFoundError": "\n  hint: install what this workload needs with  pip install -r requirements.txt"
+                           "  (written next to the generated script)",
+}
+
+
+def _jsonable(value):
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, (np.integer, np.floating, np.bool_)):
+        return value.item()
+    if isinstance(value, complex):
+        return [value.real, value.imag]
+    if hasattr(value, "get_counts") and hasattr(value, "shape"):  # BitArray
+        if value.shape == ():
+            return value.get_counts()
+        return [value.get_counts(index) for index in np.ndindex(value.shape)]
+    if hasattr(value, "to_sparse_list") and hasattr(value, "num_qubits"):  # an observable, as its Pauli terms
+        number = lambda c: c.real if c.imag == 0 else [c.real, c.imag]  # noqa: E731
+        return {"num_qubits": value.num_qubits,
+                "terms": [[label, list(qubits), number(complex(c))] for label, qubits, c in value.to_sparse_list()]}
+    return repr(value)
+
+
+def _dumps(value):
+    # Strict JSON: NaN and infinities are not JSON, so they are written as null.
+    dropped = []
+
+    def strict(node):
+        if isinstance(node, float) and not math.isfinite(node):
+            dropped.append(node)
+            return None
+        if isinstance(node, dict):
+            return {key: strict(child) for key, child in node.items()}
+        if isinstance(node, list):
+            return [strict(child) for child in node]
+        return node
+
+    text = json.dumps(strict(json.loads(json.dumps(value, default=_jsonable))), indent=2, allow_nan=False)
+    if dropped:
+        _log(f"{len(dropped)} non-finite number(s) written as null")
+    return text
+
+
+def _atomic(path, data):
+    # An interruption leaves the old file or the new one, never half of it.
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def _event(event, **data):
+    # Append one timestamped line to the run log in the state directory.
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    entry = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(), "event": event, **data}
+    with open(STATE_DIR / "events.jsonl", "a", encoding="utf-8") as log:
+        log.write(json.dumps(entry, default=_jsonable) + "\n")
+
+
+def _job_id(job):
+    job_id = getattr(job, "job_id", None)
+    return job_id() if callable(job_id) else job_id
+
+
+def _is_dry(name):
+    return DRY_RUN or name in DRY_TASKS
+
+
+def _iteration(loop):
+    # Where a task is inside nested repeats, e.g. [2, 0]; None outside any repeat.
+    return None if loop is None else loop["path"] + [loop["index"]]
+
+
+def _dry(job):
+    # A dry run validates the job and prices it. Its measurement data is random mock data: discard it.
+    job.result()  # usage is final only once the job has finished
+    usage = {}
+    for key, read in (("usage_seconds", lambda: job.usage()),
+                      ("usage_resource_units", lambda: job.usage(resource_units=True))):
+        try:
+            usage[key] = read()
+        except Exception:  # a local job, or a client without resource-unit reporting
+            usage[key] = None
+    return {"dry_run": True, "job_id": _job_id(job), **usage}
+
+
+def _start(name, S, mode, loop=None):
+    # Run a task up to the submission of its job; a task that submits nothing runs to completion.
+    blocked = [u for u in USES[name] if isinstance(S.get(u), dict) and S[u].get("dry_run")]
+    if blocked:
+        _log(f"task {name}: not run, it needs results of dry-run task(s) {blocked}")
+        return {"dry_run": True, "skipped": True}
+    out = FUNCS[name](S, mode, loop)
+    if inspect.isgenerator(out):
+        try:
+            next(out)
+        except StopIteration as stop:
+            return stop.value
+    return out
+
+
+def _finish(pending):
+    # Wait for a started task and return its outputs.
+    if not inspect.isgenerator(pending):
+        return pending
+    try:
+        next(pending)
+    except StopIteration as stop:
+        return stop.value
+    raise RuntimeError("a task yielded twice")
+
+
+def _call(name, S, mode, loop=None):
+    return _finish(_start(name, S, mode, loop))
+
+
+def _save(name, S):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    for member in MEMBERS[name]:
+        if member in S and not S[member].get("dry_run"):
+            try:
+                _atomic(STATE_DIR / f"{member}.pkl", pickle.dumps(S[member]))
+            except Exception as exc:  # results stay in memory for this process
+                _log(f"could not persist '{member}': {exc}")
+
+
+def _load(name, S):
+    for member in MEMBERS[name]:
+        path = STATE_DIR / f"{member}.pkl"
+        if path.exists():
+            S[member] = pickle.loads(path.read_bytes())
+
+
+def _closure(name, seen=None):
+    seen = set() if seen is None else seen
+    for dep in DEPS[name]:
+        if dep not in seen:
+            seen.add(dep)
+            _closure(dep, seen)
+    return seen
+
+
+def _guard(reuse, force):
+    # Tie the state directory to one workload and one set of parameters.
+    current = hashlib.sha256((FINGERPRINT + json.dumps(INPUTS, sort_keys=True, default=str)).encode()).hexdigest()[:16]
+    mark = STATE_DIR / "fingerprint"
+    if reuse:
+        if mark.exists() and mark.read_text().strip() != current and not force:
+            raise SystemExit(f"{STATE_DIR} holds results of a different workload or of different inputs. "
+                             "Use a fresh state directory (QWL_STATE_DIR), or --force to reuse these results.")
+    elif STATE_DIR.exists():  # a fresh run: drop results, job records, checkpoints and the log of earlier runs
+        for pattern in ("*.pkl", "*.job.json", "outputs.json", "dry-run.json", "events.jsonl"):
+            for old in STATE_DIR.glob(pattern):
+                old.unlink()
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    mark.write_text(current + "\n")
+
+
+def _preflight(todo):
+    # Find missing programs and launchers before any job is submitted, not after the QPU time is spent.
+    problems = []
+    if DRY_RUN and MODE == "session":
+        problems.append("dry runs are available in job and batch modes only, not in a session")
+    if DRY_RUN and ACCESS == "ideal":
+        problems.append("a dry run prices a job on an IBM backend; the ideal simulator has nothing to price")
+    for package, minimum in NEEDS.items():
+        from importlib import metadata
+
+        try:
+            found = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            problems.append(f"{package} >= {minimum} is not installed")
+            continue
+        if tuple(int(x) for x in found.split(".")[:2] if x.isdigit()) < tuple(int(x) for x in minimum.split(".")):
+            problems.append(f"{package} {found} is too old; {minimum} or newer is needed")
+    for top in todo:
+        for name in MEMBERS[top]:
+            command = COMMANDS.get(name)
+            if not command:
+                continue
+            program = command["program"]
+            if program and not shutil.which(program) and not os.path.exists(os.path.join(BASE, program)):
+                problems.append(f"task {name}: program '{program}' was not found")
+            if command["launcher"]:
+                launcher = os.environ.get("QWL_MPI_LAUNCHER", command["launcher"]).split()[0]
+                if not shutil.which(launcher):
+                    problems.append(f"task {name}: MPI launcher '{launcher}' was not found (set QWL_MPI_LAUNCHER)")
+    if problems:
+        raise SystemExit("cannot start: " + "; ".join(problems))
+
+
+def run(only=None, resume=False, force=False):
+    # Run every task in dependency order, or just ``only`` using saved upstream results.
+    global RESUME
+    RESUME = resume
+    todo = ORDER if only is None else [only]
+    _preflight(todo)
+    _guard(reuse=resume or only is not None, force=force)
+    _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN)
+    try:
+        outcome = _run(only, resume, todo)
+    except BaseException as exc:
+        _event("run_interrupted" if isinstance(exc, KeyboardInterrupt) else "run_failed", error=str(exc))
+        raise
+    _event("run_completed")
+    return outcome
+
+
+def _failed(name, exc):
+    global FAILED
+    FAILED = name
+    _event("task_failed", task=name, error=f"{type(exc).__name__}: {exc}")
+
+
+def _run(only, resume, todo):
+    S = {}
+    if only is not None:
+        for dep in _closure(only):
+            _load(dep, S)
+            if dep not in S:
+                raise SystemExit(f"task '{only}' needs the result of '{dep}', which has not run yet")
+        for later in ORDER:  # results computed from an older run of this task are no longer valid
+            if only in _closure(later):
+                for member in MEMBERS[later]:
+                    (STATE_DIR / f"{member}.pkl").unlink(missing_ok=True)
+    if resume:
+        for name in ORDER:
+            _load(name, S)
+        todo = [n for n in todo if n not in S]
+    with contextlib.ExitStack() as stack:
+        mode = stack.enter_context(_mode()) if any(n in QUANTUM for n in todo) else None
+        for layer in LAYERS:
+            pending = {}
+            for name in [n for n in layer if n in todo]:
+                _log(f"task {name}: start")
+                _event("task_started", task=name)
+                try:
+                    pending[name] = _start(name, S, mode)
+                except BaseException as exc:
+                    _failed(name, exc)
+                    raise
+                if inspect.isgenerator(pending[name]):
+                    _event("task_submitted", task=name)
+            for name, started in pending.items():
+                try:
+                    S[name] = _finish(started)
+                except BaseException as exc:
+                    _failed(name, exc)
+                    raise
+                _save(name, S)
+                _event("task_completed", task=name)
+                _log(f"task {name}: done")
+    if only is not None:
+        for name in ORDER:
+            if name not in S:
+                _load(name, S)
+    dry = {n: v for n, v in S.items() if isinstance(v, dict) and v.get("dry_run")}
+    if dry:
+        report = {"dry_run": True,
+                  "estimated": {n: {k: v[k] for k in ("job_id", "usage_seconds", "usage_resource_units")}
+                                for n, v in dry.items() if "usage_seconds" in v},
+                  "not_run": sorted(n for n, v in dry.items() if "usage_seconds" not in v)}
+        text = _dumps(report)
+        _atomic(STATE_DIR / "dry-run.json", (text + "\n").encode())
+        print(text)
+        return report
+    if all(name in S for name in ORDER):
+        outputs = _outputs(S)
+        text = _dumps(outputs)
+        _atomic(STATE_DIR / "outputs.json", (text + "\n").encode())
+        print(text)
+        return json.loads(text)
+    return None
+
+
+def main(argv=None):
+    global DRY_RUN
+    parser = argparse.ArgumentParser(description=f"Run the '{NAME}' workload.")
+    parser.add_argument("--task", choices=ORDER, help="run one task, reading upstream results from the state directory")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue an interrupted run: keep finished tasks and loop iterations, re-attach to submitted jobs")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="price the quantum tasks as IBM dry runs; nothing that needs their results runs")
+    parser.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")
+    parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="override an input")
+    args = parser.parse_args(argv)
+    for pair in args.set:
+        key, _, text = pair.partition("=")
+        if key not in INPUTS:
+            parser.error(f"unknown input '{key}'; inputs are {sorted(INPUTS)}")
+        try:
+            INPUTS[key] = json.loads(text)
+        except json.JSONDecodeError:
+            INPUTS[key] = text
+    DRY_RUN = DRY_RUN or args.dry_run
+    try:
+        run(only=args.task, resume=args.resume, force=args.force)
+    except Exception as exc:
+        if not os.environ.get("QWL_BRIEF_ERRORS"):
+            raise  # the full traceback belongs in a batch log
+        where = f"task {FAILED}: " if FAILED else ""
+        hint = HINTS.get(type(exc).__name__, "")
+        raise SystemExit(f"error: {where}{type(exc).__name__}: {exc}{hint}")
+'''
+
+
+
+def generate(a: Analysis, managed=False) -> str:
+    return Gen(a, managed=managed).module()

@@ -1,0 +1,8 @@
+# Profile: a simulated IBM device (5 qubits, with its noise model), driven by
+# the same IBM primitives as hardware. Options, twirling, mitigation, the
+# Executor and noise learning all work here.
+#   qwl run 03-estimate.qwl.yaml -f profiles/device.yaml
+# (For a one-off,  --simulator FakeManilaV2  does the same without a file.)
+target:
+  simulator: FakeManilaV2
+  seed: 7

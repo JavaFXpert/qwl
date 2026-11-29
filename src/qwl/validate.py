@@ -1,0 +1,792 @@
+"""Static checks for a workload: shape, references, result shapes, capabilities, placement."""
+
+from __future__ import annotations
+
+import difflib
+import json
+import math
+import pathlib
+import re
+from dataclasses import dataclass, field
+
+import jsonschema
+
+from .circuits import CircuitInfo, analyze_circuit
+from .loader import VERBS, all_tasks, normalize
+from .refs import TASK_OUTPUTS, RefError, emit, emit_number, find_refs, whole_ref
+from .schema import SCHEMA
+
+QUANTUM = {"sample", "estimate", "execute", "learn_noise", "calibrate", "minimize"}
+STAGE = {"sample": "execute", "estimate": "execute", "execute": "execute", "learn_noise": "execute",
+         "calibrate": "execute", "minimize": "execute", "invoke": "execute", "repeat": "execute",
+         "compute": "post_process", "launch": "post_process"}
+OPTION_MODEL = {"sample": "sampler", "estimate": "estimator", "execute": "executor",
+                "learn_noise": "noise_learner", "calibrate": "calibrate", "minimize": "estimator"}
+_MODEL_NAMES = {"sampler": "SamplerOptions", "estimator": "EstimatorOptions", "executor": "ExecutorOptions",
+                "noise_learner": "NoiseLearnerV3Options", "calibrate": "CalibratorOptions"}
+RESERVED = {"inputs", "tasks", "circuits", "observables", "target", "loop", "task", "env"}
+
+# pip distributions inferred from what a workload uses: module root -> requirement
+KNOWN_PACKAGES = {
+    "qiskit_addon_sqd": "qiskit-addon-sqd", "qiskit_addon_obp": "qiskit-addon-obp",
+    "qiskit_addon_cutting": "qiskit-addon-cutting", "qiskit_addon_mpf": "qiskit-addon-mpf",
+    "qiskit_addon_aqc_tensor": "qiskit-addon-aqc-tensor", "qiskit_addon_slc": "qiskit-addon-slc",
+    "qiskit_addon_pna": "qiskit-addon-pna", "qiskit_addon_utils": "qiskit-addon-utils",
+    "qiskit_addon_opt_mapper": "qiskit-addon-opt-mapper", "qiskit_paulice": "qiskit-paulice",
+    "qiskit_mitigation": "qiskit-mitigation", "qiskit_noise_learning": "qiskit-noise-learning",
+    "qiskit_fermions": "qiskit-addon-fermions", "qiskit_bosons": "qiskit-bosons",
+    "qiskit_fulqrum": "qiskit-fulqrum", "pauli_prop": "pauli-prop", "mthree": "mthree",
+    "ffsim": "ffsim", "pyscf": "pyscf", "scipy": "scipy", "samplomatic": "samplomatic",
+    "qiskit_device_benchmarking": "qiskit-device-benchmarking", "qiskit_aer": "qiskit-aer",
+}
+
+_OPTIONS = json.loads((pathlib.Path(__file__).parent / "data" / "options.json").read_text())
+_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+_DEVICE_HINT = "use a device simulator (--simulator FakeManilaV2) or a backend"
+
+
+def seconds(v):
+    if isinstance(v, int):
+        return v
+    m = re.match(r"^(\d+)\s*([smhd])$", str(v))
+    return int(m.group(1)) * _SECONDS[m.group(2)]
+
+
+@dataclass
+class Analysis:
+    doc: dict = field(default_factory=dict)           # the internal model (see loader.normalize)
+    surface: dict = field(default_factory=dict)       # the document as written, after profiles
+    errors: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    circuits: dict = field(default_factory=dict)      # name -> CircuitInfo
+    tasks: dict = field(default_factory=dict)         # name -> task (all levels)
+    parent: dict = field(default_factory=dict)        # name -> enclosing repeat name or None
+    deps: dict = field(default_factory=dict)          # top-level task name -> set of top-level names
+    order: list = field(default_factory=list)         # top-level execution order
+    layers: list = field(default_factory=list)        # top-level tasks grouped by dependency depth
+    uses: dict = field(default_factory=dict)          # task name -> set of task names it reads (all levels)
+    access: str = "ideal"                             # ideal | device | cloud | qrmi
+    runtime: str = "client"
+    packages: dict = field(default_factory=dict)      # pip name -> specifier
+
+    @property
+    def ok(self):
+        return not self.errors
+
+    @property
+    def local(self):
+        return self.access in ("ideal", "device")
+
+    def top(self, name):
+        """The top-level task that contains ``name``."""
+        while self.parent.get(name):
+            name = self.parent[name]
+        return name
+
+    def descendants(self, name):
+        return [n for n in self.tasks if n != name and self._inside(n, name)]
+
+    def _inside(self, name, ancestor):
+        while self.parent.get(name):
+            name = self.parent[name]
+            if name == ancestor:
+                return True
+        return False
+
+
+# ---------------------------------------------------------------------------
+def _schema_errors(doc):
+    out = []
+    validator = jsonschema.Draft202012Validator(SCHEMA)
+    for e in sorted(validator.iter_errors(doc), key=lambda e: list(map(str, e.absolute_path))):
+        path = ".".join(str(p) for p in e.absolute_path) or "(document)"
+        path = re.sub(r"\.(\d+)(?=\.|$)", r"[\1]", path)
+        msg = e.message
+        where = list(e.absolute_path)
+        if len(where) >= 2 and where[-2] == "tasks" and isinstance(e.instance, dict) \
+                and e.validator != "oneOf" and sum(v in e.instance for v in VERBS) != 1:
+            continue   # the verb error says it all; per-verb complaints would be noise
+        if where and where[-1] == "compute" and e.validator in ("type", "required", "additionalProperties"):
+            msg = ("name the function under its language: compute: {python: module:function}. "
+                   "Code in another language is a program: use 'launch'")
+        elif where and where[-1] == "until" and e.validator in ("oneOf", "anyOf"):
+            msg = ("give a reference that is true when the loop should stop, or {value: <reference>, "
+                   "below|at_most|above|at_least|equals: <number>}, or {change_in: <reference>, below: <number>}")
+        elif e.validator == "oneOf":
+            keys = [s["required"][0] for s in e.validator_value if "required" in s]
+            present = [k for k in keys if isinstance(e.instance, dict) and k in e.instance]
+            if set(keys) == set(VERBS):
+                msg = (f"a task has exactly one verb ({', '.join(VERBS)})"
+                       + (f"; found {present}" if present else "; found none"))
+                if not present and isinstance(e.instance, dict):
+                    for key in e.instance:
+                        close = difflib.get_close_matches(str(key), VERBS, n=1)
+                        if close:
+                            msg += f" (did you mean '{close[0]}' instead of '{key}'?)"
+                            break
+            elif keys:
+                msg = f"needs exactly one of {keys}" + (f", found {present}" if present else ", found none")
+        elif e.validator == "not" and list(e.absolute_path) == ["target"]:
+            msg = "name a simulator or a backend, not both"
+        elif e.validator == "additionalProperties" and isinstance(e.instance, dict):
+            allowed = set(e.schema.get("properties", {}))
+            bad = [k for k in e.instance if k not in allowed and not str(k).startswith("x-")]
+            hints = []
+            for k in bad:
+                close = difflib.get_close_matches(str(k), allowed, n=1)
+                hints.append(f"'{k}'" + (f" (did you mean '{close[0]}'?)" if close else ""))
+            msg = f"unknown key {', '.join(hints)}; allowed: {sorted(allowed)}"
+        elif e.validator == "enum" and list(e.absolute_path) == ["qwl"]:
+            msg = f"this compiler reads QWL 0.3, not {e.instance!r}"
+        elif e.validator == "pattern" and e.schema.get("pattern") == "^[a-z][a-z0-9_]*$":
+            msg = (f"'{e.instance}' is not a valid name; use lowercase letters, digits and underscores, "
+                   "starting with a letter")
+        elif e.validator == "pattern" and list(e.absolute_path) == ["name"]:
+            msg = f"'{e.instance}' is not a valid workload name; use lowercase letters, digits, '-' and '_'"
+        elif len(msg) > 300:
+            msg = msg[:300] + "..."
+        out.append(f"{path}: {msg}")
+    return out
+
+
+def _model_check(model, options):
+    """Type- and range-check options with the installed qiskit-ibm-runtime, when there is one."""
+    try:
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            from qiskit_ibm_runtime import options_models
+        cls = getattr(options_models, _MODEL_NAMES[model])
+    except Exception:
+        return None                      # not installed: the name snapshot is all we have
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cls(**options)
+    except Exception as exc:
+        lines = [ln.strip() for ln in str(exc).splitlines() if ln.strip() and "For further information" not in ln]
+        return "rejected by the installed qiskit-ibm-runtime: " + "; ".join(lines[1:] or lines)[:400]
+    return None
+
+
+def _check_options(verb, options, where, errors):
+    model = OPTION_MODEL[verb]
+    tree = _OPTIONS["models"][model]
+
+    def walk(node, opts, path):
+        if whole_ref(opts) is not None:
+            return
+        if not isinstance(opts, dict):
+            errors.append(f"{path}: expected a mapping of options")
+            return
+        for k, v in opts.items():
+            if k not in node:
+                close = difflib.get_close_matches(str(k), node, n=1)
+                errors.append(f"{path}.{k}: not an option of the {model} primitive "
+                              f"(qiskit-ibm-runtime {_OPTIONS['qiskit_ibm_runtime']})"
+                              + (f"; did you mean '{close[0]}'?" if close else f"; options here: {sorted(node)}"))
+                continue
+            spec = node[k]
+            if "fields" in spec:
+                walk(spec["fields"], v, f"{path}.{k}")
+            elif spec.get("choices") and whole_ref(v) is None and not isinstance(v, (list, dict)):
+                if v not in spec["choices"]:
+                    errors.append(f"{path}.{k}: {v!r} is not one of {spec['choices']}")
+
+    before = len(errors)
+    walk(tree, options, where)
+    if len(errors) == before and options and not find_refs(options):
+        problem = _model_check(model, options)
+        if problem:
+            errors.append(f"{where}: {problem}")
+
+
+RANGE_KEYS = {"from", "to", "points", "step", "spacing"}
+
+
+def _check_range(v, where, errors):
+    extra = set(v) - RANGE_KEYS
+    if extra or "from" not in v or "to" not in v or ("points" in v) == ("step" in v):
+        errors.append(f"{where}: a range is written {{from, to, points}} or {{from, to, step}}"
+                      + (f"; unknown key(s) {sorted(map(str, extra))}" if extra else ""))
+        return
+    if v.get("spacing", "even") not in ("even", "log"):
+        errors.append(f"{where}.spacing: 'even' (the default) or 'log'")
+    elif v.get("spacing") == "log" and "step" in v:
+        errors.append(f"{where}: log spacing is given by 'points', not 'step'")
+    for k in ("from", "to", "step", "points"):
+        if k in v:
+            _check_number(v[k], f"{where}.{k}", errors)
+
+
+def _check_number(value, where, errors):
+    try:
+        emit_number(value)
+    except RefError as e:
+        errors.append(f"{where}: {e}")
+
+
+def _points(key, value, info):
+    """How many sweep points a bound value has: 0 for a single value, None when only known at run time."""
+    if isinstance(value, dict):
+        if isinstance(value.get("points"), int):
+            return value["points"]
+        if all(isinstance(value.get(k), (int, float)) for k in ("from", "to", "step")) and value["step"]:
+            return int(math.floor((value["to"] - value["from"]) / value["step"] + 1e-9)) + 1
+        return None
+    if isinstance(value, list):
+        if info is None or not info.params_known:
+            return None
+        if key in info.vectors:
+            return len(value) if any(isinstance(x, list) for x in value) else 0
+        return len(value)
+    if isinstance(value, str) and whole_ref(value) is not None:
+        return None
+    return 0
+
+
+def _check_bind(entry, info: CircuitInfo, where, errors):
+    bind, mode = entry.get("bind"), entry.get("sweep")
+    if bind is None or whole_ref(bind) is not None:
+        if bind is None and info.params_known and info.param_names():
+            errors.append(f"{where}: circuit '{info.name}' has parameters {sorted(info.param_names())}; add 'bind'")
+        if mode:
+            errors.append(f"{where}.sweep: applies to parameter values written under 'bind'")
+        return
+    for k, v in bind.items():
+        if isinstance(v, dict):
+            _check_range(v, f"{where}.bind.{k}", errors)
+        else:
+            _check_number(v, f"{where}.bind.{k}", errors)
+    if info.params_known:
+        declared = info.param_names()
+        for k in bind:
+            if k not in declared:
+                close = difflib.get_close_matches(str(k), declared, n=1)
+                errors.append(f"{where}.bind.{k}: circuit '{info.name}' has no parameter '{k}'"
+                              + (f"; did you mean '{close[0]}'?" if close else ""))
+        missing = declared - set(bind)
+        if missing:
+            errors.append(f"{where}.bind: missing values for {sorted(missing)}")
+    elif not bind:
+        errors.append(f"{where}.bind: empty")
+    swept = {k: n for k, n in ((k, _points(k, v, info)) for k, v in bind.items()) if n}
+    if mode != "grid" and len(set(swept.values())) > 1:
+        sizes = ", ".join(f"{k}: {n}" for k, n in swept.items())
+        errors.append(f"{where}.bind: swept parameters advance together and need the same number of points "
+                      f"({sizes}); add 'sweep: grid' to run every combination")
+
+
+def _sweep(bind, info):
+    """True if ``bind`` sweeps, False if it binds single values, None if that is only known at run time."""
+    if bind is None:
+        return False
+    if whole_ref(bind) is not None:
+        return None
+    verdict = False
+    for key, value in bind.items():
+        n = _points(key, value, info)
+        if isinstance(value, dict):
+            verdict = True
+        elif n is None:
+            return None
+        elif n:
+            verdict = True
+    return verdict
+
+
+def _check_shape(r, task, a, where, E):
+    """Catch references that index a sample/estimate/execute output the wrong way round."""
+    verb, name = task["type"], task["name"]
+    out, rest = r.path[1][1], list(r.path[2:])
+    if verb not in ("sample", "estimate", "execute") or out not in ("counts", "samples", "registers", "values", "std_errors"):
+        return
+    entries = task["items"] if verb == "execute" else task["pubs"]
+    if not task["single"]:
+        if rest and rest[0][0] != "idx":
+            E(f"{where}: {r.text} - task '{name}' {verb}s a list, so '{out}' has one entry per circuit; "
+              f"index it first, e.g. ${{tasks.{name}.{out}[0]}}")
+            return
+        if rest and not -len(entries) <= rest[0][1] < len(entries):
+            E(f"{where}: {r.text} - task '{name}' has {len(entries)} circuit(s)")
+            return
+        entry = entries[rest[0][1]] if rest else None
+        rest = rest[1:]
+    else:
+        entry = entries[0]
+    if entry is None or not rest:
+        return
+    info = a.circuits.get(entry.get("circuit"))
+    if verb == "estimate":
+        names = entry.get("observables", [])
+        kind, key = rest[0]
+        if kind == "idx":
+            E(f"{where}: {r.text} - '{out}' is keyed by observable name, e.g. "
+              f"${{tasks.{name}.{out}.{names[0] if names else '<observable>'}}}")
+        elif key not in names:
+            close = difflib.get_close_matches(str(key), names, n=1)
+            E(f"{where}: {r.text} - task '{name}' has no observable '{key}'"
+              + (f"; did you mean '{close[0]}'?" if close else f"; it has {names}"))
+    elif verb == "sample" and out in ("counts", "samples") and rest[0][0] == "idx" \
+            and _sweep(entry.get("bind"), info) is False:
+        what = "the histogram itself" if out == "counts" else "the BitArray itself"
+        E(f"{where}: {r.text} - this circuit is run at a single point, so '{out}' is {what}, not a list; "
+          f"drop the [{rest[0][1]}]")
+
+
+def _toposort(names, deps, E, what="tasks"):
+    order, done, visiting = [], set(), []
+
+    def visit(n):
+        if n in done:
+            return
+        if n in visiting:
+            E(f"{what}: dependency cycle " + " -> ".join(visiting[visiting.index(n):] + [n]))
+            return
+        visiting.append(n)
+        for d in [x for x in names if x in deps.get(n, ())]:
+            visit(d)
+        visiting.pop()
+        done.add(n)
+        order.append(n)
+
+    for n in names:
+        visit(n)
+    return order
+
+
+# ---------------------------------------------------------------------------
+def analyze(surface) -> Analysis:
+    a = Analysis(surface=surface)
+    a.errors = _schema_errors({k: v for k, v in surface.items() if k != "x-source"})
+    if a.errors:
+        return a
+    doc = a.doc = normalize(surface)
+    E, W = a.errors.append, a.warnings.append
+
+    rt = doc.get("runtime") or {"type": "client"}
+    a.runtime = rt["type"]
+    target = doc["target"]
+    sim = target.get("sim")
+    qrmi = a.runtime == "slurm" and rt.get("qpu_access", "qrmi") == "qrmi" and (rt.get("qpu") or target.get("backend"))
+    explicit_sim = "simulator" in (surface.get("target") or {})
+    if qrmi and not explicit_sim:
+        a.access = "qrmi"
+    elif sim:
+        a.access = "ideal" if sim["kind"] == "ideal" else "device"
+    else:
+        a.access = "cloud"
+    fake = bool(sim) and sim["kind"] == "fake"
+    inputs, circuits, observables = doc["inputs"], doc.get("circuits") or {}, doc.get("observables") or {}
+    mode = target.get("mode", "job")
+
+    # --- inputs ---------------------------------------------------------------
+    pytypes = {"integer": int, "number": (int, float), "text": str, "boolean": bool, "list": list}
+    for k, p in inputs.items():
+        t, d = pytypes.get(p["type"]), p["default"]
+        if t and d is not None and (not isinstance(d, t) or (p["type"] in ("integer", "number") and isinstance(d, bool))):
+            E(f"inputs.{k}: {d!r} is not {'an' if p['type'][0] in 'ai' else 'a'} {p['type']}")
+
+    # --- circuits and observables ----------------------------------------------
+    for name, spec in circuits.items():
+        info = analyze_circuit(name, spec)
+        a.circuits[name] = info
+        a.errors.extend(info.problems)
+    for name, spec in observables.items():
+        if "paulis" in spec and len({len(k) for k in spec["paulis"]}) > 1:
+            E(f"observables.{name}.paulis: labels have different lengths")
+        if "sparse" in spec:
+            if "num_qubits" not in spec:
+                E(f"observables.{name}: 'sparse' terms need 'num_qubits'")
+            for n, term in enumerate(spec["sparse"]):
+                if len(term[0]) != len(term[1]):
+                    E(f"observables.{name}.sparse[{n}]: label '{term[0]}' and qubits {term[1]} differ in length")
+
+    # --- tasks: names -----------------------------------------------------------
+    for t, parent in all_tasks(doc):
+        name = t["name"]
+        if name in a.tasks:
+            E(f"tasks.{name}: task names must be unique across the workload, including inside repeats")
+            continue
+        if name in RESERVED:
+            E(f"tasks.{name}: '{name}' is a reference root and cannot name a task")
+        a.tasks[name] = t
+        a.parent[name] = parent["name"] if parent else None
+    types = {t["type"] for t in a.tasks.values()}
+    has_quantum = bool(types & QUANTUM)
+
+    # --- target -----------------------------------------------------------------
+    any_dry = bool(target.get("dry_run")) or any(t.get("dry_run") for t in a.tasks.values())
+    if any_dry and mode == "session":
+        E("target.mode: IBM dry runs run in job and batch modes only, not in a session")
+    if any_dry and a.access == "ideal":
+        E("target: a dry run prices a job on an IBM backend; there is nothing to price on the ideal simulator")
+    if any_dry and a.access == "qrmi":
+        E("target: dry runs are not available through QRMI")
+    if str(target.get("backend", "")).startswith("mock_") and a.access == "cloud" and not target.get("dry_run"):
+        W("target.backend: a mock device returns random data, so every quantum task will run as a dry run")
+    if target.get("calibration_id") and target.get("backend") == "least_busy":
+        E("target.calibration_id: needs a named backend, not least_busy")
+    if target.get("min_qubits") and target.get("backend") not in (None, "least_busy"):
+        W("target.min_qubits: only used with backend: least_busy")
+    if sim and (target.get("calibration_id") or target.get("use_fractional_gates")):
+        W("target: calibration_id and use_fractional_gates apply to IBM backends, not to a simulator")
+    if target.get("max_time") and mode == "job":
+        W("target.max_time: only applies to batch and session modes")
+    if a.access == "ideal" and any("options" in t or (t["type"] in ("estimate", "minimize") and "precision" in t)
+                                   for t in a.tasks.values()):
+        W("target: the ideal simulator is noiseless and returns exact expectation values, so 'options' and "
+          "'precision' are not applied; they take effect on a device simulator or a backend")
+
+    # --- tasks: verbs -----------------------------------------------------------
+    def need_circuit(cname, where):
+        if cname not in circuits:
+            close = difflib.get_close_matches(cname, circuits, n=1)
+            E(f"{where}: no circuit named '{cname}'" + (f"; did you mean '{close[0]}'?" if close else ""))
+            return None
+        return a.circuits[cname]
+
+    def need_observable(oname, where):
+        if oname not in observables:
+            close = difflib.get_close_matches(oname, observables, n=1)
+            E(f"{where}: no observable named '{oname}'" + (f"; did you mean '{close[0]}'?" if close else ""))
+            return None
+        return observables[oname]
+
+    def obs_width(spec):
+        if "paulis" in spec:
+            return len(next(iter(spec["paulis"])))
+        if "file" in spec:
+            try:
+                base = pathlib.Path(doc.get("x-source", ".")).parent
+                return int(json.loads((base / spec["file"]).read_text())["num_qubits"])
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
+        return spec["num_qubits"] if isinstance(spec.get("num_qubits"), int) else None
+
+    for name, t in a.tasks.items():
+        verb, where = t["type"], f"tasks.{name}"
+        opts = t.get("options") or {}
+        if "options" in t and verb in OPTION_MODEL:
+            _check_options(verb, t["options"], f"{where}.options", a.errors)
+        dd = opts.get("dynamical_decoupling") if isinstance(opts, dict) else None
+        if isinstance(dd, dict) and dd.get("enable") is True and a.access == "device" and not fake:
+            E(f"{where}.options.dynamical_decoupling: needs gate durations, which the plain Aer simulator does "
+              "not have; use a fake backend (--simulator FakeManilaV2) or a backend")
+        tw = opts.get("twirling") if isinstance(opts, dict) else None
+        if isinstance(tw, dict) and tw.get("enable_gates") is True and target.get("use_fractional_gates"):
+            W(f"{where}.options.twirling: with fractional gates, gate twirling of rzz/rx layers is only "
+              "supported by samplomatic for the local_pauli group; expect a build error otherwise")
+        entries = t.get("pubs") or t.get("items") or []
+        at = (lambda n: where) if t.get("single") else (lambda n: f"{where}.{verb}[{n}]")  # noqa: E731
+        if t.get("single") is False:
+            for key in ("bind", "observables", "randomizations", "shape", "samplex_arguments", "as", "chunk_size"):
+                if key in (surface_task(surface, a, name) or {}):
+                    E(f"{where}.{key}: when '{verb}' is a list, '{key}' belongs inside each entry")
+
+        if verb in ("sample", "estimate", "minimize"):
+            for n, c in enumerate([pub["circuit"] for pub in entries] or [t.get("circuit")]):
+                if c in a.circuits and a.circuits[c].has_boxes:
+                    E(f"{at(n)}: circuit '{c}' is written with 'box' ops, which only 'execute' and 'learn_noise' "
+                      "run; use the circuit-level 'boxing' option to keep one circuit usable by every verb")
+
+        if verb == "sample":
+            for n, pub in enumerate(entries):
+                info = need_circuit(pub["circuit"], at(n))
+                if info:
+                    if info.has_measure is False:
+                        E(f"{at(n)}: circuit '{info.name}' has no measurements; sampling it returns nothing")
+                    _check_bind(pub, info, at(n), a.errors)
+        elif verb == "estimate":
+            for n, pub in enumerate(entries):
+                info = need_circuit(pub["circuit"], at(n))
+                if "observables" not in pub:
+                    E(f"{at(n)}: 'estimate' needs 'observables'")
+                names = pub.get("observables", [])
+                for oname in names:
+                    o = need_observable(oname, f"{at(n)}.observables")
+                    if o and info and info.n_qubits is not None and obs_width(o) not in (None, info.n_qubits):
+                        E(f"{at(n)}: observable '{oname}' acts on {obs_width(o)} qubits but circuit "
+                          f"'{info.name}' has {info.n_qubits}")
+                if len(set(names)) != len(names):
+                    E(f"{at(n)}.observables: an observable is listed twice; results are keyed by observable name")
+                if info:
+                    _check_bind(pub, info, at(n), a.errors)
+                    if info.uses_loops:
+                        E(f"{at(n)}: circuit '{info.name}' uses for/while loops, which only 'sample' and 'execute' run")
+                    elif info.dynamic and a.access == "ideal":
+                        E(f"{at(n)}: the ideal simulator estimates from the statevector, so circuit "
+                          f"'{info.name}' cannot branch on measurements there; {_DEVICE_HINT}")
+        elif verb == "execute":
+            if a.access == "ideal":
+                E(f"{where}: 'execute' drives the IBM Executor, which the ideal simulator does not model; {_DEVICE_HINT}")
+            for n, item in enumerate(entries):
+                info = need_circuit(item["circuit"], at(n))
+                if not info:
+                    continue
+                kind = item.get("as", "auto")
+                samplex = kind == "samplex" or (kind == "auto" and info.boxed)
+                if kind == "samplex" and not info.boxed and info.source == "ops":
+                    E(f"{at(n)}: 'as: samplex' needs a boxed circuit; add 'boxing' to circuit '{info.name}' or "
+                      "write box ops")
+                if not samplex:
+                    for k in ("randomizations", "shape", "samplex_arguments"):
+                        if k in item:
+                            E(f"{at(n)}.{k}: only applies to boxed circuits; '{info.name}' is not boxed")
+                if "randomizations" in item and "shape" in item:
+                    E(f"{at(n)}: give 'randomizations' or 'shape', not both")
+                _check_bind(item, info, at(n), a.errors)
+            for v in (opts.get("max_execution_time"), (opts.get("environment") or {}).get("max_execution_time")):
+                if isinstance(v, int) and not 1 <= v <= 10800:
+                    E(f"{where}.options: max_execution_time must be within 1..10800 seconds for the Executor")
+        elif verb == "learn_noise":
+            for n, cname in enumerate(t["circuits"]):
+                info = need_circuit(cname, where)
+                if info and not info.boxed and info.source == "ops":
+                    E(f"{where}: noise learning works on twirled boxes; add 'boxing' (with inject_noise_targets) "
+                      f"to circuit '{cname}'")
+                if info and info.has_boxing and circuits[cname]["boxing"].get("inject_noise_targets", "none") == "none":
+                    E(f"{where}: circuit '{cname}' boxing has inject_noise_targets: none, so no box carries a "
+                      "noise reference to learn")
+            if a.local and not fake:
+                E(f"{where}: noise learning needs a device with fixed qubits; locally, use a fake backend "
+                  "(--simulator FakeManilaV2)")
+            if t.get("implementation", "client") == "server" and a.local:
+                E(f"{where}: the server-side noise learner does not run on a simulator; use implementation: client")
+            if a.access == "qrmi":
+                E(f"{where}: noise learning is not supported through QRMI by this compiler; use "
+                  "runtime.qpu_access: cloud")
+        elif verb == "calibrate":
+            if mode != "session":
+                E(f"{where}: calibration can only be requested inside a session; set target.mode: session")
+            if a.access != "cloud":
+                E(f"{where}: calibration needs an IBM backend reached through IBM Quantum Compute Service")
+        elif verb == "minimize":
+            info = need_circuit(t["circuit"], f"{where}.circuit")
+            o = need_observable(t["observable"], where)
+            if info and info.params_known and not info.param_names():
+                E(f"{where}: circuit '{info.name}' has no parameters to optimise")
+            if info and info.uses_loops:
+                E(f"{where}: circuit '{info.name}' uses for/while loops, which only 'sample' and 'execute' run")
+            elif info and info.dynamic and a.access == "ideal":
+                E(f"{where}: the ideal simulator estimates from the statevector, so circuit "
+                  f"'{info.name}' cannot branch on measurements there; {_DEVICE_HINT}")
+            if info and isinstance(t["initial"], list) and info.params_known:
+                n = len(info.scalars) + sum(info.vectors.values())
+                if len(t["initial"]) != n:
+                    E(f"{where}.initial: {len(t['initial'])} values for {n} circuit parameters")
+            if o and info and info.n_qubits is not None and obs_width(o) not in (None, info.n_qubits):
+                E(f"{where}: observable '{t['observable']}' acts on {obs_width(o)} qubits but the circuit has "
+                  f"{info.n_qubits}")
+            if mode == "job" and a.access in ("cloud", "qrmi"):
+                W(f"{where}: an optimisation queues once per evaluation in job mode; consider target.mode: session")
+        elif verb == "compute":
+            root = t["call"].split(":")[0].split(".")[0]
+            if root in KNOWN_PACKAGES:
+                a.packages[KNOWN_PACKAGES[root]] = ""
+        elif verb == "launch":
+            if t.get("mpi") and a.runtime == "managed_workflow" and (t.get("resources") or {}).get("nodes", 1) > 1:
+                E(f"{where}: managed workflows run each job on a single node")
+        elif verb == "invoke":
+            if t["service"] == "catalog" and "/" not in t["function"]:
+                E(f"{where}.invoke: a catalog function is named provider/title; for a managed workflow you "
+                  "uploaded add service: managed_workflow")
+            if a.local:
+                W(f"{where}: this task calls IBM Quantum Platform even though the target is a local simulator")
+        elif verb == "repeat":
+            for k in (t.get("update") or {}):
+                if k not in (t.get("state") or {}):
+                    E(f"{where}.update.{k}: not declared under 'state'")
+            until = t.get("until")
+            if isinstance(until, dict):
+                ops = set(until) - {"value", "change_in"}
+                if "change_in" in until and ops != {"below"}:
+                    E(f"{where}.until: 'change_in' is compared with 'below'")
+                if "value" in until and len(ops) != 1:
+                    E(f"{where}.until: 'value' needs one of below, at_most, above, at_least, equals")
+        if t.get("dry_run") and a.access == "ideal":
+            pass  # reported once under target
+        if "resources" in t and a.runtime == "client":
+            W(f"{where}.resources: ignored by the client runtime; they apply under slurm and managed_workflow")
+
+    # --- references ---------------------------------------------------------------
+    def check_refs(value, where, loop=None, task_dir=False):
+        try:
+            refs = find_refs(value)
+            emit(value)
+        except RefError as e:
+            E(f"{where}: {e}")
+            return set()
+        used = set()
+        for r in refs:
+            if r.root == "inputs":
+                if r.head not in inputs:
+                    close = difflib.get_close_matches(str(r.head), inputs, n=1)
+                    E(f"{where}: {r.text} - no input '{r.head}'" + (f"; did you mean '{close[0]}'?" if close else ""))
+            elif r.root == "circuits":
+                if r.head not in circuits:
+                    E(f"{where}: {r.text} - no circuit '{r.head}'")
+                elif len(r.path) > 1 and r.path[1][1] == "boxed" and not a.circuits[r.head].boxed:
+                    E(f"{where}: {r.text} - circuit '{r.head}' is not boxed")
+            elif r.root == "observables":
+                if r.head not in observables:
+                    E(f"{where}: {r.text} - no observable '{r.head}'")
+            elif r.root == "tasks":
+                if r.head not in a.tasks:
+                    close = difflib.get_close_matches(str(r.head), a.tasks, n=1)
+                    E(f"{where}: {r.text} - no task '{r.head}'" + (f"; did you mean '{close[0]}'?" if close else ""))
+                    continue
+                outs = TASK_OUTPUTS[a.tasks[r.head]["type"]]
+                out = r.path[1][1] if len(r.path) > 1 else None
+                if out not in outs:
+                    E(f"{where}: {r.text} - a '{a.tasks[r.head]['type']}' task publishes {sorted(outs)}"
+                      + (f", not '{out}'" if out else ""))
+                else:
+                    _check_shape(r, a.tasks[r.head], a, where, E)
+                used.add(r.head)
+            elif r.root == "task":
+                if not task_dir:
+                    E(f"{where}: {r.text} - only a 'launch' task has a task directory")
+            elif r.root == "loop":
+                if loop is None:
+                    E(f"{where}: {r.text} - only valid inside a 'repeat' task")
+                elif r.head == "state" and (len(r.path) < 2 or r.path[1][1] not in (loop.get("state") or {})):
+                    E(f"{where}: {r.text} - not declared under the repeat's 'state'")
+        return used
+
+    for name, t in a.tasks.items():
+        outer = a.tasks.get(a.parent[name]) if a.parent[name] else None
+        where = f"tasks.{name}"
+        if t["type"] == "repeat":
+            used = check_refs({k: t[k] for k in ("state",) if k in t}, where, outer)
+            used |= check_refs({k: t[k] for k in ("update", "until", "max_iterations") if k in t}, where, t)
+        else:
+            body = {k: v for k, v in t.items() if k not in ("name", "type", "needs", "single")}
+            used = check_refs(body, where, outer, task_dir=t["type"] == "launch")
+        for n in t.get("needs") or []:
+            if n not in a.tasks:
+                E(f"{where}.needs: no task '{n}'")
+            else:
+                used.add(n)
+        used.discard(name)
+        a.uses[name] = used
+    for cname, spec in circuits.items():
+        if any(r.root == "tasks" for r in find_refs(spec)):
+            E(f"circuits.{cname}: circuits cannot reference task results; pass values through 'bind'")
+        check_refs({k: v for k, v in spec.items() if k != "ops"}, f"circuits.{cname}")
+    cdeps = {c: {r.head for r in find_refs({k: v for k, v in spec.items() if k != "ops"})
+                 if r.root == "circuits" and r.head in circuits} for c, spec in circuits.items()}
+    _toposort(list(circuits), cdeps, E, "circuits")
+    check_refs(doc.get("outputs") or {}, "outputs")
+    check_refs(observables, "observables")
+
+    # --- ordering -------------------------------------------------------------------
+    top = [t["name"] for t in doc["tasks"]]
+    for name in top:
+        members = [name] + a.descendants(name)
+        d = set()
+        for m in members:
+            d |= {a.top(u) for u in a.uses.get(m, ())}
+        d.discard(name)
+        a.deps[name] = d
+    a.order = _toposort(top, a.deps, E)
+    depth = {}
+    for n in a.order:
+        depth[n] = 1 + max((depth.get(d, 0) for d in a.deps[n]), default=0)
+    a.layers = [[n for n in a.order if depth[n] == level] for level in sorted(set(depth.values()))]
+    for name, t in a.tasks.items():
+        if t["type"] != "repeat":
+            continue
+        inner = [x["name"] for x in t["tasks"]]
+
+        def child(n, loop=name):  # the direct child of this repeat that contains task n, if any
+            while n is not None and a.parent.get(n) != loop:
+                n = a.parent.get(n)
+            return n
+
+        # Inside a repeat, as at the top level, tasks run in the order their references imply.
+        inner_deps = {c: set() for c in inner}
+        for n in a.descendants(name):
+            for u in a.uses.get(n, ()):
+                cn, cu = child(n), child(u)
+                if cu is not None and cn is not None and cu != cn:
+                    inner_deps[cn].add(cu)
+        before = len(a.errors)
+        order = _toposort(inner, inner_deps, E, what=f"tasks.{name}.repeat")
+        if len(a.errors) > before:
+            a.errors[-1] += "; a value from the previous iteration is carried in the repeat's 'state'"
+        else:
+            t["tasks"].sort(key=lambda x: order.index(x["name"]))
+        if "until" in t:
+            for r in find_refs(t["until"]):
+                if r.root == "tasks" and r.head in a.tasks and child(r.head) is None:
+                    E(f"tasks.{name}.until: must reference a task inside the repeat")
+
+    # --- placement ------------------------------------------------------------------
+    if a.runtime == "slurm":
+        if rt.get("coupling", "tight") == "loose":
+            for name, t in a.tasks.items():
+                if t["type"] == "repeat":
+                    E(f"tasks.{name}: a repeat needs the QPU and CPUs in one allocation; use runtime.coupling: tight")
+            if mode == "session" and a.access != "qrmi":
+                W("target.mode: with loose coupling every task is its own job, so the session is not shared")
+        if a.access == "qrmi" and mode != "job":
+            W("target.mode: under QRMI the session behaviour is set by the site's QRMI resource configuration; "
+              "the workload's mode is not applied")
+        if a.access == "qrmi" and target.get("calibration_id"):
+            W("target.calibration_id: not applied through QRMI")
+    if a.runtime == "managed_workflow":
+        for name, t in a.tasks.items():
+            wt = (t.get("resources") or {}).get("walltime")
+            if wt and seconds(wt) > 86400:
+                E(f"tasks.{name}.resources.walltime: managed workflow jobs run for at most 24 hours")
+        if a.local:
+            W("target: the workflow will simulate inside the managed environment instead of using a QPU")
+
+    # --- packages -------------------------------------------------------------------
+    pk = a.packages
+    pk.setdefault("qiskit", ">=2.3")
+    pk.setdefault("numpy", "")
+    if has_quantum and a.local:
+        pk.setdefault("qiskit-aer", "")
+    if (has_quantum and a.access in ("device", "cloud")) or "invoke" in types:
+        pk.setdefault("qiskit-ibm-runtime", ">=0.52")
+    if a.access != "ideal" and ("execute" in types or "learn_noise" in types
+                                or any(c.needs_samplomatic for c in a.circuits.values())):
+        pk.setdefault("samplomatic", ">=0.18")
+    if a.access == "ideal" and any(c.has_boxes for c in a.circuits.values()):
+        pk.setdefault("samplomatic", ">=0.18")
+    if any(t["type"] == "learn_noise" and t.get("implementation", "client") == "client" for t in a.tasks.values()):
+        pk.setdefault("qiskit-noise-learning", "")
+    if "invoke" in types or a.runtime == "managed_workflow":
+        pk.setdefault("qiskit-ibm-catalog", ">=0.22")
+    if a.access == "qrmi":
+        pk.setdefault("qrmi[ibm]", "")
+    if "minimize" in types:
+        pk.setdefault("scipy", "")
+    if any(c.source in ("qasm3", "qasm_file") for c in a.circuits.values()):
+        pk.setdefault("qiskit-qasm3-import", "")
+    for spec in list(circuits.values()) + list(observables.values()):
+        if "python" in spec:
+            root = spec["python"].split(":")[0].split(".")[0]
+            if root in KNOWN_PACKAGES:
+                pk.setdefault(KNOWN_PACKAGES[root], "")
+    for k, v in ((doc.get("requires") or {}).get("python") or {}).items():
+        pk[k] = v
+    return a
+
+
+def surface_task(surface, a, name):
+    """The task as written, wherever it is nested."""
+    def find(tasks):
+        for n, t in (tasks or {}).items():
+            if n == name:
+                return t
+            if isinstance(t, dict) and isinstance(t.get("repeat"), dict):
+                hit = find(t["repeat"])
+                if hit is not None:
+                    return hit
+        return None
+
+    return find(surface.get("tasks"))

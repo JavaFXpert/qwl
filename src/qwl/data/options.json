@@ -1,0 +1,363 @@
+{
+ "models": {
+  "calibrate": {
+   "environment": {
+    "fields": {
+     "image": {},
+     "job_tags": {},
+     "log_level": {
+      "choices": [
+       "DEBUG",
+       "INFO",
+       "WARNING",
+       "ERROR",
+       "CRITICAL"
+      ]
+     },
+     "max_execution_time": {},
+     "private": {}
+    }
+   },
+   "experimental": {}
+  },
+  "estimator": {
+   "default_precision": {},
+   "default_shots": {},
+   "dynamical_decoupling": {
+    "fields": {
+     "enable": {},
+     "extra_slack_distribution": {
+      "choices": [
+       "middle",
+       "edges"
+      ]
+     },
+     "scheduling_method": {
+      "choices": [
+       "alap",
+       "asap"
+      ]
+     },
+     "sequence_type": {
+      "choices": [
+       "XX",
+       "XpXm",
+       "XY4"
+      ]
+     },
+     "skip_reset_qubits": {}
+    }
+   },
+   "environment": {
+    "fields": {
+     "image": {},
+     "job_tags": {},
+     "log_level": {
+      "choices": [
+       "DEBUG",
+       "INFO",
+       "WARNING",
+       "ERROR",
+       "CRITICAL"
+      ]
+     },
+     "max_execution_time": {},
+     "private": {}
+    }
+   },
+   "execution": {
+    "fields": {
+     "init_qubits": {},
+     "rep_delay": {},
+     "scheduler_timing": {},
+     "stretch_values": {}
+    }
+   },
+   "experimental": {},
+   "max_execution_time": {},
+   "resilience": {
+    "fields": {
+     "layer_noise_model": {},
+     "measure_mitigation": {},
+     "measure_noise_learning": {
+      "fields": {
+       "num_randomizations": {}
+      }
+     },
+     "pec": {
+      "fields": {
+       "max_overhead": {},
+       "noise_gain": {}
+      }
+     },
+     "pec_mitigation": {},
+     "zne": {
+      "fields": {
+       "amplifier": {
+        "choices": [
+         "gate_folding",
+         "gate_folding_front",
+         "gate_folding_back",
+         "pea"
+        ]
+       },
+       "extrapolated_noise_factors": {},
+       "extrapolator": {},
+       "noise_factors": {}
+      }
+     },
+     "zne_mitigation": {}
+    }
+   },
+   "resilience_level": {
+    "choices": [
+     0,
+     1,
+     2
+    ]
+   },
+   "simulator": {
+    "fields": {
+     "angle_decimals": {},
+     "layer_noise_model": {},
+     "seed_simulator": {},
+     "warn_absent": {}
+    }
+   },
+   "twirling": {
+    "fields": {
+     "enable_gates": {},
+     "enable_measure": {},
+     "group": {
+      "choices": [
+       "pauli",
+       "balanced_pauli",
+       "local_c1",
+       "local_pauli"
+      ]
+     },
+     "num_randomizations": {},
+     "shots_per_randomization": {},
+     "strategy": {
+      "choices": [
+       "active",
+       "active-accum",
+       "active-circuit",
+       "all"
+      ]
+     }
+    }
+   }
+  },
+  "executor": {
+   "environment": {
+    "fields": {
+     "image": {},
+     "job_tags": {},
+     "log_level": {
+      "choices": [
+       "DEBUG",
+       "INFO",
+       "WARNING",
+       "ERROR",
+       "CRITICAL"
+      ]
+     },
+     "max_execution_time": {},
+     "private": {}
+    }
+   },
+   "execution": {
+    "fields": {
+     "init_qubits": {},
+     "rep_delay": {},
+     "scheduler_timing": {},
+     "stretch_values": {}
+    }
+   },
+   "experimental": {},
+   "max_execution_time": {},
+   "simulator": {
+    "fields": {
+     "angle_decimals": {},
+     "layer_noise_model": {},
+     "seed_simulator": {},
+     "warn_absent": {}
+    }
+   }
+  },
+  "noise_learner": {
+   "bit_flip_checks": {
+    "fields": {
+     "post_circuit": {
+      "fields": {
+       "enable": {},
+       "strategy": {
+        "choices": [
+         "node",
+         "edge"
+        ]
+       },
+       "x_pulse_type": {
+        "choices": [
+         "xslow",
+         "rx"
+        ]
+       }
+      }
+     },
+     "pre_circuit": {
+      "fields": {
+       "enable": {},
+       "strategy": {
+        "choices": [
+         "node",
+         "edge"
+        ]
+       },
+       "x_pulse_type": {
+        "choices": [
+         "xslow",
+         "rx"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "environment": {
+    "fields": {
+     "image": {},
+     "job_tags": {},
+     "log_level": {
+      "choices": [
+       "DEBUG",
+       "INFO",
+       "WARNING",
+       "ERROR",
+       "CRITICAL"
+      ]
+     },
+     "max_execution_time": {},
+     "private": {}
+    }
+   },
+   "execution": {
+    "fields": {
+     "init_qubits": {},
+     "rep_delay": {},
+     "scheduler_timing": {},
+     "stretch_values": {}
+    }
+   },
+   "experimental": {},
+   "layer_pair_depths": {},
+   "max_execution_time": {},
+   "num_randomizations": {},
+   "shots_per_randomization": {},
+   "simulator": {
+    "fields": {
+     "angle_decimals": {},
+     "layer_noise_model": {},
+     "seed_simulator": {},
+     "warn_absent": {}
+    }
+   }
+  },
+  "sampler": {
+   "default_shots": {},
+   "dynamical_decoupling": {
+    "fields": {
+     "enable": {},
+     "extra_slack_distribution": {
+      "choices": [
+       "middle",
+       "edges"
+      ]
+     },
+     "scheduling_method": {
+      "choices": [
+       "alap",
+       "asap"
+      ]
+     },
+     "sequence_type": {
+      "choices": [
+       "XX",
+       "XpXm",
+       "XY4"
+      ]
+     },
+     "skip_reset_qubits": {}
+    }
+   },
+   "environment": {
+    "fields": {
+     "image": {},
+     "job_tags": {},
+     "log_level": {
+      "choices": [
+       "DEBUG",
+       "INFO",
+       "WARNING",
+       "ERROR",
+       "CRITICAL"
+      ]
+     },
+     "max_execution_time": {},
+     "private": {}
+    }
+   },
+   "execution": {
+    "fields": {
+     "init_qubits": {},
+     "meas_type": {
+      "choices": [
+       "classified",
+       "kerneled",
+       "avg_kerneled"
+      ]
+     },
+     "rep_delay": {},
+     "scheduler_timing": {},
+     "stretch_values": {}
+    }
+   },
+   "experimental": {},
+   "max_execution_time": {},
+   "simulator": {
+    "fields": {
+     "angle_decimals": {},
+     "layer_noise_model": {},
+     "seed_simulator": {},
+     "warn_absent": {}
+    }
+   },
+   "twirling": {
+    "fields": {
+     "enable_gates": {},
+     "enable_measure": {},
+     "group": {
+      "choices": [
+       "pauli",
+       "balanced_pauli",
+       "local_c1",
+       "local_pauli"
+      ]
+     },
+     "num_randomizations": {},
+     "shots_per_randomization": {},
+     "strategy": {
+      "choices": [
+       "active",
+       "active-accum",
+       "active-circuit",
+       "all"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "qiskit_ibm_runtime": "0.52.1"
+}

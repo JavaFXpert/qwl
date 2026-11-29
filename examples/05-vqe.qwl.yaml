@@ -1,0 +1,45 @@
+# A variational algorithm: a classical optimiser chooses the next circuit
+# parameters from each measured energy. `minimize` runs
+# scipy.optimize.minimize over an estimator; on hardware, session mode keeps
+# the QPU between evaluations.
+qwl: "0.3"
+name: vqe
+description: Ground-state energy of a two-qubit Hamiltonian by VQE.
+
+target:
+  mode: session            # only matters on IBM backends
+  max_time: 1h
+
+circuits:
+  ansatz:
+    qubits: 2
+    parameters: [{vector: t, length: 4}]
+    ops:
+      - ry(t[0]): 0
+      - ry(t[1]): 1
+      - cx: [0, 1]
+      - ry(t[2]): 0
+      - ry(t[3]): 1
+
+observables:
+  hamiltonian:
+    paulis: {ZZ: 1.0, XI: 0.4, IX: 0.4}
+
+tasks:
+  search:
+    minimize: hamiltonian
+    circuit: ansatz
+    initial: {random: {seed: 3}}
+    optimizer:
+      method: COBYLA
+      max_iterations: 200
+
+  confirm:                         # evaluate the optimum once more, as its own job
+    estimate: ansatz
+    observables: hamiltonian
+    bind: {t: "${tasks.search.parameters}"}
+
+outputs:
+  energy: ${tasks.confirm.values.hamiltonian}    # exact ground energy: -sqrt(1.64) = -1.2806
+  parameters: ${tasks.search.parameters}
+  evaluations: ${tasks.search.evaluations}

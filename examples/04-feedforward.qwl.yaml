@@ -1,0 +1,53 @@
+# Feedback within a shot: a mid-circuit measurement decides which gates run
+# next. Everything here happens inside the circuit, in microseconds.
+# The second circuit shows that OpenQASM 3 is accepted wherever a circuit is.
+# A task that samples a list of circuits returns a list of results.
+qwl: "0.3"
+name: feedforward
+description: Teleport a rotated qubit with feed-forward, and sample a GHZ state written in OpenQASM 3.
+
+target:
+  seed: 5
+
+circuits:
+  teleport:
+    qubits: {msg: 1, link: 2}
+    clbits: {bell: 2, out: 1}
+    parameters: [alpha]
+    ops:
+      - ry(alpha): "msg[0]"
+      - h: "link[0]"
+      - cx: ["link[0]", "link[1]"]
+      - cx: ["msg[0]", "link[0]"]
+      - h: "msg[0]"
+      - measure: {"msg[0]": "bell[0]", "link[0]": "bell[1]"}
+      - if: "bell[1] == 1"
+        then:
+          - x: "link[1]"
+      - if: "bell[0] == 1"
+        then:
+          - z: "link[1]"
+      - measure: {"link[1]": "out[0]"}
+
+  ghz:
+    qasm3: |
+      OPENQASM 3.0;
+      include "stdgates.inc";
+      qubit[3] q;
+      bit[3] c;
+      h q[0];
+      cx q[0], q[1];
+      cx q[1], q[2];
+      c = measure q;
+
+tasks:
+  run:
+    sample:
+      - circuit: teleport
+        bind: {alpha: [0, pi/2, pi]}                   # three message states: a sweep
+      - ghz
+    shots: 2000
+
+outputs:
+  teleported: ${tasks.run.registers[0].out}      # register `out` of the first circuit, per message state
+  ghz: ${tasks.run.counts[1]}                    # the second circuit has no sweep: one histogram

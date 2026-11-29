@@ -1,0 +1,54 @@
+# Expectation values of two observables across a sweep. Results are keyed by
+# observable name and have the shape of the sweep.
+#
+# On the ideal simulator the values are exact, and `options` and `precision`
+# do nothing because there is no noise to mitigate. They take effect on a
+# device simulator (-f profiles/device.yaml) and on hardware.
+qwl: "0.3"
+name: estimate
+
+inputs:
+  points: 5
+
+circuits:
+  ansatz:
+    qubits: 4
+    parameters:
+      - theta
+      - {vector: phi, length: 2}
+    ops:
+      - ry(theta): [0, 1, 2, 3]       # a one-qubit gate broadcasts over a list
+      - cx: [0, 1]
+      - cx: [2, 3]
+      - rzz(phi[0]): [1, 2]
+      - rx(phi[1] / 2): [0, 1, 2, 3]
+
+observables:
+  zz_chain:
+    num_qubits: 4
+    sparse:
+      - [ZZ, [0, 1], 1.0]
+      - [ZZ, [1, 2], 1.0]
+      - [ZZ, [2, 3], 1.0]
+  x_field:
+    paulis: {XIII: 1.0, IXII: 1.0, IIXI: 1.0, IIIX: 1.0}
+
+tasks:
+  energy:
+    estimate: ansatz
+    observables: [zz_chain, x_field]
+    bind:
+      theta: {from: 0, to: pi, points: "${inputs.points}"}     # the sweep
+      phi: [0.4, 0.8]                                          # one value for the vector
+    precision: 0.02
+    options:                          # exactly the qiskit-ibm-runtime Estimator options
+      resilience_level: 1
+      twirling: {enable_gates: true, num_randomizations: 32}
+      resilience:
+        zne_mitigation: true
+        zne: {amplifier: gate_folding, noise_factors: [1, 2, 3], extrapolator: [exponential, linear]}
+
+outputs:
+  zz_chain: ${tasks.energy.values.zz_chain}        # one value per sweep point
+  x_field: ${tasks.energy.values.x_field}
+  x_field_error: ${tasks.energy.std_errors.x_field}

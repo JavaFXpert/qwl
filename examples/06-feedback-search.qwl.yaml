@@ -1,0 +1,51 @@
+# Feedback between jobs: each iteration measures, then a classical step uses
+# the result to choose what the next job runs. Here a bisection finds the
+# rotation angle at which <Z> equals a target value.
+#
+# Compare with 04-feedforward: there the decision is made inside one shot;
+# here a whole job finishes before the next one is chosen.
+qwl: "0.3"
+name: feedback-search
+
+inputs:
+  target_z: 0.25
+  tolerance: 0.001
+
+circuits:
+  probe:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+
+observables:
+  z: {paulis: {Z: 1.0}}
+
+tasks:
+  search:
+    repeat:
+      measure:
+        estimate: probe
+        observables: z
+        bind: {theta: "${loop.state.angle}"}
+      narrow:
+        compute: {python: "lib.search:bisect"}      # your own Python function
+        args:
+          low: ${loop.state.low}
+          high: ${loop.state.high}
+          angle: ${loop.state.angle}
+          observed: ${tasks.measure.values.z}
+          target: ${inputs.target_z}
+    max_iterations: 30
+    state: {low: 0.0, high: 3.14159265, angle: 1.57079633}      # carried between iterations: 0, pi, pi/2
+    update:
+      low: ${tasks.narrow.result.low}
+      high: ${tasks.narrow.result.high}
+      angle: ${tasks.narrow.result.next_angle}
+    until: {value: "${tasks.narrow.result.error}", below: "${inputs.tolerance}"}
+
+outputs:
+  angle: ${tasks.narrow.result.angle}            # the angle of the last measurement
+  expectation: ${tasks.measure.values.z}
+  iterations: ${tasks.search.iterations}
+  converged: ${tasks.search.converged}

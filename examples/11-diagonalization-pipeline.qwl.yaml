@@ -1,0 +1,52 @@
+# The one-shot form of sample-based diagonalization, with the solver as an
+# external program: sample once, hand the bitstrings over as a file, read the
+# solver's JSON answer. Locally the three tasks run in one process; with
+# profiles/ibm-hpc-pipeline.yaml each becomes its own Slurm job.
+qwl: "0.3"
+name: diagonalization-pipeline
+description: Sample once, then diagonalize with an external (MPI-capable) eigensolver.
+
+inputs:
+  sites: 3
+  j: 1.0
+  h: 0.7
+  shots: 4000
+
+target:
+  seed: 11
+
+requires:
+  python: {qiskit-addon-sqd: ">=0.12"}
+
+circuits:
+  evolve:
+    python: lib.ising:sampling_circuit
+    args: {sites: "${inputs.sites}", j: "${inputs.j}", h: "${inputs.h}"}
+
+tasks:
+  sample:
+    sample: evolve
+    bind: {k: [0, 1, 2, 3]}                       # four evolution times: a sweep
+    shots: ${inputs.shots}
+
+  diagonalize:
+    launch:
+      - python
+      - lib/diagonalize.py
+      - --bits=${task.dir}/bits.npy
+      - --sites=${inputs.sites}
+      - --j=${inputs.j}
+      - --h=${inputs.h}
+    files:
+      bits.npy: ${tasks.sample.samples}           # written to the task directory before launch
+    capture: json                                 # the solver prints JSON; that is the task result
+    timeout: 1h
+
+  summary:
+    compute: {python: "lib.ising:report"}
+    args:
+      solver_output: ${tasks.diagonalize.result}
+      sites: ${inputs.sites}
+
+outputs:
+  result: ${tasks.summary.result}

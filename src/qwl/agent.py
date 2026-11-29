@@ -1,0 +1,281 @@
+"""What an AI agent can do with a workload: the operations behind the MCP tools.
+
+Every function takes plain data and returns plain data, so the same operations
+can be exposed through MCP, called from Python, or driven from a shell.
+
+The one operation that can spend money is :func:`submit`. It runs only when the
+person who started the server allowed it, and only for the exact document that
+:func:`plan` described (its ``approval_code``), so an agent cannot plan one
+workload and submit another.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import pathlib
+import re
+import secrets
+import subprocess
+import sys
+
+import yaml
+
+from . import __version__, report, targets
+from .loader import QwlError, load
+from .validate import analyze
+
+ALLOW_SUBMIT = False        # set by `qwl mcp --allow-submit`
+
+
+class ToolError(Exception):
+    """A problem the agent can fix or must report; its text is the whole message."""
+
+
+def home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("QWL_HOME", "~/.qwl/agent")).expanduser()
+
+
+def card() -> str:
+    """The one-page description of the language, with worked examples."""
+    return (pathlib.Path(__file__).parent / "data" / "card.md").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------ documents
+def _source(document, path) -> pathlib.Path:
+    if (document is None) == (path is None):
+        raise ToolError("give exactly one of 'document' (the workload as YAML text) or 'path' (a file on this machine)")
+    if path is not None:
+        p = pathlib.Path(path).expanduser()
+        if not p.is_file():
+            raise ToolError(f"no such file: {p}")
+        return p
+    name = "draft"
+    try:
+        parsed = yaml.safe_load(document)
+        if isinstance(parsed, dict) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", str(parsed.get("name", ""))):
+            name = parsed["name"]
+    except yaml.YAMLError:
+        pass                      # the loader reports it properly
+    folder = home() / "workloads" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / f"{name}.qwl.yaml"
+    p.write_text(document, encoding="utf-8")
+    return p
+
+
+def _analysis(document, path, inputs, backend=None, simulator=None):
+    """-> (source path, Analysis); raises QwlError with every problem found."""
+    src = _source(document, path)
+    a = analyze(load(src, sets=dict(inputs) if inputs else None, backend=backend, simulator=simulator))
+    if not a.ok:
+        raise QwlError(a.errors)
+    return src, a
+
+
+def _guard(fn):
+    """Turn language errors into a result the agent can read, instead of an exception."""
+    def wrapped(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except QwlError as e:
+            return report.from_error(e)
+    wrapped.__name__, wrapped.__doc__ = fn.__name__, fn.__doc__
+    return wrapped
+
+
+# ----------------------------------------------------------------- inspection
+@_guard
+def validate(document=None, path=None, inputs=None, backend=None, simulator=None) -> dict:
+    """Check a workload without running anything."""
+    _, a = _analysis(document, path, inputs, backend, simulator)
+    return report.describe(a)
+
+
+@_guard
+def plan(document=None, path=None, inputs=None, backend=None, simulator=None) -> dict:
+    """What would run, where and in what order, and the approval code a QPU submission needs."""
+    _, a = _analysis(document, path, inputs, backend, simulator)
+    out = report.describe(a)
+    out["plan"] = targets.plan(a)
+    if out["uses_qpu"]:
+        out["next"] = ("Show this plan to the person and wait for their explicit approval. Only then call "
+                       "qwl_submit with the same document, inputs and backend, and this approval_code.")
+    return out
+
+
+@_guard
+def draw(document=None, path=None, inputs=None, circuit=None, compiled=False, simulator=None) -> dict:
+    """Text drawings of the workload's circuits."""
+    from .cli import _missing, _module
+
+    _, a = _analysis(document, path, inputs, None, simulator)
+    names = [circuit] if circuit else list(a.circuits)
+    for name in names:
+        if name not in a.circuits:
+            raise ToolError(f"no circuit named '{name}'; circuits are {sorted(a.circuits)}")
+    _require(a, _missing)
+    mod = _module(a)
+    return {"circuits": {name: str((mod._isa(name) if compiled else mod._circuit(name)).draw(output="text", fold=100))
+                         for name in names}}
+
+
+def _require(a, missing):
+    lacking = missing(a)
+    if lacking:
+        raise ToolError("this workload needs packages that are not installed here: " + ", ".join(lacking)
+                        + "; install them with: pip install " + " ".join(f'"{m}{a.packages[m]}"' for m in lacking))
+
+
+# ------------------------------------------------------------------ execution
+def _build(a, run_dir):
+    from .cli import write
+
+    if a.runtime != "client":
+        raise ToolError(f"this workload's runtime is '{a.runtime}': it is compiled with 'qwl compile' and submitted "
+                        "to that system, not run from here")
+    write(a, run_dir / "build")
+    return [sys.executable, str(run_dir / "build" / "workload.py")]
+
+
+def _env(run_dir):
+    return dict(os.environ, QWL_STATE_DIR=str(run_dir / "state"), QWL_QUIET="1", QWL_BRIEF_ERRORS="1",
+                PYTHONWARNINGS="ignore")
+
+
+def _new_run(a) -> pathlib.Path:
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_dir = home() / "runs" / f"{a.doc['name']}-{stamp}-{secrets.token_hex(2)}"
+    run_dir.mkdir(parents=True)
+    return run_dir
+
+
+def _foreground(a, extra, timeout):
+    from .cli import _missing
+
+    _require(a, _missing)
+    run_dir = _new_run(a)
+    try:
+        proc = subprocess.run(_build(a, run_dir) + extra, env=_env(run_dir), capture_output=True, text=True,
+                              timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ToolError(f"still running after {timeout} seconds; it was stopped. Reduce the problem, "
+                        "or raise 'timeout_seconds'") from None
+    if proc.returncode != 0:
+        raise ToolError((proc.stderr.strip() or proc.stdout.strip() or "the run failed")[-3000:])
+    return run_dir, json.loads(proc.stdout)
+
+
+@_guard
+def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seconds=300) -> dict:
+    """Run the workload on a local simulator and return its outputs. Never contacts IBM."""
+    src = _source(document, path)
+    surface = load(src, sets=dict(inputs) if inputs else None)
+    named = (surface.get("target") or {})
+    chosen = simulator or (None if "backend" not in named else "ideal")
+    _, a = _analysis(None, str(src), inputs, None, chosen)
+    if not a.local:
+        raise ToolError("simulate runs on a simulator only")
+    run_dir, outputs = _foreground(a, [], timeout_seconds)
+    return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": outputs,
+            "notes": list(a.warnings), "files": str(run_dir)}
+
+
+@_guard
+def dry_run(document=None, path=None, inputs=None, backend=None, timeout_seconds=600) -> dict:
+    """Ask IBM to validate and price the workload's quantum jobs without running them (no QPU time is used)."""
+    _, a = _analysis(document, path, inputs, backend, None)
+    if a.access != "cloud":
+        raise ToolError("a dry run prices jobs on an IBM backend: name one with 'backend'")
+    run_dir, usage = _foreground(a, ["--dry-run"], timeout_seconds)
+    return {"ok": True, "backend": a.doc["target"].get("backend"), "usage": usage,
+            "approval_code": report.approval_code(a), "files": str(run_dir)}
+
+
+@_guard
+def submit(document=None, path=None, inputs=None, backend=None, approval_code=None) -> dict:
+    """Start the workload on an IBM backend, in the background. This is the step that uses QPU time."""
+    from .cli import _missing
+
+    _, a = _analysis(document, path, inputs, backend, None)
+    if a.access != "cloud":
+        raise ToolError("submit is for IBM backends; use qwl_simulate for simulators")
+    if not ALLOW_SUBMIT:
+        raise ToolError("submitting to a QPU is switched off on this server. The person who runs it turns it on by "
+                        "starting it with 'qwl mcp --allow-submit'. Tell them; do not look for another way to run it.")
+    expected = report.approval_code(a)
+    if approval_code != expected:
+        raise ToolError("approval_code does not match this document, inputs and backend. Call qwl_plan with exactly "
+                        "what you intend to run, show the person the plan, and submit only after they approve it.")
+    _require(a, _missing)
+    run_dir = _new_run(a)
+    record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": a.doc["target"].get("backend"),
+              "approval_code": expected, "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+              "command": _build(a, run_dir)}
+    _launch(run_dir, record, [])
+    return {"ok": True, "run_id": run_dir.name, "status": "started", "backend": record["backend"],
+            "next": "Jobs can wait in IBM's queue for a long time. Call qwl_collect with this run_id to see job IDs, "
+                    "progress and, when it has finished, the outputs."}
+
+
+def _launch(run_dir, record, extra):
+    """Start the generated script detached from this process, so it outlives the conversation."""
+    with open(run_dir / "stdout.json", "w") as out, open(run_dir / "log.txt", "a") as log:
+        proc = subprocess.Popen(record["command"] + extra, env=_env(run_dir), stdout=out, stderr=log,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
+    record["pid"] = proc.pid
+    (run_dir / "run.json").write_text(json.dumps(record, indent=2))
+
+
+def _alive(pid) -> bool:
+    try:
+        os.kill(pid, 0)
+    except (OSError, TypeError):
+        return False
+    try:                                    # a finished child we have not reaped yet is not running
+        with open(f"/proc/{pid}/stat") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+def collect(run_id=None, resume=False) -> dict:
+    """Progress and results of a submitted run; with no run_id, the recent runs."""
+    runs = home() / "runs"
+    if run_id is None:
+        found = sorted((p for p in runs.glob("*/run.json")), key=lambda p: p.stat().st_mtime, reverse=True)[:20]
+        return {"runs": [collect(p.parent.name) for p in found]}
+    run_dir = runs / str(run_id)
+    if not (run_dir / "run.json").is_file() or run_dir.parent != runs:
+        raise ToolError(f"no run '{run_id}'; call qwl_collect without a run_id to list runs")
+    record = json.loads((run_dir / "run.json").read_text())
+    events = []
+    log = run_dir / "state" / "events.jsonl"
+    if log.exists():
+        events = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+    kinds = [e["event"] for e in events]
+    out = {"run_id": run_id, "name": record["name"], "backend": record["backend"], "started": record["started"],
+           "jobs": [{"task": e["task"], "job_id": e["job_id"]} for e in events if e["event"] == "job_submitted"],
+           "tasks_completed": [e["task"] for e in events if e["event"] == "task_completed"]}
+    running = _alive(record.get("pid"))
+    if "run_completed" in kinds and (run_dir / "state" / "outputs.json").exists():
+        out.update(status="completed", outputs=json.loads((run_dir / "state" / "outputs.json").read_text()))
+    elif running:
+        out.update(status="running")
+    elif resume:
+        if not ALLOW_SUBMIT:
+            raise ToolError("resuming may submit the remaining jobs, and submitting is switched off on this server")
+        _launch(run_dir, record, ["--resume"])
+        out.update(status="resumed", note="continuing: finished tasks are kept and submitted jobs are re-attached")
+    else:
+        tail = (run_dir / "log.txt").read_text()[-1500:].strip() if (run_dir / "log.txt").exists() else ""
+        failed = "run_failed" in kinds or "task_failed" in kinds
+        out.update(status="failed" if failed else "interrupted", error=tail or None,
+                   next="Call qwl_collect with resume=true to continue: finished tasks are kept and jobs already "
+                        "submitted are fetched by ID, not submitted again." if events else None)
+    return out
+
+
+def about() -> dict:
+    return {"qwl": __version__, "language": "0.3", "submit_enabled": ALLOW_SUBMIT, "home": str(home())}

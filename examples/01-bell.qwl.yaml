@@ -1,0 +1,26 @@
+# The smallest workload: one circuit, one task.
+#
+#   qwl run 01-bell.qwl.yaml                               on the ideal simulator
+#   qwl run 01-bell.qwl.yaml --simulator FakeManilaV2      on a simulated noisy device
+#   qwl run 01-bell.qwl.yaml --backend ibm_kingston        on a QPU (uses your IBM account)
+qwl: "0.3"
+name: bell
+
+target:
+  seed: 37                 # the simulated run repeats exactly; remove for fresh randomness
+
+circuits:
+  bell:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - measure_all
+
+tasks:
+  readout:
+    sample: bell
+    shots: 1024
+
+outputs:
+  histogram: ${tasks.readout.counts}

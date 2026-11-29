@@ -1,0 +1,380 @@
+"""Tests for the pieces that let an AI agent use QWL: machine-readable reports, the language card,
+the agent operations and the MCP server.
+
+The MCP server is driven by the official MCP client library when it is installed. Nothing here
+contacts IBM Quantum: the submission path is tested up to the point where a process would start.
+"""
+
+import asyncio
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+import yaml
+
+from qwl import agent, cli, mcp_server, report
+from qwl.loader import load
+from qwl.validate import analyze
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+EX = ROOT / "examples"
+BELL = (EX / "01-bell.qwl.yaml").read_text()
+
+
+def have(*mods):
+    return all(importlib.util.find_spec(m) is not None for m in mods)
+
+
+ideal = pytest.mark.skipif(not have("qiskit", "qiskit_aer"), reason="qiskit and qiskit-aer not installed")
+client = pytest.mark.skipif(not have("mcp", "qiskit", "qiskit_aer"), reason="the MCP client library is not installed")
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", False)
+
+
+# ------------------------------------------------------------ reports
+def test_validate_json_describes_a_valid_workload(capsys):
+    assert cli.main(["validate", str(EX / "05-vqe.qwl.yaml"), "--json", "--backend", "ibm_kingston"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["valid"] is True and out["name"] == "vqe" and out["uses_qpu"] is True
+    assert out["target"]["kind"] == "cloud" and out["target"]["backend"] == "ibm_kingston"
+    assert [(t["name"], t["verb"], t["runs_on"], t["needs"]) for t in out["tasks"]] == [
+        ("search", "minimize", "qpu", []), ("confirm", "estimate", "qpu", ["search"])]
+    assert re.fullmatch(r"[0-9a-f]{12}", out["approval_code"])
+
+
+def test_validate_json_reports_errors_as_data(tmp_path, capsys):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(BELL.replace("sample: bell", "sampel: bell").replace("cx: [0, 1]", "cx: [0, 7]"))
+    assert cli.main(["validate", str(bad), "--json"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["valid"] is False and out["errors"][0]["where"] == "tasks.readout"
+    assert "did you mean 'sample' instead of 'sampel'?" in out["errors"][0]["message"]
+    bad.write_text(BELL.replace("cx: [0, 1]", "cx: [0, 7]"))
+    assert cli.main(["validate", str(bad), "--json"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["errors"][0]["where"].startswith("circuits.bell.ops") and "out of range" in out["errors"][0]["message"]
+
+
+def test_plan_json_and_the_approval_code_follow_the_effective_document(capsys):
+    def code(*extra):
+        assert cli.main(["plan", str(EX / "02-sweep.qwl.yaml"), "--json", *extra]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    base = code("--backend", "ibm_kingston")
+    assert "ibm_kingston via IBM Quantum Compute Service" in base["plan"]
+    assert code("--backend", "ibm_kingston")["approval_code"] == base["approval_code"]          # stable
+    assert code("--backend", "ibm_fez")["approval_code"] != base["approval_code"]               # another machine
+    assert code("--backend", "ibm_kingston", "--set", "points=50")["approval_code"] != base["approval_code"]
+    assert code()["uses_qpu"] is False
+
+
+# ------------------------------------------------------------ language card
+def card_documents():
+    blocks = re.findall(r"```yaml\n(qwl: .*?)```", agent.card(), re.S)
+    return [yaml.safe_load(block) for block in blocks if "{...}" not in block]      # the skeleton is not a workload
+
+
+def test_the_card_is_short_and_every_complete_example_in_it_is_valid():
+    card = agent.card()
+    assert len(card.splitlines()) < 330                    # it has to fit in an agent's working memory
+    docs = card_documents()
+    assert len(docs) >= 6
+    for doc in docs:
+        a = analyze(doc)
+        assert a.ok, (doc["name"], a.errors)
+        assert a.access == "ideal"                         # examples never name a backend
+    for verb in ("sample", "estimate", "minimize", "repeat", "compute", "launch"):
+        assert f"`{verb}`" in card
+
+
+def test_the_card_fragments_are_valid_too():
+    card = agent.card()
+    circuits = yaml.safe_load(re.search(r"```yaml\n(circuits:\n  mycircuit:.*?)```", card, re.S).group(1))
+    doc = {"qwl": "0.3", "name": "fragment", **circuits,
+           "tasks": {"s": {"sample": "mycircuit", "bind": {"theta": 0.1, "phi": [0.4, 0.8]}}}}
+    a = analyze(doc)
+    assert a.ok, a.errors
+    observables = yaml.safe_load(re.search(r"```yaml\n(observables:.*?)```", card, re.S).group(1))["observables"]
+    assert set(observables) == {"zz", "energy", "chain"}
+    for line in re.findall(r"^target: (\{.*?\})", card, re.M):
+        target = yaml.safe_load(line)
+        doc = {"qwl": "0.3", "name": "t", "target": target, "circuits": {"c": {"qubits": 1, "ops": ["measure_all"]}},
+               "tasks": {"s": {"sample": "c"}}}
+        assert analyze(doc).ok, target
+    for value in re.findall(r"^  theta: (.+?)\s+#", card, re.M):
+        doc = {"qwl": "0.3", "name": "b", "circuits": {"c": {"qubits": 1, "parameters": ["theta"],
+                                                             "ops": [{"ry(theta)": 0}, "measure_all"]}},
+               "tasks": {"s": {"sample": "c", "bind": {"theta": yaml.safe_load(value)}}}}
+        assert analyze(doc).ok, value
+
+
+@ideal
+def test_the_card_examples_give_the_answers_they_claim():
+    by_name = {doc["name"]: doc for doc in card_documents()}
+    run = lambda name: agent.simulate(document=yaml.safe_dump(by_name[name], sort_keys=False))["outputs"]  # noqa: E731
+    assert set(run("bell")["histogram"]) == {"00", "11"}
+    assert set(run("ghz")["histogram"]) == {"0000", "1111"}
+    out = run("bell-correlations")
+    assert abs(out["zz"] - 1) < 1e-9 and abs(out["xx"] - 1) < 1e-9
+    histograms = run("rabi")["histograms"]
+    assert len(histograms) == 9 and histograms[0] == {"0": 2000} and histograms[8] == {"1": 2000}
+    received = run("teleport")["received"]
+    assert abs(received["1"] / 4000 - 0.3188) < 0.03          # sin^2(0.6): the prepared state arrived
+    assert abs(run("vqe")["energy"] - (-(1.64 ** 0.5))) < 1e-3
+
+
+# ------------------------------------------------------------ operations
+@ideal
+def test_simulate_from_text_and_from_a_file_with_its_own_code():
+    out = agent.simulate(document=BELL)
+    assert out["ok"] and out["simulator"] == "ideal simulator" and sum(out["outputs"]["histogram"].values()) == 1024
+    out = agent.simulate(path=str(EX / "06-feedback-search.qwl.yaml"), inputs={"target_z": 0.5})
+    assert out["outputs"]["converged"] is True and abs(out["outputs"]["expectation"] - 0.5) < 1e-3
+    kept = pathlib.Path(os.environ["QWL_HOME"]) / "workloads" / "bell" / "bell.qwl.yaml"
+    assert kept.read_text() == BELL                               # what was run is on disk, by name
+
+
+@ideal
+def test_simulate_never_uses_a_backend_named_in_the_document():
+    on_hardware = BELL.replace("  seed: 37", "  seed: 37\n  backend: ibm_kingston")
+    assert agent.validate(document=on_hardware)["uses_qpu"] is True
+    out = agent.simulate(document=on_hardware)
+    assert out["simulator"] == "ideal simulator" and set(out["outputs"]["histogram"]) == {"00", "11"}
+
+
+def test_language_errors_come_back_as_data_and_usage_errors_as_exceptions():
+    out = agent.validate(document="qwl: '0.3'\nname: x\ntasks: {s: {sample: nothing}}\n")
+    assert out["valid"] is False and "no circuit" in out["errors"][0]["message"]
+    assert agent.validate(document="not: [valid, yaml: here")["valid"] is False
+    with pytest.raises(agent.ToolError, match="exactly one of 'document'"):
+        agent.validate()
+    with pytest.raises(agent.ToolError, match="no such file"):
+        agent.validate(path="/nonexistent/w.yaml")
+
+
+@ideal
+def test_draw_returns_text_diagrams():
+    out = agent.draw(document=BELL)
+    assert list(out["circuits"]) == ["bell"] and "┤ H ├" in out["circuits"]["bell"]
+    with pytest.raises(agent.ToolError, match="no circuit named 'nope'"):
+        agent.draw(document=BELL, circuit="nope")
+
+
+def test_submit_is_off_unless_the_operator_turned_it_on_and_needs_the_planned_code(monkeypatch):
+    planned = agent.plan(document=BELL, backend="ibm_kingston")
+    assert planned["uses_qpu"] and "wait for their explicit approval" in planned["next"]
+    code = planned["approval_code"]
+    with pytest.raises(agent.ToolError, match="switched off on this server"):
+        agent.submit(document=BELL, backend="ibm_kingston", approval_code=code)
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    with pytest.raises(agent.ToolError, match="approval_code does not match"):
+        agent.submit(document=BELL, backend="ibm_kingston", approval_code=None)
+    with pytest.raises(agent.ToolError, match="approval_code does not match"):                    # another machine
+        agent.submit(document=BELL, backend="ibm_fez", approval_code=code)
+    with pytest.raises(agent.ToolError, match="approval_code does not match"):                    # an edited workload
+        agent.submit(document=BELL.replace("shots: 1024", "shots: 100000"), backend="ibm_kingston", approval_code=code)
+    with pytest.raises(agent.ToolError, match="submit is for IBM backends"):
+        agent.submit(document=BELL, approval_code=code)
+    with pytest.raises(agent.ToolError, match="name one with 'backend'"):
+        agent.dry_run(document=BELL)
+
+
+def test_an_approved_submission_builds_the_ibm_script_and_starts_it(monkeypatch):
+    """Everything up to starting the process; the process itself is not started, so IBM is never contacted."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    started = []
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    monkeypatch.setattr(agent, "_launch", lambda run_dir, record, extra: started.append((run_dir, record, extra)))
+    code = agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]
+    out = agent.submit(document=BELL, backend="ibm_kingston", approval_code=code)
+    (run_dir, record, extra), = started
+    assert out["status"] == "started" and out["run_id"] == run_dir.name and extra == []
+    script = (run_dir / "build" / "workload.py").read_text()
+    assert "_service().backend('ibm_kingston')" in script and "_journal('readout', job, _loop)" in script
+    assert record["command"][-1].endswith("workload.py") and record["approval_code"] == code
+    assert "QISKIT_IBM_TOKEN" not in script and "token" not in json.dumps(record)
+
+
+SLOW = """
+qwl: "0.3"
+name: slow
+tasks:
+  first: {compute: {python: "json:dumps"}, args: {obj: 1}}
+  wait:
+    launch: [python, -c, "import time, sys; time.sleep(float(open(sys.argv[1]).read())); print(7)", "${inputs.delay_file}"]
+    capture: json
+    needs: [first]
+inputs: {delay_file: delay.txt}
+outputs: {answer: "${tasks.wait.result}"}
+"""
+
+
+def wait_for(run_id, statuses, seconds=60):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        state = agent.collect(run_id)
+        if state["status"] in statuses:
+            return state
+        time.sleep(0.3)
+    raise AssertionError(f"run {run_id} is still {state['status']}")
+
+
+@pytest.mark.skipif(not have("qiskit", "numpy"), reason="generated scripts need qiskit and numpy")
+def test_background_runs_are_followed_interrupted_and_resumed(monkeypatch, tmp_path):
+    """The process handling behind qwl_submit and qwl_collect, exercised with a classical workload."""
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    delay = tmp_path / "delay.txt"                                   # how long the program sleeps, changed between runs
+
+    def start(seconds):
+        delay.write_text(str(seconds))
+        _, a = agent._analysis(SLOW, None, {"delay_file": str(delay)})
+        run_dir = agent._new_run(a)
+        record = {"run_id": run_dir.name, "name": "slow", "backend": None, "started": "now",
+                  "command": agent._build(a, run_dir)}
+        agent._launch(run_dir, record, [])
+        return run_dir.name
+
+    quick = start(0.2)
+    done = wait_for(quick, {"completed"})
+    assert done["outputs"] == {"answer": 7} and done["tasks_completed"] == ["first", "wait"]
+
+    slow = start(30)
+    while "first" not in wait_for(slow, {"running"})["tasks_completed"]:
+        time.sleep(0.2)
+    pid = json.loads((agent.home() / "runs" / slow / "run.json").read_text())["pid"]
+    os.killpg(pid, signal.SIGKILL)                                   # the machine went away mid-run
+    state = wait_for(slow, {"interrupted", "failed"})
+    assert "resume=true" in state["next"]
+    delay.write_text("0.2")                                          # the rest is quick; the first task is kept
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", False)
+    with pytest.raises(agent.ToolError, match="submitting is switched off"):
+        agent.collect(slow, resume=True)
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    assert agent.collect(slow, resume=True)["status"] == "resumed"
+    done = wait_for(slow, {"completed"})
+    events = [json.loads(line) for line in (agent.home() / "runs" / slow / "state" / "events.jsonl").read_text().splitlines()]
+    assert [e["task"] for e in events if e["event"] == "task_started"].count("first") == 1     # not run twice
+    listed = agent.collect()["runs"]
+    assert {r["run_id"] for r in listed} == {quick, slow} and all(r["status"] == "completed" for r in listed)
+    with pytest.raises(agent.ToolError, match="no run"):
+        agent.collect("../../etc")
+
+
+# ------------------------------------------------------------ MCP server
+def rpc(method, params=None, ident=1):
+    return mcp_server.handle({"jsonrpc": "2.0", "id": ident, "method": method, "params": params or {}})
+
+
+def test_mcp_protocol_basics():
+    init = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}})
+    assert init["result"]["protocolVersion"] == "2025-06-18" and init["result"]["capabilities"] == {"tools": {}}
+    assert init["result"]["serverInfo"]["name"] == "qwl" and "WAIT for their explicit approval" in init["result"]["instructions"]
+    assert rpc("initialize", {"protocolVersion": "2099-01-01"})["result"]["protocolVersion"] == mcp_server.PROTOCOL_VERSIONS[0]
+    assert mcp_server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    assert rpc("ping")["result"] == {}
+    assert rpc("resources/list")["error"]["code"] == -32601
+    tools = rpc("tools/list")["result"]["tools"]
+    assert [t["name"] for t in tools] == ["qwl_card", "qwl_validate", "qwl_draw", "qwl_simulate", "qwl_plan",
+                                          "qwl_dry_run", "qwl_submit", "qwl_collect"]
+    for t in tools:
+        assert t["inputSchema"]["type"] == "object" and t["description"]
+    submit = next(t for t in tools if t["name"] == "qwl_submit")
+    assert "USES QPU TIME" in submit["description"] and submit["inputSchema"]["required"] == ["backend", "approval_code"]
+    assert submit["annotations"]["readOnlyHint"] is False
+
+
+def test_mcp_tool_calls_return_text_and_structured_results():
+    ok = rpc("tools/call", {"name": "qwl_validate", "arguments": {"document": BELL}})["result"]
+    assert ok["isError"] is False and ok["structuredContent"]["valid"] is True
+    assert json.loads(ok["content"][0]["text"]) == ok["structuredContent"]
+    bad = rpc("tools/call", {"name": "qwl_validate", "arguments": {"document": BELL, "shots": 3}})["result"]
+    assert bad["isError"] is True and "unknown argument(s) ['shots']" in bad["structuredContent"]["error"]
+    assert rpc("tools/call", {"name": "nope", "arguments": {}})["result"]["isError"] is True
+    refused = rpc("tools/call", {"name": "qwl_submit", "arguments": {
+        "document": BELL, "backend": "ibm_kingston", "approval_code": "0" * 12}})["result"]
+    assert refused["isError"] is True and "switched off" in refused["structuredContent"]["error"]
+    card = rpc("tools/call", {"name": "qwl_card", "arguments": {}})["result"]["structuredContent"]["card"]
+    assert card.startswith("# QWL 0.3 language card")
+
+
+def test_the_wire_carries_only_protocol_messages(tmp_path):
+    """Start the real server process and speak raw JSON-RPC to it: one line in, one line out."""
+    proc = subprocess.Popen([sys.executable, "-m", "qwl.cli", "mcp", "--home", str(tmp_path / "h")],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+             {"jsonrpc": "2.0", "method": "notifications/initialized"},
+             {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+              "params": {"name": "qwl_plan", "arguments": {"document": BELL, "backend": "ibm_kingston"}}}]
+    out, err = proc.communicate("\n".join(json.dumps(m) for m in lines) + "\nnot json\n", timeout=60)
+    replies = [json.loads(line) for line in out.splitlines()]
+    assert [r.get("id") for r in replies] == [1, 2, None] and replies[2]["error"]["code"] == -32700
+    assert replies[1]["result"]["structuredContent"]["approval_code"]
+    assert "QPU submission disabled" in err and proc.returncode == 0
+
+
+@client
+def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    field = lambda obj, snake, camel: getattr(obj, snake, None) if hasattr(obj, snake) else getattr(obj, camel)  # noqa: E731
+
+    async def conversation(args):
+        params = StdioServerParameters(command=sys.executable, args=["-m", "qwl.cli", "mcp", "--home", str(tmp_path / "h"), *args])
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                init = await session.initialize()
+                names = [t.name for t in (await session.list_tools()).tools]
+
+                async def call(name, **arguments):
+                    result = await session.call_tool(name, arguments)
+                    return field(result, "is_error", "isError"), json.loads(result.content[0].text)
+
+                draft = BELL.replace("cx: [0, 1]", "cnot: [0, 1]")              # an agent's plausible first attempt
+                _, first = await call("qwl_validate", document=draft)
+                _, fixed = await call("qwl_validate", document=BELL)
+                _, simulated = await call("qwl_simulate", document=BELL)
+                _, planned = await call("qwl_plan", document=BELL, backend="ibm_kingston")
+                refused = await call("qwl_submit", document=BELL, backend="ibm_kingston",
+                                     approval_code=planned["approval_code"])
+                wrong = await call("qwl_submit", document=BELL, backend="ibm_kingston", approval_code="nope")
+                return field(init, "server_info", "serverInfo").name, names, first, fixed, simulated, planned, refused, wrong
+
+    server, names, first, fixed, simulated, planned, refused, wrong = asyncio.run(conversation([]))
+    assert server == "qwl" and "qwl_submit" in names and len(names) == 8
+    assert first["valid"] is False and "unknown gate 'cnot'" in first["errors"][0]["message"]
+    assert "cx" in first["errors"][0]["message"]                               # the message carries the fix
+    assert fixed["valid"] is True
+    assert simulated["outputs"]["histogram"] == {"00": 533, "11": 491}
+    assert planned["uses_qpu"] is True
+    assert refused[0] is True and "switched off" in refused[1]["error"]
+    *_, wrong = asyncio.run(conversation(["--allow-submit"]))
+    assert wrong[0] is True and "approval_code does not match" in wrong[1]["error"]
+
+
+# ------------------------------------------------------------ skill and setup guide
+def test_the_skill_and_setup_guide_match_the_server():
+    skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
+    front = yaml.safe_load(skill.split("---")[1])
+    assert front["name"] == "quantum-workload" and len(front["description"]) < 1024
+    guide = (ROOT / "AGENTS-SETUP.md").read_text()
+    for tool in mcp_server.TOOLS:
+        assert f"`{tool['name']}`" in guide, tool["name"]
+    for name in ("qwl_card", "qwl_validate", "qwl_simulate", "qwl_plan", "qwl_dry_run", "qwl_submit", "qwl_collect"):
+        assert f"`{name}`" in skill, name
+    assert "Never submit to a quantum computer on your own initiative" in skill
+    assert "--allow-submit" in skill and "--allow-submit" in guide
+    for command in re.findall(r"^qwl (\w+)", skill, re.M):
+        assert command in ("card", "validate", "run", "plan"), command

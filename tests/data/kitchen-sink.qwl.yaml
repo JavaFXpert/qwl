@@ -1,0 +1,73 @@
+# Exercises the language features the examples do not: every circuit source,
+# while/delay/instruction ops, derived circuits, defaults, Aer options and
+# execute items with bound parameters. Used by tests/test_qwl.py.
+qwl: 0.3
+name: kitchen-sink
+inputs:
+  shots: 200
+  reps: {type: integer, default: 1, description: ansatz depth}
+target:
+  simulator: {aer: {method: automatic}}
+  seed: 3
+  mode: batch
+  max_execution_time: 300
+  transpile: {optimization_level: 1, seed_transpiler: 5}
+defaults:
+  sample: {shots: "${inputs.shots}", options: {execution: {init_qubits: true}}}
+circuits:
+  from_qpy: {qpy_file: c.qpy}
+  from_qasm2: {qasm_file: c2.qasm}
+  from_lib:
+    library: {name: efficient_su2, args: {num_qubits: 2, reps: "${inputs.reps}"}}
+    measure_all: true
+  misc:
+    qubits: 2
+    clbits: 2
+    ops:
+      - h: 0
+      - delay: {duration: 16, qubits: [1]}
+      - barrier: [0, 1]
+      - measure: {0: 0}
+      - while: "c[0] == 1"
+        do:
+          - x: 0
+          - measure: {0: 0}
+      - instruction: {python: "qiskit.circuit.library:XGate", qubits: [1]}
+      - measure: {1: 1}
+  derived:
+    python: mymod:with_echo
+    args: {circuit: "${circuits.from_qpy.isa}"}
+    transpile: {skip: true}
+  pboxed:
+    qubits: 2
+    parameters: [a]
+    ops:
+      - rx(a): 0
+      - cx: [0, 1]
+      - measure_all
+    boxing: {enable_gates: true, enable_measures: true}
+tasks:
+  s:
+    sample:
+      - from_qpy
+      - from_qasm2
+      - {circuit: from_lib, bind: {"θ": "${tasks.seed.result}"}}
+      - misc
+      - derived
+    options: {environment: {job_tags: [ks]}}
+  seed:
+    compute: {python: "numpy:zeros"}
+    args: {shape: 8}
+  x:
+    execute:
+      - {circuit: pboxed, randomizations: 4, bind: {a: 0.3}}
+      - {circuit: pboxed, as: circuit, bind: {a: [0.1, 0.2]}}
+      - {circuit: pboxed, shape: [2, 3], bind: {a: [0.1, 0.2, 0.3]}, chunk_size: 2}
+    shots: 16
+    needs: [s]
+outputs:
+  counts: ${tasks.s.counts}
+  shapes:
+    - ${tasks.x.result[0]['meas'].shape}
+    - ${tasks.x.result[1]['meas'].shape}
+    - ${tasks.x.result[2]['meas'].shape}

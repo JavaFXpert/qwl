@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+dist/
+
+# QWL: generated scripts, run state and agent runs
+.qwl/
+build/
+
+# The example C++ solver is built locally
+examples/native/tfim_solver

@@ -1,0 +1,30 @@
+# One circuit, many parameter values: rotate a qubit by five angles and watch
+# the probability of measuring 1 climb from 0 to 1. A sweep gives one histogram
+# per point, in order.
+qwl: "0.3"
+name: sweep
+
+inputs:
+  points: 5                # change it without editing:  qwl run 02-sweep.qwl.yaml --set points=9
+
+target:
+  seed: 11
+
+circuits:
+  rotate:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+      - measure_all
+
+tasks:
+  scan:
+    sample: rotate
+    bind:
+      theta: {from: 0, to: pi, points: "${inputs.points}"}     # evenly spaced, both ends included
+    shots: 1000
+
+outputs:
+  histograms: ${tasks.scan.counts}        # a list: one histogram per angle
+  halfway: ${tasks.scan.counts[2]}        # the middle angle, pi/2: close to 50/50

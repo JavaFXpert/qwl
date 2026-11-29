@@ -1,0 +1,1328 @@
+"""Tests for the QWL 0.3 reference implementation.
+
+Static tests need only pyyaml and jsonschema. Tests marked ``ideal`` run
+generated scripts on the ideal simulator (qiskit + qiskit-aer); tests marked
+``device`` use the IBM primitives in local testing mode on a simulated device.
+Nothing here contacts IBM Quantum: cloud behaviour is tested with stand-in jobs.
+"""
+
+import glob
+import importlib.util
+import json
+import os
+import pathlib
+import py_compile
+import shutil
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+from qwl import cli, refs
+from qwl.cli import write
+from qwl.loader import VERBS, QwlError, load, merge, parse_sets
+from qwl.pretty import render
+from qwl.schema import SCHEMA
+from qwl.validate import analyze
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+EX = ROOT / "examples"
+DATA = ROOT / "tests" / "data"
+EXAMPLES = sorted(glob.glob(str(EX / "*.qwl.yaml")))
+PROFILE = lambda name: str(EX / "profiles" / f"{name}.yaml")  # noqa: E731
+COMBOS = [(os.path.basename(p), ()) for p in EXAMPLES] + [
+    ("01-bell.qwl.yaml", ("ibm",)),
+    ("03-estimate.qwl.yaml", ("device",)),
+    ("09-active-correction.qwl.yaml", ("nighthawk-qec",)),
+    ("10-diagonalization.qwl.yaml", ("ibm-hpc",)),
+    ("10-diagonalization.qwl.yaml", ("ibm-managed",)),
+    ("11-diagonalization-pipeline.qwl.yaml", ("ibm-hpc-pipeline",)),
+]
+EXACT_TFIM3 = -2.786586850674375      # open 3-site chain, j = 1, h = 0.7
+
+
+def have(*mods):
+    return all(importlib.util.find_spec(m) is not None for m in mods)
+
+
+ideal = pytest.mark.skipif(not have("qiskit", "qiskit_aer"), reason="qiskit and qiskit-aer not installed")
+device = pytest.mark.skipif(not have("qiskit_ibm_runtime", "qiskit_aer", "samplomatic"),
+                            reason="IBM primitives for local testing not installed")
+scripts = pytest.mark.skipif(not have("qiskit", "numpy"), reason="generated scripts need qiskit and numpy")
+sqd = pytest.mark.skipif(not have("qiskit_addon_sqd"), reason="qiskit-addon-sqd not installed")
+
+
+def check(text, *overlays):
+    doc = yaml.safe_load(text)
+    for o in overlays:
+        doc = merge(doc, yaml.safe_load(o))
+    return analyze(doc)
+
+
+def errors(text, *overlays):
+    return "\n".join(check(text, *overlays).errors)
+
+
+def warnings_of(text, *overlays):
+    a = check(text, *overlays)
+    assert a.ok, a.errors
+    return "\n".join(a.warnings)
+
+
+BASE = """
+qwl: "0.3"
+name: t
+circuits:
+  c:
+    qubits: 2
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+      - cx: [0, 1]
+      - measure_all
+observables:
+  zz: {paulis: {ZZ: 1.0}}
+  xx: {paulis: {XX: 1.0}}
+tasks:
+  s:
+    sample: c
+    bind: {theta: 0.1}
+"""
+CLOUD = "target: {backend: ibm_kingston}"
+FAKE = "target: {simulator: FakeManilaV2}"
+
+
+# ----------------------------------------------------------------- examples
+@pytest.mark.parametrize("example,profiles", COMBOS, ids=[f"{e}+{'+'.join(p) or 'as-written'}" for e, p in COMBOS])
+def test_example_validates_and_compiles(example, profiles, tmp_path):
+    a = analyze(load(EX / example, profiles=[PROFILE(p) for p in profiles]))
+    assert a.ok, a.errors
+    files = write(a, tmp_path)
+    for rel in files:
+        if rel.endswith(".py"):
+            py_compile.compile(str(tmp_path / rel), doraise=True)
+        if rel.endswith((".sh", ".sbatch")):
+            subprocess.run(["bash", "-n", str(tmp_path / rel)], check=True)
+    assert "requirements.txt" in files and "plan.txt" in files
+
+
+def test_examples_cover_every_verb():
+    seen = set()
+    for path in EXAMPLES:
+        seen |= {t["type"] for t in analyze(load(path)).tasks.values()}
+    assert set(VERBS) - seen <= {"calibrate"}, set(VERBS) - seen
+
+
+def test_the_first_example_needs_nothing_but_a_circuit_and_a_task():
+    doc = yaml.safe_load((EX / "01-bell.qwl.yaml").read_text())
+    assert set(doc) == {"qwl", "name", "target", "circuits", "tasks", "outputs"}
+    assert doc["tasks"] == {"readout": {"sample": "bell", "shots": 1024}}
+    a = analyze(load(EX / "01-bell.qwl.yaml"))
+    assert a.packages.keys() == {"numpy", "qiskit", "qiskit-aer"}      # no IBM packages, no account
+
+
+def test_moving_to_ibm_plus_hpc_is_only_a_profile(tmp_path):
+    """The workload is untouched; the profile changes target, runtime, sizes and one task's resources."""
+    local_doc = load(EX / "10-diagonalization.qwl.yaml")
+    hpc_doc = load(EX / "10-diagonalization.qwl.yaml", profiles=[PROFILE("ibm-hpc")])
+    changed = {k for k in set(local_doc) | set(hpc_doc) if local_doc.get(k) != hpc_doc.get(k)}
+    assert changed == {"target", "runtime", "inputs", "tasks"}
+    assert hpc_doc["tasks"]["refine"]["repeat"]["solve"]["resources"] == {"cpus": 48, "memory": "180G"}
+    assert hpc_doc["tasks"]["refine"]["repeat"]["solve"]["compute"] == {"python": "lib.ising:merge_and_solve"}   # merged, not replaced
+    a_local, a_hpc = analyze(local_doc), analyze(hpc_doc)
+    assert (a_local.access, a_local.runtime) == ("ideal", "client")
+    assert (a_hpc.access, a_hpc.runtime) == ("qrmi", "slurm")
+    write(a_hpc, tmp_path)
+    job = (tmp_path / "job.sbatch").read_text()
+    assert "#SBATCH --qpu=ibm_kingston" in job and "#SBATCH --cpus-per-task=48" in job and "--mem=180G" in job
+    script = (tmp_path / "workload.py").read_text()
+    assert "from qrmi.primitives.ibm import ExecutorSampler as Sampler" in script
+    assert "QRMIService().resource('ibm_kingston')" in script
+    assert "BackendSamplerV2" not in script and "qiskit_ibm_runtime" not in script
+
+
+def test_loose_coupling_gives_one_job_per_task(tmp_path):
+    a = analyze(load(EX / "11-diagonalization-pipeline.qwl.yaml", profiles=[PROFILE("ibm-hpc-pipeline")]))
+    write(a, tmp_path)
+    submit = (tmp_path / "submit.sh").read_text()
+    assert "--dependency=afterok:${jid_sample} diagonalize.sbatch" in submit
+    assert "--qpu=ibm_kingston" in (tmp_path / "sample.sbatch").read_text()
+    solver = (tmp_path / "diagonalize.sbatch").read_text()
+    assert "--qpu" not in solver and "#SBATCH --nodes=4" in solver and "#SBATCH --ntasks=128" in solver
+    assert "'srun --kill-on-bad-exit=1'" in (tmp_path / "workload.py").read_text()
+
+
+def test_managed_workflow_artifacts(tmp_path):
+    a = analyze(load(EX / "10-diagonalization.qwl.yaml", profiles=[PROFILE("ibm-managed")]))
+    write(a, tmp_path)
+    assert (tmp_path / "source" / "lib" / "ising.py").exists()
+    entry = (tmp_path / "source" / "entrypoint.py").read_text()
+    assert "qiskit_serverless.save_result" in entry and "get_runtime_service" in entry
+    assert "client.compute_profile(cpu=24, memory=120)" in (tmp_path / "deploy.py").read_text()
+
+
+# ------------------------------------------------------------------ loading
+def test_profiles_merge_mappings_replace_the_rest_and_delete_with_null():
+    base = {"a": {"x": 1, "y": 2}, "tasks": {"s": {"sample": "c", "shots": 1}, "t": {"sample": "c"}}, "l": [1, 2]}
+    over = {"a": {"y": None, "z": 3}, "tasks": {"s": {"shots": 9}, "u": {"sample": "d"}}, "l": [3],
+            "new": {"keep": 1, "drop": None}}
+    out = merge(base, over)
+    assert out["a"] == {"x": 1, "z": 3}
+    assert out["tasks"] == {"s": {"sample": "c", "shots": 9}, "t": {"sample": "c"}, "u": {"sample": "d"}}
+    assert out["l"] == [3] and out["new"] == {"keep": 1}
+    assert base["a"] == {"x": 1, "y": 2}
+
+
+def test_naming_a_backend_replaces_the_simulator_and_keeps_the_rest():
+    base = {"target": {"simulator": "FakeManilaV2", "seed": 7, "mode": "batch"}}
+    assert merge(base, {"target": {"backend": "ibm_kingston"}})["target"] == {
+        "backend": "ibm_kingston", "seed": 7, "mode": "batch"}
+    back = merge({"target": {"backend": "ibm_kingston", "mode": "batch"}}, {"target": {"simulator": "aer"}})
+    assert back["target"] == {"simulator": "aer", "mode": "batch"}
+    assert "name a simulator or a backend, not both" in errors(BASE + "target: {simulator: aer, backend: ibm_x}\n")
+
+
+def test_set_overrides_and_rejects_unknown(tmp_path):
+    p = tmp_path / "w.yaml"
+    p.write_text(BASE + "inputs: {shots: 10}\n")
+    assert load(p, sets=parse_sets(["shots=99"]))["inputs"]["shots"] == 99
+    with pytest.raises(QwlError, match="no input 'nope'"):
+        load(p, sets=parse_sets(["nope=1"]))
+    with pytest.raises(QwlError, match="expected a number, got 'many'"):
+        load(p, sets=parse_sets(["shots=many"]))
+    p.write_text(BASE + "inputs: {tol: 1e-6, tag: run, n: {type: integer, default: 3}}\n")
+    doc = load(p, sets=parse_sets(["tol=1e-9", "tag=007"]))
+    assert doc["inputs"]["tol"] == 1e-9 and doc["inputs"]["tag"] == "007"      # 1e-6 is a number, not a string
+    assert load(p)["inputs"]["tol"] == 1e-6
+    assert "inputs.n: 'x' is not an integer" in "\n".join(analyze(load(p, sets=parse_sets(["n=x"]))).errors)
+
+
+def test_tasks_inside_a_repeat_are_ordered_by_reference_too():
+    a = check(BASE, """
+tasks:
+  r:
+    repeat:
+      second: {compute: {python: 'm:f'}, args: {x: '${tasks.first.result}'}}
+      first: {compute: {python: 'm:f'}}
+    max_iterations: 2
+""")
+    assert a.ok and [t["name"] for t in a.tasks["r"]["tasks"]] == ["first", "second"]
+    e = errors(BASE, """
+tasks:
+  r:
+    repeat:
+      a: {compute: {python: 'm:f'}, args: {x: '${tasks.b.result}'}}
+      b: {compute: {python: 'm:f'}, args: {x: '${tasks.a.result}'}}
+    max_iterations: 2
+""")
+    assert "dependency cycle" in e and "carried in the repeat's 'state'" in e
+
+
+def test_three_targets_from_one_document(tmp_path):
+    a = check(BASE)
+    assert a.ok and a.access == "ideal" and a.local and "qiskit-ibm-runtime" not in a.packages
+    p = tmp_path / "w.yaml"
+    p.write_text(BASE + "target: {seed: 3}\n")
+    a = analyze(load(p, simulator="FakeManilaV2"))
+    assert a.ok and a.access == "device" and a.local and "qiskit-ibm-runtime" in a.packages
+    assert analyze(load(p, simulator="aer")).access == "device"
+    a = analyze(load(p, backend="ibm_kingston"))
+    assert a.ok and a.access == "cloud" and not a.local and a.surface["target"] == {"backend": "ibm_kingston", "seed": 3}
+    with pytest.raises(QwlError, match="not both"):
+        load(p, backend="ibm_kingston", simulator="ideal")
+
+
+def test_duplicate_keys_are_an_error(tmp_path):
+    """PyYAML keeps the last of two equal keys without a word; a doubled gate or task field must not vanish."""
+    p = tmp_path / "w.yaml"
+    p.write_text(BASE.replace("    bind: {theta: 0.1}\n", "    bind: {theta: 0.1}\n    shots: 10\n    shots: 99\n"))
+    with pytest.raises(QwlError, match="duplicate key 'shots'"):
+        load(p)
+    p.write_text(BASE.replace("- measure_all", "- measure: {0: 0, 0: 1}"))
+    with pytest.raises(QwlError, match="duplicate key 0"):
+        load(p)
+    p.write_text(BASE + "  s:\n    sample: c\n")
+    with pytest.raises(QwlError, match="duplicate key 's'"):
+        load(p)
+
+
+def test_json_documents_are_accepted(tmp_path):
+    p = tmp_path / "w.json"
+    p.write_text(json.dumps(yaml.safe_load(BASE)))
+    assert analyze(load(p)).ok
+
+
+def test_other_language_versions_are_rejected():
+    assert "this compiler reads QWL 0.3, not '0.2'" in errors(BASE.replace('"0.3"', '"0.2"'))
+
+
+def test_unquoted_reference_in_flow_collection_gets_a_hint(tmp_path):
+    p = tmp_path / "w.yaml"
+    p.write_text(BASE.replace("bind: {theta: 0.1}", "bind: {theta: ${inputs.x}}"))
+    with pytest.raises(QwlError, match="must be quoted"):
+        load(p)
+
+
+# --------------------------------------------------------------- references
+def test_reference_lowering():
+    assert refs.emit("${inputs.n}") == "INPUTS['n']"
+    assert refs.emit("${tasks.s.counts}") == "S['s']['counts']"
+    assert refs.emit("${tasks.e.values.zz}") == "_get(S['e']['values'], 'zz')"
+    assert refs.emit("a/${inputs.n}/b") == "'a/' + str(INPUTS['n']) + '/b'"
+    assert refs.emit({"k": ["${circuits.c.isa}", 1]}) == "{'k': [_isa('c'), 1]}"
+    assert refs.emit("${task.dir}/bits.npy") == "str(_dir) + '/bits.npy'"
+    assert refs.emit("${loop.state.angle}") == "_loop['state']['angle']"
+
+
+@pytest.mark.parametrize("bad", ["${tasks.s.result.get()}", "${nothing.x}", "${tasks.s.result[a]}", "${inputs}",
+                                 "${params.n}"])
+def test_reference_rejects_anything_but_selection(bad):
+    with pytest.raises(refs.RefError):
+        refs.emit(bad)
+
+
+def test_gate_expressions_are_sandboxed():
+    assert refs.compile_param_expr("2*theta + pi/4", {"theta"}, {}) == "2 * P['theta'] + np.pi / 4"
+    assert refs.compile_param_expr("g[1]", set(), {"g": 2}) == "P['g'][1]"
+    for bad in ["__import__('os')", "theta.real", "undeclared", "g", "g[5]", "'text'"]:
+        with pytest.raises(refs.RefError):
+            refs.compile_param_expr(bad, {"theta"}, {"g": 2})
+
+
+# --------------------------------------------------------------- validation
+def test_base_document_is_valid():
+    a = check(BASE)
+    assert a.ok and not a.warnings
+
+
+def test_schema_is_a_valid_json_schema_and_matches_the_shipped_copy():
+    import jsonschema
+
+    jsonschema.Draft202012Validator.check_schema(SCHEMA)
+    shipped = json.loads((ROOT / "schema" / "qwl-0.3.schema.json").read_text())
+    assert shipped == json.loads(json.dumps(SCHEMA))
+
+
+def test_unknown_keys_get_suggestions():
+    assert "unknown key 'shotz' (did you mean 'shots'?)" in errors(BASE, "tasks: {s: {shotz: 3}}")
+    assert "unknown key 'taskz' (did you mean 'tasks'?)" in errors(BASE + "taskz: {}\n")
+    assert check(BASE + "x-notes: anything\n").ok                          # x- keys are free for users
+
+
+def test_a_task_has_exactly_one_verb():
+    e = errors(BASE, "tasks: {s: {estimate: c}}")
+    assert "a task has exactly one verb" in e and "found ['sample', 'estimate']" in e and e.count("\n") == 0
+    assert "found none" in errors(BASE, "tasks: {q: {shots: 3}}")
+    assert "'loop' is a reference root and cannot name a task" in errors(BASE, "tasks: {loop: {sample: c, bind: {theta: 1}}}")
+
+
+def test_option_names_are_checked_against_the_primitive():
+    e = errors(BASE, FAKE, "tasks: {s: {options: {twirlingg: {}}}}")
+    assert "not an option of the sampler primitive" in e and "did you mean 'twirling'" in e
+    assert check(BASE, FAKE, "tasks: {s: {options: {twirling: {enable_gates: true}}}}").ok
+
+
+def test_options_are_type_checked_by_the_installed_client():
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    e = errors(BASE, FAKE, "tasks: {s: {options: {default_shots: many}}}")
+    assert "rejected by the installed qiskit-ibm-runtime" in e and "default_shots" in e
+    assert check(BASE, FAKE, "tasks: {s: {options: {default_shots: 128}}}").ok
+
+
+def test_the_ideal_simulator_says_what_it_does_not_apply():
+    w = warnings_of(BASE, "tasks: {s: {options: {default_shots: 10}}}")
+    assert "'options' and 'precision' are not applied" in w
+    assert not check(BASE, FAKE, "tasks: {s: {options: {default_shots: 10}}}").warnings
+    assert "the ideal simulator does not model" in errors(BASE, "tasks: {x: {execute: c, shots: 10, bind: {theta: 1}}}")
+    dyn = ("circuits: {d: {qubits: 2, clbits: 1, ops: [{h: 0}, {measure: {0: 0}}, {if: 'c[0] == 1', then: [{x: 1}]}]}}\n"
+           "tasks: {e: {estimate: d, observables: zz}}")
+    assert "cannot branch on measurements there" in errors(BASE, dyn)
+    assert check(BASE, FAKE, dyn).ok
+
+
+def test_circuit_checks():
+    assert "unknown gate" in errors(BASE.replace("- cx: [0, 1]", "- cxx: [0, 1]"))
+    assert "unknown name 'phi' (declare it under the circuit's 'parameters')" in errors(BASE.replace("ry(theta)", "ry(phi)"))
+    assert "out of range" in errors(BASE.replace("- cx: [0, 1]", "- cx: [0, 5]"))
+
+
+def test_sweeps_are_written_as_lists_or_ranges():
+    from qwl.codegen import generate
+
+    def bound(bind, extra=""):
+        a = check(BASE, f"tasks: {{s: {{bind: {bind}}}}}{extra}")
+        assert a.ok, a.errors
+        return next(line.strip() for line in generate(a).splitlines() if "_bind(_isa('c')" in line)
+
+    assert "{'theta': _span(0, np.pi, points=5)}" in bound("{theta: {from: 0, to: pi, points: 5}}")
+    assert "{'theta': _span(0, 1, step=0.25)}" in bound("{theta: {from: 0, to: 1, step: 0.25}}")
+    assert "_span(0.001, 1, points=4, log=True)" in bound("{theta: {from: 0.001, to: 1, points: 4, spacing: log}}")
+    assert "{'theta': [0, np.pi / 2, 2 * np.pi]}" in bound("{theta: [0, pi/2, 2*pi]}")
+    assert "{'theta': INPUTS['a'] * np.pi}" in bound("{theta: '${inputs.a} * pi'}", "\ninputs: {a: 0.5}")
+    for bad, message in (("{linspace: [0, 1, 5]}", "a range is written {from, to, points} or {from, to, step}"),
+                         ("{from: 0, to: 1}", "a range is written"),
+                         ("{from: 0, to: 1, points: 3, step: 1}", "a range is written"),
+                         ("{from: 1, to: 9, step: 2, spacing: log}", "log spacing is given by 'points'"),
+                         ("'tau/2'", "unknown name 'tau'"),
+                         ("'__import__(1)'", "not allowed in an expression")):
+        assert message in errors(BASE, f"tasks: {{s: {{bind: {{theta: {bad}}}}}}}"), bad
+
+
+def test_several_swept_parameters_advance_together_or_form_a_grid():
+    two = """
+circuits:
+  c2:
+    qubits: 1
+    parameters: [a, b, {vector: v, length: 2}]
+    ops:
+      - rx(a): 0
+      - rz(b): 0
+      - rx(v[0] + v[1]): 0
+      - measure_all
+tasks:
+  g: {sample: c2, bind: {a: [0, 1, 2], b: {from: 0, to: 1, points: %d}, v: [0.1, 0.2]}%s}
+"""
+    assert check(BASE, two % (3, "")).ok                                         # same length: point by point
+    e = errors(BASE, two % (2, ""))
+    assert "advance together and need the same number of points (a: 3, b: 2)" in e and "sweep: grid" in e
+    a = check(BASE, two % (2, ", sweep: grid"), "outputs: {x: '${tasks.g.counts[2][1]}'}")
+    assert a.ok, a.errors
+    from qwl.codegen import generate
+
+    assert "grid=True" in generate(a)
+    assert "applies to parameter values written under 'bind'" in errors(BASE, "tasks: {s: {bind: '${inputs.t}', sweep: grid}}\ninputs: {t: [[1]]}")
+
+
+def test_hand_written_boxes_belong_to_execute():
+    boxed = "circuits: {b: {qubits: 2, ops: [{h: 0}, {box: [{cx: [0, 1]}], annotations: [twirl]}, measure_all]}}\n"
+    assert "only 'execute' and 'learn_noise' run" in errors(BASE, boxed + "tasks: {q: {sample: b}}")
+    assert check(BASE, FAKE, boxed + "tasks: {q: {execute: b, shots: 8, randomizations: 2}}").ok
+    assert check(BASE, "circuits: {c: {boxing: {enable_gates: true}}}").ok      # boxing leaves the circuit samplable
+
+
+def test_bind_must_cover_declared_parameters():
+    assert "has parameters ['theta']; add 'bind'" in errors(BASE, "tasks: {s: {bind: null}}")
+    assert "has no parameter 'phi'" in errors(BASE, "tasks: {s: {bind: {theta: 1, phi: 2}}}")
+
+
+def test_result_shapes_are_checked_where_they_are_used():
+    est = "tasks: {e: {estimate: c, observables: [zz, xx], bind: {theta: [0.1, 0.2]}}}\n"
+    assert check(BASE, est + "outputs: {a: '${tasks.e.values.zz}', b: '${tasks.e.values.zz[0]}'}").ok
+    assert "has no observable 'yy'" in errors(BASE, est + "outputs: {a: '${tasks.e.values.yy}'}")
+    assert "keyed by observable name" in errors(BASE, est + "outputs: {a: '${tasks.e.values[0]}'}")
+    assert "drop the [0]" in errors(BASE + "outputs: {a: '${tasks.s.counts[0]}'}\n")
+    assert check(BASE, "tasks: {s: {bind: {theta: [0.1, 0.2]}}}\noutputs: {a: '${tasks.s.counts[1]}'}").ok
+    listed = "tasks: {s: {sample: [{circuit: c, bind: {theta: 1}}], bind: null}}\n"
+    assert check(BASE, listed + "outputs: {a: '${tasks.s.counts[0]}'}").ok
+    assert "samples a list" in errors(BASE, listed + "outputs: {a: '${tasks.s.registers.meas}'}")
+    assert "a 'sample' task publishes" in errors(BASE + "outputs: {a: '${tasks.s.values}'}\n")
+
+
+def test_sample_needs_measurements_and_estimate_matching_width():
+    assert "has no measurements" in errors(BASE, "circuits: {n: {qubits: 1, ops: [{h: 0}]}}\ntasks: {q: {sample: n}}")
+    assert "acts on 2 qubits but circuit 'n' has 3" in errors(
+        BASE, "circuits: {n: {qubits: 3, ops: [{h: 0}]}}\ntasks: {q: {estimate: n, observables: zz}}")
+
+
+def test_reference_targets_and_cycles():
+    e = errors(BASE, """
+tasks:
+  p: {compute: {python: 'm:f'}, args: {x: '${tasks.q.result}', z: '${loop.index}', d: '${task.dir}', u: '${tasks.zzz.result}'}}
+  q: {compute: {python: 'm:f'}, args: {x: '${tasks.p.result}'}}
+""")
+    assert "only valid inside a 'repeat' task" in e and "only a 'launch' task has a task directory" in e
+    assert "no task 'zzz'" in e and "dependency cycle" in e
+
+
+def test_execution_order_follows_references_not_position():
+    doc = yaml.safe_load(BASE)
+    doc["tasks"] = {"late": {"compute": {"python": "m:f"}, "args": {"x": "${tasks.s.counts}"}}, **doc["tasks"]}
+    a = analyze(doc)
+    assert a.ok and a.order == ["s", "late"]
+    assert check(BASE, "tasks: {first: {compute: {python: 'm:f'}}, s: {needs: [first]}}").order == ["first", "s"]
+
+
+def test_repeat_rules():
+    loop = """
+tasks:
+  r:
+    repeat:
+      a: {compute: {python: 'm:f'}, args: {x: '${loop.state.v}'}}
+    max_iterations: 3
+    state: {v: 1}
+"""
+    assert check(BASE, loop, "tasks: {r: {update: {v: '${tasks.a.result}'}, until: '${tasks.a.result.done}'}}").ok
+    assert check(BASE, loop, "tasks: {r: {until: {value: '${tasks.a.result}', at_most: 0.5}}}").ok
+    assert check(BASE, loop, "tasks: {r: {until: {change_in: '${tasks.a.result}', below: 1.0e-6}}}").ok
+    assert "give a reference that is true when the loop should stop" in errors(
+        BASE, loop, "tasks: {r: {until: {value: '${tasks.a.result}', below: 1, above: 2}}}")
+    assert "state" in errors(BASE, loop, "tasks: {r: {update: {w: 1}}}")
+    assert "state" in errors(BASE, loop, "tasks: {r: {repeat: {a: {args: {y: '${loop.state.nope}'}}}}}")
+    assert "max_iterations" in errors(BASE, loop, "tasks: {r: {max_iterations: null}}")
+    nested = """
+tasks:
+  outer:
+    repeat:
+      inner:
+        repeat:
+          a: {compute: {python: 'm:f'}, args: {x: '${loop.index}'}}
+        max_iterations: 2
+        until: {change_in: '${tasks.a.result}', below: 0.1}
+      b: {compute: {python: 'm:f'}, args: {x: '${tasks.inner.iterations}', i: '${loop.index}'}}
+    max_iterations: 3
+outputs: {x: '${tasks.a.result}', n: '${tasks.outer.iterations}', c: '${tasks.inner.converged}'}
+"""
+    a = check(BASE, nested)
+    assert a.ok and a.order == ["s", "outer"] and a.descendants("outer") == ["inner", "a", "b"]
+
+
+def test_placement_rules():
+    loop = "tasks: {l: {repeat: {inner: {compute: {python: 'm:f'}}}, max_iterations: 2}}"
+    hpc = "target: {backend: ibm_kingston}\nruntime: {type: slurm, coupling: %s}"
+    assert "use runtime.coupling: tight" in errors(BASE, loop, hpc % "loose")
+    assert check(BASE, loop, hpc % "tight").ok
+    assert "set target.mode: session" in errors(BASE, CLOUD, "tasks: {cal: {calibrate: target}}")
+    assert check(BASE, "target: {backend: ibm_kingston, mode: session}", "tasks: {cal: {calibrate: target}}").ok
+    assert "at most 24 hours" in errors(
+        BASE, "tasks: {big: {compute: {python: 'm:f'}, resources: {walltime: 2d}}}\nruntime: {type: managed_workflow}")
+    assert "dry runs are not available through QRMI" in errors(BASE, hpc % "tight", "target: {dry_run: true}")
+    w = warnings_of(BASE, "target: {backend: ibm_kingston, mode: session}\nruntime: {type: slurm, qpu_access: qrmi}")
+    assert "the workload's mode is not applied" in w
+
+
+def test_dry_run_rules_from_the_ibm_documentation():
+    assert "job and batch modes only" in errors(BASE, "target: {backend: ibm_kingston, mode: session, dry_run: true}")
+    assert check(BASE, "target: {backend: ibm_kingston, mode: batch, dry_run: true}").ok
+    assert "nothing to price on the ideal simulator" in errors(BASE, "target: {dry_run: true}")
+    assert "every quantum task will run as a dry run" in warnings_of(BASE, "target: {backend: mock_kingston}")
+
+
+def test_fractional_gates_with_gate_twirling_warns(tmp_path):
+    over = "target: {backend: ibm_kingston, use_fractional_gates: true}\n"
+    assert "local_pauli" in warnings_of(BASE, over + "tasks: {s: {options: {twirling: {enable_gates: true}}}}")
+    a = check(BASE, over)
+    write(a, tmp_path)
+    script = (tmp_path / "workload.py").read_text()
+    assert "use_fractional_gates=True" in script
+    assert "pubs = [convert_to_rzz_valid_pub(sampler, pub) for pub in pubs]" in script
+
+
+def test_batch_mode_groups_independent_tasks_into_layers():
+    a = check(BASE, "target: {backend: ibm_kingston, mode: batch}", """
+tasks:
+  s2: {sample: c, bind: {theta: 0.2}}
+  p: {compute: {python: 'm:f'}, args: {a: '${tasks.s.counts}', b: '${tasks.s2.counts}'}}
+""")
+    assert a.ok and a.layers == [["s", "s2"], ["p"]]
+
+
+def test_noise_learning_rules():
+    learn = "tasks: {n: {learn_noise: c}}"
+    assert "add 'boxing'" in errors(BASE, FAKE, learn)
+    boxed = "circuits: {c: {boxing: {inject_noise_targets: gates}}}"
+    assert check(BASE, FAKE, learn, boxed).ok
+    assert "does not run on a simulator; use implementation: client" in errors(
+        BASE, FAKE, learn, boxed, "tasks: {n: {implementation: server}}")
+    assert "use a fake backend" in errors(BASE, "target: {simulator: aer}", learn, boxed)
+    assert "needs gate durations" in errors(
+        BASE, "target: {simulator: aer}", "tasks: {s: {options: {dynamical_decoupling: {enable: true}}}}")
+
+
+def test_invoke_services():
+    fn = "tasks: {f: {invoke: %s, args: {}%s}}"
+    assert check(BASE, CLOUD, fn % ("ibm/some-function", "")).ok
+    assert "add service: managed_workflow" in errors(BASE, CLOUD, fn % ("my-workflow", ""))
+    assert check(BASE, CLOUD, fn % ("my-workflow", ", service: managed_workflow")).ok
+    assert "calls IBM Quantum Platform even though the target is a local simulator" in warnings_of(
+        BASE, fn % ("ibm/some-function", ""))
+
+
+def test_secrets_cannot_be_written_in_a_workload():
+    assert "unknown key 'token'" in errors(BASE, "target: {backend: ibm_kingston, account: {token: abc}}")
+    a = check(BASE, "target: {backend: ibm_kingston, account: {token_env: QISKIT_IBM_TOKEN, instance: my-crn}}")
+    assert a.ok
+    from qwl.codegen import generate
+
+    script = generate(a)
+    assert "token=os.environ['QISKIT_IBM_TOKEN']" in script and "instance='my-crn'" in script
+
+
+def test_code_is_named_under_its_language():
+    """Wherever a workload names code or packages of a particular language, the language is written down."""
+    e = errors(BASE, "tasks: {p: {compute: 'm:f'}}")
+    assert "compute: {python: module:function}" in e and "use 'launch'" in e
+    assert check(BASE, "tasks: {p: {compute: {python: 'm:f'}}}").ok
+    assert "unknown key 'numpy'" in errors(BASE + "requires: {numpy: '>=2'}\n")
+    a = check(BASE + "requires: {python: {mypkg: '>=2'}}\n")
+    assert a.ok and a.packages["mypkg"] == ">=2"
+    inst = "circuits: {c: {parameters: null, ops: [{instruction: {%s: 'qiskit.circuit.library:XGate', qubits: [0]}}, measure_all]}}\ntasks: {s: {bind: null}}"
+    assert check(BASE, inst % "python").ok
+    assert "instruction takes {python: 'module:Class'" in errors(BASE, inst % "class")
+
+
+def test_declared_requirements_reach_requirements_txt(tmp_path):
+    a = analyze(load(EX / "10-diagonalization.qwl.yaml"))
+    write(a, tmp_path)
+    assert "qiskit-addon-sqd>=0.12" in (tmp_path / "requirements.txt").read_text().split()
+
+
+def test_option_snapshot_matches_installed_runtime():
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    import qiskit_ibm_runtime
+
+    snap = json.loads((ROOT / "src" / "qwl" / "data" / "options.json").read_text())
+    if snap["qiskit_ibm_runtime"] != qiskit_ibm_runtime.__version__:
+        pytest.skip("snapshot is for another qiskit-ibm-runtime version")
+    from qiskit_ibm_runtime.options_models import EstimatorOptions
+
+    assert set(snap["models"]["estimator"]) == set(EstimatorOptions.model_fields)
+
+
+# ---------------------------------------------------------------------- CLI
+def qwl(*args, cwd=None):
+    env = dict(os.environ, PYTHONWARNINGS="ignore")
+    return subprocess.run([sys.executable, "-m", "qwl.cli", *map(str, args)], cwd=cwd, env=env,
+                          capture_output=True, text=True)
+
+
+def test_cli_validate_plan_and_errors(tmp_path):
+    assert "valid (1 task(s), 1 circuit(s))" in qwl("validate", EX / "01-bell.qwl.yaml").stdout
+    plan = qwl("plan", EX / "10-diagonalization.qwl.yaml", "-f", PROFILE("ibm-hpc")).stdout
+    assert "ibm_kingston via QRMI" in plan and "slurm, tight coupling" in plan and "job.sbatch" in plan
+    assert "ideal simulator" in qwl("plan", EX / "01-bell.qwl.yaml").stdout
+    assert "FakeManilaV2" in qwl("plan", EX / "01-bell.qwl.yaml", "--simulator", "FakeManilaV2").stdout
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(BASE.replace("sample: c", "sampel: c"))
+    proc = qwl("validate", bad)
+    assert proc.returncode == 1 and "error: tasks.s: a task has exactly one verb" in proc.stderr
+    assert "Traceback" not in proc.stderr
+    assert json.loads(qwl("schema").stdout)["title"].startswith("QWL")
+
+
+@ideal
+def test_cli_new_run_draw_show(tmp_path):
+    proc = qwl("new", "hello", cwd=tmp_path)
+    assert proc.returncode == 0 and (tmp_path / "hello.qwl.yaml").exists()
+    assert qwl("new", "hello", cwd=tmp_path).returncode == 1              # never overwrites
+    out = json.loads(qwl("run", "hello.qwl.yaml", cwd=tmp_path).stdout)   # not a terminal: JSON
+    assert set(out["histogram"]) == {"00", "11"} and sum(out["histogram"].values()) == 1024
+    drawing = qwl("draw", "hello.qwl.yaml", cwd=tmp_path).stdout
+    assert "bell" in drawing and "┤ H ├" in drawing
+    assert "no circuit named 'nope'" in qwl("draw", "hello.qwl.yaml", "nope", cwd=tmp_path).stderr
+    code = qwl("show", "hello.qwl.yaml", cwd=tmp_path).stdout
+    assert "qc.h(0)" in code and "qc.cx(0, 1)" in code and "sampler.run(pubs, shots=1024)" in code
+    assert "def _preflight" not in code and "def _preflight" in qwl("show", "hello.qwl.yaml", "--all", cwd=tmp_path).stdout
+    proc = qwl("run", "hello.qwl.yaml", "--dry-run", cwd=tmp_path)
+    assert proc.returncode != 0 and "nothing to price" in proc.stderr and "Traceback" not in proc.stderr
+
+
+def test_run_names_missing_packages_instead_of_failing_inside_the_script(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_missing", lambda a: ["qiskit", "qiskit-aer"])
+    assert cli.main(["run", str(EX / "01-bell.qwl.yaml")]) == 1
+    err = capsys.readouterr().err
+    assert "needs packages that are not installed: qiskit, qiskit-aer" in err
+    assert 'pip install "qiskit>=2.3" "qiskit-aer"' in err
+
+
+def test_readable_rendering_of_outputs():
+    text = render({"histogram": {"00": 600, "11": 400}, "energy": -1.25, "sweep": [0.5, 1.0],
+                   "per_point": [{"0": 3}, {"1": 3}], "nested": {"a": 1, "b": {"deeper": [1, 2, 3]}, "label": "x" * 60}})
+    lines = text.splitlines()
+    assert lines[0] == "histogram" and lines[1].lstrip().startswith("00  █") and lines[1].endswith("600  (60.0%)")
+    assert "energy: -1.25" in lines and "sweep: [0.5, 1]" in lines and "  [1]" in lines
+    dry = render({"dry_run": True, "estimated": {"s": {"job_id": "j1", "usage_seconds": 12.0, "usage_resource_units": 0.5}},
+                  "not_run": ["p"]})
+    assert "nothing was executed" in dry and "j1" in dry and "not run: p" in dry
+
+
+# ---------------------------------------------------------- local execution
+def build(example, tmp_path, profiles=(), sets=(), backend=None, simulator=None):
+    path = example if os.path.isabs(str(example)) else EX / example
+    a = analyze(load(path, profiles=[p if os.path.isabs(str(p)) else PROFILE(p) for p in profiles],
+                     sets=parse_sets(sets), backend=backend, simulator=simulator))
+    assert a.ok, a.errors
+    write(a, tmp_path / "build")
+    return tmp_path / "build" / "workload.py"
+
+
+def execute(script, tmp_path, args=(), expect=0, env=None):
+    env = dict(os.environ, QWL_STATE_DIR=str(tmp_path / "state"), PYTHONWARNINGS="ignore", **(env or {}))
+    proc = subprocess.run([sys.executable, str(script), *args], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert proc.returncode == expect or (expect != 0 and proc.returncode != 0), proc.stderr[-2500:]
+    return proc
+
+
+def outputs(tmp_path):
+    return json.loads((tmp_path / "state" / "outputs.json").read_text())
+
+
+def run_local(example, tmp_path, profiles=(), sets=(), args=(), simulator=None):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    execute(build(example, tmp_path, profiles, sets, simulator=simulator), tmp_path, args)
+    return outputs(tmp_path)
+
+
+def workload(tmp_path, text, name="w.yaml"):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    path = tmp_path / name
+    path.write_text(text)
+    return path
+
+
+def module(script, name):
+    spec = importlib.util.spec_from_file_location(name, script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)                       # importing runs nothing and contacts nobody
+    return mod
+
+
+@ideal
+def test_run_bell_on_the_ideal_simulator(tmp_path):
+    out = run_local("01-bell.qwl.yaml", tmp_path)
+    assert set(out["histogram"]) == {"00", "11"} and sum(out["histogram"].values()) == 1024
+    assert run_local("01-bell.qwl.yaml", tmp_path / "again") == out      # target.seed makes it reproducible
+    assert (tmp_path / "build" / "workload.json").exists()               # the effective document is recorded
+    events = [json.loads(line)["event"] for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    assert events == ["run_started", "task_started", "task_completed", "run_completed"]
+    script = (tmp_path / "build" / "workload.py").read_text()
+    assert "qiskit_ibm_runtime" not in script and "BackendSamplerV2" in script   # no IBM package at this rung
+    assert "_attach" not in script and "_journal" not in script          # nothing to recover on a simulator
+
+
+@device
+def test_run_bell_on_each_rung_of_the_ladder(tmp_path):
+    aer = run_local("01-bell.qwl.yaml", tmp_path / "aer", simulator="aer")
+    assert set(aer["histogram"]) == {"00", "11"} and sum(aer["histogram"].values()) == 1024
+    assert "from qiskit_ibm_runtime import Sampler" in (tmp_path / "aer" / "build" / "workload.py").read_text()
+    fake = run_local("01-bell.qwl.yaml", tmp_path / "fake", simulator="FakeManilaV2")
+    assert sum(fake["histogram"].values()) == 1024
+    assert fake["histogram"]["00"] + fake["histogram"]["11"] > 900 and len(fake["histogram"]) > 2   # device noise
+    cloud = build("01-bell.qwl.yaml", tmp_path / "cloud", backend="ibm_kingston").read_text()
+    assert "IBMQuantumComputeService()" in cloud and "_service().backend('ibm_kingston')" in cloud
+    task = lambda text: text[text.index("def task_readout"):text.index("# --- driver")]            # noqa: E731
+    local_task = task((tmp_path / "fake" / "build" / "workload.py").read_text())
+    assert "sampler.run(pubs, shots=1024" in local_task and "sampler.run(pubs, shots=1024" in task(cloud)
+
+
+@ideal
+def test_run_sweep_gives_one_histogram_per_point(tmp_path):
+    out = run_local("02-sweep.qwl.yaml", tmp_path, sets=["points=3"])
+    assert len(out["histograms"]) == 3 and out["histograms"][0] == {"0": 1000} and out["histograms"][2] == {"1": 1000}
+    assert out["halfway"] == out["histograms"][2]
+
+
+def exact_estimate_values(points):
+    import numpy as np
+    from qiskit import QuantumCircuit
+    from qiskit.quantum_info import SparsePauliOp, Statevector
+
+    zz = SparsePauliOp.from_sparse_list([("ZZ", [i, i + 1], 1.0) for i in range(3)], num_qubits=4)
+    xf = SparsePauliOp.from_list([("XIII", 1), ("IXII", 1), ("IIXI", 1), ("IIIX", 1)])
+    rows = []
+    for theta in np.linspace(0, np.pi, points):
+        qc = QuantumCircuit(4)
+        qc.ry(theta, range(4))
+        qc.cx(0, 1)
+        qc.cx(2, 3)
+        qc.rzz(0.4, 1, 2)
+        qc.rx(0.4, range(4))
+        state = Statevector(qc)
+        rows.append((state.expectation_value(zz).real, state.expectation_value(xf).real))
+    return rows
+
+
+@ideal
+def test_ideal_estimates_are_exact(tmp_path):
+    out = run_local("03-estimate.qwl.yaml", tmp_path, sets=["points=3"])
+    assert set(out) == {"zz_chain", "x_field", "x_field_error"} and out["x_field_error"] == [0.0, 0.0, 0.0]
+    for k, (zz, xf) in enumerate(exact_estimate_values(3)):
+        assert abs(out["zz_chain"][k] - zz) < 1e-7 and abs(out["x_field"][k] - xf) < 1e-7
+    script = (tmp_path / "build" / "workload.py").read_text()
+    assert "StatevectorEstimator" in script and "zne" not in script and "precision" not in script
+
+
+@device
+def test_device_estimates_apply_the_options(tmp_path):
+    """The same document on a simulated device: options reach the IBM Estimator and the values carry noise."""
+    plain = workload(tmp_path, "tasks: {energy: {options: {resilience: {zne_mitigation: false}}}}\n", "no-zne.yaml")
+    out = run_local("03-estimate.qwl.yaml", tmp_path, profiles=["device", plain], sets=["points=3"])
+    script = (tmp_path / "build" / "workload.py").read_text()
+    assert "'resilience_level': 1" in script and "precision=0.02" in script and "'seed_simulator': 7" in script
+    for k, (zz, xf) in enumerate(exact_estimate_values(3)):
+        assert abs(out["zz_chain"][k] - zz) < 0.35 and abs(out["x_field"][k] - xf) < 0.35
+    assert any(abs(out["zz_chain"][k] - zz) > 1e-4 for k, (zz, _) in enumerate(exact_estimate_values(3)))
+
+
+@device
+def test_run_dynamical_decoupling_on_a_fake_backend(tmp_path):
+    dd = workload(tmp_path, "tasks: {energy: {options: {dynamical_decoupling: {enable: true, sequence_type: XpXm}}}}\n",
+                  "dd.yaml")
+    out = run_local("03-estimate.qwl.yaml", tmp_path, profiles=["device", dd], sets=["points=2"])
+    assert len(out["zz_chain"]) == 2
+
+
+@ideal
+def test_run_a_grid_sweep(tmp_path):
+    """Two swept parameters with sweep: grid give results nested in the order the parameters are written."""
+    text = """
+qwl: "0.3"
+name: grid
+circuits:
+  probe:
+    qubits: 2
+    parameters: [a, b]
+    ops:
+      - rx(a): 0
+      - rx(b): 1
+observables:
+  z0: {paulis: {IZ: 1.0}}
+  z1: {paulis: {ZI: 1.0}}
+tasks:
+  scan:
+    estimate: probe
+    observables: [z0, z1]
+    bind:
+      a: [0, pi/2, pi]
+      b: {from: 0, to: pi, step: pi}
+    sweep: grid
+  paired:
+    estimate: probe
+    observables: z0
+    bind: {a: [0, pi], b: [pi, 0]}
+outputs:
+  z0: ${tasks.scan.values.z0}
+  z1: ${tasks.scan.values.z1}
+  paired: ${tasks.paired.values.z0}
+"""
+    execute(build(workload(tmp_path, text), tmp_path), tmp_path)
+    out = outputs(tmp_path)
+    near = lambda got, want: all(abs(g - w) < 1e-9 for row, wrow in zip(got, want) for g, w in zip(row, wrow))  # noqa: E731
+    assert near(out["z0"], [[1, 1], [0, 0], [-1, -1]])            # three values of a, each at two values of b
+    assert near(out["z1"], [[1, -1], [1, -1], [1, -1]])
+    assert abs(out["paired"][0] - 1) < 1e-9 and abs(out["paired"][1] + 1) < 1e-9
+
+
+@ideal
+def test_observables_travel_as_json_in_both_directions(tmp_path):
+    """An observable can be read from a JSON file of Pauli terms, and is written in the same form."""
+    (tmp_path / "h.json").write_text(json.dumps(
+        {"num_qubits": 2, "terms": [["ZZ", [0, 1], 1.0], ["X", [0], 0.5]]}))
+    text = """
+qwl: "0.3"
+name: obsfile
+circuits:
+  flip: {qubits: 2, ops: [{x: 0}]}
+observables:
+  h: {file: h.json}
+tasks:
+  e: {estimate: flip, observables: h}
+  echo:
+    launch: [python, -c, "import sys; print(open(sys.argv[1]).read())", "${task.dir}/h.json"]
+    files: {h.json: "${observables.h}"}
+    capture: json
+outputs:
+  value: ${tasks.e.values.h}
+  written: ${tasks.echo.result}
+"""
+    execute(build(workload(tmp_path, text), tmp_path), tmp_path)
+    out = outputs(tmp_path)
+    assert abs(out["value"] - (-1.0)) < 1e-12                        # <ZZ> = -1 and <X> = 0 on |01>
+    assert out["written"] == {"num_qubits": 2, "terms": [["ZZ", [0, 1], 1.0], ["X", [0], 0.5]]}
+    wide = text.replace("flip: {qubits: 2", "flip: {qubits: 3")
+    assert "acts on 2 qubits but circuit 'flip' has 3" in "\n".join(analyze(load(workload(tmp_path, wide, "wide.yaml"))).errors)
+
+
+@ideal
+@pytest.mark.skipif(shutil.which("c++") is None, reason="no C++ compiler")
+def test_run_a_workload_whose_classical_side_is_cpp(tmp_path):
+    """No Python of the user's: inline circuit and observable, and a C++ solver fed bitstrings as text."""
+    shutil.copy(EX / "13-native-solver.qwl.yaml", tmp_path / "w.yaml")
+    shutil.copytree(EX / "native", tmp_path / "native", ignore=shutil.ignore_patterns("tfim_solver"))
+    script = build(tmp_path / "w.yaml", tmp_path)
+    proc = execute(script, tmp_path, expect=1)
+    assert "program 'native/tfim_solver' was not found" in proc.stderr           # found before anything runs
+    subprocess.run(["c++", "-O2", "-std=c++17", "-o", str(tmp_path / "native" / "tfim_solver"),
+                    str(tmp_path / "native" / "tfim_solver.cpp")], check=True)
+    execute(script, tmp_path)
+    out = outputs(tmp_path)
+    assert out["solver"] == "c++" and out["dimension"] == 8 and abs(out["energy"] - EXACT_TFIM3) < 1e-9
+    text = script.read_text()
+    assert "import lib" not in text and "qiskit_ibm_runtime" not in text
+    a = analyze(load(tmp_path / "w.yaml"))
+    assert not any(t["type"] == "compute" for t in a.tasks.values())
+    assert all(c.source == "ops" for c in a.circuits.values())
+
+
+@ideal
+def test_run_feedforward(tmp_path):
+    out = run_local("04-feedforward.qwl.yaml", tmp_path)
+    assert len(out["teleported"]) == 3                             # one histogram per message state
+    assert out["teleported"][0] == {"0": 2000}                    # alpha = 0 teleports |0>
+    assert out["teleported"][2].get("1", 0) > 1990                # alpha = pi teleports |1>
+    assert set(out["ghz"]) == {"000", "111"}
+
+
+@device
+def test_run_directed_execution(tmp_path):
+    out = run_local("07-directed-execution.qwl.yaml", tmp_path)
+    assert out["raw_shape"] == [32, 64, 3]
+    assert sum(out["plain"].values()) == 64 and sum(out["first_randomization"].values()) == 64
+    assert out["plain"].get("000", 0) + out["plain"].get("111", 0) > 40
+    assert out["first_randomization"].get("000", 0) + out["first_randomization"].get("111", 0) > 40
+
+
+@ideal
+def test_run_active_correction(tmp_path):
+    out = run_local("09-active-correction.qwl.yaml", tmp_path, sets=["rounds=2"])
+    assert out["final"] == {"111": 2000}
+    if have("qiskit_ibm_runtime"):
+        noisy = run_local("09-active-correction.qwl.yaml", tmp_path / "noisy", profiles=["device"], sets=["rounds=2"])
+        assert max(noisy["final"], key=noisy["final"].get) == "111"
+
+
+@device
+@pytest.mark.skipif(not have("qiskit_noise_learning"), reason="qiskit-noise-learning not installed")
+def test_run_noise_learning(tmp_path):
+    out = run_local("08-noise-learning.qwl.yaml", tmp_path)
+    assert len(out["layers_learned"]) == 2
+    assert sum(out["half_noise"].values()) == 128 and sum(out["double_noise"].values()) == 128
+
+
+@ideal
+@pytest.mark.skipif(not have("scipy"), reason="scipy not installed")
+def test_run_vqe(tmp_path):
+    out = run_local("05-vqe.qwl.yaml", tmp_path)
+    assert abs(out["energy"] - (-(1.64 ** 0.5))) < 1e-3            # exact estimator: COBYLA converges cleanly
+    assert run_local("05-vqe.qwl.yaml", tmp_path / "again") == out
+
+
+@ideal
+def test_run_feedback_search_stops_on_its_condition(tmp_path):
+    import math
+
+    out = run_local("06-feedback-search.qwl.yaml", tmp_path)
+    assert out["converged"] is True and out["iterations"] < 30
+    assert abs(out["expectation"] - 0.25) < 1e-3 and abs(out["angle"] - math.acos(0.25)) < 2e-3
+    capped = run_local("06-feedback-search.qwl.yaml", tmp_path / "capped", sets=["tolerance=1e-12"])
+    assert capped["converged"] is False and capped["iterations"] == 30
+
+
+@ideal
+@sqd
+def test_run_diagonalization_reaches_the_exact_energy(tmp_path):
+    import numpy as np
+
+    sys.path.insert(0, str(EX))
+    from lib.ising import ground_energy, hamiltonian
+
+    h = hamiltonian(3)
+    assert abs(float(np.linalg.eigvalsh(h.to_matrix())[0]) - EXACT_TFIM3) < 1e-9
+    out = run_local("10-diagonalization.qwl.yaml", tmp_path)
+    assert abs(out["energy"] - EXACT_TFIM3) < 1e-9 and out["subspace_dimension"] == 8
+    assert out["converged"] is True and 2 <= out["iterations"] < 8
+    # The figure quoted for QWork's one-shot example is what a four-state subspace gives.
+    four = np.array([[0, 0, 0], [0, 0, 1], [1, 1, 0], [1, 1, 1]], dtype=bool)
+    assert abs(ground_energy(four, h) - (-2.22065556)) < 1e-7
+
+
+@ideal
+@sqd
+def test_run_pipeline_one_process_per_task_with_file_handoff(tmp_path):
+    """The pipeline run the way its Slurm jobs would: one process per task, data through the state directory."""
+    import numpy as np
+
+    script = build("11-diagonalization-pipeline.qwl.yaml", tmp_path)
+    for task in ("sample", "diagonalize", "summary"):
+        execute(script, tmp_path, ["--task", task])
+    out = outputs(tmp_path)
+    assert abs(out["result"]["energy"] - EXACT_TFIM3) < 1e-9 and out["result"]["ranks"] == 1
+    bits = np.load(tmp_path / "state" / "diagonalize" / "bits.npy")
+    assert bits.dtype == bool and bits.shape == (4 * 4000, 3)     # four sweep points pooled, one row per shot
+    before = (tmp_path / "state" / "sample.pkl").stat().st_mtime_ns
+    execute(script, tmp_path, ["--resume"])                         # nothing left to do
+    assert (tmp_path / "state" / "sample.pkl").stat().st_mtime_ns == before
+
+
+@ideal
+def test_launch_sends_json_on_stdin_and_enforces_a_timeout(tmp_path):
+    shutil.copy(DATA / "echo_stdin.py", tmp_path / "echo_stdin.py")
+    text = BASE + """
+  worker:
+    launch: [python, echo_stdin.py]
+    stdin: {counts: "${tasks.s.counts}", label: "run-${inputs.tag}", sleep: "${inputs.sleep}"}
+    files: {shots.txt: "${tasks.s.samples}"}
+    capture: json
+    timeout: 2s
+inputs: {tag: a, sleep: 0}
+outputs: {answer: "${tasks.worker.result}"}
+"""
+    script = build(workload(tmp_path, text), tmp_path)
+    execute(script, tmp_path)
+    assert outputs(tmp_path) == {"answer": {"total": 1024, "label": "run-a"}}
+    lines = (tmp_path / "state" / "worker" / "shots.txt").read_text().split()
+    assert len(lines) == 1024 and set(lines) <= {"00", "01", "10", "11"}       # one bitstring per shot: any language reads it
+    proc = execute(script, tmp_path, ["--set", "sleep=5"], expect=1)
+    assert "TimeoutExpired" in proc.stderr
+    events = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    assert events[-2]["event"] == "task_failed" and events[-2]["task"] == "worker"
+    slurm = check(text, "target: {backend: ibm_kingston}\nruntime: {type: slurm, coupling: loose}\n"
+                        "tasks: {worker: {mpi: true, resources: {mpi_tasks: 4}}}")
+    assert slurm.ok, slurm.errors
+    from qwl.codegen import generate
+
+    assert "'srun --kill-on-bad-exit=1 --input=0'" in generate(slurm)     # only rank 0 reads the request
+
+
+@device
+def test_dry_run_reports_usage_and_runs_nothing_downstream(tmp_path):
+    script = build("10-diagonalization.qwl.yaml", tmp_path, simulator="FakeManilaV2")
+    proc = execute(script, tmp_path, ["--dry-run"])
+    report = json.loads(proc.stdout)
+    assert report["dry_run"] is True and list(report["estimated"]) == ["sample"]
+    assert set(report["estimated"]["sample"]) == {"job_id", "usage_seconds", "usage_resource_units"}
+    assert report["not_run"] == ["refine", "solve"]
+    state = tmp_path / "state"
+    assert not (state / "outputs.json").exists() and not list(state.glob("*.pkl"))   # no mock data kept
+    ideal_script = build("01-bell.qwl.yaml", tmp_path / "ideal")
+    proc = execute(ideal_script, tmp_path / "ideal", ["--dry-run"], expect=1)
+    assert "the ideal simulator has nothing to price" in proc.stderr
+
+
+@ideal
+def test_state_directory_is_tied_to_workload_and_inputs(tmp_path):
+    script = build("01-bell.qwl.yaml", tmp_path)
+    execute(script, tmp_path)
+    assert execute(script, tmp_path, ["--resume"]).returncode == 0
+    other = workload(tmp_path, (EX / "01-bell.qwl.yaml").read_text().replace("shots: 1024", "shots: 512"))
+    script2 = build(other, tmp_path)
+    proc = execute(script2, tmp_path, ["--resume"], expect=1)
+    assert "holds results of a different workload" in proc.stderr
+    assert execute(script2, tmp_path, ["--resume", "--force"]).returncode == 0
+    execute(script2, tmp_path)                                        # a fresh run replaces the old results
+    assert sum(outputs(tmp_path)["histogram"].values()) == 512
+
+
+FLAKY = """
+qwl: "0.3"
+name: resumable
+tasks:
+  grow:
+    repeat:
+      step:
+        compute: {{python: 'flaky:step'}}
+        args: {{total: "${{loop.state.total}}", index: "${{loop.index}}", log: {log!r}, fail_flag: {flag!r}}}
+    max_iterations: 10
+    state: {{total: 0}}
+    update: {{total: "${{tasks.step.result.total}}"}}
+    until: ${{tasks.step.result.done}}
+outputs:
+  total: ${{tasks.grow.state.total}}
+  iterations: ${{tasks.grow.iterations}}
+  converged: ${{tasks.grow.converged}}
+"""
+
+
+@scripts
+def test_interrupted_repeat_resumes_at_the_failed_iteration(tmp_path):
+    """Classical-only repeat: fail during iteration 3, resume, and check iterations 1-2 are not repeated."""
+    shutil.copy(DATA / "flaky.py", tmp_path / "flaky.py")
+    log, flag = tmp_path / "calls.log", tmp_path / "fail.flag"
+    script = build(workload(tmp_path, FLAKY.format(log=str(log), flag=str(flag))), tmp_path)
+    flag.write_text("x")
+    proc = execute(script, tmp_path, expect=1)
+    assert "simulated interruption" in proc.stderr and "Traceback" in proc.stderr     # full detail in a batch log
+    brief = execute(script, tmp_path, expect=1, env={"QWL_BRIEF_ERRORS": "1"})
+    assert "error: task grow: RuntimeError: simulated interruption" in brief.stderr and "Traceback" not in brief.stderr
+    log.write_text("0\n1\n2\n")
+    execute(script, tmp_path, expect=1)
+    flag.unlink()
+    log.write_text("0\n1\n2\n")
+    execute(script, tmp_path, ["--resume"])
+    assert log.read_text().split() == ["0", "1", "2", "2", "3", "4"]       # 0 and 1 were not run again
+    assert outputs(tmp_path) == {"total": 15, "iterations": 5, "converged": True}
+
+
+@scripts
+def test_nested_repeats_run_and_resume(tmp_path):
+    """An inner repeat restarts for every outer iteration; a resumed run redoes only the interrupted inner one."""
+    (tmp_path / "nest.py").write_text(
+        "import pathlib\n\n"
+        "def step(outer, inner, acc, log, flag):\n"
+        "    with open(log, 'a') as fh:\n"
+        "        fh.write(f'{outer}.{inner}\\n')\n"
+        "    if (outer, inner) == (1, 1) and pathlib.Path(flag).exists():\n"
+        "        raise RuntimeError('stop here')\n"
+        "    return acc + 10 * outer + inner\n\n"
+        "def collect(seen, value):\n"
+        "    return seen + [value]\n\n"
+        "def same(a):\n"
+        "    return a\n")
+    log, flag = tmp_path / "calls.log", tmp_path / "fail.flag"
+    text = f"""
+qwl: "0.3"
+name: nested
+tasks:
+  outer:
+    repeat:
+      inner:
+        repeat:
+          step:
+            compute: {{python: 'nest:step'}}
+            args: {{outer: "${{tasks.tick.result}}", inner: "${{loop.index}}", acc: "${{loop.state.acc}}",
+                   log: {str(log)!r}, flag: {str(flag)!r}}}
+        max_iterations: 3
+        state: {{acc: 0}}
+        update: {{acc: "${{tasks.step.result}}"}}
+      tick:
+        compute: {{python: 'nest:same'}}
+        args: {{a: "${{loop.index}}"}}
+      keep:
+        compute: {{python: 'nest:collect'}}
+        args: {{seen: "${{loop.state.seen}}", value: "${{tasks.inner.state.acc}}"}}
+    max_iterations: 3
+    state: {{seen: []}}
+    update: {{seen: "${{tasks.keep.result}}"}}
+outputs:
+  seen: ${{tasks.outer.state.seen}}
+  inner_iterations: ${{tasks.inner.iterations}}
+  converged: ${{tasks.outer.converged}}
+"""
+    a = analyze(load(workload(tmp_path, text)))
+    assert a.ok, a.errors
+    assert [t["name"] for t in a.tasks["outer"]["tasks"]] == ["tick", "inner", "keep"]   # ordered by reference
+    write(a, tmp_path / "build")
+    script = tmp_path / "build" / "workload.py"
+    execute(script, tmp_path)
+    expected = {"seen": [0 + 1 + 2, 30 + 3, 60 + 3], "inner_iterations": 3, "converged": False}
+    assert outputs(tmp_path) == expected
+    assert log.read_text().split() == ["0.0", "0.1", "0.2", "1.0", "1.1", "1.2", "2.0", "2.1", "2.2"]
+    log.unlink()
+    flag.write_text("x")
+    execute(script, tmp_path, expect=1)
+    assert log.read_text().split() == ["0.0", "0.1", "0.2", "1.0", "1.1"]
+    flag.unlink()
+    log.unlink()
+    execute(script, tmp_path, ["--resume"])
+    assert log.read_text().split() == ["1.1", "1.2", "2.0", "2.1", "2.2"]    # outer 0 and inner 1.0 are kept
+    assert outputs(tmp_path) == expected
+
+
+def test_job_id_is_journalled_before_waiting_and_reattached_on_resume(tmp_path):
+    """Stand-in job: exercises the generated journal and re-attach helpers of a cloud-targeted script."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    script = build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston")
+    text = script.read_text()
+    assert "job = _attach('readout', _loop, lambda job_id: _service().job(job_id)) or sampler.run(" in text
+    assert text.index("_journal('readout', job, _loop)") < text.index("result = job.result()")
+    mod = module(script, "generated_bell")
+    mod.STATE_DIR = tmp_path / "state"
+
+    class FakeJob:
+        def job_id(self):
+            return "d1abc"
+
+    mod._journal("readout", FakeJob())
+    assert json.loads((tmp_path / "state" / "readout.job.json").read_text())["job_id"] == "d1abc"
+    fetched = []
+    assert mod._attach("readout", None, fetched.append) is None and not fetched     # not resuming: submit normally
+    mod.RESUME = True
+    mod._attach("readout", None, fetched.append)
+    assert fetched == ["d1abc"]                                                      # resuming: fetch, do not resubmit
+    inside = {"index": 3, "path": [1]}
+    assert mod._attach("readout", inside, fetched.append) is None                    # a different loop iteration
+    mod._journal("readout", FakeJob(), inside)
+    assert json.loads((tmp_path / "state" / "readout.job.json").read_text())["iteration"] == [1, 3]
+    assert mod._attach("readout", {"index": 3, "path": [2]}, fetched.append) is None   # same index, other outer pass
+    mod._attach("readout", inside, fetched.append)
+    assert fetched == ["d1abc", "d1abc"]
+
+
+@device
+def test_run_kitchen_sink(tmp_path):
+    """Every circuit source, the remaining ops, derived circuits, defaults and execute binding."""
+    from qiskit import QuantumCircuit, qpy
+
+    work = tmp_path / "wl"
+    shutil.copytree(DATA, work)
+    qc = QuantumCircuit(2, name="fromqpy")
+    qc.h(0)
+    qc.cx(0, 1)
+    qc.measure_all()
+    with open(work / "c.qpy", "wb") as fh:
+        qpy.dump(qc, fh)
+    a = analyze(load(work / "kitchen-sink.qwl.yaml"))
+    assert a.ok, a.errors
+    assert a.order == ["seed", "s", "x"]
+    write(a, tmp_path / "build")
+    execute(tmp_path / "build" / "workload.py", tmp_path)
+    out = outputs(tmp_path)
+    qpy_counts, qasm_counts, lib_counts, misc_counts, derived_counts = out["counts"]
+    assert set(qpy_counts) == set(qasm_counts) == set(derived_counts) == {"00", "11"}
+    assert lib_counts == {"00": 200}                 # all-zero angles
+    assert misc_counts == {"10": 200}                # while-loop drives bit 0 to 0; X sets bit 1
+    assert out["shapes"] == [[4, 16, 2], [2, 16, 2], [2, 3, 16, 2]]
+
+
+@device
+def test_batch_mode_submits_a_layer_before_waiting(tmp_path):
+    """Two independent sample tasks in batch mode: both are submitted before either result is collected."""
+    text = BASE + ("  s2: {sample: c, bind: {theta: 0.2}}\ntarget: {simulator: aer, mode: batch}\n"
+                   "outputs: {a: '${tasks.s.counts}', b: '${tasks.s2.counts}'}\n")
+    script = build(workload(tmp_path, text), tmp_path)
+    assert "yield  # submitted" in script.read_text()
+    execute(script, tmp_path)
+    events = [(e["event"], e.get("task")) for e in map(json.loads, (tmp_path / "state" / "events.jsonl").read_text().splitlines())]
+    assert events == [("run_started", None), ("task_started", "s"), ("task_submitted", "s"),
+                      ("task_started", "s2"), ("task_submitted", "s2"),
+                      ("task_completed", "s"), ("task_completed", "s2"), ("run_completed", None)]
+    job = workload(tmp_path, text.replace(", mode: batch", ""), "job.yaml")
+    assert "yield  # submitted" not in build(job, tmp_path / "jobmode").read_text()   # job mode stays sequential
+
+
+@device
+def test_execute_counts_agree_with_sample(tmp_path):
+    """An asymmetric two-register circuit: execute counts (plain and measurement-twirled) match sample's."""
+    text = """
+qwl: "0.3"
+name: flips
+target: {simulator: aer, seed: 5}
+circuits:
+  plain: &circuit
+    qubits: 3
+    clbits: {a: 2, b: 1}
+    ops:
+      - x: 0
+      - h: 1
+      - cx: [1, 2]
+      - measure: {0: "a[0]", 1: "a[1]", 2: "b[0]"}
+  twirled:
+    <<: *circuit
+    boxing: {enable_gates: true, enable_measures: true}
+tasks:
+  s: {sample: plain, shots: 200}
+  x:
+    execute:
+      - plain
+      - {circuit: twirled, randomizations: 3}
+    shots: 200
+  one: {execute: plain, shots: 50}
+outputs:
+  sample: ${tasks.s.counts}
+  plain: ${tasks.x.counts[0]}
+  twirled: ${tasks.x.counts[1]}
+  single: ${tasks.one.counts}
+"""
+    execute(build(workload(tmp_path, text), tmp_path), tmp_path)
+    out = outputs(tmp_path)
+    assert set(out["sample"]) == set(out["plain"]) == set(out["single"]) == {"001", "111"}
+    assert sum(out["single"].values()) == 50
+    assert len(out["twirled"]) == 3 and all(set(h) == {"001", "111"} and sum(h.values()) == 200 for h in out["twirled"])
+
+
+@scripts
+def test_missing_program_is_found_before_anything_runs(tmp_path):
+    text = """
+qwl: "0.3"
+name: preflight
+tasks:
+  first: {compute: {python: "json:dumps"}, args: {obj: 1}}
+  solver: {launch: [no-such-solver-binary, "${tasks.first.result}"]}
+  mpi: {launch: [python, --version], mpi: true, needs: [first]}
+"""
+    script = build(workload(tmp_path, text), tmp_path)
+    proc = execute(script, tmp_path, expect=1)
+    assert "program 'no-such-solver-binary' was not found" in proc.stderr
+    assert "MPI launcher 'mpirun' was not found" in proc.stderr or shutil.which("mpirun")
+    assert not (tmp_path / "state" / "events.jsonl").exists()            # nothing was started
+
+
+def test_outputs_are_strict_json(tmp_path):
+    if not have("qiskit"):
+        pytest.skip("qiskit not installed")
+    mod = module(build("01-bell.qwl.yaml", tmp_path), "generated_bell_json")
+    import numpy as np
+
+    text = mod._dumps({"std": float("inf"), "values": np.array([1.0, np.nan]), "ok": 2})
+    assert json.loads(text) == {"std": None, "values": [1.0, None], "ok": 2} and "Infinity" not in text and "NaN" not in text
+
+
+def test_dry_run_usage_follows_the_documented_calls(tmp_path):
+    """Stand-in job: usage comes from job.usage() and job.usage(resource_units=True), never usage_estimation."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    script = build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston")
+    text = script.read_text()
+    assert "usage_estimation" not in text and "is_mock" in text
+    assert "sampler.run(pubs, shots=1024, dry_run=_is_dry('readout'))" in text
+    mod = module(script, "generated_bell_dry")
+    calls = []
+
+    class FakeJob:
+        def job_id(self):
+            return "dry1"
+
+        def result(self):
+            calls.append("result")
+            return "random mock data"
+
+        def usage(self, resource_units=False):
+            calls.append(("usage", resource_units))
+            return 0.5 if resource_units else 12.0
+
+    assert mod._dry(FakeJob()) == {"dry_run": True, "job_id": "dry1", "usage_seconds": 12.0, "usage_resource_units": 0.5}
+    assert calls[0] == "result"                                          # wait first: usage is final only then
+
+
+def test_an_old_runtime_client_is_reported_before_anything_runs(tmp_path):
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    mod = module(build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston"), "generated_bell_needs")
+    assert mod.NEEDS == {"qiskit-ibm-runtime": "0.52"}
+    mod.NEEDS = {"qiskit-ibm-runtime": "99.0", "no-such-package-xyz": "1.0"}
+    with pytest.raises(SystemExit) as stop:
+        mod._preflight([])
+    assert "is too old; 99.0 or newer is needed" in str(stop.value) or "is not installed" in str(stop.value)
+    assert "no-such-package-xyz >= 1.0 is not installed" in str(stop.value)
+
+
+@ideal
+@sqd
+def test_qwork_trial_circuit_gives_the_energy_qwork_reports(tmp_path):
+    """Cross-check with the other implementation: QWork's own sampling circuit, run through QWL's one-shot
+    pipeline, spans the same four states and gives the projected energy QWork documents (-2.22065556)."""
+    shutil.copytree(EX / "lib", tmp_path / "lib")
+    text = """
+qwl: "0.3"
+name: qwork-trial
+target: {seed: 37}
+circuits:
+  trial:
+    qubits: 3
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [0, 2]
+      - ry(0.9): 0
+      - measure_all
+observables:
+  hamiltonian: {python: "lib.ising:hamiltonian", args: {sites: 3, j: 1.0, h: 0.7}}
+tasks:
+  readout: {sample: trial, shots: 1024}
+  bits:
+    compute: {python: 'lib.ising:unique_bitstrings'}
+    args: {samples: "${tasks.readout.samples}"}
+  diagonalize:
+    compute: {python: 'lib.ising:ground_energy'}
+    args: {bitstrings: "${tasks.bits.result}", hamiltonian: "${observables.hamiltonian}"}
+outputs:
+  energy: ${tasks.diagonalize.result}
+  states: ${tasks.readout.counts}
+"""
+    execute(build(workload(tmp_path, text), tmp_path), tmp_path)
+    out = outputs(tmp_path)
+    assert set(out["states"]) == {"000", "001", "110", "111"}
+    assert abs(out["energy"] - (-2.2206555615733703)) < 1e-9

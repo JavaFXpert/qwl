@@ -1,0 +1,266 @@
+"""Command line: new, validate, plan, draw, show, run, compile, schema, card, mcp."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import warnings
+
+from . import __version__, report, targets
+from .codegen import DRIVER_MARK, generate
+from .loader import QwlError, load, parse_sets
+from .pretty import render
+from .schema import export
+from .validate import analyze
+
+STARTER = '''# A first workload. Run it with:  qwl run {file}
+qwl: "0.3"
+name: {name}
+
+target:
+  seed: 7                    # makes the simulated run repeat exactly; delete for fresh randomness
+
+circuits:
+  bell:
+    qubits: 2
+    ops:
+      - h: 0                 # put qubit 0 in superposition
+      - cx: [0, 1]           # entangle qubit 1 with it
+      - measure_all
+
+tasks:
+  readout:
+    sample: bell
+    shots: 1024
+
+outputs:
+  histogram: ${{tasks.readout.counts}}
+'''
+
+
+def _analyze(args, quiet=False):
+    doc = load(args.workload, profiles=args.profile, sets=parse_sets(args.set),
+               backend=args.backend, simulator=args.simulator)
+    a = analyze(doc)
+    if not a.ok:
+        raise QwlError(a.errors)
+    if not quiet:
+        for w in a.warnings:
+            print(f"note: {w}", file=sys.stderr)
+    return a
+
+
+def write(a, outdir):
+    """Write every artifact for the workload's runtime; -> list of relative paths."""
+    os.makedirs(outdir, exist_ok=True)
+    rt = a.runtime
+    effective = {k: v for k, v in a.surface.items() if k != "x-source"}
+    files = {"requirements.txt": targets.requirements(a), "plan.txt": targets.plan(a),
+             "workload.json": json.dumps(effective, indent=2, default=str) + "\n"}
+    if rt == "managed_workflow":
+        files.update(targets.managed(a))
+    else:
+        files["workload.py"] = generate(a)
+        if rt == "slurm":
+            files.update(targets.slurm(a))
+    for rel, text in files.items():
+        path = os.path.join(outdir, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        if rel.endswith((".sh", ".sbatch")) or rel in ("workload.py", "deploy.py"):
+            os.chmod(path, 0o755)
+    if rt == "managed_workflow":
+        for rel in targets.copy_includes(a, outdir):
+            print(f"warning: runtime.include / circuit file '{rel}' not found; not copied", file=sys.stderr)
+    return sorted(files)
+
+
+def _module(a):
+    """The generated script as an imported module (importing it runs nothing)."""
+    tmp = tempfile.mkdtemp(prefix="qwl-")
+    path = os.path.join(tmp, "workload.py")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(generate(a))
+    spec = importlib.util.spec_from_file_location("qwl_generated", path)
+    mod = importlib.util.module_from_spec(spec)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        spec.loader.exec_module(mod)
+    return mod
+
+
+def _missing(a):
+    """Packages the workload needs that this environment lacks (only those whose module name is certain)."""
+    out = []
+    for package in sorted(a.packages):
+        name = package.split("[")[0]
+        if name.startswith("qiskit") or name in ("numpy", "scipy", "samplomatic", "qrmi"):
+            try:
+                found = importlib.util.find_spec(name.replace("-", "_"))
+            except (ImportError, ValueError):
+                found = None
+            if found is None:
+                out.append(package)
+    return out
+
+
+def _run(a, args):
+    if a.runtime != "client":
+        raise QwlError(f"'qwl run' executes on this machine; this workload's runtime is '{a.runtime}'. "
+                       "Use 'qwl compile' and submit the generated files.")
+    missing = _missing(a)
+    if missing:
+        raise QwlError("this workload needs packages that are not installed: " + ", ".join(missing)
+                       + "\n  install them with:  pip install " + " ".join(f'"{m}{a.packages[m]}"' for m in missing))
+    outdir = args.output or os.path.join(".qwl", "build", a.doc["name"])
+    write(a, outdir)
+    cmd = [sys.executable, os.path.join(outdir, "workload.py")]
+    if args.task:
+        cmd += ["--task", args.task]
+    for flag in ("resume", "dry_run", "force"):
+        if getattr(args, flag):
+            cmd.append("--" + flag.replace("_", "-"))
+    env = dict(os.environ)
+    env.setdefault("PYTHONWARNINGS", "ignore")
+    quiet = args.quiet or (a.local and not args.verbose)
+    if quiet:
+        env["QWL_QUIET"] = "1"
+    if not args.verbose:
+        env["QWL_BRIEF_ERRORS"] = "1"
+    proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        sys.stdout.write(proc.stdout)
+        return proc.returncode
+    text = proc.stdout.strip()
+    if not text:
+        return 0
+    if args.json or not sys.stdout.isatty():
+        print(text)
+    else:
+        try:
+            print(render(json.loads(text)))
+        except ValueError:
+            print(text)
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="qwl", description="Declarative workloads for Qiskit on IBM Quantum.")
+    p.add_argument("--version", action="version", version=f"qwl {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
+
+    def common(sp):
+        sp.add_argument("workload", help="workload document (.qwl.yaml)")
+        sp.add_argument("-f", "--profile", action="append", default=[], metavar="FILE",
+                        help="profile merged on top of the workload (repeatable)")
+        sp.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="set a workload input")
+        sp.add_argument("--backend", metavar="NAME", help="run on this IBM backend (or least_busy)")
+        sp.add_argument("--simulator", metavar="KIND", help="ideal, aer, or a fake backend such as FakeManilaV2")
+        return sp
+
+    n = sub.add_parser("new", help="write a starter workload")
+    n.add_argument("name", help="workload name; writes NAME.qwl.yaml")
+    v = common(sub.add_parser("validate", help="check a workload without running anything"))
+    pl = common(sub.add_parser("plan", help="show what would run, where, and in what order"))
+    for sp in (v, pl):
+        sp.add_argument("--json", action="store_true", help="machine-readable result, for programs and AI agents")
+    d = common(sub.add_parser("draw", help="draw the workload's circuits"))
+    d.add_argument("circuit", nargs="?", help="one circuit (default: all)")
+    d.add_argument("--compiled", action="store_true", help="draw the circuit as compiled for the target")
+    s = common(sub.add_parser("show", help="print the Qiskit code this workload becomes"))
+    s.add_argument("--all", action="store_true", help="include the driver (ordering, state, recovery)")
+    r = common(sub.add_parser("run", help="run on this machine"))
+    r.add_argument("-o", "--output", help="where to write the generated files (default: .qwl/build/NAME)")
+    r.add_argument("--task", help="run a single task")
+    r.add_argument("--resume", action="store_true", help="continue an interrupted run")
+    r.add_argument("--dry-run", action="store_true", help="price the quantum tasks instead of running them")
+    r.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")
+    r.add_argument("--json", action="store_true", help="print outputs as JSON even on a terminal")
+    r.add_argument("-q", "--quiet", action="store_true", help="no progress messages")
+    r.add_argument("-v", "--verbose", action="store_true", help="progress messages for local runs too, and full tracebacks")
+    c = common(sub.add_parser("compile", help="write the Qiskit script and deployment files"))
+    c.add_argument("-o", "--output", default="build", help="output directory (default: build)")
+    sub.add_parser("schema", help="print the JSON Schema of the language")
+    sub.add_parser("card", help="print the one-page language card (for people and for AI agents)")
+    m = sub.add_parser("mcp", help="serve QWL to AI agents over the Model Context Protocol (stdio)")
+    m.add_argument("--allow-submit", action="store_true",
+                   help="let agents submit to IBM QPUs (uses QPU time); off unless you turn it on")
+    m.add_argument("--home", metavar="DIR", help="where agent workloads and runs are kept (default ~/.qwl/agent)")
+    args = p.parse_args(argv)
+
+    try:
+        if args.cmd == "schema":
+            print(json.dumps(export(), indent=2))
+            return 0
+        if args.cmd == "card":
+            from . import agent
+
+            print(agent.card(), end="")
+            return 0
+        if args.cmd == "mcp":
+            from . import mcp_server
+
+            if args.home:
+                os.environ["QWL_HOME"] = args.home
+            mcp_server.serve(allow_submit=args.allow_submit)
+            return 0
+        if args.cmd in ("validate", "plan") and args.json:
+            try:
+                a = analyze(load(args.workload, profiles=args.profile, sets=parse_sets(args.set),
+                                 backend=args.backend, simulator=args.simulator))
+                out = report.describe(a)
+                if out["valid"] and args.cmd == "plan":
+                    out["plan"] = targets.plan(a)
+            except QwlError as e:
+                out = report.from_error(e)
+            print(json.dumps(out, indent=2, default=str))
+            return 0 if out["valid"] else 1
+        if args.cmd == "new":
+            path = args.name if args.name.endswith((".yaml", ".yml")) else f"{args.name}.qwl.yaml"
+            name = os.path.basename(path).split(".")[0].lower().replace("_", "-")
+            if os.path.exists(path):
+                raise QwlError(f"{path} already exists")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(STARTER.format(file=path, name=name))
+            print(f"wrote {path}\nnext:  qwl run {path}")
+            return 0
+        a = _analyze(args, quiet=args.cmd in ("plan", "show", "draw"))
+        if args.cmd == "validate":
+            print(f"{args.workload}: valid ({len(a.tasks)} task(s), {len(a.circuits)} circuit(s))")
+        elif args.cmd == "plan":
+            print(targets.plan(a), end="")
+        elif args.cmd == "show":
+            code = generate(a)
+            print(code if args.all else code[:code.index(DRIVER_MARK)].rstrip()
+                  + "\n\n# (driver omitted; 'qwl show --all' prints it)")
+        elif args.cmd == "draw":
+            names = [args.circuit] if args.circuit else list(a.circuits)
+            for name in names:
+                if name not in a.circuits:
+                    raise QwlError(f"no circuit named '{name}'; circuits are {sorted(a.circuits)}")
+            mod = _module(a)
+            for name in names:
+                qc = mod._isa(name) if args.compiled else mod._circuit(name)
+                print(f"{name}" + (" (compiled)" if args.compiled else ""))
+                print(qc.draw(output="text", fold=100, idle_wires=not args.compiled))
+                print()
+        elif args.cmd == "compile":
+            for rel in write(a, args.output):
+                print(os.path.join(args.output, rel))
+        elif args.cmd == "run":
+            return _run(a, args)
+    except QwlError as e:
+        for line in e.problems:
+            print(f"error: {line}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

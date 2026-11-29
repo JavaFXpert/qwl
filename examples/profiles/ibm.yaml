@@ -1,0 +1,12 @@
+# Profile: an IBM QPU.
+#   qwl run 03-estimate.qwl.yaml -f profiles/ibm.yaml
+# (For a one-off,  --backend ibm_kingston  does the same without a file.)
+target:
+  backend: ibm_kingston          # or least_busy
+  mode: batch                    # independent tasks queue together
+
+# A profile can switch on hardware-only options, task by task:
+# tasks:
+#   energy:
+#     options:
+#       dynamical_decoupling: {enable: true, sequence_type: XpXm}

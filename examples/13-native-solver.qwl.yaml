@@ -1,0 +1,72 @@
+# A workload with no Python of yours in it: the circuit and the observable are
+# written inline, and the classical solver is a C++ program.
+#
+# Build the solver once, then run:
+#
+#   c++ -O2 -std=c++17 -o native/tfim_solver native/tfim_solver.cpp
+#   qwl run 13-native-solver.qwl.yaml
+#
+# (If the solver is not built, QWL says so before running anything.)
+#
+# `launch` starts any program. The samples reach it as a text file, one
+# bitstring per line, and its answer comes back as the JSON it prints.
+qwl: "0.3"
+name: native-solver
+description: Sample a short Ising time evolution, then diagonalize with a C++ solver.
+
+inputs:
+  j: 1.0              # ZZ coupling
+  h: 0.7              # transverse field
+  shots: 4000
+
+target:
+  seed: 11
+
+circuits:
+  evolve:             # three spins, two Trotter steps of duration (k + 1) * 0.3 in total
+    qubits: 3
+    parameters: [k, j, h]
+    ops:
+      - rzz(-j * (k + 1) * 0.3): [0, 1]
+      - rzz(-j * (k + 1) * 0.3): [1, 2]
+      - rx(-h * (k + 1) * 0.3): [0, 1, 2]
+      - rzz(-j * (k + 1) * 0.3): [0, 1]
+      - rzz(-j * (k + 1) * 0.3): [1, 2]
+      - rx(-h * (k + 1) * 0.3): [0, 1, 2]
+      - measure_all
+
+observables:
+  hamiltonian:        # the same model, for the exact cross-check below
+    num_qubits: 3
+    sparse:
+      - [ZZ, [0, 1], -1.0]
+      - [ZZ, [1, 2], -1.0]
+      - [X, [0], -0.7]
+      - [X, [1], -0.7]
+      - [X, [2], -0.7]
+
+tasks:
+  sample:
+    sample: evolve
+    bind:
+      k: [0, 1, 2, 3]                  # four evolution times: a sweep
+      j: ${inputs.j}
+      h: ${inputs.h}
+    shots: ${inputs.shots}
+
+  solve:
+    launch:
+      - native/tfim_solver
+      - --bits=${task.dir}/bits.txt
+      - --j=${inputs.j}
+      - --h=${inputs.h}
+    files:
+      bits.txt: ${tasks.sample.samples}      # one bitstring per shot, one per line
+      hamiltonian.json: ${observables.hamiltonian}    # observables travel as JSON too
+    capture: json
+    timeout: 10m
+
+outputs:
+  energy: ${tasks.solve.result.energy}
+  dimension: ${tasks.solve.result.dimension}
+  solver: ${tasks.solve.result.solver}

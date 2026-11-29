@@ -1,0 +1,59 @@
+# Sample-based diagonalization as a closed loop between a quantum computer and
+# a classical solver. Each iteration samples basis states from a short time
+# evolution, adds them to the subspace, and diagonalizes the Hamiltonian
+# projected into it. The loop stops when the energy no longer moves.
+#
+#   qwl run 10-diagonalization.qwl.yaml                                  laptop, ideal simulator
+#   qwl compile 10-diagonalization.qwl.yaml -f profiles/ibm-hpc.yaml     IBM QPU + Slurm
+#   qwl compile 10-diagonalization.qwl.yaml -f profiles/ibm-managed.yaml IBM QPU + managed workflow
+qwl: "0.3"
+name: diagonalization
+description: Ground energy of a transverse-field Ising chain by closed-loop sample-based diagonalization.
+
+inputs:
+  sites: 3
+  j: 1.0              # ZZ coupling
+  h: 0.7              # transverse field
+  shots: 2000
+  tol: 1e-6           # stop when the energy moves less than this between iterations
+
+target:
+  seed: 11
+
+requires:
+  python: {qiskit-addon-sqd: ">=0.12"}       # used by lib/ising.py
+
+circuits:
+  evolve:
+    python: lib.ising:sampling_circuit            # your own Python circuit factory; its parameter k counts time steps
+    args: {sites: "${inputs.sites}", j: "${inputs.j}", h: "${inputs.h}"}
+
+observables:
+  hamiltonian:
+    python: lib.ising:hamiltonian
+    args: {sites: "${inputs.sites}", j: "${inputs.j}", h: "${inputs.h}"}
+
+tasks:
+  refine:
+    repeat:
+      sample:                       # quantum: one job per iteration, evolving a little longer each time
+        sample: evolve
+        bind: {k: "${loop.index}"}
+        shots: ${inputs.shots}
+      solve:                        # classical: receives the samples as a Python object
+        compute: {python: "lib.ising:merge_and_solve"}
+        args:
+          samples: ${tasks.sample.samples}
+          hamiltonian: ${observables.hamiltonian}
+          prior: ${loop.state.bitstrings}
+    max_iterations: 8
+    state: {bitstrings: null}       # the subspace found so far, carried between iterations
+    update:
+      bitstrings: ${tasks.solve.result.bitstrings}
+    until: {change_in: "${tasks.solve.result.energy}", below: "${inputs.tol}"}
+
+outputs:
+  energy: ${tasks.solve.result.energy}
+  subspace_dimension: ${tasks.solve.result.dimension}
+  iterations: ${tasks.refine.iterations}
+  converged: ${tasks.refine.converged}

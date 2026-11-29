@@ -1,0 +1,7 @@
+# Profile for 09-active-correction: a Nighthawk-class backend with the
+# experimental calibration tuned for error-correction workloads.
+target:
+  backend: ibm_boston
+  calibration_id: qec_experimental
+inputs:
+  rounds: 25

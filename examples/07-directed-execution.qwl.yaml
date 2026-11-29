@@ -1,0 +1,48 @@
+# Directed execution: the Executor primitive runs exactly the program you
+# describe, with no implicit mitigation. `boxing` asks samplomatic to group
+# the compiled circuit into twirled boxes; the task then draws that many
+# randomizations. This needs the IBM execution stack, so the workload names a
+# device simulator; a profile or --backend moves it to a QPU.
+qwl: "0.3"
+name: directed-execution
+description: Pauli-twirled GHZ sampling through the Executor primitive.
+
+target:
+  simulator: FakeManilaV2
+  seed: 7
+
+circuits:
+  ghz:
+    qubits: 3
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - measure_all
+    boxing:                       # arguments of samplomatic's boxing pass manager
+      enable_gates: true
+      enable_measures: true
+      twirling_group: pauli
+
+  plain:                          # the same circuit without boxes, for comparison
+    qubits: 3
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - measure_all
+
+tasks:
+  run:
+    execute:
+      - circuit: ghz
+        randomizations: 32        # boxed circuit: one histogram per randomization
+      - plain                     # unboxed circuit: one histogram
+    shots: 64                     # per randomization
+    options:
+      environment: {job_tags: [qwl, twirled-ghz]}
+
+outputs:
+  plain: ${tasks.run.counts[1]}
+  first_randomization: ${tasks.run.counts[0][0]}    # measurement-twirling flips are already undone
+  raw_shape: ${tasks.run.result[0]['meas'].shape}   # the raw data is still there: (randomizations, shots, qubits)
