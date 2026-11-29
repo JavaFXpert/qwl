@@ -37,6 +37,35 @@ Or, with no install step, as a start command for the server:
 uvx --from "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl" qwl mcp
 ```
 
+### Updating
+
+An install from the repository is cached. Restarting the server with the same
+`uvx` command reuses the copy it already built, so a change pushed to the
+repository does not reach the agent by itself. (Seen on a Grok Bot: a plain
+restart kept serving the old language card.)
+
+To pick up the latest version, start the server once with `--refresh`, then go
+back to the usual command:
+
+```
+uvx --refresh --from "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl" qwl mcp
+```
+
+For a `pip` install, the package version does not change between commits, so
+force the reinstall:
+
+```
+pip install --force-reinstall --no-deps "qwl @ git+https://github.com/JavaFXpert/qwl"
+```
+
+After updating, have the agent call `qwl_card` again. It may still be working
+from the card it read earlier in the conversation; a new conversation avoids
+that.
+
+If you would rather the tools never change underneath a running agent, pin the
+install to a commit by adding `@<commit>` to the repository URL, and move the
+pin when you choose to.
+
 ## 2. Start the server
 
 ```
