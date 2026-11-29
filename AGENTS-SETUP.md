@@ -17,7 +17,7 @@ Three pieces make this work:
 | Piece | What it is | Where it lives |
 |---|---|---|
 | The tools | `qwl mcp`, an MCP server with eight tools | this package (`src/qwl/mcp_server.py`) |
-| The language card | one page that teaches the agent QWL | `qwl card`, or the `qwl_card` tool |
+| The language card | a short reference that teaches the agent QWL | `qwl card`, or the `qwl_card` tool |
 | The skill | the procedure and the rules the agent follows | `skill/quantum-workload/SKILL.md` |
 
 ## 1. Put the package where the agent's machine can install it

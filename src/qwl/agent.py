@@ -38,7 +38,7 @@ def home() -> pathlib.Path:
 
 
 def card() -> str:
-    """The one-page description of the language, with worked examples."""
+    """The short description of the language, with worked examples."""
     return (pathlib.Path(__file__).parent / "data" / "card.md").read_text(encoding="utf-8")
 
 

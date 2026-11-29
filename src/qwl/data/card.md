@@ -106,6 +106,24 @@ every combination.
 One sweep: a list, one entry per point (`counts[2]`, `values.zz[2]`). Grid: nested
 lists. Do not index a result that is not a list.
 
+### Loops between jobs: `repeat`
+
+Use `repeat` when classical code must see one job's result before the next job
+is chosen. (Decisions inside one shot are `if` ops in the circuit instead.)
+
+* `repeat:` holds the inner tasks, written like `tasks`. They run once per iteration.
+* `state:` values carried between iterations, with their starting values.
+  Read them with `${loop.state.<name>}`; `${loop.index}` counts from 0.
+* `update:` the new state after each iteration, from that iteration's results.
+* `until:` when to stop: a reference that is true, or
+  `{value: <ref>, below: 0.001}` (also `at_most`, `above`, `at_least`, `equals`),
+  or `{change_in: <ref>, below: 1e-6}`. `max_iterations` is always required.
+* After the loop, `${tasks.<inner>...}` gives the last iteration's results, and the
+  loop itself has `iterations`, `state` and `converged`.
+
+A `compute` step calls a Python function you write: save it in a `.py` file
+beside the workload file, and give the tools the workload by `path`, not as text.
+
 ## References
 
 `${inputs.shots}` · `${tasks.readout.counts}` · `${tasks.energy.values.zz}` ·
@@ -149,29 +167,6 @@ tasks:
   readout:
     sample: bell
     shots: 1000
-outputs:
-  histogram: ${tasks.readout.counts}
-```
-
-**"Prepare a 4-qubit GHZ state and tell me how often I get all zeros or all ones."**
-(The workload returns the histogram; you compute the fraction from it.)
-
-```yaml
-qwl: "0.3"
-name: ghz
-circuits:
-  ghz:
-    qubits: 4
-    ops:
-      - h: 0
-      - cx: [0, 1]
-      - cx: [1, 2]
-      - cx: [2, 3]
-      - measure_all
-tasks:
-  readout:
-    sample: ghz
-    shots: 4096
 outputs:
   histogram: ${tasks.readout.counts}
 ```
@@ -282,6 +277,57 @@ outputs:
   parameters: ${tasks.search.parameters}
 ```
 
+**"Find the ry angle at which <Z> = 0.25, by bisection."** (A loop between jobs.
+Save the function as `steps.py` beside the workload and pass the workload by `path`.)
+
+```yaml
+qwl: "0.3"
+name: bisect-angle
+circuits:
+  probe:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+tasks:
+  search:
+    repeat:
+      measure:
+        estimate: probe
+        observables: z
+        bind: {theta: "${loop.state.mid}"}
+      narrow:
+        compute: {python: "steps:narrow"}
+        args:
+          low: ${loop.state.low}
+          high: ${loop.state.high}
+          mid: ${loop.state.mid}
+          z: ${tasks.measure.values.z}
+    max_iterations: 30
+    state: {low: 0.0, high: 3.14159265, mid: 1.57079633}
+    update:
+      low: ${tasks.narrow.result.low}
+      high: ${tasks.narrow.result.high}
+      mid: ${tasks.narrow.result.mid}
+    until: {value: "${tasks.narrow.result.error}", below: 0.001}
+outputs:
+  angle: ${tasks.search.state.mid}
+  iterations: ${tasks.search.iterations}
+  converged: ${tasks.search.converged}
+```
+
+```python
+# steps.py
+def narrow(low, high, mid, z, target=0.25):
+    if z > target:          # <Z> = cos(theta) falls as theta grows: the angle is too small
+        low = mid
+    else:
+        high = mid
+    return {"low": low, "high": high, "mid": (low + high) / 2, "error": abs(z - target)}
+```
+
 ## Common mistakes
 
 * Unquoted reference inside braces: write `{theta: "${inputs.a}"}`.
@@ -289,4 +335,6 @@ outputs:
 * Forgetting `bind` for a circuit with parameters, or binding a name the circuit lacks.
 * Measurements in a circuit used with `estimate` together with `if`: not allowed on the ideal simulator.
 * Uppercase or hyphenated names for circuits and tasks: use `my_circuit`.
+* Arithmetic inside a reference (`${loop.state.x + 1}`): do it in a `compute` function, or in a gate
+  expression with a circuit parameter bound to `${loop.index}`.
 * Dense Pauli labels of the wrong length: one letter per qubit.
