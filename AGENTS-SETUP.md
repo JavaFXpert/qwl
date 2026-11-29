@@ -16,7 +16,7 @@ Three pieces make this work:
 
 | Piece | What it is | Where it lives |
 |---|---|---|
-| The tools | `qwl mcp`, an MCP server with eight tools | this package (`src/qwl/mcp_server.py`) |
+| The tools | `qwl mcp`, an MCP server with nine tools | this package (`src/qwl/mcp_server.py`) |
 | The language card | a short reference that teaches the agent QWL | `qwl card`, or the `qwl_card` tool |
 | The skill | the procedure and the rules the agent follows | `skill/quantum-workload/SKILL.md` |
 
@@ -147,7 +147,7 @@ https://github.com/JavaFXpert/qwl. Please set it up on your computer and then pr
    lines, as a skill named "quantum-workload":
    https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md
 
-3. Confirm the server is working by listing its tools. There should be eight, all starting
+3. Confirm the server is working by listing its tools. There should be nine, all starting
    with "qwl_". Then call qwl_card and read it; that is how you learn the language.
 
 4. Test it end to end on the simulator: make a Bell pair and measure it 1000 times.
@@ -188,8 +188,8 @@ the repository's examples.
 
 So the Bot's computer can reach IBM, and the generated IBM code ran against the
 real service for the first time. Not yet tried on a Bot: `qwl_dry_run` succeeding
-through the server, `qwl_submit` and `qwl_collect`, and the approval rule on
-`qwl_submit`.
+through the server, `qwl_submit` and `qwl_collect`, the approval rule on
+`qwl_submit`, and `qwl_backends`, which was added after these runs.
 
 ## 4. Other agents
 
@@ -209,10 +209,17 @@ through the server, `qwl_submit` and `qwl_collect`, and the approval rule on
 | `qwl_validate` | Checks a document; errors say where and how to fix | no | no |
 | `qwl_draw` | Text drawings of the circuits | no | no |
 | `qwl_simulate` | Runs on a local simulator, returns the outputs | no | no |
-| `qwl_plan` | What would run where; returns the `approval_code` | no | no |
+| `qwl_plan` | What would run where; returns the `approval_code` and the backend's queue | only to read the queue, when an account is set up | no |
+| `qwl_backends` | The machines your account can use, least busy first | yes, read-only | no |
 | `qwl_dry_run` | IBM validates and prices the jobs | yes | no |
 | `qwl_submit` | Starts the run in the background; returns a `run_id` | yes | **yes** |
 | `qwl_collect` | Job IDs, progress, outputs; resume an interrupted run | only to resume | only to resume |
+
+`qwl_backends` exists so that questions about processors and queues have an
+answer inside the guarded tools. Without it, an agent told to keep all IBM
+contact inside the tools can only refuse, and one not told so will read your
+key and ask IBM itself. It lists and never submits; the same list is `qwl
+backends` on the command line.
 
 A document is passed as YAML text (`document`) or as a file on the server's
 machine (`path`, for workloads that use their own code or files). Workloads and

@@ -450,6 +450,15 @@ Three decisions follow from treating the model as a writer of the language.
   a person read the plan, so the agent's own approval rule should be set on that
   tool as well.
 
+* **The tools cover what a workload needs, and stop there.** They let an agent
+  choose where to run, price, run and follow a workload. That includes one
+  read-only question about the world, `qwl_backends` (which machines the account
+  can use and how busy each is), because choosing a target is part of planning
+  and because an agent told to keep all IBM contact inside the tools must find
+  the answer there. It does not include being a general IBM Quantum client. The
+  language itself is unchanged: its declarative form of the same need is
+  `backend: least_busy`.
+
 The server is a few hundred lines with no dependency beyond the package, and it
 is not specific to one vendor's agent: it speaks the Model Context Protocol, and
 the skill is a plain `SKILL.md`.
