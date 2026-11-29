@@ -71,8 +71,8 @@ with no environment variables.
 ## 3. Grok Bot
 
 Grok Bot runs on a cloud computer of its own and can start a stdio MCP server
-there from a command. What follows is drawn from published descriptions of Grok
-Bot; it has not been tried on a Bot. Treat the first run as the test.
+there from a command. The simulator side of this setup has been tried on a Bot
+(see "What has been tried" below); the hardware side has not.
 
 1. **Add the server.** In chat, ask the Bot to add a *custom MCP server* named
    `qwl` with the start command from step 1 or 2 (the `uvx` form needs nothing
@@ -82,9 +82,11 @@ Bot; it has not been tried on a Bot. Treat the first run as the test.
    masked and stays out of the transcript, and attach it to the `qwl` server
    entry as the environment variable `QISKIT_IBM_TOKEN` (and
    `QISKIT_IBM_INSTANCE`). Never type the key into the chat.
-3. **Add the skill.** Paste the whole of `skill/quantum-workload/SKILL.md`, including the header between the
-   `---` lines, into the Bot's chat and ask it to save it as a skill. (Grok Bot skills are created inside the
-   Bot; I found no documented way to drop the file in directly.)
+3. **Add the skill.** Ask the Bot to read
+   `https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md`
+   and save it, exactly as written including the header between the `---`
+   lines, as a skill named `quantum-workload`. Pasting the file's text into the
+   chat with the same request works too.
 4. **Set an approval rule** on the `qwl_submit` tool, so the Bot must come back
    to you before any QPU run even if it believes it has your approval.
 5. **Try it without hardware first.** Start the server without
@@ -96,6 +98,61 @@ Things to know on Grok Bot: servers you add are available to every Bot on the
 account, so the approval rule matters; and whether the Bot's computer can reach
 `quantum.cloud.ibm.com` and `iam.cloud.ibm.com` is something the first dry run
 will show.
+
+### A first prompt that worked
+
+```
+I want you to be able to define, build and run quantum circuits for me using QWL, a
+declarative workload language for Qiskit on IBM Quantum computers. It is open source at
+https://github.com/JavaFXpert/qwl. Please set it up on your computer and then prove it works.
+
+1. Add a custom MCP server (not a catalog plugin) named "qwl" that runs on your own
+   computer over stdio, with this start command:
+
+   uvx --from "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl" qwl mcp
+
+   Do not add the --allow-submit flag. I will ask for that separately when I am ready to
+   use real hardware.
+
+2. Read this file and save it, exactly as written including the header between the ---
+   lines, as a skill named "quantum-workload":
+   https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md
+
+3. Confirm the server is working by listing its tools. There should be eight, all starting
+   with "qwl_". Then call qwl_card and read it; that is how you learn the language.
+
+4. Test it end to end on the simulator: make a Bell pair and measure it 1000 times.
+   Show me the QWL document, a drawing of the circuit, and the histogram.
+
+Rules for this and every later request:
+- Use the qwl tools for quantum work. Do not write Qiskit code by hand instead.
+- Never run anything on a real quantum computer unless I have seen the plan and said yes
+  in this chat.
+- Never ask me to type an IBM API key into the chat, and never write one into a file.
+```
+
+### What has been tried
+
+On 28 November 2026 the repository's owner ran the steps above on a Grok Bot
+and reported the results below. The server was started without
+`--allow-submit`, so everything ran on simulators.
+
+| Tried | Result reported |
+|---|---|
+| Setup: `uvx` start command, stdio, skill saved, card read | Worked; eight tools listed |
+| Bell pair, 1000 shots | 507 `00`, 493 `11`, nothing else |
+| ⟨ZZ⟩ and ⟨XX⟩ of a Bell state, and with an extra X gate | +1, +1; then −1, +1 |
+| `ry` sweep over 9 angles on FakeManilaV2 (noisy device simulator) | Follows sin²(θ/2), with 1–2% error at the ends |
+| Variational ground state of ZZ + 0.4 XI + 0.4 IX | −1.2806248446 (exact: −1.2806248475) |
+| Grover search for `11` on 2 qubits (not on the language card) | `11` in 1000 of 1000 shots |
+| 3-qubit bit-flip code with syndrome measurement and feed-forward (not on the card) | Syndrome `11`, data `111`, every shot |
+| Repairing a document with five planted mistakes | Fixed in three validation rounds, from the error messages alone |
+
+Every document the Bot wrote itself was valid on its first attempt.
+
+Not yet tried on a Bot: `qwl_plan` with a backend, `qwl_dry_run`, `qwl_submit`
+and `qwl_collect`; whether the Bot's computer can reach IBM; storing the IBM key
+as a secret; and the approval rule on `qwl_submit`.
 
 ## 4. Other agents
 

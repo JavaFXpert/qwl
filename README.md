@@ -142,7 +142,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (120 tests) runs every local path on simulators: all examples
+The test suite (121 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The agent server is
@@ -150,9 +150,14 @@ driven by the official MCP client library: handshake, tool listing, a
 validate-fix-simulate exchange, refused submissions, and background runs that
 are interrupted and resumed.
 
+On a Grok Bot, the repository's owner has run the simulator side end to end:
+setup, six requests in English answered correctly (two of them composed from
+scratch), and a broken document repaired from the validator's messages.
+[AGENTS-SETUP.md](AGENTS-SETUP.md) lists what was tried.
+
 Nothing in this package has been run against IBM hardware, a Slurm cluster,
-MPI, the Functions catalog or the managed-workflow service, and the agent
-server has not been tried inside Grok Bot. Those paths are
+MPI, the Functions catalog or the managed-workflow service, and no agent has yet
+submitted a job through it. Those paths are
 generated from the installed packages' interfaces and syntax-checked; job
 re-attachment and dry-run usage are tested with stand-in jobs.
 [SPEC.md section 15](SPEC.md#15-coverage) lists every capability with its

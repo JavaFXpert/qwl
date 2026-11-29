@@ -1071,7 +1071,8 @@ managed-workflow service.
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
 | Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload; the IBM submission itself is Generated |
-| Use from Grok Bot | AGENTS-SETUP.md | Not tried on a Bot |
+| Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
+| Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Not tried on a Bot |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
 | Job-ID journal and re-attachment | section 10 | Stand-in |
 | IBM backend through IBM Quantum Compute Service | `target.backend` | Generated |
