@@ -253,9 +253,13 @@ its cost without using QPU time. The service still returns result objects, but
 they hold randomized mock data. QWL therefore treats a dry run as a different
 kind of outcome:
 
-* a dry-run task reports `job_id`, `usage_seconds` and `usage_resource_units`
-  (read with `job.usage()` and `job.usage(resource_units=True)` once the job has
-  finished, as IBM documents) and **no measurement outputs**;
+* a dry-run task reports `job_id`, `usage_seconds`, `usage_resource_units` and
+  `usage_status`, and **no measurement outputs**. IBM finishes calculating
+  usage a little after the job itself ends, and its client reports 0 until
+  then, so the script waits for the calculation (up to `QWL_USAGE_WAIT`
+  seconds, default 120). If it is still pending, the figures are `null` and the
+  status is `pending`, so a zero in the report is a final zero and not an
+  unfinished calculation. A local simulator reports a final zero;
 * a task that needs the results of a dry-run task is not run;
 * a `repeat` stops after the submissions of its first iteration; `minimize` is not run;
 * the workload prints a usage report (also written to `dry-run.json`) instead
@@ -1029,7 +1033,7 @@ effective document (workload, profiles, inputs and target together).
 
 Environment variables read by the generated script: `QWL_STATE_DIR`,
 `QWL_BASE_DIR` (where relative paths and user modules are resolved),
-`QWL_MPI_LAUNCHER`, `QWL_QUIET` and `QWL_BRIEF_ERRORS`.
+`QWL_MPI_LAUNCHER`, `QWL_USAGE_WAIT`, `QWL_QUIET` and `QWL_BRIEF_ERRORS`.
 
 ## 15. Coverage
 
@@ -1066,7 +1070,7 @@ managed-workflow service.
 | A workload with no Python of the user's: inline circuit and observable, C++ solver | `launch`, example 13 | Run (built with the system C++ compiler) |
 | Observables read from and written to JSON | `observables.*.file`, `files` | Run |
 | MPI launch of external programs | `launch` `mpi` | Generated |
-| Dry runs | `dry_run`, `--dry-run` | Run on a device simulator (flow and report); usage calls stand-in; service figures not exercised |
+| Dry runs | `dry_run`, `--dry-run` | Run on a device simulator (flow and report). Run once against IBM from a Grok Bot: the job was accepted and usage read as 0, without telling a final zero from an unfinished calculation. The report now waits and carries the status; that is stand-in tested |
 | Preflight, event log, strict JSON, brief errors | section 10 | Run |
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |

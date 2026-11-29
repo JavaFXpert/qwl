@@ -982,7 +982,9 @@ def test_dry_run_reports_usage_and_runs_nothing_downstream(tmp_path):
     proc = execute(script, tmp_path, ["--dry-run"])
     report = json.loads(proc.stdout)
     assert report["dry_run"] is True and list(report["estimated"]) == ["sample"]
-    assert set(report["estimated"]["sample"]) == {"job_id", "usage_seconds", "usage_resource_units"}
+    assert set(report["estimated"]["sample"]) == {"job_id", "usage_seconds", "usage_resource_units", "usage_status"}
+    assert report["estimated"]["sample"]["usage_status"] == "complete"          # the local job says its figure is final
+    assert report["estimated"]["sample"]["usage_seconds"] == 0                   # and a simulator uses no QPU time
     assert report["not_run"] == ["refine", "solve"]
     state = tmp_path / "state"
     assert not (state / "outputs.json").exists() and not list(state.glob("*.pkl"))   # no mock data kept
@@ -1250,8 +1252,8 @@ def test_outputs_are_strict_json(tmp_path):
     assert json.loads(text) == {"std": None, "values": [1.0, None], "ok": 2} and "Infinity" not in text and "NaN" not in text
 
 
-def test_dry_run_usage_follows_the_documented_calls(tmp_path):
-    """Stand-in job: usage comes from job.usage() and job.usage(resource_units=True), never usage_estimation."""
+def test_dry_run_usage_waits_for_ibm_to_finish_calculating_it(tmp_path, monkeypatch):
+    """Stand-in job: usage is read from the job's metrics once its status is final, never as an early zero."""
     if not have("qiskit_ibm_runtime"):
         pytest.skip("qiskit-ibm-runtime not installed")
     script = build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston")
@@ -1269,12 +1271,28 @@ def test_dry_run_usage_follows_the_documented_calls(tmp_path):
             calls.append("result")
             return "random mock data"
 
-        def usage(self, resource_units=False):
-            calls.append(("usage", resource_units))
-            return 0.5 if resource_units else 12.0
+        def metrics(self):                      # IBM reports usage as pending for a while after the job ends
+            calls.append("metrics")
+            if calls.count("metrics") < 3:
+                return {"usage": {"status": "pending", "qpu_charge_time_seconds": 0, "value": 0}}
+            return {"usage": {"status": "completed", "qpu_charge_time_seconds": 12.0, "value": 0.5}}
 
-    assert mod._dry(FakeJob()) == {"dry_run": True, "job_id": "dry1", "usage_seconds": 12.0, "usage_resource_units": 0.5}
-    assert calls[0] == "result"                                          # wait first: usage is final only then
+    monkeypatch.setattr(mod.time, "sleep", lambda seconds: calls.append("sleep"))
+    assert mod._dry(FakeJob()) == {"dry_run": True, "job_id": "dry1", "usage_seconds": 12.0,
+                                   "usage_resource_units": 0.5, "usage_status": "completed"}
+    assert calls == ["result", "metrics", "sleep", "metrics", "sleep", "metrics"]    # waits for the final figure
+
+    class NeverFinal(FakeJob):
+        def metrics(self):
+            return {"usage": {"status": "pending", "qpu_charge_time_seconds": 0, "value": 0}}
+
+    monkeypatch.setattr(mod, "USAGE_WAIT", 0)
+    late = mod._dry(NeverFinal())
+    assert late["usage_status"] == "pending" and late["usage_seconds"] is None       # never a misleading zero
+    from qwl.pretty import render as show
+
+    assert "IBM has not finished calculating the usage yet" in show(
+        {"dry_run": True, "estimated": {"readout": late}, "not_run": []})
 
 
 def test_an_old_runtime_client_is_reported_before_anything_runs(tmp_path):

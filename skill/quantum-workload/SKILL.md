@@ -16,6 +16,10 @@ available. If they are not but you have a terminal with `qwl` installed, use the
 commands in the last section instead. If you have neither, say so; do not write
 Qiskit code by hand as a substitute.
 
+The command line is for when the tools do not exist. It is not a way around a
+tool that returned an error or refused. If a tool fails, report the exact error
+and stop.
+
 ## Steps
 
 1. **Learn the language.** Call `qwl_card` once per conversation and follow it.
@@ -67,6 +71,11 @@ Qiskit code by hand as a substitute.
 * If `qwl_submit` says submission is switched off, tell the person. It is
   switched on by whoever runs the QWL server (`qwl mcp --allow-submit`). Do not
   look for another way to reach the hardware.
+* **Anything that contacts IBM goes through the tools.** When the tools exist,
+  never run `qwl run --backend`, a generated script or your own Qiskit code
+  against IBM from a terminal, and never read the person's IBM credentials to do
+  so, even for a dry run and even when a tool is failing. The approval the
+  person set up applies to the tools; going around them goes around the person.
 * **Never ask for, repeat or write down an IBM API key.** Credentials are
   configured where the tools run. A workload never contains one.
 * Results from `qwl_dry_run` are cost estimates. They are not measurements.

@@ -55,8 +55,13 @@ def render(outputs) -> str:
     if isinstance(outputs, dict) and outputs.get("dry_run") is True and "estimated" in outputs:
         lines = ["dry run: nothing was executed"]
         for task, u in outputs["estimated"].items():
-            lines.append(f"  {task}  job {u.get('job_id')}  usage {_number(u.get('usage_seconds'))} s"
-                         f"  ({_number(u.get('usage_resource_units'))} resource units)")
+            if u.get("usage_seconds") is None:
+                why = {"pending": "IBM has not finished calculating the usage yet; ask again with the job ID",
+                       "unavailable": "a simulator has no usage to report"}.get(u.get("usage_status"), "no usage reported")
+                lines.append(f"  {task}  job {u.get('job_id')}  usage unknown: {why}")
+            else:
+                lines.append(f"  {task}  job {u.get('job_id')}  usage {_number(u.get('usage_seconds'))} s"
+                             f"  ({_number(u.get('usage_resource_units'))} resource units)")
         if outputs.get("not_run"):
             lines.append("  not run: " + ", ".join(outputs["not_run"]))
         return "\n".join(lines)
