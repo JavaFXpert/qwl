@@ -439,8 +439,9 @@ Three decisions follow from treating the model as a writer of the language.
   data. The earlier work on plain names (`values`, `from`/`to`/`points`) pays
   off here too: a model guesses plain words more reliably than library
   spellings.
-* **The model learns from one page.** The reference is too long to hand to an
-  agent; `qwl card` is a page of rules and six worked requests, and every
+* **The model learns from a short card.** The reference is too long to hand to
+  an agent; `qwl card` is a few hundred lines of rules and six worked requests,
+  one of them a loop between jobs with the Python function it calls, and every
   example on it is validated and run by the tests.
 * **Spending is separated from everything else.** One tool, `qwl_submit`, can
   use QPU time. It is off unless the person running the server turns it on, and

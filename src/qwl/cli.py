@@ -187,7 +187,7 @@ def main(argv=None):
     c = common(sub.add_parser("compile", help="write the Qiskit script and deployment files"))
     c.add_argument("-o", "--output", default="build", help="output directory (default: build)")
     sub.add_parser("schema", help="print the JSON Schema of the language")
-    sub.add_parser("card", help="print the one-page language card (for people and for AI agents)")
+    sub.add_parser("card", help="print the short language card (for people and for AI agents)")
     m = sub.add_parser("mcp", help="serve QWL to AI agents over the Model Context Protocol (stdio)")
     m.add_argument("--allow-submit", action="store_true",
                    help="let agents submit to IBM QPUs (uses QPU time); off unless you turn it on")

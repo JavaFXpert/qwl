@@ -101,7 +101,7 @@ The server needs nothing beyond this package. Submission is off unless you turn
 it on, and a submission must carry the code of the plan that was shown.
 [AGENTS-SETUP.md](AGENTS-SETUP.md) has the setup for Grok Bot and other agents;
 `skill/quantum-workload/SKILL.md` is the procedure the agent follows, and
-`qwl card` prints the one-page language description it learns from.
+`qwl card` prints the short language reference it learns from.
 
 ## Commands
 
@@ -113,7 +113,7 @@ qwl draw FILE [CIRCUIT]      draw the circuits
 qwl show FILE                the Qiskit code this workload becomes
 qwl run FILE                 run on this machine      (--resume, --dry-run, --task, --json)
 qwl compile FILE -o DIR      write the script and the deployment files
-qwl card                     the one-page language card
+qwl card                     the short language card
 qwl mcp                      serve QWL to AI agents (Model Context Protocol)
 ```
 
@@ -142,7 +142,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (121 tests) runs every local path on simulators: all examples
+The test suite (122 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The agent server is

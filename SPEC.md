@@ -1015,7 +1015,7 @@ circuits.
 | `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--dry-run`, `--force`, `--json`, `-q`, `-v`. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl schema` | Print the JSON Schema. |
-| `qwl card` | Print the one-page language card, for people and for AI agents. |
+| `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
 
 All but `new`, `schema`, `card` and `mcp` accept `-f PROFILE` (repeatable),

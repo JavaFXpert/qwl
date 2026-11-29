@@ -45,7 +45,7 @@ def _schema(properties, required=()):
 
 TOOLS = [
     {"name": "qwl_card", "fn": lambda: {"card": agent.card()}, "read_only": True,
-     "description": "The one-page description of the QWL language with worked English-to-QWL examples. "
+     "description": "A short description of the QWL language with worked English-to-QWL examples. "
                     "Read it before writing a workload.",
      "inputSchema": _schema({})},
     {"name": "qwl_validate", "fn": agent.validate, "read_only": True,
