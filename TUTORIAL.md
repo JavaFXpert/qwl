@@ -8,7 +8,7 @@ for an IBM QPU and for a supercomputer.
 Install the smallest set that runs:
 
 ```
-pip install ".[ideal]"        # from the unpacked folder: the compiler, Qiskit and the Aer simulator
+pip install ".[ideal]"        # from a clone of the repository: the compiler, Qiskit and the Aer simulator
 ```
 
 ## 1. A circuit and a task
