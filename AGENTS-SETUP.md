@@ -22,17 +22,14 @@ Three pieces make this work:
 
 ## 1. Put the package where the agent's machine can install it
 
-The agent's machine needs to run `qwl`. The package lives in the private
-repository `github.com/JavaFXpert/qwl`. On the agent's machine:
+The agent's machine needs to run `qwl`. The package lives in the public
+repository `github.com/JavaFXpert/qwl`, so installing it needs no credentials.
+On the agent's machine:
 
 ```
 pip install "qwl[ideal] @ git+https://github.com/JavaFXpert/qwl"     # define, validate, simulate
 pip install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"       # also device simulators and IBM QPUs
 ```
-
-The repository is private, so the machine doing the install needs read access
-to it: a deploy key or a fine-grained token kept in that machine's secret
-store, never in the command you type into a chat.
 
 Or, with no install step, as a start command for the server:
 

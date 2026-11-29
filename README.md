@@ -45,7 +45,13 @@ qwl run bell.qwl.yaml --backend ibm_kingston        # an IBM QPU
 
 ## Install
 
-Python 3.10 or newer. From the unpacked folder, pick one:
+Python 3.10 or newer. Straight from GitHub:
+
+```
+pip install "qwl[ideal] @ git+https://github.com/JavaFXpert/qwl"
+```
+
+Or from a clone of this repository, pick one:
 
 ```
 pip install ".[ideal]"     # compiler + Qiskit + Aer: everything in the first half of the tutorial
@@ -163,3 +169,7 @@ status.
 ```
 pip install ".[ibm,test]" qiskit-addon-sqd && pytest tests      # run the tests
 ```
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).
