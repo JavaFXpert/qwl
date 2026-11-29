@@ -22,8 +22,9 @@ QWL is a declarative language for quantum workloads on IBM Quantum computers. To
 1. Call qwl_card once to learn the language, then write the workload as a QWL document (YAML).
 2. Call qwl_validate. Fix every error it reports and validate again.
 3. Call qwl_simulate to check the logic on a simulator. This is free and never contacts IBM.
-4. For a real quantum computer: call qwl_plan with the backend, show the person the plan (and, if they want a
-   cost estimate, the result of qwl_dry_run), and WAIT for their explicit approval.
+4. For a real quantum computer: call qwl_backends if the person has not named a machine or asks how busy they
+   are. Call qwl_plan with the backend, show the person the plan (and, if they want a cost estimate, the result
+   of qwl_dry_run), and WAIT for their explicit approval.
 5. Only after approval, call qwl_submit with the approval_code from that plan. Then use qwl_collect to follow
    the run; jobs can queue for a long time, so it is normal to come back later.
 Never submit to a QPU on your own initiative, and never put an API key in a workload or in the conversation."""
@@ -64,8 +65,17 @@ TOOLS = [
                              "timeout_seconds": {"type": "integer", "minimum": 1, "default": 300}})},
     {"name": "qwl_plan", "fn": agent.plan, "read_only": True,
      "description": "Describe what would run, where and in what order. For an IBM backend it also returns the "
-                    "approval_code that qwl_submit requires. Show the plan to the person before submitting.",
+                    "approval_code that qwl_submit requires and, when an IBM account is set up, how many jobs "
+                    "are waiting on that backend right now ('queue'). Show the plan to the person before "
+                    "submitting.",
      "inputSchema": _schema({**_DOC, "backend": _BACKEND, "simulator": _SIMULATOR})},
+    {"name": "qwl_backends", "fn": agent.backends, "read_only": True, "open_world": True,
+     "description": "List the IBM quantum computers this account can use, least busy first: name, number of "
+                    "qubits, whether it is operational, and how many jobs are waiting. Read-only; uses the "
+                    "person's IBM account but submits nothing. Use it to answer questions about processors and "
+                    "queues and to help choose a backend.",
+     "inputSchema": _schema({"min_qubits": {"type": "integer", "minimum": 1,
+                                            "description": "Only machines with at least this many qubits."}})},
     {"name": "qwl_dry_run", "fn": agent.dry_run, "read_only": False, "open_world": True,
      "description": "Ask IBM Quantum to validate and price the workload's jobs without running them. Uses the "
                     "person's IBM account but no QPU time. Returns estimated usage, not measurement results. "

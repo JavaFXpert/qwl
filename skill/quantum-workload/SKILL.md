@@ -11,8 +11,8 @@ on a simulator, and only then, with their approval, run it on a real quantum
 computer.
 
 You have the QWL tools if tools named `qwl_card`, `qwl_validate`,
-`qwl_simulate`, `qwl_plan`, `qwl_dry_run`, `qwl_submit` and `qwl_collect` are
-available. If they are not but you have a terminal with `qwl` installed, use the
+`qwl_simulate`, `qwl_plan`, `qwl_backends`, `qwl_dry_run`, `qwl_submit` and
+`qwl_collect` are available. If they are not but you have a terminal with `qwl` installed, use the
 commands in the last section instead. If you have neither, say so; do not write
 Qiskit code by hand as a substitute.
 
@@ -48,9 +48,12 @@ and stop.
    `qwl_draw` if they want to see the circuit. If they only asked for a
    simulation, stop here.
 
-6. **For a real quantum computer, get approval first.** Call `qwl_plan` with the
-   backend they named. Show them the plan: which backend, which tasks, how many
-   shots. If they want to know the cost first, call `qwl_dry_run` and report
+6. **For a real quantum computer, get approval first.** If they have not named
+   a backend, or ask which processors are available or how busy they are, call
+   `qwl_backends`: it lists the machines their account can use, least busy
+   first. Then call `qwl_plan` with the backend. Show them the plan: which
+   backend, how many jobs are waiting on it (the plan's `queue`), which tasks,
+   how many shots. If they want to know the cost first, call `qwl_dry_run` and report
    the estimated usage. Then ask plainly whether to run it, and wait.
 
 7. **Submit only after an explicit yes.** Call `qwl_submit` with the same
@@ -92,6 +95,7 @@ qwl card                                   # the language card
 qwl validate w.qwl.yaml --json             # errors as data
 qwl run w.qwl.yaml --json                  # ideal simulator
 qwl run w.qwl.yaml --simulator FakeManilaV2 --json
+qwl backends --json                        # machines the account can use, least busy first
 qwl plan w.qwl.yaml --backend NAME --json  # show this before any hardware run
 qwl run w.qwl.yaml --backend NAME --dry-run --json
 qwl run w.qwl.yaml --backend NAME --json   # only after explicit approval

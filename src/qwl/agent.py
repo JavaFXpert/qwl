@@ -93,12 +93,75 @@ def validate(document=None, path=None, inputs=None, backend=None, simulator=None
     return report.describe(a)
 
 
+# ------------------------------------------------------------------- backends
+def account_configured() -> bool:
+    """Whether IBM credentials appear to be set up here (checked without contacting IBM or importing Qiskit)."""
+    if os.environ.get("QISKIT_IBM_TOKEN"):
+        return True
+    try:                                    # the client library leaves an empty file behind; that is not an account
+        saved = json.loads((pathlib.Path.home() / ".qiskit" / "qiskit-ibm.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(saved, dict) and bool(saved)
+
+
+def _ask_ibm(arguments, timeout=90) -> list:
+    """Run one read-only question in its own process; -> rows, or ToolError with what went wrong."""
+    try:
+        proc = subprocess.run([sys.executable, "-m", "qwl.ibm", "backends", *arguments], capture_output=True,
+                              text=True, timeout=timeout, env=dict(os.environ, PYTHONWARNINGS="ignore"))
+        answer = json.loads(proc.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        raise ToolError(f"IBM Quantum did not answer within {timeout} seconds") from None
+    except (ValueError, IndexError):
+        raise ToolError("could not read IBM Quantum's answer: " + (proc.stderr.strip()[-500:] or "no output")) from None
+    if "error" in answer:
+        hint = ""
+        if "AccountNotFound" in answer["error"]:
+            hint = (" No IBM Quantum account is set up where this server runs. The person sets QISKIT_IBM_TOKEN and "
+                    "QISKIT_IBM_INSTANCE there, or saves an account; do not ask for the key in the conversation.")
+        elif "No module named" in answer["error"]:
+            hint = ' Install the IBM client here: pip install "qiskit-ibm-runtime>=0.52".'
+        raise ToolError(answer["error"] + hint)
+    return answer["backends"]
+
+
+def backends(min_qubits=None) -> dict:
+    """The IBM backends this account can use, least busy first. Read-only: nothing is submitted."""
+    arguments = ["--min-qubits", str(int(min_qubits))] if min_qubits else []
+    return {"backends": _ask_ibm(arguments),
+            "note": "Sorted by jobs waiting, operational machines first. Queue lengths change from minute to minute."}
+
+
+def _queue(a) -> dict:
+    """How busy the planned backend is right now; never fails the plan."""
+    target = a.doc["target"]
+    name = target.get("backend")
+    if not account_configured():
+        return {"checked": False, "reason": "no IBM Quantum account is set up where this server runs"}
+    arguments = ["--name", name] + (["--min-qubits", str(target["min_qubits"])] if "min_qubits" in target else [])
+    try:
+        found = _ask_ibm(arguments, timeout=60)
+    except ToolError as e:
+        return {"checked": False, "reason": str(e)[:300]}
+    if not found:
+        return {"checked": False, "reason": "no operational backend matched"}
+    row = found[0]
+    out = {"checked": True, "backend": row["name"], "qubits": row["qubits"], "operational": row["operational"],
+           "pending_jobs": row["pending_jobs"], "status": row["status"]}
+    if name == "least_busy":
+        out["note"] = "the least busy backend at this moment; the one used is chosen again when the run starts"
+    return out
+
+
 @_guard
 def plan(document=None, path=None, inputs=None, backend=None, simulator=None) -> dict:
     """What would run, where and in what order, and the approval code a QPU submission needs."""
     _, a = _analysis(document, path, inputs, backend, simulator)
     out = report.describe(a)
     out["plan"] = targets.plan(a)
+    if a.access == "cloud":
+        out["queue"] = _queue(a)
     if out["uses_qpu"]:
         out["next"] = ("Show this plan to the person and wait for their explicit approval. Only then call "
                        "qwl_submit with the same document, inputs and backend, and this approval_code.")

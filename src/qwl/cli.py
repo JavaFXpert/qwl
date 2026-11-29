@@ -1,4 +1,4 @@
-"""Command line: new, validate, plan, draw, show, run, compile, schema, card, mcp."""
+"""Command line: new, validate, plan, draw, show, run, compile, schema, card, backends, mcp."""
 
 from __future__ import annotations
 
@@ -188,6 +188,9 @@ def main(argv=None):
     c.add_argument("-o", "--output", default="build", help="output directory (default: build)")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")
+    b = sub.add_parser("backends", help="list the IBM backends your account can use, least busy first")
+    b.add_argument("--min-qubits", type=int, metavar="N", help="only machines with at least N qubits")
+    b.add_argument("--json", action="store_true", help="machine-readable result")
     m = sub.add_parser("mcp", help="serve QWL to AI agents over the Model Context Protocol (stdio)")
     m.add_argument("--allow-submit", action="store_true",
                    help="let agents submit to IBM QPUs (uses QPU time); off unless you turn it on")
@@ -202,6 +205,23 @@ def main(argv=None):
             from . import agent
 
             print(agent.card(), end="")
+            return 0
+        if args.cmd == "backends":
+            from . import agent
+
+            try:
+                found = agent.backends(min_qubits=args.min_qubits)["backends"]
+            except agent.ToolError as e:
+                raise QwlError(str(e)) from None
+            if args.json:
+                print(json.dumps({"backends": found}, indent=2))
+            else:
+                width = max([len(r["name"]) for r in found] + [7])
+                print(f"{'backend':<{width}}  qubits  waiting  status")
+                for r in found:
+                    waiting = "?" if r["pending_jobs"] is None else r["pending_jobs"]
+                    print(f"{r['name']:<{width}}  {r['qubits'] or '?':>6}  {waiting:>7}  "
+                          f"{r['status']}{'' if r['operational'] else '  (not operational)'}")
             return 0
         if args.cmd == "mcp":
             from . import mcp_server

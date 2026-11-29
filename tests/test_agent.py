@@ -297,6 +297,107 @@ def test_background_runs_are_followed_interrupted_and_resumed(monkeypatch, tmp_p
         agent.collect("../../etc")
 
 
+# ------------------------------------------------------------ backends and queues
+class _Status:
+    def __init__(self, operational, pending_jobs, status_msg="active"):
+        self.operational, self.pending_jobs, self.status_msg = operational, pending_jobs, status_msg
+
+
+class _Backend:
+    def __init__(self, name, qubits, status):
+        self.name, self.num_qubits, self._status = name, qubits, status
+
+    def status(self):
+        if isinstance(self._status, Exception):
+            raise self._status
+        return self._status
+
+
+class _Service:
+    """Stands in for IBMQuantumComputeService: the same two methods, no network."""
+
+    def __init__(self):
+        self.asked = []
+        self.all = [_Backend("ibm_busy", 156, _Status(True, 4200)),
+                    _Backend("ibm_down", 156, _Status(False, 3, "maintenance")),
+                    _Backend("ibm_quiet", 133, _Status(True, 12)),
+                    _Backend("ibm_small", 27, _Status(True, 0)),
+                    _Backend("ibm_odd", 156, RuntimeError("no status"))]
+
+    def backends(self, **filters):
+        self.asked.append(("backends", filters))
+        return [b for b in self.all if b.num_qubits >= filters.get("min_num_qubits", 0)]
+
+    def backend(self, name):
+        self.asked.append(("backend", name))
+        return next(b for b in self.all if b.name == name)
+
+
+def test_backends_are_listed_least_busy_first_and_unusable_ones_last():
+    from qwl import ibm
+
+    service = _Service()
+    listed = ibm.rows(service)
+    assert [(r["name"], r["pending_jobs"]) for r in listed] == [
+        ("ibm_small", 0), ("ibm_quiet", 12), ("ibm_busy", 4200), ("ibm_down", 3), ("ibm_odd", None)]
+    assert listed[0] == {"name": "ibm_small", "qubits": 27, "operational": True, "pending_jobs": 0, "status": "active"}
+    assert listed[3]["operational"] is False and listed[3]["status"] == "maintenance"
+    assert listed[4]["status"] == "unknown (RuntimeError)"              # one unreadable machine does not hide the rest
+    big = ibm.rows(service, min_qubits=100)
+    assert [r["name"] for r in big] == ["ibm_quiet", "ibm_busy", "ibm_down", "ibm_odd"]
+    assert service.asked[-1] == ("backends", {"min_num_qubits": 100})
+    assert [r["name"] for r in ibm.rows(service, name="ibm_busy")] == ["ibm_busy"]
+    assert service.asked[-1] == ("backend", "ibm_busy")                  # one machine: one question
+    assert [r["name"] for r in ibm.rows(service, min_qubits=100, name="least_busy")] == ["ibm_quiet"]
+
+
+def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
+    canned = [{"name": "ibm_kingston", "qubits": 156, "operational": True, "pending_jobs": 37, "status": "active"}]
+    asked = []
+    monkeypatch.setattr(agent, "_ask_ibm", lambda arguments, timeout=90: asked.append(arguments) or canned)
+    out = agent.backends(min_qubits=100)
+    assert out["backends"] == canned and asked == [["--min-qubits", "100"]] and "change from minute to minute" in out["note"]
+
+    # A plan checks the queue only when an account is set up here; otherwise it stays offline and instant.
+    monkeypatch.setattr(agent, "account_configured", lambda: False)
+    offline = agent.plan(document=BELL, backend="ibm_kingston")
+    assert offline["queue"] == {"checked": False, "reason": "no IBM Quantum account is set up where this server runs"}
+    assert len(asked) == 1
+    monkeypatch.setattr(agent, "account_configured", lambda: True)
+    online = agent.plan(document=BELL, backend="ibm_kingston")
+    assert online["queue"] == {"checked": True, "backend": "ibm_kingston", "qubits": 156, "operational": True,
+                               "pending_jobs": 37, "status": "active"}
+    assert asked[-1] == ["--name", "ibm_kingston"]
+    assert online["approval_code"] == offline["approval_code"]           # the queue is information, not part of the plan
+    picked = agent.plan(document=BELL.replace("  seed: 37", "  seed: 37\n  min_qubits: 100"), backend="least_busy")
+    assert asked[-1] == ["--name", "least_busy", "--min-qubits", "100"] and "chosen again when the run starts" in picked["queue"]["note"]
+    assert "queue" not in agent.plan(document=BELL)                      # a simulator has no queue
+
+    def failing(arguments, timeout=90):
+        raise agent.ToolError("IBM Quantum did not answer within 60 seconds")
+
+    monkeypatch.setattr(agent, "_ask_ibm", failing)
+    slow = agent.plan(document=BELL, backend="ibm_kingston")
+    assert slow["valid"] and slow["queue"]["checked"] is False and "did not answer" in slow["queue"]["reason"]
+
+
+def test_asking_about_backends_without_an_account_says_what_to_do(tmp_path, monkeypatch):
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    monkeypatch.setenv("HOME", str(tmp_path))                            # no saved account, no token in the environment
+    monkeypatch.delenv("QISKIT_IBM_TOKEN", raising=False)
+    assert agent.account_configured() is False
+    (tmp_path / ".qiskit").mkdir()
+    (tmp_path / ".qiskit" / "qiskit-ibm.json").write_text("{}")          # the empty file the client leaves behind
+    assert agent.account_configured() is False
+    with pytest.raises(agent.ToolError) as failure:
+        agent.backends()
+    assert "AccountNotFoundError" in str(failure.value) and "do not ask for the key in the conversation" in str(failure.value)
+    assert cli.main(["backends"]) == 1
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "placeholder")
+    assert agent.account_configured() is True
+
+
 # ------------------------------------------------------------ MCP server
 def rpc(method, params=None, ident=1):
     return mcp_server.handle({"jsonrpc": "2.0", "id": ident, "method": method, "params": params or {}})
@@ -312,7 +413,9 @@ def test_mcp_protocol_basics():
     assert rpc("resources/list")["error"]["code"] == -32601
     tools = rpc("tools/list")["result"]["tools"]
     assert [t["name"] for t in tools] == ["qwl_card", "qwl_validate", "qwl_draw", "qwl_simulate", "qwl_plan",
-                                          "qwl_dry_run", "qwl_submit", "qwl_collect"]
+                                          "qwl_backends", "qwl_dry_run", "qwl_submit", "qwl_collect"]
+    listing = next(t for t in tools if t["name"] == "qwl_backends")
+    assert listing["annotations"]["readOnlyHint"] is True and "submits nothing" in listing["description"]
     for t in tools:
         assert t["inputSchema"]["type"] == "object" and t["description"]
     submit = next(t for t in tools if t["name"] == "qwl_submit")
@@ -378,7 +481,7 @@ def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
                 return field(init, "server_info", "serverInfo").name, names, first, fixed, simulated, planned, refused, wrong
 
     server, names, first, fixed, simulated, planned, refused, wrong = asyncio.run(conversation([]))
-    assert server == "qwl" and "qwl_submit" in names and len(names) == 8
+    assert server == "qwl" and "qwl_submit" in names and len(names) == 9
     assert first["valid"] is False and "unknown gate 'cnot'" in first["errors"][0]["message"]
     assert "cx" in first["errors"][0]["message"]                               # the message carries the fix
     assert fixed["valid"] is True
@@ -397,9 +500,10 @@ def test_the_skill_and_setup_guide_match_the_server():
     guide = (ROOT / "AGENTS-SETUP.md").read_text()
     for tool in mcp_server.TOOLS:
         assert f"`{tool['name']}`" in guide, tool["name"]
-    for name in ("qwl_card", "qwl_validate", "qwl_simulate", "qwl_plan", "qwl_dry_run", "qwl_submit", "qwl_collect"):
+    for name in ("qwl_card", "qwl_validate", "qwl_simulate", "qwl_plan", "qwl_backends", "qwl_dry_run", "qwl_submit",
+                 "qwl_collect"):
         assert f"`{name}`" in skill, name
     assert "Never submit to a quantum computer on your own initiative" in skill
     assert "--allow-submit" in skill and "--allow-submit" in guide
     for command in re.findall(r"^qwl (\w+)", skill, re.M):
-        assert command in ("card", "validate", "run", "plan"), command
+        assert command in ("card", "validate", "run", "plan", "backends"), command
