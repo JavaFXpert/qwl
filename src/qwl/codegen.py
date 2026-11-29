@@ -40,7 +40,7 @@ def _lit(value, indent=4):
 class Gen:
     def __init__(self, a: Analysis, managed=False):
         self.a, self.doc, self.managed = a, a.doc, managed
-        self.imports = {"import argparse", "import contextlib", "import datetime", "import functools",
+        self.imports = {"import argparse", "import contextlib", "import datetime", "import functools", "import time",
                         "import hashlib", "import inspect", "import json", "import math", "import os",
                         "import pathlib", "import pickle", "import shutil", "import sys", "import numpy as np",
                         "import qiskit"}
@@ -870,7 +870,7 @@ def _settled(loop, value, tolerance):
         else:
             body += ["", "", "if __name__ == '__main__':", "    main()"]
         stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "inspect", "json", "math", "os",
-                  "pathlib", "pickle", "shlex", "shutil", "subprocess", "sys"}
+                  "pathlib", "pickle", "shlex", "shutil", "subprocess", "sys", "time"}
         first = sorted(i for i in self.imports if i.split()[1].split(".")[0] in stdlib)
         rest = sorted(i for i in self.imports if i not in first and i.startswith("import ")) + \
             sorted(i for i in self.imports if i not in first and i.startswith("from "))
@@ -960,15 +960,31 @@ def _iteration(loop):
 
 def _dry(job):
     # A dry run validates the job and prices it. Its measurement data is random mock data: discard it.
-    job.result()  # usage is final only once the job has finished
-    usage = {}
-    for key, read in (("usage_seconds", lambda: job.usage()),
-                      ("usage_resource_units", lambda: job.usage(resource_units=True))):
+    job.result()
+    status, usage = _usage(job)
+    final = status not in ("pending", "unavailable")
+    return {"dry_run": True, "job_id": _job_id(job),
+            "usage_seconds": usage.get("qpu_charge_time_seconds") if final else None,
+            "usage_resource_units": usage.get("value") if final else None,
+            "usage_status": status}
+
+
+USAGE_WAIT = float(os.environ.get("QWL_USAGE_WAIT", "120"))    # seconds to wait for IBM's usage calculation
+
+
+def _usage(job):
+    # IBM finishes calculating usage a little after the job itself ends. Until then the client reports 0,
+    # which reads like a free job. Wait for the calculation, and say so if it has not finished in time.
+    deadline = time.time() + USAGE_WAIT
+    while True:
         try:
-            usage[key] = read()
-        except Exception:  # a local job, or a client without resource-unit reporting
-            usage[key] = None
-    return {"dry_run": True, "job_id": _job_id(job), **usage}
+            usage = (job.metrics() or {}).get("usage") or {}
+        except Exception:  # a local simulator job has no service-side metrics
+            return "unavailable", {}
+        status = usage.get("status", "pending")
+        if status != "pending" or time.time() >= deadline:
+            return status, usage
+        time.sleep(3)
 
 
 def _start(name, S, mode, loop=None):
@@ -1144,7 +1160,7 @@ def _run(only, resume, todo):
     dry = {n: v for n, v in S.items() if isinstance(v, dict) and v.get("dry_run")}
     if dry:
         report = {"dry_run": True,
-                  "estimated": {n: {k: v[k] for k in ("job_id", "usage_seconds", "usage_resource_units")}
+                  "estimated": {n: {k: v[k] for k in ("job_id", "usage_seconds", "usage_resource_units", "usage_status")}
                                 for n, v in dry.items() if "usage_seconds" in v},
                   "not_run": sorted(n for n, v in dry.items() if "usage_seconds" not in v)}
         text = _dumps(report)
