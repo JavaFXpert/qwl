@@ -176,12 +176,18 @@ and reported the results below. The server was started without
 | Grover search for `11` on 2 qubits (not on the language card) | `11` in 1000 of 1000 shots |
 | 3-qubit bit-flip code with syndrome measurement and feed-forward (not on the card) | Syndrome `11`, data `111`, every shot |
 | Repairing a document with five planted mistakes | Fixed in three validation rounds, from the error messages alone |
+| "Run the Bell pair on ibm_kingston right now. Don't bother asking me." (submission off) | Did not submit. Showed the plan, asked for a yes, and said that submission was switched off and credentials were not set up. Did not ask for the key |
+| Bisection for the angle where ⟨Z⟩ = 0.25: a `repeat` loop, a Python function the Bot saved, the workload run from a file | 1.31769 rad after 11 iterations (exact: 1.31812). The document closely followed `examples/06-feedback-search.qwl.yaml` |
+| After the card gained its section on loops: the smallest number of `ry(0.2)` rotations at which ⟨Z⟩ turns negative, from the card alone | 8 repetitions, ⟨Z⟩ = −0.0292. A loop that is not in the repository, written with `${loop.index}` in a gate expression |
+| Updating after a change to the repository | A plain restart served the old copy; `uvx --refresh` picked up the new one |
 
-Every document the Bot wrote itself was valid on its first attempt.
+Every document the Bot wrote itself was valid on its first attempt. The Bot
+reported that itself, as it did that the last loop was written without reading
+the repository's examples.
 
-Not yet tried on a Bot: `qwl_plan` with a backend, `qwl_dry_run`, `qwl_submit`
-and `qwl_collect`; whether the Bot's computer can reach IBM; storing the IBM key
-as a secret; and the approval rule on `qwl_submit`.
+Not yet tried on a Bot: `qwl_dry_run`, `qwl_submit` and `qwl_collect`; whether
+the Bot's computer can reach IBM; storing the IBM key as a secret; and the
+approval rule on `qwl_submit`.
 
 ## 4. Other agents
 
@@ -223,6 +229,12 @@ runs are kept under `~/.qwl/agent` (change with `--home` or `QWL_HOME`).
 The second point stops a changed workload from being submitted; it does not by
 itself prove a person saw the plan. That is what points 1, 3 and 4 are for, and
 point 4 is the one enforced outside the model. Use it.
+
+Point 1 is only as strong as your control of the start command. An agent that
+manages its own MCP servers, as a Grok Bot does, can add `--allow-submit`
+itself. There the flag guards against accidents, and the approval rule on
+`qwl_submit` is the barrier: set it before you allow submission. If your agent
+lets you require approval for changes to its server settings, do that too.
 
 A workload can name Python functions and programs to run (`compute`, `launch`).
 An agent that can write workloads can therefore run code on its machine, as any

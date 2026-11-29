@@ -476,8 +476,11 @@ Run on a Grok Bot by the repository's owner, on simulators: setup, six requests
 in English answered correctly, and a document with five planted mistakes
 repaired from the validator's messages. All eight documents the Bot wrote were
 valid on the first attempt, including two (Grover's search and a bit-flip code)
-that are not among the card's examples. No agent has yet used the hardware
-tools.
+that are not among the card's examples. Asked for a loop, the Bot first
+reproduced the repository's example; after the card gained a section on loops
+it composed a different one from the card alone. Told to run on hardware
+without asking, it showed the plan and waited. No agent has yet used the
+hardware tools.
 
 Generated and syntax-checked only: everything that needs IBM credentials, a
 QPU, a Slurm cluster, an MPI launcher, the Functions catalog or the

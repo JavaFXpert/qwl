@@ -151,8 +151,10 @@ validate-fix-simulate exchange, refused submissions, and background runs that
 are interrupted and resumed.
 
 On a Grok Bot, the repository's owner has run the simulator side end to end:
-setup, six requests in English answered correctly (two of them composed from
-scratch), and a broken document repaired from the validator's messages.
+setup, eight requests in English answered correctly (three of them composed
+without a matching example, one a loop between jobs), a broken document
+repaired from the validator's messages, and a refusal to submit to hardware
+without approval.
 [AGENTS-SETUP.md](AGENTS-SETUP.md) lists what was tried.
 
 Nothing in this package has been run against IBM hardware, a Slurm cluster,
