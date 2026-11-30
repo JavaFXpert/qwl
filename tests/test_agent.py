@@ -346,6 +346,7 @@ class _Service:
         self.all = [_Backend("ibm_busy", 156, _Status(True, 4200)),
                     _Backend("ibm_down", 156, _Status(False, 3, "maintenance")),
                     _Backend("ibm_quiet", 133, _Status(True, 12)),
+                    _Backend("ibm_held", 156, _Status(True, 1, "maintenance")),    # takes a job, runs it later
                     _Backend("ibm_small", 27, _Status(True, 0)),
                     _Backend("ibm_odd", 156, RuntimeError("no status"))]
 
@@ -364,12 +365,14 @@ def test_backends_are_listed_least_busy_first_and_unusable_ones_last():
     service = _Service()
     listed = ibm.rows(service)
     assert [(r["name"], r["pending_jobs"]) for r in listed] == [
-        ("ibm_small", 0), ("ibm_quiet", 12), ("ibm_busy", 4200), ("ibm_down", 3), ("ibm_odd", None)]
-    assert listed[0] == {"name": "ibm_small", "qubits": 27, "operational": True, "pending_jobs": 0, "status": "active"}
-    assert listed[3]["operational"] is False and listed[3]["status"] == "maintenance"
-    assert listed[4]["status"] == "unknown (RuntimeError)"              # one unreadable machine does not hide the rest
+        ("ibm_small", 0), ("ibm_quiet", 12), ("ibm_busy", 4200), ("ibm_held", 1), ("ibm_down", 3), ("ibm_odd", None)]
+    assert listed[0] == {"name": "ibm_small", "qubits": 27, "operational": True, "pending_jobs": 0, "status": "active",
+                         "ready": True}
+    assert listed[3]["operational"] is True and listed[3]["ready"] is False    # shortest queue, but in maintenance
+    assert listed[4]["operational"] is False and listed[4]["status"] == "maintenance"
+    assert listed[5]["status"] == "unknown (RuntimeError)"              # one unreadable machine does not hide the rest
     big = ibm.rows(service, min_qubits=100)
-    assert [r["name"] for r in big] == ["ibm_quiet", "ibm_busy", "ibm_down", "ibm_odd"]
+    assert [r["name"] for r in big] == ["ibm_quiet", "ibm_busy", "ibm_held", "ibm_down", "ibm_odd"]
     assert service.asked[-1] == ("backends", {"min_num_qubits": 100})
     assert [r["name"] for r in ibm.rows(service, name="ibm_busy")] == ["ibm_busy"]
     assert service.asked[-1] == ("backend", "ibm_busy")                  # one machine: one question
@@ -377,7 +380,8 @@ def test_backends_are_listed_least_busy_first_and_unusable_ones_last():
 
 
 def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
-    canned = [{"name": "ibm_kingston", "qubits": 156, "operational": True, "pending_jobs": 37, "status": "active"}]
+    canned = [{"name": "ibm_kingston", "qubits": 156, "operational": True, "pending_jobs": 37, "status": "active",
+               "ready": True}]
     asked = []
     monkeypatch.setattr(agent, "_ask_ibm", lambda arguments, timeout=90: asked.append(arguments) or canned)
     out = agent.backends(min_qubits=100)
@@ -392,7 +396,11 @@ def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
     monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
     online = agent.plan(document=BELL, backend="ibm_kingston")
     assert online["queue"] == {"checked": True, "backend": "ibm_kingston", "qubits": 156, "operational": True,
-                               "pending_jobs": 37, "status": "active"}
+                               "pending_jobs": 37, "status": "active", "ready": True}
+    canned[0].update(status="maintenance", ready=False)                  # still takes jobs, but will hold this one
+    held = agent.plan(document=BELL, backend="ibm_kingston")["queue"]
+    assert "'maintenance', not 'active'" in held["warning"] and "before they approve" in held["warning"]
+    canned[0].update(status="active", ready=True)
     assert asked[-1] == ["--name", "ibm_kingston"]
     assert online["approval_code"] == offline["approval_code"]           # the queue is information, not part of the plan
     picked = agent.plan(document=BELL.replace("  seed: 37", "  seed: 37\n  min_qubits: 100"), backend="least_busy")

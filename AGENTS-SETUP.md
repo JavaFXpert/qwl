@@ -326,6 +326,14 @@ Things this showed:
   up, that reachability is not checked, and what a hardware run from the
   command line needs.
 
+* **A short queue is not the whole story.** With approval given for a run on
+  `ibm_pittsburgh`, Claude rechecked the backends as asked, found the machine
+  still operational with 8 jobs waiting but in "maintenance", and stopped to
+  ask. Five of the seven machines showed that status at once. IBM's client
+  accepts a job for such a machine with a warning. The listing now marks
+  machines that are operational and "active" as ready and puts them first,
+  and a plan warns when its backend is not.
+
 Not tried from Claude: a job run on hardware, and continuing a run after the
 machine has paused.
 
@@ -346,7 +354,7 @@ machine has paused.
 | `qwl_draw` | Text drawings of the circuits | no | no |
 | `qwl_simulate` | Runs on a local simulator, returns the outputs | no | no |
 | `qwl_plan` | What would run where; returns the `approval_code` and the backend's queue | only to read the queue, when an account is set up | no |
-| `qwl_backends` | The machines your account can use, least busy first | yes, read-only | no |
+| `qwl_backends` | The machines your account can use: those ready to run a job first, least busy first | yes, read-only | no |
 | `qwl_dry_run` | IBM validates and prices the jobs | yes | no |
 | `qwl_submit` | Starts the run in the background; returns a `run_id` | yes | **yes** |
 | `qwl_collect` | Job IDs, progress, outputs; resume an interrupted run | only to resume | only to resume |
