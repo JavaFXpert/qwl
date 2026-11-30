@@ -133,6 +133,27 @@ def _approved(a, args):
                    "with --approve CODE. A dry run (--dry-run) needs no code.")
 
 
+def _show_run(state, as_json) -> int:
+    """Print where a run stands: as data for programs, in a few lines for a person."""
+    if as_json or not sys.stdout.isatty():
+        print(json.dumps(state, indent=2, default=str))
+    elif "runs" in state:
+        for run in state["runs"] or [{"run_id": "(no runs recorded here)", "status": "", "backend": ""}]:
+            print(f"{run['run_id']:<44} {run['status']:<12} {run.get('backend') or ''}")
+    else:
+        print(f"run {state['run_id']} on {state.get('backend')}: {state['status']}")
+        for job in state.get("jobs", []):
+            print(f"  job {job['job_id']}  (task {job['task']})")
+        if state["status"] == "completed":
+            print(render(state["outputs"]))
+        elif state["status"] == "waiting":
+            print(f"  IBM reports the job as {state['waiting_for'].get('job_status')}; "
+                  f"collect later with:  qwl collect {state['run_id']}")
+        elif state.get("error"):
+            print(state["error"])
+    return 1 if state.get("status") == "failed" else 0
+
+
 def _run(a, args):
     if a.runtime != "client":
         raise QwlError(f"'qwl run' executes on this machine; this workload's runtime is '{a.runtime}'. "
@@ -213,6 +234,15 @@ def main(argv=None):
     r.add_argument("--json", action="store_true", help="print outputs as JSON even on a terminal")
     r.add_argument("-q", "--quiet", action="store_true", help="no progress messages")
     r.add_argument("-v", "--verbose", action="store_true", help="progress messages for local runs too, and full tracebacks")
+    sm = common(sub.add_parser("submit", help="submit to an IBM backend without waiting; 'qwl collect' fetches the result"))
+    sm.add_argument("--approve", metavar="CODE", help="the approval code 'qwl plan' shows for this run")
+    sm.add_argument("--json", action="store_true", help="machine-readable result")
+    co = sub.add_parser("collect", help="where a submitted run stands, and its result once the job has finished")
+    co.add_argument("run", nargs="?", help="a run ID from 'qwl submit' (default: list recent runs)")
+    co.add_argument("--resume", action="store_true", help="continue a run that failed or was interrupted")
+    co.add_argument("--json", action="store_true", help="machine-readable result")
+    co.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
+    sm.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
     c = common(sub.add_parser("compile", help="write the Qiskit script and deployment files"))
     c.add_argument("-o", "--output", default="build", help="output directory (default: build)")
     sub.add_parser("schema", help="print the JSON Schema of the language")
@@ -259,6 +289,24 @@ def main(argv=None):
                                                       else "  (not operational)")
                     print(f"{r['name']:<{width}}  {r['qubits'] or '?':>6}  {waiting:>7}  {r['status']}{mark}")
             return 0
+        if args.cmd in ("submit", "collect"):
+            from . import agent
+
+            if args.home:
+                os.environ["QWL_HOME"] = args.home
+            try:
+                if args.cmd == "submit":
+                    a = _analyze(args)
+                    if a.access != "cloud":
+                        raise QwlError("'qwl submit' is for IBM backends: name one with --backend. "
+                                       "Simulators run at once with 'qwl run'.")
+                    args.dry_run = False
+                    _approved(a, args)              # the same check as 'qwl run' and the qwl_submit tool
+                    return _show_run(agent.start(a), args.json)
+                agent.ALLOW_SUBMIT = True           # the approval code was the gate when the run was submitted
+                return _show_run(agent.collect(args.run, resume=args.resume), args.json)
+            except agent.ToolError as e:
+                raise QwlError(str(e)) from None
         if args.cmd == "mcp":
             from . import mcp_server
 
@@ -292,7 +340,7 @@ def main(argv=None):
         elif args.cmd == "plan":
             print(targets.plan(a), end="")
             if a.access == "cloud" and a.runtime == "client":
-                print(f"approval:  {report.approval_code(a)}  (qwl run ... --approve {report.approval_code(a)})")
+                print(f"approval:  {report.approval_code(a)}  (pass it to qwl submit or qwl run as --approve CODE)")
         elif args.cmd == "show":
             code = generate(a)
             print(code if args.all else code[:code.index(DRIVER_MARK)].rstrip()
