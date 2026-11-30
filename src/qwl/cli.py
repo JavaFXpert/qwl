@@ -1,4 +1,4 @@
-"""Command line: new, validate, plan, draw, show, run, compile, schema, card, backends, mcp."""
+"""Command line: new, validate, plan, draw, show, run, compile, schema, card, status, backends, mcp."""
 
 from __future__ import annotations
 
@@ -188,6 +188,7 @@ def main(argv=None):
     c.add_argument("-o", "--output", default="build", help="output directory (default: build)")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")
+    sub.add_parser("status", help="what is installed here and whether IBM credentials are set up (no secrets shown)")
     b = sub.add_parser("backends", help="list the IBM backends your account can use, least busy first")
     b.add_argument("--min-qubits", type=int, metavar="N", help="only machines with at least N qubits")
     b.add_argument("--json", action="store_true", help="machine-readable result")
@@ -205,6 +206,11 @@ def main(argv=None):
             from . import agent
 
             print(agent.card(), end="")
+            return 0
+        if args.cmd == "status":
+            from . import agent
+
+            print(json.dumps(agent.status(), indent=2))
             return 0
         if args.cmd == "backends":
             from . import agent

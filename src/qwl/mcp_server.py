@@ -27,7 +27,9 @@ QWL is a declarative language for quantum workloads on IBM Quantum computers. To
    of qwl_dry_run), and WAIT for their explicit approval.
 5. Only after approval, call qwl_submit with the approval_code from that plan. Then use qwl_collect to follow
    the run; jobs can queue for a long time, so it is normal to come back later.
-Never submit to a QPU on your own initiative, and never put an API key in a workload or in the conversation."""
+If a tool reports a problem with the IBM account or credentials, call qwl_status and tell the person what it says.
+Never submit to a QPU on your own initiative, never put an API key in a workload or in the conversation, and never
+read the person's IBM credentials yourself, even to diagnose a problem."""
 
 _DOC = {
     "document": {"type": "string", "description": "The workload as QWL YAML text. Give this or 'path', not both."},
@@ -48,6 +50,13 @@ TOOLS = [
     {"name": "qwl_card", "fn": lambda: {"card": agent.card()}, "read_only": True,
      "description": "A short description of the QWL language with worked English-to-QWL examples. "
                     "Read it before writing a workload.",
+     "inputSchema": _schema({})},
+    {"name": "qwl_status", "fn": agent.status, "read_only": True,
+     "description": "What this QWL server is and whether it is set up: version, the server process and when it "
+                    "started, whether QPU submission is enabled, which packages are installed, and whether IBM "
+                    "credentials are present and well formed where it runs. It reports no secret values and "
+                    "contacts nobody. Call it when an IBM tool fails with an account or credentials error, "
+                    "instead of inspecting the credentials yourself.",
      "inputSchema": _schema({})},
     {"name": "qwl_validate", "fn": agent.validate, "read_only": True,
      "description": "Check a QWL workload without running anything. Returns valid=true with a summary, or "

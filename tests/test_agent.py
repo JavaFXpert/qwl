@@ -221,6 +221,7 @@ def test_an_approved_submission_builds_the_ibm_script_and_starts_it(monkeypatch)
         pytest.skip("qiskit-ibm-runtime not installed")
     started = []
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
     monkeypatch.setattr(agent, "_launch", lambda run_dir, record, extra: started.append((run_dir, record, extra)))
     code = agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]
     out = agent.submit(document=BELL, backend="ibm_kingston", approval_code=code)
@@ -230,6 +231,7 @@ def test_an_approved_submission_builds_the_ibm_script_and_starts_it(monkeypatch)
     assert "_service().backend('ibm_kingston')" in script and "_journal('readout', job, _loop)" in script
     assert record["command"][-1].endswith("workload.py") and record["approval_code"] == code
     assert "QISKIT_IBM_TOKEN" not in script and "token" not in json.dumps(record)
+    assert "stand-in-key-for-this-test" not in script + json.dumps(record) + json.dumps(out)
 
 
 SLOW = """
@@ -364,6 +366,7 @@ def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
     assert offline["queue"] == {"checked": False, "reason": "no IBM Quantum account is set up where this server runs"}
     assert len(asked) == 1
     monkeypatch.setattr(agent, "account_configured", lambda: True)
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
     online = agent.plan(document=BELL, backend="ibm_kingston")
     assert online["queue"] == {"checked": True, "backend": "ibm_kingston", "qubits": 156, "operational": True,
                                "pending_jobs": 37, "status": "active"}
@@ -392,10 +395,65 @@ def test_asking_about_backends_without_an_account_says_what_to_do(tmp_path, monk
     assert agent.account_configured() is False
     with pytest.raises(agent.ToolError) as failure:
         agent.backends()
-    assert "AccountNotFoundError" in str(failure.value) and "do not ask for the key in the conversation" in str(failure.value)
+    assert "No IBM Quantum account is set up where this server runs" in str(failure.value)
+    assert "Do not read, print or repair the key yourself" in str(failure.value)
     assert cli.main(["backends"]) == 1
-    monkeypatch.setenv("QISKIT_IBM_TOKEN", "placeholder")
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in")
     assert agent.account_configured() is True
+
+
+SECRET = "Zx9-THIS-IS-A-STAND-IN-KEY-of-44-characters-"
+
+
+@pytest.mark.parametrize("token,instance,problem", [
+    ("${QISKIT_IBM_TOKEN}", None, "QISKIT_IBM_TOKEN looks like a placeholder that was never filled in"),
+    ("$QISKIT_IBM_TOKEN", None, "QISKIT_IBM_TOKEN looks like a placeholder that was never filled in"),
+    ('"' + SECRET + '"', None, "QISKIT_IBM_TOKEN has quotes or braces around it"),
+    ("'" + SECRET + "'", None, "QISKIT_IBM_TOKEN has quotes or braces around it"),
+    (SECRET + "\n", None, "QISKIT_IBM_TOKEN has spaces or a line break at the start or end"),
+    (SECRET, "${QISKIT_IBM_INSTANCE}", "QISKIT_IBM_INSTANCE looks like a placeholder that was never filled in"),
+])
+def test_malformed_credentials_are_explained_before_ibm_is_contacted(monkeypatch, token, instance, problem):
+    """The case seen on a Grok Bot: the server process held something that was not the key."""
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", token)
+    monkeypatch.delenv("QISKIT_IBM_INSTANCE", raising=False)
+    if instance:
+        monkeypatch.setenv("QISKIT_IBM_INSTANCE", instance)
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    asked = []
+    monkeypatch.setattr(agent.subprocess, "run", lambda *a, **k: asked.append(a))     # nothing may be started
+    monkeypatch.setattr(agent, "_launch", lambda *a: asked.append(a))
+    code = agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]
+    for call in (lambda: agent.backends(),
+                 lambda: agent.dry_run(document=BELL, backend="ibm_kingston"),
+                 lambda: agent.submit(document=BELL, backend="ibm_kingston", approval_code=code)):
+        with pytest.raises(agent.ToolError) as failure:
+            call()
+        text = str(failure.value)
+        assert problem in text and "Do not read, print or repair the key yourself" in text
+        assert f"Server process {os.getpid()}" in text and SECRET not in text
+    assert asked == []
+    queue = agent.plan(document=BELL, backend="ibm_kingston")["queue"]
+    assert queue["checked"] is False and "call qwl_status" in queue["reason"]
+
+
+def test_status_describes_the_setup_and_never_the_secrets(monkeypatch):
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", SECRET)
+    monkeypatch.setenv("QISKIT_IBM_INSTANCE", "crn:v1:bluemix:public:quantum-computing:us-east:a/0123:4567::")
+    out = agent.status()
+    assert out["process"]["pid"] == os.getpid() and out["process"]["started"] == agent.STARTED
+    assert out["submit_enabled"] is False and out["language"] == "0.3"
+    assert out["ibm_account"] == {"QISKIT_IBM_TOKEN": "set and well formed", "QISKIT_IBM_INSTANCE": "set and well formed",
+                                  "saved_accounts": out["ibm_account"]["saved_accounts"],
+                                  "source": "environment variables", "usable": True}
+    dumped = json.dumps(out)
+    assert SECRET not in dumped and "0123:4567" not in dumped and str(len(SECRET)) not in dumped
+    assert set(out["packages"]) == {"qiskit", "qiskit-aer", "qiskit-ibm-runtime", "samplomatic"}
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", '"' + SECRET + '"')
+    bad = agent.status()
+    assert bad["can_reach_ibm"] is False and bad["ibm_account"]["usable"] is False
+    assert bad["ibm_account"]["QISKIT_IBM_TOKEN"] == "has quotes or braces around it" and SECRET not in json.dumps(bad)
+    assert rpc("tools/call", {"name": "qwl_status", "arguments": {}})["result"]["structuredContent"]["qwl"] == out["qwl"]
 
 
 # ------------------------------------------------------------ MCP server
@@ -412,7 +470,7 @@ def test_mcp_protocol_basics():
     assert rpc("ping")["result"] == {}
     assert rpc("resources/list")["error"]["code"] == -32601
     tools = rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["qwl_card", "qwl_validate", "qwl_draw", "qwl_simulate", "qwl_plan",
+    assert [t["name"] for t in tools] == ["qwl_card", "qwl_status", "qwl_validate", "qwl_draw", "qwl_simulate", "qwl_plan",
                                           "qwl_backends", "qwl_dry_run", "qwl_submit", "qwl_collect"]
     listing = next(t for t in tools if t["name"] == "qwl_backends")
     assert listing["annotations"]["readOnlyHint"] is True and "submits nothing" in listing["description"]
@@ -481,7 +539,7 @@ def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
                 return field(init, "server_info", "serverInfo").name, names, first, fixed, simulated, planned, refused, wrong
 
     server, names, first, fixed, simulated, planned, refused, wrong = asyncio.run(conversation([]))
-    assert server == "qwl" and "qwl_submit" in names and len(names) == 9
+    assert server == "qwl" and "qwl_submit" in names and len(names) == 10
     assert first["valid"] is False and "unknown gate 'cnot'" in first["errors"][0]["message"]
     assert "cx" in first["errors"][0]["message"]                               # the message carries the fix
     assert fixed["valid"] is True
@@ -500,10 +558,10 @@ def test_the_skill_and_setup_guide_match_the_server():
     guide = (ROOT / "AGENTS-SETUP.md").read_text()
     for tool in mcp_server.TOOLS:
         assert f"`{tool['name']}`" in guide, tool["name"]
-    for name in ("qwl_card", "qwl_validate", "qwl_simulate", "qwl_plan", "qwl_backends", "qwl_dry_run", "qwl_submit",
-                 "qwl_collect"):
+    for name in ("qwl_card", "qwl_status", "qwl_validate", "qwl_simulate", "qwl_plan", "qwl_backends", "qwl_dry_run",
+                 "qwl_submit", "qwl_collect"):
         assert f"`{name}`" in skill, name
     assert "Never submit to a quantum computer on your own initiative" in skill
     assert "--allow-submit" in skill and "--allow-submit" in guide
     for command in re.findall(r"^qwl (\w+)", skill, re.M):
-        assert command in ("card", "validate", "run", "plan", "backends"), command
+        assert command in ("card", "status", "validate", "run", "plan", "backends"), command
