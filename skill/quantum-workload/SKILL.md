@@ -103,10 +103,13 @@ qwl validate w.qwl.yaml --json             # errors as data
 qwl run w.qwl.yaml --json                  # ideal simulator
 qwl run w.qwl.yaml --simulator FakeManilaV2 --json
 qwl backends --json                        # machines the account can use, least busy first
-qwl plan w.qwl.yaml --backend NAME --json  # show this before any hardware run
+qwl plan w.qwl.yaml --backend NAME --json  # show this before any hardware run; it returns approval_code
 qwl run w.qwl.yaml --backend NAME --dry-run --json
-qwl run w.qwl.yaml --backend NAME --json   # only after explicit approval
-qwl run w.qwl.yaml --backend NAME --resume --json
+qwl run w.qwl.yaml --backend NAME --approve CODE --json            # only after explicit approval
+qwl run w.qwl.yaml --backend NAME --approve CODE --resume --json   # continue an interrupted run
 ```
 
-The same rules apply: validate, simulate, show the plan, wait for a yes.
+The same rules apply: validate, simulate, show the plan, wait for a yes. A run
+on an IBM backend is refused without the `approval_code` of its plan, exactly
+as `qwl_submit` refuses it. The code is for the plan the person approved: do
+not plan again to get a code for something they have not seen.

@@ -142,9 +142,9 @@ def credentials() -> dict:
         out["source"] = "saved account" if saved else "none"
         out["usable"] = bool(saved)
     if not out["usable"]:
-        out["what_to_do"] = ("This is fixed where the server runs, by the person: correct the secret on the qwl server "
-                             "entry (or save an IBM Quantum account there) and restart the server. Do not read, print "
-                             "or repair the key yourself.")
+        out["what_to_do"] = ("This is fixed by the person, where QWL runs: they set QISKIT_IBM_TOKEN there (a secret on "
+                             "the qwl server entry, or a variable of the environment), or save an IBM Quantum account, "
+                             "and restart. Do not read, print or repair the key yourself.")
     return out
 
 
@@ -154,7 +154,7 @@ def _require_credentials():
     if found["usable"]:
         return
     if found["source"] == "none":
-        raise ToolError("No IBM Quantum account is set up where this server runs. " + found["what_to_do"])
+        raise ToolError("No IBM Quantum account is set up where QWL runs. " + found["what_to_do"])
     problems = [f"{name} {found[name]}" for name in ("QISKIT_IBM_TOKEN", "QISKIT_IBM_INSTANCE")
                 if found[name] not in ("set and well formed", "not set (the client will look the instance up)")]
     raise ToolError("The IBM credentials this server process was started with cannot be used: "
@@ -175,7 +175,7 @@ def _ask_ibm(arguments, timeout=90) -> list:
     if "error" in answer:
         hint = ""
         if "AccountNotFound" in answer["error"]:
-            hint = (" No IBM Quantum account is set up where this server runs. The person sets QISKIT_IBM_TOKEN and "
+            hint = (" No IBM Quantum account is set up where QWL runs. The person sets QISKIT_IBM_TOKEN and "
                     "QISKIT_IBM_INSTANCE there, or saves an account; do not ask for the key in the conversation.")
         elif "No module named" in answer["error"]:
             hint = ' Install the IBM client here: pip install "qiskit-ibm-runtime>=0.52".'
@@ -195,7 +195,7 @@ def _queue(a) -> dict:
     target = a.doc["target"]
     name = target.get("backend")
     if not account_configured():
-        return {"checked": False, "reason": "no IBM Quantum account is set up where this server runs"}
+        return {"checked": False, "reason": "no IBM Quantum account is set up where QWL runs"}
     if not credentials()["usable"]:
         return {"checked": False, "reason": "the IBM credentials here cannot be used; call qwl_status for what is wrong"}
     arguments = ["--name", name] + (["--min-qubits", str(target["min_qubits"])] if "min_qubits" in target else [])
@@ -410,6 +410,7 @@ def collect(run_id=None, resume=False) -> dict:
     elif resume:
         if not ALLOW_SUBMIT:
             raise ToolError("resuming may submit the remaining jobs, and submitting is switched off on this server")
+        record["command"][0] = sys.executable   # the interpreter of today: the one that started the run may be gone
         _launch(run_dir, record, ["--resume"])
         out.update(status="resumed", note="continuing: finished tasks are kept and submitted jobs are re-attached")
     else:

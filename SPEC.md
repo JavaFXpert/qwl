@@ -1019,7 +1019,7 @@ circuits.
 | `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, packages and artifacts. |
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
-| `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--dry-run`, `--force`, `--json`, `-q`, `-v`. |
+| `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--dry-run`, `--approve CODE` (see below), `--force`, `--json`, `-q`, `-v`. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
@@ -1029,6 +1029,16 @@ circuits.
 
 All but `new`, `schema`, `card`, `status`, `backends` and `mcp` accept `-f PROFILE` (repeatable),
 `--set name=value`, `--backend NAME` and `--simulator KIND`.
+
+**Runs that use QPU time are tied to a plan.** For an IBM backend, `qwl plan`
+ends with an approval code: twelve characters derived from the workload as it
+would run, with its profiles, inputs and backend. `qwl run` on an IBM backend
+then needs one of two things. At a terminal, it prints the plan and asks for a
+yes. Anywhere else (a script, an AI agent's shell) it needs `--approve CODE`
+with that code, and refuses if the workload, inputs or backend have changed
+since the plan. Simulators and dry runs need neither. The check is the one the
+agent tool `qwl_submit` makes. It ties a submission to a plan; it does not
+stop someone from running the generated script directly.
 
 `qwl validate --json` and `qwl plan --json` print a machine-readable result and
 exit 0 or 1: `valid`, `errors` (each with `where` and `message`), `notes`, and
@@ -1080,10 +1090,12 @@ managed-workflow service.
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
 | Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload. Submitting and collecting also run on IBM hardware from a Grok Bot; interrupting and resuming a hardware run is not confirmed |
+| A hardware run from the command line is tied to its plan | `qwl plan`, `qwl run --approve` | Run (refusals, the matching code, dry runs and simulators exempt); the submission itself replaced by a stand-in |
 | Setup report and credential check that never reveal the credentials | `qwl status`, `qwl_status` | Run (malformed stand-in values); `qwl_status` also run on a Grok Bot |
 | Listing backends and queue lengths | `qwl backends`, `qwl_backends` | Run against IBM from a Grok Bot (seven backends listed); ordering, filtering and failure handling stand-in tested |
 | The queue line in an agent's plan | `qwl_plan` | Run against IBM from a Grok Bot (one backend); the rest stand-in tested |
 | Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
+| Use from a Claude cloud session through the command line | AGENTS-SETUP.md | Simulator side run in a session (fresh install, validate, draw, ideal and device simulators, status, plan). Nothing that contacts IBM has been tried there |
 | Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results): four completed runs on three choices of backend, a priced dry run, and the approval rule |
 | The machine a `least_busy` run used, in its record; a resumed run stays on it | `target.backend: least_busy` | Stand-in |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
