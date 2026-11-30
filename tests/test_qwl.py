@@ -1141,6 +1141,47 @@ def test_job_id_is_journalled_before_waiting_and_reattached_on_resume(tmp_path):
     assert mod._attach("readout", {"index": 3, "path": [2]}, fetched.append) is None   # same index, other outer pass
     mod._attach("readout", inside, fetched.append)
     assert fetched == ["d1abc", "d1abc"]
+    mod._journal("readout", FakeJob(), inside)                                       # what a resumed run does next
+    events = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    assert [e["iteration"] for e in events if e["event"] == "job_submitted"] == [None, [1, 3]]   # one line per job
+
+
+def test_least_busy_records_the_machine_it_chose_and_keeps_it_on_resume(tmp_path):
+    """Stand-in service: the generated script says which machine it picked, and a resumed run does not pick again."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    mod = module(build("01-bell.qwl.yaml", tmp_path, backend="least_busy"), "generated_least_busy")
+    mod.STATE_DIR = tmp_path / "state"
+    asked = []
+
+    class Machine:
+        def __init__(self, name):
+            self.name = name
+
+    class Service:
+        quietest = "ibm_quiet"
+
+        def least_busy(self, **filters):
+            asked.append(("least_busy", filters))
+            return Machine(self.quietest)
+
+        def backend(self, name):
+            asked.append(("backend", name))
+            return Machine(name)
+
+    mod._service = Service
+    assert mod._backend().name == "ibm_quiet"
+    assert asked == [("least_busy", {"operational": True, "simulator": False})]
+    assert json.loads((tmp_path / "state" / "backend.json").read_text()) == {"backend": "ibm_quiet"}
+    Service.quietest = "ibm_other"                                   # the queues moved while the job was waiting
+    mod._backend.cache_clear()
+    mod.RESUME = True
+    assert mod._backend().name == "ibm_quiet" and asked[-1] == ("backend", "ibm_quiet")
+    mod._backend.cache_clear()
+    mod.RESUME = False                                               # a fresh run chooses afresh
+    assert mod._backend().name == "ibm_other"
+    events = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    assert [e["backend"] for e in events if e["event"] == "backend_selected"] == ["ibm_quiet", "ibm_quiet", "ibm_other"]
 
 
 @device

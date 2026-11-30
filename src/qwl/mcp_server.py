@@ -100,8 +100,9 @@ TOOLS = [
                              "approval_code": {"type": "string", "description": "From qwl_plan for this exact run."}},
                             ["backend", "approval_code"])},
     {"name": "qwl_collect", "fn": agent.collect, "read_only": False,
-     "description": "Progress and results of a submitted run: IBM job IDs, finished tasks and, once complete, the "
-                    "outputs. Without run_id it lists recent runs. With resume=true it continues an interrupted "
+     "description": "Progress and results of a submitted run: the backend it is on (for least_busy, the machine that "
+                    "was chosen), IBM job IDs, finished tasks and, once complete, the outputs. Without run_id it "
+                    "lists recent runs. With resume=true it continues an interrupted "
                     "run without resubmitting jobs that were already submitted.",
      "inputSchema": _schema({"run_id": {"type": "string"}, "resume": {"type": "boolean", "default": False}})},
 ]

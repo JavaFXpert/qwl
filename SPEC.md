@@ -215,7 +215,9 @@ default explicitly.
 **`backend: <name>`: an IBM backend.** The script connects with
 `IBMQuantumComputeService` (section 5.5), or through QRMI when the runtime is a
 Slurm cluster (section 9.2). `backend: least_busy` picks the least busy
-operational device, optionally with `min_qubits`.
+operational device, optionally with `min_qubits`. The choice is made when the
+run starts and recorded in the state directory (section 10); a run continued
+with `--resume` stays on the machine it chose.
 
 On the command line, `--simulator KIND` and `--backend NAME` set the target for
 one invocation. In a profile or on the command line, naming a backend replaces
@@ -903,8 +905,9 @@ processes, and for recovery, the **state directory** (default `.qwl/<name>`, or
 | `<task>.job.json` | after a job is submitted, before waiting for it | The job ID and, inside repeats, the iteration it belongs to. Written for tasks on real backends and for `invoke`. |
 | `<repeat>.loop.pkl` | after each iteration | Iteration number, state and that iteration's task outputs. |
 | `<task>/` | by a `launch` task | Its `files`. |
+| `backend.json` | when the script connects to an IBM backend | The backend's name. With `least_busy`, this is the machine that was chosen, and `--resume` reads it to stay there. |
 | `fingerprint` | at start | Identifies the workload and input values the directory belongs to. |
-| `events.jsonl` | as things happen | One timestamped line per event: run started, task started, task submitted, job submitted (with its ID), task completed or failed, run completed, failed or interrupted. |
+| `events.jsonl` | as things happen | One timestamped line per event: run started, backend selected (with its name), task started, task submitted, job submitted (with its ID, once per job however often the run is resumed), task completed or failed, run completed, failed or interrupted. |
 | `outputs.json`, `dry-run.json` | at the end | Final values, or the dry-run report. |
 
 Result, journal and checkpoint files are written atomically. Pickles are a
@@ -1072,19 +1075,20 @@ managed-workflow service.
 | A workload with no Python of the user's: inline circuit and observable, C++ solver | `launch`, example 13 | Run (built with the system C++ compiler) |
 | Observables read from and written to JSON | `observables.*.file`, `files` | Run |
 | MPI launch of external programs | `launch` `mpi` | Generated |
-| Dry runs | `dry_run`, `--dry-run` | Run on a device simulator (flow and report). Run once against IBM from a Grok Bot: the job was accepted and usage read as 0, without telling a final zero from an unfinished calculation. The report now waits and carries the status; that is stand-in tested |
+| Dry runs | `dry_run`, `--dry-run` | Run on a device simulator (flow and report). Run against IBM from a Grok Bot: after the report was changed to wait for IBM's calculation, it returned a final figure (2 seconds, 0.0327 resource units, status "complete") |
 | Preflight, event log, strict JSON, brief errors | section 10 | Run |
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
-| Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload; the IBM submission itself is Generated |
+| Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload. Submitting and collecting also run on IBM hardware from a Grok Bot; interrupting and resuming a hardware run is not confirmed |
 | Setup report and credential check that never reveal the credentials | `qwl status`, `qwl_status` | Run (malformed stand-in values); `qwl_status` also run on a Grok Bot |
 | Listing backends and queue lengths | `qwl backends`, `qwl_backends` | Run against IBM from a Grok Bot (seven backends listed); ordering, filtering and failure handling stand-in tested |
-| The queue line in an agent's plan | `qwl_plan` | Stand-in; not confirmed against IBM |
+| The queue line in an agent's plan | `qwl_plan` | Run against IBM from a Grok Bot (one backend); the rest stand-in tested |
 | Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
-| Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Partly: a dry run reached IBM, and the server's status shows recorded runs, but no submit-and-collect cycle is recorded here |
+| Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results): four completed runs on three choices of backend, a priced dry run, and the approval rule |
+| The machine a `least_busy` run used, in its record; a resumed run stays on it | `target.backend: least_busy` | Stand-in |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
 | Job-ID journal and re-attachment | section 10 | Stand-in |
-| IBM backend through IBM Quantum Compute Service | `target.backend` | Generated |
+| IBM backend through IBM Quantum Compute Service | `target.backend` | `sample` in job mode run on IBM hardware from a Grok Bot (Bell pair, 7-qubit GHZ state). Everything else on this path is Generated: `estimate` and its options, `execute`, feed-forward circuits, batch and session modes |
 | Raw and soft readout | `execute` `meas_level`, `options.execution.meas_type` | Generated |
 | Fractional gates, calibration selection | `target.use_fractional_gates`, `target.calibration_id` | Generated |
 | In-session calibration | `calibrate` | Generated |

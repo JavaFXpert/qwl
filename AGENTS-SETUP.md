@@ -107,8 +107,8 @@ with no environment variables.
 ## 3. Grok Bot
 
 Grok Bot runs on a cloud computer of its own and can start a stdio MCP server
-there from a command. The simulator side of this setup has been tried on a Bot
-(see "What has been tried" below); the hardware side has not.
+there from a command. Both sides of this setup have been tried on a Bot, on
+simulators and on IBM hardware (see "What has been tried" below).
 
 1. **Add the server.** In chat, ask the Bot to add a *custom MCP server* named
    `qwl` with the start command from step 1 or 2 (the `uvx` form needs nothing
@@ -216,9 +216,29 @@ Things this showed:
 * **The status report showed four recorded runs.** They were made between
   these sessions and their results are not recorded here.
 
-Still not confirmed on a Bot: a `qwl_dry_run` that returns a final usage
-figure through the server, a `qwl_submit` and `qwl_collect` cycle observed end
-to end, and the approval rule on `qwl_submit`.
+Later the same day, on IBM hardware:
+
+| Tried | Result reported |
+|---|---|
+| The four recorded runs, collected with `qwl_collect` from a new conversation | All completed, each with an IBM job ID and a histogram: a Bell pair on `ibm_kingston` and on `ibm_chicago`, and a 7-qubit GHZ state on `ibm_chicago` and on `least_busy` |
+| The results themselves | The Bell runs gave `00` or `11` in 97% and 98.5% of shots; the GHZ runs gave all zeros or all ones in 97% and 96%. The rest was spread over nearby bitstrings, as device noise would do |
+| The approval rule on `qwl_submit` | Set with the wording "Always ask me before calling the qwl server's qwl_submit tool, which runs workloads on real IBM Quantum hardware." The Bot reported that each submission stopped for sign-off |
+| The queue line in `qwl_plan`, for `ibm_boston` | Read from IBM: operational, no jobs waiting |
+| `qwl_dry_run` through the server | A final figure: 2 seconds of QPU time, 0.0327 resource units, status "complete". No QPU time was used |
+
+Things this showed:
+
+* **The whole path works on real machines**: English, a QWL document,
+  validation, a plan, approval, submission, and results collected later from a
+  different conversation.
+* **The record of a `least_busy` run did not say which machine ran it.** It
+  now does: `qwl_collect` and `qwl_dry_run` report the machine chosen, with
+  `backend_requested: least_busy` beside it, and a resumed run stays on that
+  machine. Runs recorded before this change still show `least_busy`.
+
+Still not confirmed on hardware: resuming a run that was interrupted while its
+job was queued, error mitigation options on an `estimate`, feed-forward
+circuits, and batch and session modes.
 
 ## 4. Other agents
 
