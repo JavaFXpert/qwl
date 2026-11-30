@@ -144,7 +144,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (132 tests) runs every local path on simulators: all examples
+The test suite (134 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The agent server is
@@ -156,14 +156,18 @@ On a Grok Bot, the repository's owner has run the simulator side end to end:
 setup, eight requests in English answered correctly (three of them composed
 without a matching example, one a loop between jobs), a broken document
 repaired from the validator's messages, and a refusal to submit to hardware
-without approval.
+without approval. The same Bot has used IBM hardware through the tools: backends
+and queues listed, a dry run priced by IBM, and four sampling workloads (a Bell
+pair and a 7-qubit GHZ state) submitted after approval and collected later.
 [AGENTS-SETUP.md](AGENTS-SETUP.md) lists what was tried.
 
-Nothing in this package has been run against IBM hardware, a Slurm cluster,
-MPI, the Functions catalog or the managed-workflow service, and no agent has yet
-submitted a job through it. Those paths are
-generated from the installed packages' interfaces and syntax-checked; job
-re-attachment and dry-run usage are tested with stand-in jobs.
+That is one verb, `sample`, in one execution mode. The rest of the IBM path
+(`estimate` with mitigation, `execute`, feed-forward circuits, batch and
+session modes) has not been run on hardware, and nothing has been run on a
+Slurm cluster, with MPI, or against the Functions catalog or the
+managed-workflow service. Those paths are generated from the installed
+packages' interfaces and syntax-checked; job re-attachment is tested with
+stand-in jobs.
 [SPEC.md section 15](SPEC.md#15-coverage) lists every capability with its
 status.
 

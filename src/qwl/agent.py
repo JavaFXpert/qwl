@@ -313,7 +313,7 @@ def dry_run(document=None, path=None, inputs=None, backend=None, timeout_seconds
     if "account" not in a.doc["target"]:        # a workload that names its own account is checked when it runs
         _require_credentials()
     run_dir, usage = _foreground(a, ["--dry-run"], timeout_seconds)
-    return {"ok": True, "backend": a.doc["target"].get("backend"), "usage": usage,
+    return {"ok": True, **_machine(a.doc["target"].get("backend"), _events(run_dir)), "usage": usage,
             "approval_code": report.approval_code(a), "files": str(run_dir)}
 
 
@@ -343,6 +343,22 @@ def submit(document=None, path=None, inputs=None, backend=None, approval_code=No
     return {"ok": True, "run_id": run_dir.name, "status": "started", "backend": record["backend"],
             "next": "Jobs can wait in IBM's queue for a long time. Call qwl_collect with this run_id to see job IDs, "
                     "progress and, when it has finished, the outputs."}
+
+
+def _events(run_dir) -> list:
+    """What the generated script recorded about itself as it ran."""
+    log = run_dir / "state" / "events.jsonl"
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+
+
+def _machine(requested, events) -> dict:
+    """The backend a run is on. When the workload asked for the least busy one, that is the machine the script chose."""
+    chosen = [e["backend"] for e in events if e["event"] == "backend_selected"]
+    if not chosen or chosen[-1] == requested:
+        return {"backend": requested}
+    return {"backend": chosen[-1], "backend_requested": requested}
 
 
 def _launch(run_dir, record, extra):
@@ -376,13 +392,15 @@ def collect(run_id=None, resume=False) -> dict:
     if not (run_dir / "run.json").is_file() or run_dir.parent != runs:
         raise ToolError(f"no run '{run_id}'; call qwl_collect without a run_id to list runs")
     record = json.loads((run_dir / "run.json").read_text())
-    events = []
-    log = run_dir / "state" / "events.jsonl"
-    if log.exists():
-        events = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+    events = _events(run_dir)
     kinds = [e["event"] for e in events]
-    out = {"run_id": run_id, "name": record["name"], "backend": record["backend"], "started": record["started"],
-           "jobs": [{"task": e["task"], "job_id": e["job_id"]} for e in events if e["event"] == "job_submitted"],
+    jobs = []
+    for e in events:                        # one line per job, however many times the run was resumed
+        job = {"task": e.get("task"), "job_id": e.get("job_id")}
+        if e["event"] == "job_submitted" and job not in jobs:
+            jobs.append(job)
+    out = {"run_id": run_id, "name": record["name"], **_machine(record["backend"], events),
+           "started": record["started"], "jobs": jobs,
            "tasks_completed": [e["task"] for e in events if e["event"] == "task_completed"]}
     running = _alive(record.get("pid"))
     if "run_completed" in kinds and (run_dir / "state" / "outputs.json").exists():

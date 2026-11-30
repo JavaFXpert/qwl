@@ -299,6 +299,25 @@ def test_background_runs_are_followed_interrupted_and_resumed(monkeypatch, tmp_p
         agent.collect("../../etc")
 
 
+def test_a_run_reports_the_machine_it_used_and_each_job_once(monkeypatch):
+    """A least_busy run names the machine the script chose; a job re-attached on resume is listed once."""
+    run_dir = agent.home() / "runs" / "bell-then"
+    (run_dir / "state").mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps(
+        {"run_id": "bell-then", "name": "bell", "backend": "least_busy", "started": "then", "pid": None}))
+    assert agent.collect("bell-then")["backend"] == "least_busy"            # nothing chosen yet
+    lines = [{"event": "backend_selected", "backend": "ibm_quiet"},
+             {"event": "job_submitted", "task": "readout", "job_id": "d1abc", "iteration": None},
+             {"event": "backend_selected", "backend": "ibm_quiet"},           # resumed: written by an older script
+             {"event": "job_submitted", "task": "readout", "job_id": "d1abc", "iteration": None}]
+    (run_dir / "state" / "events.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+    state = agent.collect("bell-then")
+    assert state["backend"] == "ibm_quiet" and state["backend_requested"] == "least_busy"
+    assert state["jobs"] == [{"task": "readout", "job_id": "d1abc"}]
+    assert agent._machine("ibm_kingston", lines[:0]) == {"backend": "ibm_kingston"}
+    assert agent._machine("ibm_quiet", lines) == {"backend": "ibm_quiet"}      # named and used: nothing to add
+
+
 # ------------------------------------------------------------ backends and queues
 class _Status:
     def __init__(self, operational, pending_jobs, status_msg="active"):

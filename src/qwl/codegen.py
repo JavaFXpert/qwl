@@ -466,7 +466,12 @@ class Gen:
                 kw.insert(0, f"min_num_qubits={t['min_qubits']}")
             if frac:
                 kw.append("use_fractional_gates=True")
-            L.append(f"    backend = _service().least_busy({', '.join(kw)})")
+            again = ", use_fractional_gates=True" if frac else ""
+            L += ["    chosen = STATE_DIR / 'backend.json'",
+                  "    if RESUME and chosen.exists():  # a resumed run stays on the machine it chose the first time",
+                  f"        backend = _service().backend(json.loads(chosen.read_text())['backend']{again})",
+                  "    else:",
+                  f"        backend = _service().least_busy({', '.join(kw)})"]
         else:
             kw = [repr(t["backend"])]
             if frac:
@@ -475,6 +480,9 @@ class Gen:
                 kw.append(f"calibration_id={t['calibration_id']!r}")
             L.append(f"    backend = _service().backend({', '.join(kw)})")
         L += ["    _log(f'backend: {backend.name}')",
+              "    STATE_DIR.mkdir(parents=True, exist_ok=True)",
+              "    _atomic(STATE_DIR / 'backend.json', json.dumps({'backend': backend.name}).encode())",
+              "    _event('backend_selected', backend=backend.name)",
               "    if getattr(backend, 'is_mock', False):  # a mock device returns random data",
               "        global DRY_RUN",
               "        DRY_RUN = True",
@@ -701,8 +709,11 @@ def _bare(name):
 def _journal(name, job, loop=None):
     """Record the provider job ID before waiting, so an interrupted run can find its job again."""
     record = {"task": name, "job_id": _job_id(job), "iteration": _iteration(loop)}
+    path = STATE_DIR / f"{name}.job.json"
+    if path.exists() and json.loads(path.read_text()) == record:
+        return  # re-attached after a resume: this job is already on record
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    _atomic(STATE_DIR / f"{name}.job.json", json.dumps(record).encode())
+    _atomic(path, json.dumps(record).encode())
     _event("job_submitted", **record)
     _log(f"task {name}: job {record['job_id']}")
 

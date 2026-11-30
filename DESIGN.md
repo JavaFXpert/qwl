@@ -474,7 +474,8 @@ hand-off to an external program; and the one-process-per-task mode that the
 Slurm pipeline uses.
 
 Exercised with a stand-in object: recording a job ID before waiting,
-re-attaching to it on resume, and reading dry-run usage.
+re-attaching to it on resume, recording the machine a `least_busy` run chose
+and staying on it when resumed, and reading dry-run usage.
 
 Run through the official MCP client library: the agent server's handshake, its
 tool listing, a validate-fix-simulate exchange, refused submissions, and
@@ -488,9 +489,16 @@ valid on the first attempt, including two (Grover's search and a bit-flip code)
 that are not among the card's examples. Asked for a loop, the Bot first
 reproduced the repository's example; after the card gained a section on loops
 it composed a different one from the card alone. Told to run on hardware
-without asking, it showed the plan and waited. No agent has yet used the
-hardware tools.
+without asking, it showed the plan and waited.
 
-Generated and syntax-checked only: everything that needs IBM credentials, a
-QPU, a Slurm cluster, an MPI launcher, the Functions catalog or the
-managed-workflow service. No cloud job was submitted, by QWL or by QWork.
+Run on IBM hardware from the same Bot, as its owner reported: listing backends
+and queues, a plan with the queue read from IBM, a dry run priced by IBM, and
+four `sample` workloads submitted after approval and collected later (a Bell
+pair and a 7-qubit GHZ state, on named backends and on `least_busy`). That
+covers one verb in one execution mode. QWork was not run against IBM.
+
+Generated and syntax-checked only: everything else that needs a QPU
+(`estimate` and its mitigation options, `execute`, feed-forward circuits, batch
+and session modes, re-attaching to a queued job after an interruption), and
+everything that needs a Slurm cluster, an MPI launcher, the Functions catalog
+or the managed-workflow service.
