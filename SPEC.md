@@ -1077,10 +1077,11 @@ managed-workflow service.
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
 | Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload; the IBM submission itself is Generated |
-| Setup report and credential check that never reveal the credentials | `qwl status`, `qwl_status` | Run (malformed stand-in values) |
-| Listing backends and queue lengths; the queue line in an agent's plan | `qwl backends`, `qwl_backends`, `qwl_plan` | Stand-in (ordering, filtering, failure handling); not run against IBM |
+| Setup report and credential check that never reveal the credentials | `qwl status`, `qwl_status` | Run (malformed stand-in values); `qwl_status` also run on a Grok Bot |
+| Listing backends and queue lengths | `qwl backends`, `qwl_backends` | Run against IBM from a Grok Bot (seven backends listed); ordering, filtering and failure handling stand-in tested |
+| The queue line in an agent's plan | `qwl_plan` | Stand-in; not confirmed against IBM |
 | Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
-| Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Not tried on a Bot |
+| Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Partly: a dry run reached IBM, and the server's status shows recorded runs, but no submit-and-collect cycle is recorded here |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
 | Job-ID journal and re-attachment | section 10 | Stand-in |
 | IBM backend through IBM Quantum Compute Service | `target.backend` | Generated |
