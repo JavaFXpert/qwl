@@ -493,8 +493,9 @@ without asking, it showed the plan and waited.
 
 Run in Claude cloud sessions through the command line: a fresh install, a
 workload written from the card, validation, drawing, the ideal and device
-simulators, the status report, and against IBM a backend listing, a plan and a
-priced dry run. No job has been run on hardware from Claude.
+simulators, the status report, and against IBM a backend listing, a plan, a
+priced dry run and one 100-shot Bell pair on hardware, as the repository's
+owner reported.
 
 Run on IBM hardware from the same Bot, as its owner reported: listing backends
 and queues, a plan with the queue read from IBM, a dry run priced by IBM, and

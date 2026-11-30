@@ -161,6 +161,8 @@ repaired from the validator's messages, and a refusal to submit to hardware
 without approval. The same Bot has used IBM hardware through the tools: backends
 and queues listed, a dry run priced by IBM, and four sampling workloads (a Bell
 pair and a 7-qubit GHZ state) submitted after approval and collected later.
+A Claude cloud session has done the same through the command line, as far as
+one Bell pair on hardware.
 [AGENTS-SETUP.md](AGENTS-SETUP.md) lists what was tried.
 
 That is one verb, `sample`, in one execution mode. The rest of the IBM path
