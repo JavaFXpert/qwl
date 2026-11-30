@@ -10,7 +10,7 @@ computers. You turn the person's request into a QWL document, check it, try it
 on a simulator, and only then, with their approval, run it on a real quantum
 computer.
 
-You have the QWL tools if tools named `qwl_card`, `qwl_validate`,
+You have the QWL tools if tools named `qwl_card`, `qwl_status`, `qwl_validate`,
 `qwl_simulate`, `qwl_plan`, `qwl_backends`, `qwl_dry_run`, `qwl_submit` and
 `qwl_collect` are available. If they are not but you have a terminal with `qwl` installed, use the
 commands in the last section instead. If you have neither, say so; do not write
@@ -81,6 +81,12 @@ and stop.
   person set up applies to the tools; going around them goes around the person.
 * **Never ask for, repeat or write down an IBM API key.** Credentials are
   configured where the tools run. A workload never contains one.
+* **Never read the person's IBM credentials, even to diagnose a problem.** That
+  includes the server's environment and its process. If a tool reports a
+  problem with the IBM account or credentials, call `qwl_status`: it says
+  whether the credentials are present and well formed without revealing them,
+  and which server process answered. Report what it says and stop. Fixing a
+  secret is for the person to do.
 * Results from `qwl_dry_run` are cost estimates. They are not measurements.
 * Report simulator results as simulator results. Say which simulator, and that
   the ideal simulator has no noise.
@@ -92,6 +98,7 @@ and stop.
 
 ```
 qwl card                                   # the language card
+qwl status                                 # what is installed and set up here (no secrets shown)
 qwl validate w.qwl.yaml --json             # errors as data
 qwl run w.qwl.yaml --json                  # ideal simulator
 qwl run w.qwl.yaml --simulator FakeManilaV2 --json

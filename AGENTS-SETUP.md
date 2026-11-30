@@ -16,7 +16,7 @@ Three pieces make this work:
 
 | Piece | What it is | Where it lives |
 |---|---|---|
-| The tools | `qwl mcp`, an MCP server with nine tools | this package (`src/qwl/mcp_server.py`) |
+| The tools | `qwl mcp`, an MCP server with ten tools | this package (`src/qwl/mcp_server.py`) |
 | The language card | a short reference that teaches the agent QWL | `qwl card`, or the `qwl_card` tool |
 | The skill | the procedure and the rules the agent follows | `skill/quantum-workload/SKILL.md` |
 
@@ -147,7 +147,7 @@ https://github.com/JavaFXpert/qwl. Please set it up on your computer and then pr
    lines, as a skill named "quantum-workload":
    https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md
 
-3. Confirm the server is working by listing its tools. There should be nine, all starting
+3. Confirm the server is working by listing its tools. There should be ten, all starting
    with "qwl_". Then call qwl_card and read it; that is how you learn the language.
 
 4. Test it end to end on the simulator: make a Bell pair and measure it 1000 times.
@@ -189,7 +189,10 @@ the repository's examples.
 So the Bot's computer can reach IBM, and the generated IBM code ran against the
 real service for the first time. Not yet tried on a Bot: `qwl_dry_run` succeeding
 through the server, `qwl_submit` and `qwl_collect`, the approval rule on
-`qwl_submit`, and `qwl_backends`, which was added after these runs.
+`qwl_submit`, and `qwl_backends`. On its first try `qwl_backends` failed with
+IBM's message that the key "shouldn't start or end with curly brackets or
+quotes"; the cause was not established at the time, and `qwl_status` and the
+credential check were added in response.
 
 ## 4. Other agents
 
@@ -206,6 +209,7 @@ through the server, `qwl_submit` and `qwl_collect`, the approval rule on
 | Tool | Does | Contacts IBM | Uses QPU time |
 |---|---|---|---|
 | `qwl_card` | Returns the language card | no | no |
+| `qwl_status` | Version, server process and start time, whether submission is on, packages, and whether IBM credentials are present and well formed (never their values) | no | no |
 | `qwl_validate` | Checks a document; errors say where and how to fix | no | no |
 | `qwl_draw` | Text drawings of the circuits | no | no |
 | `qwl_simulate` | Runs on a local simulator, returns the outputs | no | no |
@@ -214,6 +218,27 @@ through the server, `qwl_submit` and `qwl_collect`, the approval rule on
 | `qwl_dry_run` | IBM validates and prices the jobs | yes | no |
 | `qwl_submit` | Starts the run in the background; returns a `run_id` | yes | **yes** |
 | `qwl_collect` | Job IDs, progress, outputs; resume an interrupted run | only to resume | only to resume |
+
+### When IBM rejects the credentials
+
+Every tool that contacts IBM first checks that the credentials in the server
+process look like credentials. If they do not, it says so in plain words and
+contacts nobody. The cases it names:
+
+* the key or instance **looks like a placeholder that was never filled in**:
+  the process received text such as `${QISKIT_IBM_TOKEN}` instead of the value.
+  This happens when a start command or server entry refers to a secret and the
+  platform did not substitute it;
+* it **has quotes or braces around it**, or spaces or a line break at an end;
+* **no account is set up** at all.
+
+`qwl_status` reports the same thing on request, together with the server's
+process number and start time. If an agent's own inspection of "the server"
+disagrees with what the tools report, compare that process number: after a
+restart there can be two server processes, and the tools are answered by only
+one of them. The fix is always on your side: correct the secret on the server
+entry, remove any stale server, and restart. The skill tells the agent not to
+read the key itself, even to help.
 
 `qwl_backends` exists so that questions about processors and queues have an
 answer inside the guarded tools. Without it, an agent told to keep all IBM

@@ -27,6 +27,7 @@ from .loader import QwlError, load
 from .validate import analyze
 
 ALLOW_SUBMIT = False        # set by `qwl mcp --allow-submit`
+STARTED = datetime.datetime.now().astimezone().isoformat(timespec="seconds")    # when this process started
 
 
 class ToolError(Exception):
@@ -105,8 +106,64 @@ def account_configured() -> bool:
     return isinstance(saved, dict) and bool(saved)
 
 
+def _shape(value):
+    """What is wrong with a credential's form, in words that never reveal the credential; None if it looks fine."""
+    if not value:
+        return "is not set"
+    if value != value.strip():
+        return "has spaces or a line break at the start or end"
+    if value.startswith("$") or (value.startswith("{") and value.endswith("}")):
+        return "looks like a placeholder that was never filled in (text such as ${NAME} instead of the value)"
+    if value[0] in "\"'{" or value[-1] in "\"'}":
+        return "has quotes or braces around it"
+    if any(c.isspace() for c in value):
+        return "contains spaces"
+    return None
+
+
+def credentials() -> dict:
+    """Whether IBM credentials are present where this process runs and look well formed. Never their values."""
+    token, instance = os.environ.get("QISKIT_IBM_TOKEN"), os.environ.get("QISKIT_IBM_INSTANCE")
+    try:
+        saved = json.loads((pathlib.Path.home() / ".qiskit" / "qiskit-ibm.json").read_text())
+        saved = len(saved) if isinstance(saved, dict) else 0
+    except (OSError, ValueError):
+        saved = 0
+    token_problem = _shape(token)
+    instance_problem = _shape(instance) if instance else None
+    out = {"QISKIT_IBM_TOKEN": "set and well formed" if token_problem is None else token_problem,
+           "QISKIT_IBM_INSTANCE": ("not set (the client will look the instance up)" if not instance
+                                   else "set and well formed" if instance_problem is None else instance_problem),
+           "saved_accounts": saved}
+    if token:                                  # the IBM client uses the environment before any saved account
+        out["source"] = "environment variables"
+        out["usable"] = token_problem is None and instance_problem is None
+    else:
+        out["source"] = "saved account" if saved else "none"
+        out["usable"] = bool(saved)
+    if not out["usable"]:
+        out["what_to_do"] = ("This is fixed where the server runs, by the person: correct the secret on the qwl server "
+                             "entry (or save an IBM Quantum account there) and restart the server. Do not read, print "
+                             "or repair the key yourself.")
+    return out
+
+
+def _require_credentials():
+    """Stop before contacting IBM when the credentials here cannot work, and say why in plain words."""
+    found = credentials()
+    if found["usable"]:
+        return
+    if found["source"] == "none":
+        raise ToolError("No IBM Quantum account is set up where this server runs. " + found["what_to_do"])
+    problems = [f"{name} {found[name]}" for name in ("QISKIT_IBM_TOKEN", "QISKIT_IBM_INSTANCE")
+                if found[name] not in ("set and well formed", "not set (the client will look the instance up)")]
+    raise ToolError("The IBM credentials this server process was started with cannot be used: "
+                    + "; ".join(problems) + f". (Server process {os.getpid()}, started {STARTED}.) " + found["what_to_do"])
+
+
 def _ask_ibm(arguments, timeout=90) -> list:
     """Run one read-only question in its own process; -> rows, or ToolError with what went wrong."""
+    _require_credentials()
     try:
         proc = subprocess.run([sys.executable, "-m", "qwl.ibm", "backends", *arguments], capture_output=True,
                               text=True, timeout=timeout, env=dict(os.environ, PYTHONWARNINGS="ignore"))
@@ -139,6 +196,8 @@ def _queue(a) -> dict:
     name = target.get("backend")
     if not account_configured():
         return {"checked": False, "reason": "no IBM Quantum account is set up where this server runs"}
+    if not credentials()["usable"]:
+        return {"checked": False, "reason": "the IBM credentials here cannot be used; call qwl_status for what is wrong"}
     arguments = ["--name", name] + (["--min-qubits", str(target["min_qubits"])] if "min_qubits" in target else [])
     try:
         found = _ask_ibm(arguments, timeout=60)
@@ -251,6 +310,8 @@ def dry_run(document=None, path=None, inputs=None, backend=None, timeout_seconds
     _, a = _analysis(document, path, inputs, backend, None)
     if a.access != "cloud":
         raise ToolError("a dry run prices jobs on an IBM backend: name one with 'backend'")
+    if "account" not in a.doc["target"]:        # a workload that names its own account is checked when it runs
+        _require_credentials()
     run_dir, usage = _foreground(a, ["--dry-run"], timeout_seconds)
     return {"ok": True, "backend": a.doc["target"].get("backend"), "usage": usage,
             "approval_code": report.approval_code(a), "files": str(run_dir)}
@@ -271,6 +332,8 @@ def submit(document=None, path=None, inputs=None, backend=None, approval_code=No
     if approval_code != expected:
         raise ToolError("approval_code does not match this document, inputs and backend. Call qwl_plan with exactly "
                         "what you intend to run, show the person the plan, and submit only after they approve it.")
+    if "account" not in a.doc["target"]:
+        _require_credentials()
     _require(a, _missing)
     run_dir = _new_run(a)
     record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": a.doc["target"].get("backend"),
@@ -340,5 +403,24 @@ def collect(run_id=None, resume=False) -> dict:
     return out
 
 
-def about() -> dict:
-    return {"qwl": __version__, "language": "0.3", "submit_enabled": ALLOW_SUBMIT, "home": str(home())}
+def status() -> dict:
+    """What this server is and whether it is set up to reach IBM. Reports no secret values, and contacts nobody."""
+    from importlib import metadata
+
+    def version(package):
+        try:
+            return metadata.version(package)
+        except metadata.PackageNotFoundError:
+            return None
+
+    packages = {p: version(p) for p in ("qiskit", "qiskit-aer", "qiskit-ibm-runtime", "samplomatic")}
+    runs = home() / "runs"
+    return {"qwl": __version__, "language": "0.3",
+            "process": {"pid": os.getpid(), "started": STARTED},
+            "submit_enabled": ALLOW_SUBMIT,
+            "can_simulate": bool(packages["qiskit"] and packages["qiskit-aer"]),
+            "can_reach_ibm": bool(packages["qiskit-ibm-runtime"]) and credentials()["usable"],
+            "ibm_account": credentials(),
+            "packages": packages,
+            "home": str(home()),
+            "runs_recorded": len(list(runs.glob("*/run.json"))) if runs.is_dir() else 0}

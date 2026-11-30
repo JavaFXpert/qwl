@@ -1020,10 +1020,11 @@ circuits.
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
+| `qwl status` | Print what is installed here, whether QPU submission is enabled, and whether IBM credentials are present and well formed. It never prints their values and contacts nobody. |
 | `qwl backends` | List the IBM backends your account can use, least busy first: qubits, jobs waiting, status. `--min-qubits N`, `--json`. Read-only; needs an IBM account. |
 | `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
 
-All but `new`, `schema`, `card`, `backends` and `mcp` accept `-f PROFILE` (repeatable),
+All but `new`, `schema`, `card`, `status`, `backends` and `mcp` accept `-f PROFILE` (repeatable),
 `--set name=value`, `--backend NAME` and `--simulator KIND`.
 
 `qwl validate --json` and `qwl plan --json` print a machine-readable result and
@@ -1076,6 +1077,7 @@ managed-workflow service.
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
 | Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload; the IBM submission itself is Generated |
+| Setup report and credential check that never reveal the credentials | `qwl status`, `qwl_status` | Run (malformed stand-in values) |
 | Listing backends and queue lengths; the queue line in an agent's plan | `qwl backends`, `qwl_backends`, `qwl_plan` | Stand-in (ordering, filtering, failure handling); not run against IBM |
 | Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
 | Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Not tried on a Bot |
