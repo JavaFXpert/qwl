@@ -1023,7 +1023,7 @@ circuits.
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
-| `qwl status` | Print what is installed here, whether QPU submission is enabled, and whether IBM credentials are present and well formed. It never prints their values and contacts nobody. |
+| `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts IBM's client needs, and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. |
 | `qwl backends` | List the IBM backends your account can use, least busy first: qubits, jobs waiting, status. `--min-qubits N`, `--json`. Read-only; needs an IBM account. |
 | `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
 
@@ -1095,7 +1095,7 @@ managed-workflow service.
 | Listing backends and queue lengths | `qwl backends`, `qwl_backends` | Run against IBM from a Grok Bot (seven backends listed); ordering, filtering and failure handling stand-in tested |
 | The queue line in an agent's plan | `qwl_plan` | Run against IBM from a Grok Bot (one backend); the rest stand-in tested |
 | Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
-| Use from a Claude cloud session through the command line | AGENTS-SETUP.md | Simulator side run in a session (fresh install, validate, draw, ideal and device simulators, status, plan). Nothing that contacts IBM has been tried there |
+| Use from a Claude cloud session through the command line | AGENTS-SETUP.md | Run in sessions (reported results): simulators, status, backends listed from IBM, a plan, and a dry run priced by IBM. No job has been run on hardware from Claude |
 | Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results): four completed runs on three choices of backend, a priced dry run, and the approval rule |
 | The machine a `least_busy` run used, in its record; a resumed run stays on it | `target.backend: least_busy` | Stand-in |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |

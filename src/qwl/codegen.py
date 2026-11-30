@@ -899,6 +899,9 @@ HINTS = {
                             " or name it under target.account; simulators need no account",
     "ModuleNotFoundError": "\n  hint: install what this workload needs with  pip install -r requirements.txt"
                            "  (written next to the generated script)",
+    "InvalidAccountError": "\n  hint: if the message is about retrieving instances, check the network before the key:"
+                           " IBM's client needs quantum.cloud.ibm.com, iam.cloud.ibm.com,"
+                           " api.global-search-tagging.cloud.ibm.com and globalcatalog.cloud.ibm.com",
 }
 
 
