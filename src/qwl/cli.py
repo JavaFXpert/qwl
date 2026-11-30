@@ -253,8 +253,9 @@ def main(argv=None):
                 print(f"{'backend':<{width}}  qubits  waiting  status")
                 for r in found:
                     waiting = "?" if r["pending_jobs"] is None else r["pending_jobs"]
-                    print(f"{r['name']:<{width}}  {r['qubits'] or '?':>6}  {waiting:>7}  "
-                          f"{r['status']}{'' if r['operational'] else '  (not operational)'}")
+                    mark = "" if r.get("ready") else ("  (accepts jobs, may hold them)" if r["operational"]
+                                                      else "  (not operational)")
+                    print(f"{r['name']:<{width}}  {r['qubits'] or '?':>6}  {waiting:>7}  {r['status']}{mark}")
             return 0
         if args.cmd == "mcp":
             from . import mcp_server

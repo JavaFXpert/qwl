@@ -196,7 +196,9 @@ def backends(min_qubits=None) -> dict:
     """The IBM backends this account can use, least busy first. Read-only: nothing is submitted."""
     arguments = ["--min-qubits", str(int(min_qubits))] if min_qubits else []
     return {"backends": _ask_ibm(arguments),
-            "note": "Sorted by jobs waiting, operational machines first. Queue lengths change from minute to minute."}
+            "note": "Machines that are ready (operational, and status 'active') come first, sorted by jobs waiting. "
+                    "A machine that is operational with another status, such as 'maintenance', accepts a job but may "
+                    "hold it until that ends. Queue lengths and statuses change from minute to minute."}
 
 
 def _queue(a) -> dict:
@@ -216,9 +218,12 @@ def _queue(a) -> dict:
         return {"checked": False, "reason": "no operational backend matched"}
     row = found[0]
     out = {"checked": True, "backend": row["name"], "qubits": row["qubits"], "operational": row["operational"],
-           "pending_jobs": row["pending_jobs"], "status": row["status"]}
+           "pending_jobs": row["pending_jobs"], "status": row["status"], "ready": row.get("ready")}
     if name == "least_busy":
         out["note"] = "the least busy backend at this moment; the one used is chosen again when the run starts"
+    if row["operational"] and not row.get("ready"):
+        out["warning"] = (f"{row['name']} is operational but its status is '{row['status']}', not 'active': it "
+                          "accepts a job and may hold it until that ends. Tell the person before they approve.")
     return out
 
 

@@ -50,8 +50,12 @@ and stop.
 
 6. **For a real quantum computer, get approval first.** If they have not named
    a backend, or ask which processors are available or how busy they are, call
-   `qwl_backends`: it lists the machines their account can use, least busy
-   first. Then call `qwl_plan` with the backend. Show them the plan: which
+   `qwl_backends`: it lists the machines their account can use, those that
+   are `ready` first and least busy first. A machine that is operational but
+   not ready (its status is `maintenance`, say) accepts a job and may hold it:
+   prefer a ready one, and if there is none, or the status changed since the
+   plan, say so and let the person choose. Then call `qwl_plan` with the
+   backend. Show them the plan: which
    backend, how many jobs are waiting on it (the plan's `queue`), which tasks,
    how many shots. If they want to know the cost first, call `qwl_dry_run` and report
    the estimated usage. Then ask plainly whether to run it, and wait.

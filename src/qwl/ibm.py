@@ -30,9 +30,13 @@ def rows(service, min_qubits=None, name=None) -> list:
                        status=str(status.status_msg))
         except Exception as e:      # one backend whose status cannot be read must not hide the others
             row.update(operational=None, pending_jobs=None, status=f"unknown ({type(e).__name__})")
+        # IBM's own test for a machine that will run a job now: operational, and its status is "active".
+        # One that is operational but in maintenance takes the job and holds it.
+        row["ready"] = row["operational"] is True and row["status"] == "active"
         out.append(row)
-    # Usable machines first, then by how many jobs are waiting.
-    out.sort(key=lambda r: (r["operational"] is not True,
+    # Machines that will run a job now come first, then those that only accept one, then the rest;
+    # within each, by how many jobs are waiting.
+    out.sort(key=lambda r: (not r["ready"], r["operational"] is not True,
                             r["pending_jobs"] if r["pending_jobs"] is not None else float("inf"), r["name"]))
     if name == "least_busy":
         out = [r for r in out if r["operational"]][:1]
