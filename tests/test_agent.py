@@ -472,9 +472,17 @@ def test_status_describes_the_setup_and_never_the_secrets(monkeypatch):
     dumped = json.dumps(out)
     assert SECRET not in dumped and "0123:4567" not in dumped and str(len(SECRET)) not in dumped
     assert set(out["packages"]) == {"qiskit", "qiskit-aer", "qiskit-ibm-runtime", "samplomatic"}
+    # Set up is not the same as reachable: the report contacts nobody, and says which hosts IBM's client needs.
+    assert out["ibm_set_up"] is have("qiskit_ibm_runtime") and out["ibm_reachable"].startswith("not checked")
+    assert len(out["ibm_hosts"]) == 4 and "globalcatalog.cloud.ibm.com" in out["ibm_hosts"]
+    shell = agent.status(server=False)                      # 'qwl status': no server, so no server flag to misread
+    assert "submit_enabled" not in shell and "process" not in shell and "--approve CODE" in shell["hardware_runs"]
+    assert agent._network("InvalidAccountError: 'Unable to retrieve instances. Please check that you are using a "
+                          "valid API token.'") and agent._network("ProxyError('Tunnel connection failed: 403')")
+    assert not agent._network("IBMNotAuthorizedError: 401 the token has no access to the instance")
     monkeypatch.setenv("QISKIT_IBM_TOKEN", '"' + SECRET + '"')
     bad = agent.status()
-    assert bad["can_reach_ibm"] is False and bad["ibm_account"]["usable"] is False
+    assert bad["ibm_set_up"] is False and bad["ibm_account"]["usable"] is False
     assert bad["ibm_account"]["QISKIT_IBM_TOKEN"] == "has quotes or braces around it" and SECRET not in json.dumps(bad)
     assert rpc("tools/call", {"name": "qwl_status", "arguments": {}})["result"]["structuredContent"]["qwl"] == out["qwl"]
 

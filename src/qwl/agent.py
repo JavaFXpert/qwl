@@ -161,6 +161,13 @@ def _require_credentials():
                     + "; ".join(problems) + f". (Server process {os.getpid()}, started {STARTED}.) " + found["what_to_do"])
 
 
+def _network(error: str) -> bool:
+    """Whether an IBM client error reads like a blocked or missing network path and not a bad credential."""
+    signs = ("Unable to retrieve instances", "ProxyError", "Tunnel connection failed", "Max retries exceeded",
+             "ConnectionError", "Connection refused", "Name or service not known", "timed out")
+    return any(sign in error for sign in signs)
+
+
 def _ask_ibm(arguments, timeout=90) -> list:
     """Run one read-only question in its own process; -> rows, or ToolError with what went wrong."""
     _require_credentials()
@@ -179,6 +186,8 @@ def _ask_ibm(arguments, timeout=90) -> list:
                     "QISKIT_IBM_INSTANCE there, or saves an account; do not ask for the key in the conversation.")
         elif "No module named" in answer["error"]:
             hint = ' Install the IBM client here: pip install "qiskit-ibm-runtime>=0.52".'
+        elif _network(answer["error"]):
+            hint = NETWORK_HINT
         raise ToolError(answer["error"] + hint)
     return answer["backends"]
 
@@ -422,8 +431,16 @@ def collect(run_id=None, resume=False) -> dict:
     return out
 
 
-def status() -> dict:
-    """What this server is and whether it is set up to reach IBM. Reports no secret values, and contacts nobody."""
+# What IBM's client contacts: the service, sign-in, and the two lookups it uses to find the account's instances.
+IBM_HOSTS = ("quantum.cloud.ibm.com", "iam.cloud.ibm.com",
+             "api.global-search-tagging.cloud.ibm.com", "globalcatalog.cloud.ibm.com")
+NETWORK_HINT = (" This has two common causes. If this machine limits which sites it can reach, IBM's client needs all "
+                "of these allowed: " + ", ".join(IBM_HOSTS) + ". Otherwise the key or the instance is wrong. Either "
+                "way it is for the person to fix; do not read or repair the key yourself.")
+
+
+def status(server=True) -> dict:
+    """What is installed here and whether it is set up for IBM. Reports no secret values, and contacts nobody."""
     from importlib import metadata
 
     def version(package):
@@ -434,12 +451,19 @@ def status() -> dict:
 
     packages = {p: version(p) for p in ("qiskit", "qiskit-aer", "qiskit-ibm-runtime", "samplomatic")}
     runs = home() / "runs"
-    return {"qwl": __version__, "language": "0.3",
-            "process": {"pid": os.getpid(), "started": STARTED},
-            "submit_enabled": ALLOW_SUBMIT,
-            "can_simulate": bool(packages["qiskit"] and packages["qiskit-aer"]),
-            "can_reach_ibm": bool(packages["qiskit-ibm-runtime"]) and credentials()["usable"],
-            "ibm_account": credentials(),
-            "packages": packages,
-            "home": str(home()),
-            "runs_recorded": len(list(runs.glob("*/run.json"))) if runs.is_dir() else 0}
+    out = {"qwl": __version__, "language": "0.3"}
+    if server:                                  # which process answered, and whether its tools may submit
+        out.update(process={"pid": os.getpid(), "started": STARTED}, submit_enabled=ALLOW_SUBMIT)
+    else:
+        out["hardware_runs"] = ("'qwl run' on an IBM backend needs --approve CODE, the approval code 'qwl plan' "
+                                "prints, or a yes typed by a person at a terminal")
+    out.update({
+        "can_simulate": bool(packages["qiskit"] and packages["qiskit-aer"]),
+        "ibm_set_up": bool(packages["qiskit-ibm-runtime"]) and credentials()["usable"],
+        "ibm_reachable": "not checked: this report contacts nobody. Listing backends is the first step that does.",
+        "ibm_hosts": list(IBM_HOSTS),
+        "ibm_account": credentials(),
+        "packages": packages,
+        "home": str(home()),
+        "runs_recorded": len(list(runs.glob("*/run.json"))) if runs.is_dir() else 0})
+    return out

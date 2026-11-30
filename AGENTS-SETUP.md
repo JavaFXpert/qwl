@@ -131,9 +131,9 @@ simulators and on IBM hardware (see "What has been tried" below).
    document. Then switch to `--allow-submit`.
 
 Things to know on Grok Bot: servers you add are available to every Bot on the
-account, so the approval rule matters; and whether the Bot's computer can reach
-`quantum.cloud.ibm.com` and `iam.cloud.ibm.com` is something the first dry run
-will show.
+account, so the approval rule matters. The Bot's computer has been able to
+reach IBM without any network setting (the four hosts IBM's client needs are
+listed by `qwl status`).
 
 ### A first prompt that worked
 
@@ -243,8 +243,9 @@ circuits, and batch and session modes.
 ## 4. Claude in the cloud
 
 A Claude cloud session has a Linux machine with a shell, so it can use the
-`qwl` command line directly; the skill's last section is written for that. The
-simulator side has been tried there (see below); the hardware side has not.
+`qwl` command line directly; the skill's last section is written for that. It
+has been tried there up to a dry run priced by IBM (see below). No job has
+been run on hardware from Claude.
 
 1. **Install the package** in the session, or in the environment's setup
    script: `pip install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"`.
@@ -252,10 +253,21 @@ simulator side has been tried there (see below); the hardware side has not.
 2. **Add the skill.** Commit `skill/quantum-workload/` into the `.claude/skills/`
    folder of the repository the session works in, or enable it as a skill on
    your account.
-3. **Let the session reach IBM.** By default it cannot: both IBM hosts are
-   refused. In the cloud environment's settings, set network access to Custom,
-   keep the default list included, and add `quantum.cloud.ibm.com` and
-   `iam.cloud.ibm.com`.
+3. **Let the session reach IBM.** By default it cannot. In the cloud
+   environment's settings, keep network access limited, leave package managers
+   allowed, and add these four hosts to the allowed domains:
+
+   ```
+   quantum.cloud.ibm.com
+   iam.cloud.ibm.com
+   api.global-search-tagging.cloud.ibm.com
+   globalcatalog.cloud.ibm.com
+   ```
+
+   The first two are the service and its sign-in. IBM's client uses the other
+   two to find the account's instances, and fails with "Unable to retrieve
+   instances" without them. `qwl status` lists all four. A separate
+   environment for quantum work keeps the key out of your other sessions.
 4. **Provide the key** as the environment's variables `QISKIT_IBM_TOKEN` and
    `QISKIT_IBM_INSTANCE`, never in the conversation. Anyone who can use the
    environment can read its variables, and so can any command the agent runs;
@@ -290,7 +302,32 @@ settings and no IBM account:
 | `qwl plan --backend ibm_kingston` | A plan and its approval code |
 | Reaching `quantum.cloud.ibm.com` and `iam.cloud.ibm.com` | Both refused by the session's network policy |
 
-Not tried from Claude: anything that contacts IBM.
+Later the same day, in a new session started by the repository's owner with a
+separate environment (the two IBM hosts then documented, and the two
+variables), this repository, and a prompt asking Claude to follow the skill:
+
+| Tried | Result reported |
+|---|---|
+| Install from the repository, read the skill and the card | Worked |
+| Bell pair, 1000 shots, ideal simulator | 517 `00`, 483 `11`. The document was valid on the first attempt |
+| `qwl status` | Both credentials "set and well formed", read from the environment's variables |
+| `qwl backends`, first try | Failed with "Unable to retrieve instances". Claude traced it to two more IBM hosts the network policy was blocking and asked the owner to allow them |
+| `qwl backends`, after the owner allowed them | Seven backends, from 3 jobs waiting to 433 |
+| A plan for 100 shots on the least busy operational machine, `ibm_pittsburgh` | The plan and its approval code |
+| A dry run of that plan | 2 seconds of QPU time, 0.0288 resource units, status "complete". No QPU time was used |
+
+Things this showed:
+
+* **IBM's client needs four hosts, not two.** The steps above now say so, and
+  the error now names them.
+* **The status report overstated what it knew.** It said IBM could be reached
+  before anything had been contacted, and it showed the server's submission
+  flag, which means nothing on the command line. It now says that IBM is set
+  up, that reachability is not checked, and what a hardware run from the
+  command line needs.
+
+Not tried from Claude: a job run on hardware, and continuing a run after the
+machine has paused.
 
 ## 5. Other agents
 
@@ -304,7 +341,7 @@ Not tried from Claude: anything that contacts IBM.
 | Tool | Does | Contacts IBM | Uses QPU time |
 |---|---|---|---|
 | `qwl_card` | Returns the language card | no | no |
-| `qwl_status` | Version, server process and start time, whether submission is on, packages, and whether IBM credentials are present and well formed (never their values) | no | no |
+| `qwl_status` | Version, server process and start time, whether submission is on, packages, whether IBM credentials are present and well formed (never their values), and the hosts IBM's client needs. It does not check that IBM can be reached | no | no |
 | `qwl_validate` | Checks a document; errors say where and how to fix | no | no |
 | `qwl_draw` | Text drawings of the circuits | no | no |
 | `qwl_simulate` | Runs on a local simulator, returns the outputs | no | no |

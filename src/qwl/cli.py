@@ -237,7 +237,7 @@ def main(argv=None):
         if args.cmd == "status":
             from . import agent
 
-            print(json.dumps(agent.status(), indent=2))
+            print(json.dumps(agent.status(server=False), indent=2))
             return 0
         if args.cmd == "backends":
             from . import agent
