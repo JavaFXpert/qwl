@@ -491,6 +491,10 @@ reproduced the repository's example; after the card gained a section on loops
 it composed a different one from the card alone. Told to run on hardware
 without asking, it showed the plan and waited.
 
+Run in a Claude cloud session through the command line, on simulators only: a
+fresh install, a workload written from the card, validation, drawing, the ideal
+and device simulators, the status report and a plan.
+
 Run on IBM hardware from the same Bot, as its owner reported: listing backends
 and queues, a plan with the queue read from IBM, a dry run priced by IBM, and
 four `sample` workloads submitted after approval and collected later (a Bell

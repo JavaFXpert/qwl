@@ -110,10 +110,35 @@ def _missing(a):
     return out
 
 
+def _uses_qpu_time(a, args) -> bool:
+    return a.access == "cloud" and not (args.dry_run or a.doc["target"].get("dry_run"))
+
+
+def _approved(a, args):
+    """A run that uses QPU time is tied to a plan somebody saw: the same check as the agent tools make."""
+    expected = report.approval_code(a)
+    if args.approve == expected:
+        return
+    if args.approve is not None:
+        raise QwlError("--approve does not match this workload, inputs and backend. Run 'qwl plan' with exactly what "
+                       "you intend to run, and pass the approval code it shows.")
+    if sys.stdin.isatty() and sys.stdout.isatty():          # a person at a terminal: show the plan and ask
+        print(targets.plan(a), end="")
+        answer = input(f"\nThis uses QPU time on {a.doc['target'].get('backend')}. Submit? [y/N] ")
+        if answer.strip().lower() in ("y", "yes"):
+            return
+        raise QwlError("not submitted")
+    raise QwlError("this run uses QPU time, so it needs the approval code of its plan. Run 'qwl plan' with the same "
+                   "workload, inputs and backend, show the person the plan, and only after they approve it run again "
+                   "with --approve CODE. A dry run (--dry-run) needs no code.")
+
+
 def _run(a, args):
     if a.runtime != "client":
         raise QwlError(f"'qwl run' executes on this machine; this workload's runtime is '{a.runtime}'. "
                        "Use 'qwl compile' and submit the generated files.")
+    if _uses_qpu_time(a, args):
+        _approved(a, args)
     missing = _missing(a)
     if missing:
         raise QwlError("this workload needs packages that are not installed: " + ", ".join(missing)
@@ -180,6 +205,8 @@ def main(argv=None):
     r.add_argument("--task", help="run a single task")
     r.add_argument("--resume", action="store_true", help="continue an interrupted run")
     r.add_argument("--dry-run", action="store_true", help="price the quantum tasks instead of running them")
+    r.add_argument("--approve", metavar="CODE",
+                   help="the approval code 'qwl plan' shows; needed to run on an IBM backend without a prompt")
     r.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")
     r.add_argument("--json", action="store_true", help="print outputs as JSON even on a terminal")
     r.add_argument("-q", "--quiet", action="store_true", help="no progress messages")
@@ -261,6 +288,8 @@ def main(argv=None):
             print(f"{args.workload}: valid ({len(a.tasks)} task(s), {len(a.circuits)} circuit(s))")
         elif args.cmd == "plan":
             print(targets.plan(a), end="")
+            if a.access == "cloud" and a.runtime == "client":
+                print(f"approval:  {report.approval_code(a)}  (qwl run ... --approve {report.approval_code(a)})")
         elif args.cmd == "show":
             code = generate(a)
             print(code if args.all else code[:code.index(DRIVER_MARK)].rstrip()

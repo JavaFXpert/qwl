@@ -561,7 +561,9 @@ qwl run      wl.yaml --backend ibm_kingston --dry-run
 
 A dry run asks IBM's service to validate and price each quantum job without
 running it; QWL prints the estimated usage and runs nothing that would need the
-(mock) results. If a real run is interrupted, `qwl run ... --resume` keeps
+(mock) results. The real run, `qwl run wl.yaml --backend ibm_kingston`, shows
+the plan and asks before it submits. In a script, where nobody can answer, pass
+the approval code that `qwl plan` prints: `--approve CODE`. If a real run is interrupted, `qwl run ... --resume` keeps
 finished tasks and loop iterations and re-attaches to jobs that were already
 submitted instead of paying for them again.
 

@@ -285,6 +285,10 @@ def test_background_runs_are_followed_interrupted_and_resumed(monkeypatch, tmp_p
     state = wait_for(slow, {"interrupted", "failed"})
     assert "resume=true" in state["next"]
     delay.write_text("0.2")                                          # the rest is quick; the first task is kept
+    record_file = agent.home() / "runs" / slow / "run.json"
+    record = json.loads(record_file.read_text())
+    record["command"][0] = "/gone/after/an/update/python"            # the install was refreshed since the run began
+    record_file.write_text(json.dumps(record))
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", False)
     with pytest.raises(agent.ToolError, match="submitting is switched off"):
         agent.collect(slow, resume=True)
@@ -382,7 +386,7 @@ def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
     # A plan checks the queue only when an account is set up here; otherwise it stays offline and instant.
     monkeypatch.setattr(agent, "account_configured", lambda: False)
     offline = agent.plan(document=BELL, backend="ibm_kingston")
-    assert offline["queue"] == {"checked": False, "reason": "no IBM Quantum account is set up where this server runs"}
+    assert offline["queue"] == {"checked": False, "reason": "no IBM Quantum account is set up where QWL runs"}
     assert len(asked) == 1
     monkeypatch.setattr(agent, "account_configured", lambda: True)
     monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
@@ -414,7 +418,7 @@ def test_asking_about_backends_without_an_account_says_what_to_do(tmp_path, monk
     assert agent.account_configured() is False
     with pytest.raises(agent.ToolError) as failure:
         agent.backends()
-    assert "No IBM Quantum account is set up where this server runs" in str(failure.value)
+    assert "No IBM Quantum account is set up where QWL runs" in str(failure.value)
     assert "Do not read, print or repair the key yourself" in str(failure.value)
     assert cli.main(["backends"]) == 1
     monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in")
@@ -567,6 +571,40 @@ def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
     assert refused[0] is True and "switched off" in refused[1]["error"]
     *_, wrong = asyncio.run(conversation(["--allow-submit"]))
     assert wrong[0] is True and "approval_code does not match" in wrong[1]["error"]
+
+
+# ------------------------------------------------------------ the same check on the command line
+def test_the_command_line_ties_a_hardware_run_to_its_plan(monkeypatch, capsys, tmp_path):
+    """qwl run on an IBM backend needs the approval code of its plan, as qwl_submit does; simulators and dry runs do not."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    bell = tmp_path / "bell.qwl.yaml"
+    bell.write_text(BELL)
+    started = []
+
+    class Finished:
+        returncode, stdout = 0, ""
+
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **kw: started.append(cmd) or Finished())
+    out = str(tmp_path / "build")
+    on_hardware = ["run", str(bell), "--backend", "ibm_kingston", "-o", out]
+
+    assert cli.main(on_hardware) == 1 and not started                       # no code: refused, nothing started
+    assert "needs the approval code of its plan" in capsys.readouterr().err
+    assert cli.main(on_hardware + ["--approve", "000000000000"]) == 1 and not started
+    assert "does not match" in capsys.readouterr().err
+
+    assert cli.main(["plan", str(bell), "--backend", "ibm_kingston"]) == 0
+    code = re.search(r"^approval:  ([0-9a-f]{12}) ", capsys.readouterr().out, re.M).group(1)
+    assert code == agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]      # one code, both ways in
+    assert cli.main(["run", str(bell), "--backend", "ibm_chicago", "-o", out, "--approve", code]) == 1   # other machine
+    assert not started
+    assert cli.main(on_hardware + ["--approve", code]) == 0 and len(started) == 1
+    assert cli.main(on_hardware + ["--approve", code, "--resume"]) == 0 and started[-1][-1] == "--resume"
+
+    assert cli.main(on_hardware + ["--dry-run"]) == 0 and started[-1][-1] == "--dry-run"   # uses no QPU time
+    assert cli.main(["plan", str(bell)]) == 0 and "approval:" not in capsys.readouterr().out
+    assert cli.main(["run", str(bell), "-o", out]) == 0 and len(started) == 4               # a simulator: no code
 
 
 # ------------------------------------------------------------ skill and setup guide

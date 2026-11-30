@@ -240,15 +240,64 @@ Still not confirmed on hardware: resuming a run that was interrupted while its
 job was queued, error mitigation options on an `estimate`, feed-forward
 circuits, and batch and session modes.
 
-## 4. Other agents
+## 4. Claude in the cloud
+
+A Claude cloud session has a Linux machine with a shell, so it can use the
+`qwl` command line directly; the skill's last section is written for that. The
+simulator side has been tried there (see below); the hardware side has not.
+
+1. **Install the package** in the session, or in the environment's setup
+   script: `pip install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"`.
+   GitHub and the Python package index are reachable by default.
+2. **Add the skill.** Commit `skill/quantum-workload/` into the `.claude/skills/`
+   folder of the repository the session works in, or enable it as a skill on
+   your account.
+3. **Let the session reach IBM.** By default it cannot: both IBM hosts are
+   refused. In the cloud environment's settings, set network access to Custom,
+   keep the default list included, and add `quantum.cloud.ibm.com` and
+   `iam.cloud.ibm.com`.
+4. **Provide the key** as the environment's variables `QISKIT_IBM_TOKEN` and
+   `QISKIT_IBM_INSTANCE`, never in the conversation. Anyone who can use the
+   environment can read its variables, and so can any command the agent runs;
+   Anthropic's settings page warns against keeping secrets there for that
+   reason. Its alternative, a network secret that a proxy attaches to requests,
+   has not been tried with IBM's sign-in.
+5. **Check it** with `qwl status`, which says whether the credentials are
+   present and well formed without showing them, and then a dry run.
+
+To use the ten tools instead of the command line, commit an `.mcp.json` that
+starts `qwl mcp` to the repository; a session with one repository loads it.
+That has not been tried.
+
+**The machine does not stay awake.** It pauses after a few minutes without
+activity and background programs are stopped, so a run cannot sit and wait for
+IBM's queue as it does on a Grok Bot. A run cut off this way is continued with
+`--resume`, which fetches the job by the ID recorded before waiting.
+
+### What has been tried
+
+On 30 November 2026, in a Claude cloud session with the default network
+settings and no IBM account:
+
+| Tried | Result |
+|---|---|
+| A fresh install from GitHub | About 20 seconds |
+| A 5-qubit GHZ state written from the card, then `qwl validate`, `qwl draw` | Valid on the first attempt; drawn |
+| `qwl run` on the ideal simulator, 1000 shots | 507 `00000`, 493 `11111`, nothing else |
+| `qwl run --simulator FakeManilaV2` | The two right answers in 818 of 1000 shots, the rest spread over other bitstrings |
+| `qwl status` | Simulation available; no IBM credentials, said without contacting anyone |
+| `qwl backends` | Refused before contacting IBM, because no account is set up |
+| `qwl plan --backend ibm_kingston` | A plan and its approval code |
+| Reaching `quantum.cloud.ibm.com` and `iam.cloud.ibm.com` | Both refused by the session's network policy |
+
+Not tried from Claude: anything that contacts IBM.
+
+## 5. Other agents
 
 * **Claude Code / Grok Build and other coding agents:** copy
   `skill/quantum-workload/` into the project's skills folder and add the MCP
   configuration above. If MCP is not available, the skill's last section uses
   the `qwl` command line instead.
-* **Claude in the cloud:** validation and simulation work in a default cloud
-  environment. Reaching IBM needs the two IBM hosts added to the environment's
-  allowed domains and the key provided as an environment variable or secret.
 
 ## The tools
 
@@ -302,7 +351,9 @@ runs are kept under `~/.qwl/agent` (change with `--home` or `QWL_HOME`).
    `--allow-submit`.
 2. **Plan binds submit.** `qwl_submit` needs the `approval_code` that `qwl_plan`
    returned for exactly that document, inputs and backend. An agent cannot plan
-   one workload and submit another.
+   one workload and submit another. The command line makes the same check:
+   `qwl run` on an IBM backend needs `--approve CODE` from `qwl plan`, or a yes
+   typed by a person at a terminal.
 3. **The skill's rule.** The agent is told to wait for your explicit yes.
 4. **Your agent's own approval rule** on `qwl_submit`.
 
@@ -311,8 +362,8 @@ itself prove a person saw the plan. That is what points 1, 3 and 4 are for, and
 point 4 is the one enforced outside the model. Use it.
 
 **All four protect the tools, not the machine.** An agent with a terminal and
-access to your IBM key can run `qwl run --backend ...` or its own Qiskit code
-and never touch `qwl_submit`. This has been seen: when `qwl_dry_run` failed on
+access to your IBM key can run the generated script, or its own Qiskit code,
+and never touch `qwl_submit` or `qwl run`. This has been seen: when `qwl_dry_run` failed on
 a Grok Bot, the Bot ran the same dry run from its command line with the stored
 key. That run cost nothing, but a real submission could be made the same way.
 QWL cannot prevent it. What can:
