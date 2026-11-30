@@ -112,15 +112,17 @@ qwl run w.qwl.yaml --simulator FakeManilaV2 --json
 qwl backends --json                        # machines the account can use, least busy first
 qwl plan w.qwl.yaml --backend NAME --json  # show this before any hardware run; it returns approval_code
 qwl run w.qwl.yaml --backend NAME --dry-run --json
-qwl run w.qwl.yaml --backend NAME --approve CODE --detach --json            # only after explicit approval
-qwl run w.qwl.yaml --backend NAME --approve CODE --resume --detach --json   # collect, later
+qwl submit w.qwl.yaml --backend NAME --approve CODE --json   # only after explicit approval
+qwl collect RUN_ID --json                                    # later: the result, or still waiting
+qwl collect --json                                           # the runs recorded here
 ```
 
-`--detach` submits the job, prints its ID under `waiting`, and stops, so no
-command has to outlast IBM's queue. Run the second line later to collect: it
-prints `waiting` again if the job has not finished, and the outputs when it
-has. It never submits a job twice. Use the same file, inputs, backend and
-code each time.
+`qwl submit` submits the job and returns a `run_id`, the IBM job ID and the
+status `waiting`, without waiting for IBM's queue. `qwl collect RUN_ID` asks
+IBM about the job: it reports `waiting` again, or fetches the result and
+reports `completed` with the outputs. It never submits a job twice, and every
+run keeps its own record, so an earlier run's job ID and results are not lost.
+These are `qwl_submit` and `qwl_collect` under other names.
 
 The same rules apply: validate, simulate, show the plan, wait for a yes. A run
 on an IBM backend is refused without the `approval_code` of its plan, exactly

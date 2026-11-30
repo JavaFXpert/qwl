@@ -114,6 +114,8 @@ qwl plan FILE                what runs where, in what order
 qwl draw FILE [CIRCUIT]      draw the circuits
 qwl show FILE                the Qiskit code this workload becomes
 qwl run FILE                 run on this machine      (--resume, --dry-run, --task, --json)
+qwl submit FILE              submit to an IBM backend without waiting   (--backend, --approve)
+qwl collect [RUN]            where a submitted run stands; its result once the job is done
 qwl compile FILE -o DIR      write the script and the deployment files
 qwl card                     the short language card
 qwl status                   what is installed and set up here, with no secrets shown
@@ -148,7 +150,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (138 tests) runs every local path on simulators: all examples
+The test suite (139 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The agent server is

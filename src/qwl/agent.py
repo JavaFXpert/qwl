@@ -334,25 +334,32 @@ def dry_run(document=None, path=None, inputs=None, backend=None, timeout_seconds
 
 @_guard
 def submit(document=None, path=None, inputs=None, backend=None, approval_code=None) -> dict:
-    """Start the workload on an IBM backend, in the background. This is the step that uses QPU time."""
-    from .cli import _missing
-
+    """Submit the workload to an IBM backend without waiting for it. This is the step that uses QPU time."""
     _, a = _analysis(document, path, inputs, backend, None)
     if a.access != "cloud":
         raise ToolError("submit is for IBM backends; use qwl_simulate for simulators")
     if not ALLOW_SUBMIT:
         raise ToolError("submitting to a QPU is switched off on this server. The person who runs it turns it on by "
                         "starting it with 'qwl mcp --allow-submit'. Tell them; do not look for another way to run it.")
-    expected = report.approval_code(a)
-    if approval_code != expected:
+    if approval_code != report.approval_code(a):
         raise ToolError("approval_code does not match this document, inputs and backend. Call qwl_plan with exactly "
                         "what you intend to run, show the person the plan, and submit only after they approve it.")
+    return start(a)
+
+
+def start(a) -> dict:
+    """Submit a workload that has been checked and approved; -> where its run stands. Callers do the approving."""
+    from .cli import _missing
+
+    if a.access != "cloud":
+        raise ToolError("submit is for IBM backends; simulators run at once and need no submitting")
     if "account" not in a.doc["target"]:
         _require_credentials()
     _require(a, _missing)
     run_dir = _new_run(a)
     record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": a.doc["target"].get("backend"),
-              "approval_code": expected, "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+              "approval_code": report.approval_code(a),
+              "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "command": _build(a, run_dir)}
     _launch(run_dir, record, ["--detach"])
     _settle(record["pid"])                    # long enough to submit; nobody waits here for the queue

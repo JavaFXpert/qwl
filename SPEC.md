@@ -1040,6 +1040,8 @@ circuits.
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
 | `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--approve CODE` (see below), `--force`, `--json`, `-q`, `-v`. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
+| `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
+| `qwl collect [RUN]` | Where a submitted run stands. For a waiting run it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recorded runs and contacts nobody. `--resume` continues a run that failed or was interrupted. `--json`. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts IBM's client needs, and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. |
@@ -1114,12 +1116,12 @@ managed-workflow service.
 | Listing backends and queue lengths | `qwl backends`, `qwl_backends` | Run against IBM from a Grok Bot and from a Claude session (seven backends listed; a machine in maintenance ranked after the active ones); filtering and failure handling stand-in tested |
 | The queue line in an agent's plan | `qwl_plan` | Run against IBM from a Grok Bot (one backend); the rest stand-in tested |
 | Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
-| Use from a Claude cloud session through the command line | AGENTS-SETUP.md | Run in sessions (reported results): simulators, status, backends listed from IBM, a plan, a dry run priced by IBM, and a 100-shot Bell pair run on `ibm_kingston` with `--approve`. Continuing a run after the session's machine has paused is not confirmed |
+| Use from a Claude cloud session through the command line | AGENTS-SETUP.md | Run in sessions (reported results): simulators, status, backends listed from IBM, a plan, a dry run priced by IBM, a 100-shot Bell pair run on `ibm_kingston` with `--approve`, and one on `ibm_boston` submitted without waiting and collected later |
 | Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results): four completed runs on three choices of backend, a priced dry run, and the approval rule |
 | The machine a `least_busy` run used, in its record; a resumed run stays on it | `target.backend: least_busy` | Stand-in |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
 | Job-ID journal and re-attachment | section 10 | Run end to end with a stand-in for IBM's service around a simulated device; on a Grok Bot, a resumed run re-attached to its queued job on IBM hardware (its result was still pending when recorded) |
-| Submitting without waiting, and collecting later by job ID | `--detach`, `qwl_submit`, `qwl_collect` | Run end to end with the same stand-in, for one job and for two in sequence. Not yet run against IBM |
+| Submitting without waiting, and collecting later by job ID | `--detach`, `qwl submit`, `qwl collect`, `qwl_submit`, `qwl_collect` | Run end to end with the same stand-in, for one job and for two in sequence. `qwl run --detach` run on IBM hardware from a Claude session: submitted, a repeat refused, and the result fetched by job ID 17 minutes later. The `submit` and `collect` commands and tools in this form have not been run against IBM |
 | IBM backend through IBM Quantum Compute Service | `target.backend` | `sample` in job mode run on IBM hardware from a Grok Bot (Bell pair, 7-qubit GHZ state). Everything else on this path is Generated: `estimate` and its options, `execute`, feed-forward circuits, batch and session modes |
 | Raw and soft readout | `execute` `meas_level`, `options.execution.meas_type` | Generated |
 | Fractional gates, calibration selection | `target.use_fractional_gates`, `target.calibration_id` | Generated |

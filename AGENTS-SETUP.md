@@ -282,11 +282,10 @@ That has not been tried.
 
 **The machine does not stay awake.** It pauses after a few minutes without
 activity and background programs are stopped, so nothing there can sit and
-wait for IBM's queue. Nothing has to: `qwl run --detach` submits the job,
-records its ID and stops, and the same command with `--resume --detach`
-collects the result later by that ID. The run's record is kept in the
-session's files, so it lasts as long as they do; the job and its result stay
-at IBM under the job ID either way.
+wait for IBM's queue. Nothing has to: `qwl submit` submits the job, records
+its ID and stops, and `qwl collect` fetches the result later by that ID. The
+run's record is kept in the session's files, so it lasts as long as they do;
+the job and its result stay at IBM under the job ID either way.
 
 ### What has been tried
 
@@ -351,8 +350,23 @@ A session works on a branch of its own and may push it to the repository
 without being asked. That one did, with nothing on the branch but commits
 already on `main`. Tell the session not to push if you do not want that.
 
-Not tried from Claude: continuing a run after the machine has paused, runs
-that wait in a long queue, and anything but `sample` on hardware.
+After submitting without waiting was added (then as `qwl run --detach`):
+
+| Tried | Result reported |
+|---|---|
+| The Bell pair, 100 shots, on `ibm_boston` with 38 jobs waiting, submitted with `--detach` | Returned at once with status "waiting", the IBM job ID and the job reported as QUEUED |
+| The same command again, without `--resume` | Refused: the run is waiting for that job. No second job |
+| 17 minutes later, with no activity in between: the command with `--resume --detach` | "re-attaching to job" with the same ID, then the result: 54 `11`, 43 `00`, 2 `10`, 1 `01` |
+
+So a result was fetched by job ID in a later process, with nothing waiting in
+between. Whether the session's machine had actually paused during those 17
+minutes was not observed. Before that submission Claude noticed that a fresh
+`qwl run` would erase the record of the earlier run, and saved a copy: on the
+command line every run of a workload shared one folder. `qwl submit` and
+`qwl collect` now keep a folder per run, as the tools do.
+
+Not tried from Claude: `qwl submit` and `qwl collect` themselves, a job that
+waits for hours, and anything but `sample` on hardware.
 
 ## 5. Other agents
 

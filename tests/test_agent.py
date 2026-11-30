@@ -681,6 +681,45 @@ def test_the_command_line_ties_a_hardware_run_to_its_plan(monkeypatch, capsys, t
     assert cli.main(["run", str(bell), "-o", out]) == 0 and len(started) == 4               # a simulator: no code
 
 
+def test_the_command_line_submits_and_collects_through_the_same_code_as_the_tools(monkeypatch, capsys, tmp_path):
+    """qwl submit and qwl collect: a folder per run, as the tools keep, behind the same approval check."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", False)    # put back after the test, whatever the commands set
+    bell = tmp_path / "bell.qwl.yaml"
+    bell.write_text(BELL)
+    started = []
+
+    def launch(run_dir, record, extra):                  # stands in for the script: it submits, and stops waiting
+        record["pid"] = None
+        (run_dir / "run.json").write_text(json.dumps(record))
+        (run_dir / "state").mkdir()
+        lines = [{"event": "run_started"}, {"event": "job_submitted", "task": "readout", "job_id": "d1abc"},
+                 {"event": "run_waiting", "task": "readout", "job_id": "d1abc", "job_status": "QUEUED"}]
+        (run_dir / "state" / "events.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+        started.append((run_dir.name, extra))
+
+    monkeypatch.setattr(agent, "_launch", launch)
+    assert cli.main(["submit", str(bell)]) == 1 and "name one with --backend" in capsys.readouterr().err
+    assert cli.main(["submit", str(bell), "--backend", "ibm_kingston"]) == 1 and not started
+    assert "needs the approval code of its plan" in capsys.readouterr().err
+    code = agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]
+    assert cli.main(["submit", str(bell), "--backend", "ibm_fez", "--approve", code]) == 1 and not started
+    capsys.readouterr()
+    assert agent.ALLOW_SUBMIT is False                   # no server flag is involved: the code is the gate
+    assert cli.main(["submit", str(bell), "--backend", "ibm_kingston", "--approve", code]) == 0
+    first = json.loads(capsys.readouterr().out)
+    assert started == [(first["run_id"], ["--detach"])] and first["status"] == "waiting"
+    assert first["jobs"] == [{"task": "readout", "job_id": "d1abc"}] and first["backend"] == "ibm_kingston"
+    assert cli.main(["submit", str(bell), "--backend", "ibm_kingston", "--approve", code]) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second["run_id"] != first["run_id"]           # a run of its own: the first one's record is untouched
+    assert cli.main(["collect"]) == 0
+    assert {r["run_id"] for r in json.loads(capsys.readouterr().out)["runs"]} >= {first["run_id"], second["run_id"]}
+    assert cli.main(["collect", "no-such-run"]) == 1 and "no run 'no-such-run'" in capsys.readouterr().err
+
+
 # ------------------------------------------------------------ skill and setup guide
 def test_the_skill_and_setup_guide_match_the_server():
     skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
@@ -695,4 +734,4 @@ def test_the_skill_and_setup_guide_match_the_server():
     assert "Never submit to a quantum computer on your own initiative" in skill
     assert "--allow-submit" in skill and "--allow-submit" in guide
     for command in re.findall(r"^qwl (\w+)", skill, re.M):
-        assert command in ("card", "status", "validate", "run", "plan", "backends"), command
+        assert command in ("card", "status", "validate", "run", "plan", "backends", "submit", "collect"), command
