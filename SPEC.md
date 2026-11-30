@@ -1090,12 +1090,12 @@ managed-workflow service.
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
 | Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload. Submitting and collecting also run on IBM hardware from a Grok Bot; interrupting and resuming a hardware run is not confirmed |
-| A hardware run from the command line is tied to its plan | `qwl plan`, `qwl run --approve` | Run (refusals, the matching code, dry runs and simulators exempt); the submission itself replaced by a stand-in |
+| A hardware run from the command line is tied to its plan | `qwl plan`, `qwl run --approve` | Run (refusals, the matching code, dry runs and simulators exempt), with the submission replaced by a stand-in; one run with a matching code made on IBM hardware from a Claude session |
 | Setup report and credential check that never reveal the credentials | `qwl status`, `qwl_status` | Run (malformed stand-in values); `qwl_status` also run on a Grok Bot |
-| Listing backends and queue lengths | `qwl backends`, `qwl_backends` | Run against IBM from a Grok Bot (seven backends listed); ordering, filtering and failure handling stand-in tested |
+| Listing backends and queue lengths | `qwl backends`, `qwl_backends` | Run against IBM from a Grok Bot and from a Claude session (seven backends listed; a machine in maintenance ranked after the active ones); filtering and failure handling stand-in tested |
 | The queue line in an agent's plan | `qwl_plan` | Run against IBM from a Grok Bot (one backend); the rest stand-in tested |
 | Use from Grok Bot: setup, define, validate, simulate, repair | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results) |
-| Use from a Claude cloud session through the command line | AGENTS-SETUP.md | Run in sessions (reported results): simulators, status, backends listed from IBM, a plan, and a dry run priced by IBM. No job has been run on hardware from Claude |
+| Use from a Claude cloud session through the command line | AGENTS-SETUP.md | Run in sessions (reported results): simulators, status, backends listed from IBM, a plan, a dry run priced by IBM, and a 100-shot Bell pair run on `ibm_kingston` with `--approve`. Continuing a run after the session's machine has paused is not confirmed |
 | Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results): four completed runs on three choices of backend, a priced dry run, and the approval rule |
 | The machine a `least_busy` run used, in its record; a resumed run stays on it | `target.backend: least_busy` | Stand-in |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |

@@ -244,8 +244,7 @@ circuits, and batch and session modes.
 
 A Claude cloud session has a Linux machine with a shell, so it can use the
 `qwl` command line directly; the skill's last section is written for that. It
-has been tried there up to a dry run priced by IBM (see below). No job has
-been run on hardware from Claude.
+has been tried there through to a job run on IBM hardware (see below).
 
 1. **Install the package** in the session, or in the environment's setup
    script: `pip install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"`.
@@ -334,8 +333,23 @@ Things this showed:
   machines that are operational and "active" as ready and puts them first,
   and a plan warns when its backend is not.
 
-Not tried from Claude: a job run on hardware, and continuing a run after the
-machine has paused.
+After the listing was changed and the session had pulled the change:
+
+| Tried | Result reported |
+|---|---|
+| `qwl backends` again | The six machines with status "active" first, in order of jobs waiting; `ibm_pittsburgh` last, marked "accepts jobs, may hold them", though only 7 jobs were waiting on it |
+| A new plan for the same workload on `ibm_kingston` (active, nothing waiting) | A different approval code, as the backend had changed. Claude waited for a yes to this plan |
+| The run, after that yes: `qwl run` with `--approve` | One job, finished on the first attempt: 53 `11`, 43 `00`, 4 `01` in 100 shots. The command was not cut off, so nothing was resumed |
+
+That is the whole path on Claude: English, a QWL document, validation,
+simulation, a plan, approval, and a result from a real machine.
+
+A session works on a branch of its own and may push it to the repository
+without being asked. That one did, with nothing on the branch but commits
+already on `main`. Tell the session not to push if you do not want that.
+
+Not tried from Claude: continuing a run after the machine has paused, runs
+that wait in a long queue, and anything but `sample` on hardware.
 
 ## 5. Other agents
 
