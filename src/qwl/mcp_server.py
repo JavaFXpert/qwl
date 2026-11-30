@@ -25,8 +25,9 @@ QWL is a declarative language for quantum workloads on IBM Quantum computers. To
 4. For a real quantum computer: call qwl_backends if the person has not named a machine or asks how busy they
    are. Call qwl_plan with the backend, show the person the plan (and, if they want a cost estimate, the result
    of qwl_dry_run), and WAIT for their explicit approval.
-5. Only after approval, call qwl_submit with the approval_code from that plan. Then use qwl_collect to follow
-   the run; jobs can queue for a long time, so it is normal to come back later.
+5. Only after approval, call qwl_submit with the approval_code from that plan. It submits and returns the IBM job
+   ID; nothing waits on the queue. Call qwl_collect later to fetch the result: jobs can queue for a long time, so
+   "waiting" is normal and it is normal to come back later.
 If a tool reports a problem with the IBM account or credentials, call qwl_status and tell the person what it says.
 Never submit to a QPU on your own initiative, never put an API key in a workload or in the conversation, and never
 read the person's IBM credentials yourself, even to diagnose a problem."""
@@ -94,16 +95,19 @@ TOOLS = [
     {"name": "qwl_submit", "fn": agent.submit, "read_only": False, "open_world": True,
      "description": "Start the workload on an IBM quantum computer. THIS USES QPU TIME, WHICH MAY COST MONEY. "
                     "Call it only after the person has seen the plan from qwl_plan and explicitly approved it, "
-                    "and pass that plan's approval_code with the same document, inputs and backend. Returns a "
-                    "run_id at once; the run continues in the background.",
+                    "and pass that plan's approval_code with the same document, inputs and backend. It submits the "
+                    "first job and returns the run_id, the IBM job ID and status 'waiting'. Nothing keeps running "
+                    "to wait for the queue: the result is fetched by qwl_collect.",
      "inputSchema": _schema({**_DOC, "backend": _BACKEND,
                              "approval_code": {"type": "string", "description": "From qwl_plan for this exact run."}},
                             ["backend", "approval_code"])},
     {"name": "qwl_collect", "fn": agent.collect, "read_only": False,
      "description": "Progress and results of a submitted run: the backend it is on (for least_busy, the machine that "
-                    "was chosen), IBM job IDs, finished tasks and, once complete, the outputs. Without run_id it "
-                    "lists recent runs. With resume=true it continues an interrupted "
-                    "run without resubmitting jobs that were already submitted.",
+                    "was chosen), IBM job IDs, finished tasks and, once complete, the outputs. For a run that is "
+                    "'waiting', each call asks IBM about the job; when it has finished, the call fetches the result "
+                    "and carries the run on (submitting its next job, if the approved plan has one). Without "
+                    "run_id it lists recent runs from their records. With resume=true it continues a failed or "
+                    "interrupted run without resubmitting jobs that were already submitted.",
      "inputSchema": _schema({"run_id": {"type": "string"}, "resume": {"type": "boolean", "default": False}})},
 ]
 _BY_NAME = {t["name"]: t for t in TOOLS}

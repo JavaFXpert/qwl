@@ -1119,7 +1119,7 @@ def test_job_id_is_journalled_before_waiting_and_reattached_on_resume(tmp_path):
     script = build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston")
     text = script.read_text()
     assert "job = _attach('readout', _loop, lambda job_id: _service().job(job_id)) or sampler.run(" in text
-    assert text.index("_journal('readout', job, _loop)") < text.index("result = job.result()")
+    assert text.index("_journal('readout', job, _loop)") < text.index("result = _result('readout', job)")
     mod = module(script, "generated_bell")
     mod.STATE_DIR = tmp_path / "state"
 
@@ -1144,6 +1144,86 @@ def test_job_id_is_journalled_before_waiting_and_reattached_on_resume(tmp_path):
     mod._journal("readout", FakeJob(), inside)                                       # what a resumed run does next
     events = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
     assert [e["iteration"] for e in events if e["event"] == "job_submitted"] == [None, [1, 3]]   # one line per job
+
+
+class _StandInService:
+    """Stands in for IBM's service around a simulated device, so a script built for an IBM backend runs here whole:
+    it submits to the device, and a job can be fetched again by its ID as from IBM."""
+
+    def __init__(self, mod, queued):
+        from qiskit_ibm_runtime.fake_provider import FakeManilaV2
+
+        self.device, self.jobs, self.queued = FakeManilaV2(), {}, list(queued)
+        journal = mod._journal
+
+        def remember(name, job, loop=None):              # every submitted job passes here, as it would reach IBM
+            self.jobs.setdefault(mod._job_id(job), job)
+            journal(name, job, loop)
+
+        mod._journal = remember
+        mod._finished = lambda job: not self.queued.pop(0)   # scripted: is the job still in the queue this time?
+        mod._service = lambda: self
+
+    def backend(self, name, **options):
+        return self.device
+
+    def job(self, job_id):
+        return self.jobs[job_id]
+
+
+@device
+def test_a_detached_run_submits_stops_and_collects_the_same_job_later(tmp_path, capsys, monkeypatch):
+    """--detach on a script built for an IBM backend: no process waits on the queue, and nothing is submitted twice."""
+    monkeypatch.setenv("QWL_QUIET", "1")
+    script = build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston")
+    assert "result = _result('readout', job)" in script.read_text()
+    mod = module(script, "generated_detached")
+    mod.STATE_DIR = tmp_path / "state"
+    service = _StandInService(mod, queued=[True, True, False])
+
+    mod.main(["--detach"])                                           # submit and stop
+    first = json.loads(capsys.readouterr().out)
+    job_id = first["waiting"]["job_id"]
+    assert first["waiting"]["task"] == "readout" and first["waiting"]["backend"] == "fake_manila"
+    assert list(service.jobs) == [job_id] and not (tmp_path / "state" / "outputs.json").exists()
+
+    with pytest.raises(SystemExit, match=f"waiting for job {job_id}"):   # the same command again, --resume forgotten
+        mod.main(["--detach"])
+    assert list(service.jobs) == [job_id] and (tmp_path / "state" / "readout.job.json").exists()
+
+    mod.main(["--resume", "--detach"])                               # asked again too early: still queued
+    assert json.loads(capsys.readouterr().out)["waiting"]["job_id"] == job_id
+
+    mod.main(["--resume", "--detach"])                               # finished: fetched by its ID, and the run ends
+    histogram = json.loads(capsys.readouterr().out)["histogram"]
+    assert sum(histogram.values()) == 1024 and max(histogram, key=histogram.get) in ("00", "11")
+    assert list(service.jobs) == [job_id]                            # one job, three processes
+    events = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    kinds = [e["event"] for e in events]
+    assert kinds.count("job_submitted") == 1 and kinds.count("run_waiting") == 2 and kinds[-1] == "run_completed"
+    assert "run_failed" not in kinds and "task_failed" not in kinds  # waiting is not a failure
+
+
+@device
+def test_a_detached_run_takes_its_jobs_one_at_a_time(tmp_path, capsys, monkeypatch):
+    """Two jobs, the second needing the first: each step collects what finished and submits what comes next."""
+    monkeypatch.setenv("QWL_QUIET", "1")
+    text = BASE + ("  second: {sample: c, bind: {theta: 0.2}, shots: 64, needs: [s]}\n"
+                   "outputs: {a: \"${tasks.s.counts}\", b: \"${tasks.second.counts}\"}\n")
+    a = analyze(merge(yaml.safe_load(text), {"target": {"backend": "ibm_kingston"}}))
+    assert a.ok, a.errors
+    write(a, tmp_path / "build")
+    mod = module(tmp_path / "build" / "workload.py", "generated_two_jobs")
+    mod.STATE_DIR = tmp_path / "state"
+    service = _StandInService(mod, queued=[True, False, True, False])
+
+    mod.main(["--detach"])
+    assert json.loads(capsys.readouterr().out)["waiting"]["task"] == "s" and len(service.jobs) == 1
+    mod.main(["--resume", "--detach"])                               # s is done; second is submitted, and waited for
+    assert json.loads(capsys.readouterr().out)["waiting"]["task"] == "second" and len(service.jobs) == 2
+    mod.main(["--resume", "--detach"])
+    out = json.loads(capsys.readouterr().out)
+    assert sum(out["b"].values()) == 64 and len(service.jobs) == 2
 
 
 def test_least_busy_records_the_machine_it_chose_and_keeps_it_on_resume(tmp_path):

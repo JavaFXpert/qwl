@@ -45,6 +45,7 @@ class Gen:
                         "import pathlib", "import pickle", "import shutil", "import sys", "import numpy as np",
                         "import qiskit"}
         self.helpers = set()
+        self.detachable = set()
         self.rt = self.doc.get("runtime") or {"type": "client"}
         self.target = self.doc["target"]
         self.sim = self.target.get("sim")
@@ -106,6 +107,7 @@ class Gen:
         L = []
         if fetch:
             self.helpers.add("journal")
+            self.detachable.add(name)       # its job can be fetched again by ID, so nobody has to wait for it
             L.append(f"job = _attach({name!r}, _loop, {fetch}) or {call}")
         else:
             L.append(f"job = {call}")
@@ -117,6 +119,10 @@ class Gen:
         if dry_ok:
             L += [f"if _is_dry({name!r}):", "    return _dry(job)"]
         return L
+
+    def result(self, t):
+        """The line that waits for a task's job; with --detach, a job that can be found again is not waited for."""
+        return f"result = _result({t['name']!r}, job)" if t["name"] in self.detachable else "result = job.result()"
 
     # -------------------------------------------------------------------- tasks
     def task_fn(self, t):
@@ -171,7 +177,7 @@ class Gen:
         kw = f", shots={emit(t['shots'])}" if "shots" in t else ""
         L += self.submit(t, f"sampler.run(pubs{kw})")
         pick = "[0]" if t["single"] else ""
-        L += ["result = job.result()",
+        L += [self.result(t),
               "samples = [pub.join_data() for pub in result]",
               "registers = [dict(pub.data.items()) for pub in result]",
               f"return {{'result': result, 'job_id': _job_id(job), 'samples': samples{pick},",
@@ -195,7 +201,7 @@ class Gen:
         kw = f", precision={emit(t['precision'])}" if "precision" in t and not self.ideal else ""
         L += self.submit(t, f"estimator.run(pubs{kw})")
         pick = "[0]" if t["single"] else ""
-        L += ["result = job.result()",
+        L += [self.result(t),
               "values = [_by_name(n, pub.data.evs) for n, pub in zip(names, result)]",
               "std_errors = [_by_name(n, pub.data.stds) for n, pub in zip(names, result)]",
               f"return {{'result': result, 'job_id': _job_id(job), 'values': values{pick}, 'std_errors': std_errors{pick}}}"]
@@ -243,7 +249,7 @@ class Gen:
             counts = f"[_item_counts(data, _isa(name)) for data, name in zip(result, {circuits!r})]{pick}"
         else:
             counts = "None  # IQ data: read it from result[i][<register>]"
-        L += ["result = job.result()", f"counts = {counts}",
+        L += [self.result(t), f"counts = {counts}",
               "return {'result': result, 'counts': counts, 'job_id': _job_id(job)}"]
         return L
 
@@ -262,7 +268,7 @@ class Gen:
              self._stage(t, "execute"),
              f"learner = {self._primitive('NoiseLearnerV3', t)}"]
         L += self.submit(t, "learner.run(boxes)")
-        L += ["result = job.result()",
+        L += [self.result(t),
               "refs = [samplomatic.utils.get_annotation(inst.operation, samplomatic.InjectNoise).ref for inst in boxes]",
               "return {'result': result, 'job_id': _job_id(job),",
               "        'noise_maps': dict(zip(refs, result.to_pauli_lindblad_maps()))}"]
@@ -288,7 +294,7 @@ class Gen:
         L += [f"        {k}={emit(v)}," for k, v in t["args"].items()]
         L += ["    )", ""]
         L += self.submit(t, "submit()", fetch="client.job")
-        L += ["result = job.result()", "return {'result': result, 'job_id': _job_id(job)}"]
+        L += [self.result(t), "return {'result': result, 'job_id': _job_id(job)}"]
         return L
 
     def t_compute(self, t):
@@ -718,6 +724,21 @@ def _journal(name, job, loop=None):
     _log(f"task {name}: job {record['job_id']}")
 
 
+def _finished(job):
+    for name in ("in_final_state", "in_terminal_state", "done"):
+        check = getattr(job, name, None)
+        if callable(check):
+            return bool(check())
+    return True  # a job that cannot say is waited for in the ordinary way
+
+
+def _result(name, job):
+    """The job's result. With --detach, a job still queued or running ends this process instead of holding it."""
+    if DETACH and not _finished(job):
+        raise _Waiting(name, job)
+    return job.result()
+
+
 def _attach(name, loop, fetch):
     """With --resume, pick up the job this task already submitted instead of submitting (and paying) again."""
     path = STATE_DIR / f"{name}.job.json"
@@ -833,7 +854,9 @@ def _settled(loop, value, tolerance):
                 f"FINGERPRINT = {fingerprint!r}       # identifies the workload these results belong to",
                 f"DRY_RUN = {bool(self.target.get('dry_run', False))}             # --dry-run: price the quantum tasks, run nothing for real",
                 f"DRY_TASKS = {dry_tasks!r}",
-                "RESUME = False", "",
+                "RESUME = False",
+                "DETACH = False            # --detach: stop instead of waiting for a job that can be fetched again by its ID",
+                "",
                 "# Workload inputs; override with --set name=value.",
                 f"INPUTS = {_py(inputs)}", "", "",
                 "def _log(message):",
@@ -1066,6 +1089,12 @@ def _guard(reuse, force):
             raise SystemExit(f"{STATE_DIR} holds results of a different workload or of different inputs. "
                              "Use a fresh state directory (QWL_STATE_DIR), or --force to reuse these results.")
     elif STATE_DIR.exists():  # a fresh run: drop results, job records, checkpoints and the log of earlier runs
+        log = STATE_DIR / "events.jsonl"
+        last = json.loads(log.read_text().splitlines()[-1]) if log.exists() and log.read_text().strip() else {}
+        if last.get("event") == "run_waiting" and not force:  # starting over would lose the job and pay for another
+            raise SystemExit(f"{STATE_DIR} holds a run that is waiting for job {last.get('job_id')}. Collect it with "
+                             "--resume --detach. To start over instead, pass --force: the record of that job is "
+                             "dropped, and the job itself is not cancelled.")
         for pattern in ("*.pkl", "*.job.json", "outputs.json", "dry-run.json", "events.jsonl"):
             for old in STATE_DIR.glob(pattern):
                 old.unlink()
@@ -1116,6 +1145,8 @@ def run(only=None, resume=False, force=False):
     _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN)
     try:
         outcome = _run(only, resume, todo)
+    except _Waiting as waiting:
+        return _paused(waiting)
     except BaseException as exc:
         _event("run_interrupted" if isinstance(exc, KeyboardInterrupt) else "run_failed", error=str(exc))
         raise
@@ -1123,8 +1154,34 @@ def run(only=None, resume=False, force=False):
     return outcome
 
 
+class _Waiting(Exception):
+    """With --detach: a submitted job has not finished, so the run stops here and is continued later."""
+
+    def __init__(self, task, job):
+        super().__init__(f"task {task} is waiting for job {_job_id(job)}")
+        self.task, self.job = task, job
+
+
+def _paused(waiting):
+    # Detached: say which job the run is waiting for, and stop without an error.
+    try:
+        status = str(waiting.job.status())
+    except Exception:
+        status = "unknown"
+    chosen = STATE_DIR / "backend.json"
+    report = {"waiting": {"task": waiting.task, "job_id": _job_id(waiting.job), "job_status": status,
+                          "backend": json.loads(chosen.read_text())["backend"] if chosen.exists() else None},
+              "next": "run again with --resume --detach: it collects this job if it has finished, and goes on"}
+    _event("run_waiting", **report["waiting"])
+    _log(f"task {waiting.task}: job {report['waiting']['job_id']} is {status}; stopping here (--detach)")
+    print(_dumps(report))
+    return report
+
+
 def _failed(name, exc):
     global FAILED
+    if isinstance(exc, _Waiting):
+        return  # waiting for a job is not a failure
     FAILED = name
     _event("task_failed", task=name, error=f"{type(exc).__name__}: {exc}")
 
@@ -1191,7 +1248,7 @@ def _run(only, resume, todo):
 
 
 def main(argv=None):
-    global DRY_RUN
+    global DRY_RUN, DETACH
     parser = argparse.ArgumentParser(description=f"Run the '{NAME}' workload.")
     parser.add_argument("--task", choices=ORDER, help="run one task, reading upstream results from the state directory")
     parser.add_argument("--resume", action="store_true",
@@ -1199,6 +1256,8 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true",
                         help="price the quantum tasks as IBM dry runs; nothing that needs their results runs")
     parser.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")
+    parser.add_argument("--detach", action="store_true",
+                        help="do not wait for a submitted job: record its ID and stop; --resume --detach collects it later")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="override an input")
     args = parser.parse_args(argv)
     for pair in args.set:
@@ -1210,6 +1269,7 @@ def main(argv=None):
         except json.JSONDecodeError:
             INPUTS[key] = text
     DRY_RUN = DRY_RUN or args.dry_run
+    DETACH = args.detach
     try:
         run(only=args.task, resume=args.resume, force=args.force)
     except Exception as exc:

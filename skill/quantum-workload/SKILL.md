@@ -64,11 +64,14 @@ and stop.
    document, inputs and backend, and the `approval_code` from the plan they
    approved. If anything about the workload changes, plan again and ask again.
 
-8. **Collect.** `qwl_submit` returns a `run_id` at once. Jobs can wait in IBM's
-   queue for minutes or hours. Call `qwl_collect` with the `run_id` to report
-   job IDs and progress, and come back later for the outputs. If a run was
-   interrupted, `qwl_collect` with `resume: true` continues it without
-   resubmitting jobs.
+8. **Collect.** `qwl_submit` submits the job and returns a `run_id`, the IBM
+   job ID and the status `waiting`. Nothing keeps running to wait for the
+   queue, which can take minutes or hours. Tell the person the job ID, and call
+   `qwl_collect` with the `run_id` later: each call asks IBM about the job and,
+   once it has finished, fetches the result. A workload with several jobs moves
+   on one step per call. `waiting` is normal; do not submit again. If a run
+   failed or was interrupted, `qwl_collect` with `resume: true` continues it
+   without resubmitting jobs.
 
 ## Rules
 
@@ -109,9 +112,15 @@ qwl run w.qwl.yaml --simulator FakeManilaV2 --json
 qwl backends --json                        # machines the account can use, least busy first
 qwl plan w.qwl.yaml --backend NAME --json  # show this before any hardware run; it returns approval_code
 qwl run w.qwl.yaml --backend NAME --dry-run --json
-qwl run w.qwl.yaml --backend NAME --approve CODE --json            # only after explicit approval
-qwl run w.qwl.yaml --backend NAME --approve CODE --resume --json   # continue an interrupted run
+qwl run w.qwl.yaml --backend NAME --approve CODE --detach --json            # only after explicit approval
+qwl run w.qwl.yaml --backend NAME --approve CODE --resume --detach --json   # collect, later
 ```
+
+`--detach` submits the job, prints its ID under `waiting`, and stops, so no
+command has to outlast IBM's queue. Run the second line later to collect: it
+prints `waiting` again if the job has not finished, and the outputs when it
+has. It never submits a job twice. Use the same file, inputs, backend and
+code each time.
 
 The same rules apply: validate, simulate, show the plan, wait for a yes. A run
 on an IBM backend is refused without the `approval_code` of its plan, exactly

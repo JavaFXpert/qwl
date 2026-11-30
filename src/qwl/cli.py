@@ -148,7 +148,7 @@ def _run(a, args):
     cmd = [sys.executable, os.path.join(outdir, "workload.py")]
     if args.task:
         cmd += ["--task", args.task]
-    for flag in ("resume", "dry_run", "force"):
+    for flag in ("resume", "dry_run", "force", "detach"):
         if getattr(args, flag):
             cmd.append("--" + flag.replace("_", "-"))
     env = dict(os.environ)
@@ -205,6 +205,8 @@ def main(argv=None):
     r.add_argument("--task", help="run a single task")
     r.add_argument("--resume", action="store_true", help="continue an interrupted run")
     r.add_argument("--dry-run", action="store_true", help="price the quantum tasks instead of running them")
+    r.add_argument("--detach", action="store_true",
+                   help="on an IBM backend: submit, record the job ID and stop; collect later with --resume --detach")
     r.add_argument("--approve", metavar="CODE",
                    help="the approval code 'qwl plan' shows; needed to run on an IBM backend without a prompt")
     r.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")

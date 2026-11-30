@@ -19,6 +19,7 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 
 import yaml
 
@@ -353,10 +354,11 @@ def submit(document=None, path=None, inputs=None, backend=None, approval_code=No
     record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": a.doc["target"].get("backend"),
               "approval_code": expected, "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "command": _build(a, run_dir)}
-    _launch(run_dir, record, [])
-    return {"ok": True, "run_id": run_dir.name, "status": "started", "backend": record["backend"],
-            "next": "Jobs can wait in IBM's queue for a long time. Call qwl_collect with this run_id to see job IDs, "
-                    "progress and, when it has finished, the outputs."}
+    _launch(run_dir, record, ["--detach"])
+    _settle(record["pid"])                    # long enough to submit; nobody waits here for the queue
+    state = _state(run_dir.name)
+    state["ok"] = state["status"] != "failed"
+    return state
 
 
 def _events(run_dir) -> list:
@@ -396,43 +398,88 @@ def _alive(pid) -> bool:
         return True
 
 
-def collect(run_id=None, resume=False) -> dict:
-    """Progress and results of a submitted run; with no run_id, the recent runs."""
+SETTLE = float(os.environ.get("QWL_SETTLE", "90"))    # seconds a tool waits for a step of a run before returning
+
+
+def _settle(pid, seconds=None):
+    """Wait for a step of a run to end, but not for long: a step that keeps working is left to it."""
+    deadline = time.monotonic() + (SETTLE if seconds is None else seconds)
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+
+
+def _state(run_id) -> dict:
+    """Where a run stands, from what it recorded about itself. Reads files only."""
     runs = home() / "runs"
-    if run_id is None:
-        found = sorted((p for p in runs.glob("*/run.json")), key=lambda p: p.stat().st_mtime, reverse=True)[:20]
-        return {"runs": [collect(p.parent.name) for p in found]}
     run_dir = runs / str(run_id)
     if not (run_dir / "run.json").is_file() or run_dir.parent != runs:
         raise ToolError(f"no run '{run_id}'; call qwl_collect without a run_id to list runs")
     record = json.loads((run_dir / "run.json").read_text())
     events = _events(run_dir)
     kinds = [e["event"] for e in events]
+    starts = [i for i, kind in enumerate(kinds) if kind == "run_started"]
+    latest = events[starts[-1]:] if starts else events        # what the most recent step of the run recorded
     jobs = []
-    for e in events:                        # one line per job, however many times the run was resumed
+    for e in events:                        # one line per job, however many times the run was continued
         job = {"task": e.get("task"), "job_id": e.get("job_id")}
         if e["event"] == "job_submitted" and job not in jobs:
             jobs.append(job)
+    done = []
+    for e in events:
+        if e["event"] == "task_completed" and e["task"] not in done:
+            done.append(e["task"])
     out = {"run_id": run_id, "name": record["name"], **_machine(record["backend"], events),
-           "started": record["started"], "jobs": jobs,
-           "tasks_completed": [e["task"] for e in events if e["event"] == "task_completed"]}
-    running = _alive(record.get("pid"))
+           "started": record["started"], "jobs": jobs, "tasks_completed": done}
+    waiting = [e for e in latest if e["event"] == "run_waiting"]
     if "run_completed" in kinds and (run_dir / "state" / "outputs.json").exists():
         out.update(status="completed", outputs=json.loads((run_dir / "state" / "outputs.json").read_text()))
-    elif running:
+    elif _alive(record.get("pid")):
         out.update(status="running")
-    elif resume:
-        if not ALLOW_SUBMIT:
-            raise ToolError("resuming may submit the remaining jobs, and submitting is switched off on this server")
-        record["command"][0] = sys.executable   # the interpreter of today: the one that started the run may be gone
-        _launch(run_dir, record, ["--resume"])
-        out.update(status="resumed", note="continuing: finished tasks are kept and submitted jobs are re-attached")
+    elif waiting:
+        out.update(status="waiting",
+                   waiting_for={k: waiting[-1].get(k) for k in ("task", "job_id", "job_status")},
+                   next="The job is in IBM's queue or running, and nothing here is waiting on it. Call qwl_collect "
+                        "with this run_id again later: each call checks the job and, once it has finished, fetches "
+                        "the result and carries on.")
     else:
         tail = (run_dir / "log.txt").read_text()[-1500:].strip() if (run_dir / "log.txt").exists() else ""
-        failed = "run_failed" in kinds or "task_failed" in kinds
+        failed = any(e["event"] in ("run_failed", "task_failed") for e in latest)
         out.update(status="failed" if failed else "interrupted", error=tail or None,
                    next="Call qwl_collect with resume=true to continue: finished tasks are kept and jobs already "
                         "submitted are fetched by ID, not submitted again." if events else None)
+    return out
+
+
+def _continue(run_id):
+    """Take a stopped run one step further: collect what has finished, submit what comes next, stop at the next wait."""
+    run_dir = home() / "runs" / str(run_id)
+    record = json.loads((run_dir / "run.json").read_text())
+    record["command"][0] = sys.executable   # the interpreter of today: the one that started the run may be gone
+    script = pathlib.Path(record["command"][1])
+    knows = script.is_file() and '"--detach"' in script.read_text()     # a run started by an earlier version waits
+    _launch(run_dir, record, ["--resume", "--detach"] if knows else ["--resume"])
+    _settle(record["pid"])
+    return _state(run_id)
+
+
+def collect(run_id=None, resume=False) -> dict:
+    """Progress and results of a submitted run; with no run_id, the recent runs."""
+    if run_id is None:                      # a listing reads the records only: it contacts nobody
+        runs = home() / "runs"
+        found = sorted((p for p in runs.glob("*/run.json")), key=lambda p: p.stat().st_mtime, reverse=True)[:20]
+        return {"runs": [_state(p.parent.name) for p in found]}
+    out = _state(run_id)
+    stopped = out["status"] in ("failed", "interrupted")
+    if out["status"] == "waiting" or (resume and stopped):
+        if not ALLOW_SUBMIT:
+            if resume and stopped:
+                raise ToolError("resuming may submit the remaining jobs, and submitting is switched off on this server")
+            out["note"] = ("not checked: continuing a run may submit its remaining jobs, and submitting is switched "
+                           "off on this server")
+            return out
+        out = _continue(run_id)
+        if out["status"] == "running":
+            out["note"] = "continuing: finished tasks are kept and submitted jobs are fetched by ID"
     return out
 
 
