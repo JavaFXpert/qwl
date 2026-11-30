@@ -44,12 +44,18 @@ An install from the repository is cached. Restarting the server with the same
 repository does not reach the agent by itself. (Seen on a Grok Bot: a plain
 restart kept serving the old language card.)
 
-To pick up the latest version, start the server once with `--refresh`, then go
-back to the usual command:
+To pick up the latest version, refresh the cached copy without starting a
+server, then let the server restart from its usual command:
 
 ```
-uvx --refresh --from "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl" qwl mcp
+uvx --refresh --from "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl" qwl --version
 ```
+
+Run it from an ordinary folder. From inside uv's own cache folder it fails with
+"The project directory '.' is inside the cache directory". Then stop the running
+`qwl` server processes and let your agent platform start the server again from
+its server entry. Do not have the agent start a server from a terminal: a
+server started that way may not receive your secrets.
 
 For a `pip` install, the package version does not change between commits, so
 force the reinstall:
@@ -58,9 +64,10 @@ force the reinstall:
 pip install --force-reinstall --no-deps "qwl @ git+https://github.com/JavaFXpert/qwl"
 ```
 
-After updating, have the agent call `qwl_card` again. It may still be working
-from the card it read earlier in the conversation; a new conversation avoids
-that.
+After updating, have the agent call `qwl_status` to confirm which server is
+answering and that its credentials are in order, and `qwl_card` again. It may
+still be working from the card it read earlier in the conversation; a new
+conversation avoids that. If the skill changed, have it save the skill again.
 
 If you would rather the tools never change underneath a running agent, pin the
 install to a commit by adding `@<commit>` to the repository URL, and move the
@@ -187,12 +194,31 @@ reported that itself, as it did that the last loop was written without reading
 the repository's examples.
 
 So the Bot's computer can reach IBM, and the generated IBM code ran against the
-real service for the first time. Not yet tried on a Bot: `qwl_dry_run` succeeding
-through the server, `qwl_submit` and `qwl_collect`, the approval rule on
-`qwl_submit`, and `qwl_backends`. On its first try `qwl_backends` failed with
-IBM's message that the key "shouldn't start or end with curly brackets or
-quotes"; the cause was not established at the time, and `qwl_status` and the
-credential check were added in response.
+real service for the first time.
+
+On 30 November 2026, after `qwl_backends` and `qwl_status` were added:
+
+| Tried | Result reported |
+|---|---|
+| `qwl_backends` on its first try, and the queue line in `qwl_plan` | Both failed with IBM's message that the key "shouldn't start or end with curly brackets or quotes" |
+| `qwl_dry_run` through the server, to tell a setup fault from a fault in the new lookup | The same error, so the fault was in the server's credentials. Two server processes were running, and the one answering the tools was not the one the Bot had inspected and found in order |
+| Rebuilding the setup: all server processes stopped, the install refreshed with the `qwl --version` form, one server entry with the two secrets, started by the platform | Worked. The platform again started two server processes a few seconds apart, without being asked |
+| `qwl_status` | Named the answering process, both credentials "set and well formed", submission enabled, four recorded runs |
+| `qwl_backends`: processors by jobs waiting | Seven operational machines listed, from three with no jobs waiting to one with 125 |
+
+Things this showed:
+
+* **Two server processes are normal on a Grok Bot.** They share one folder of
+  workloads and runs, so either can report on a run. What matters is that they
+  hold the same credentials, and `qwl_status` shows which one answered.
+* **Why the earlier server held a malformed key was not established.** It did
+  not recur after the server entry was rebuilt.
+* **The status report showed four recorded runs.** They were made between
+  these sessions and their results are not recorded here.
+
+Still not confirmed on a Bot: a `qwl_dry_run` that returns a final usage
+figure through the server, a `qwl_submit` and `qwl_collect` cycle observed end
+to end, and the approval rule on `qwl_submit`.
 
 ## 4. Other agents
 
