@@ -142,11 +142,13 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
   nothing of QWL, so it can be read, audited, and run where QWL is not installed.
 * Runs are recoverable: job IDs are recorded before waiting, loop iterations
   are checkpointed, and `--resume` continues without resubmitting.
+* Nothing has to wait on IBM's queue: `--detach` submits and stops, and the
+  result is collected later by job ID.
 * A workload file never holds a credential.
 
 ## What has been exercised
 
-The test suite (135 tests) runs every local path on simulators: all examples
+The test suite (138 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The agent server is

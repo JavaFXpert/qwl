@@ -222,11 +222,17 @@ def test_an_approved_submission_builds_the_ibm_script_and_starts_it(monkeypatch)
     started = []
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
     monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
-    monkeypatch.setattr(agent, "_launch", lambda run_dir, record, extra: started.append((run_dir, record, extra)))
+
+    def launch(run_dir, record, extra):                              # records the run as the real one does, starts nothing
+        record["pid"] = None
+        (run_dir / "run.json").write_text(json.dumps(record))
+        started.append((run_dir, record, extra))
+
+    monkeypatch.setattr(agent, "_launch", launch)
     code = agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]
     out = agent.submit(document=BELL, backend="ibm_kingston", approval_code=code)
     (run_dir, record, extra), = started
-    assert out["status"] == "started" and out["run_id"] == run_dir.name and extra == []
+    assert out["run_id"] == run_dir.name and extra == ["--detach"]   # submit and stop: nothing waits on the queue
     script = (run_dir / "build" / "workload.py").read_text()
     assert "_service().backend('ibm_kingston')" in script and "_journal('readout', job, _loop)" in script
     assert record["command"][-1].endswith("workload.py") and record["approval_code"] == code
@@ -293,7 +299,13 @@ def test_background_runs_are_followed_interrupted_and_resumed(monkeypatch, tmp_p
     with pytest.raises(agent.ToolError, match="submitting is switched off"):
         agent.collect(slow, resume=True)
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
-    assert agent.collect(slow, resume=True)["status"] == "resumed"
+    script = pathlib.Path(record["command"][1])                      # looks like a script built before --detach
+    script.write_text(script.read_text().replace('"--detach"', "'--detach'"))
+    launched = []
+    launch = agent._launch
+    monkeypatch.setattr(agent, "_launch", lambda d, r, extra: launched.append(extra) or launch(d, r, extra))
+    assert agent.collect(slow, resume=True)["status"] in ("running", "completed")
+    assert launched == [["--resume"]]                                # so it is continued the way it understands
     done = wait_for(slow, {"completed"})
     events = [json.loads(line) for line in (agent.home() / "runs" / slow / "state" / "events.jsonl").read_text().splitlines()]
     assert [e["task"] for e in events if e["event"] == "task_started"].count("first") == 1     # not run twice
@@ -587,6 +599,52 @@ def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
     assert refused[0] is True and "switched off" in refused[1]["error"]
     *_, wrong = asyncio.run(conversation(["--allow-submit"]))
     assert wrong[0] is True and "approval_code does not match" in wrong[1]["error"]
+
+
+def test_a_waiting_run_is_checked_on_each_collect_and_never_by_a_listing(monkeypatch):
+    """After a submission nothing is running. qwl_collect takes the run one step on; listing runs contacts nobody."""
+    run_dir = agent.home() / "runs" / "bell-waiting"
+    state = run_dir / "state"
+    state.mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps(
+        {"run_id": "bell-waiting", "name": "bell", "backend": "ibm_kingston", "started": "then", "pid": None,
+         "command": ["/old/python", "workload.py"]}))
+    waiting = {"event": "run_waiting", "task": "readout", "job_id": "d1abc", "job_status": "QUEUED",
+               "backend": "ibm_kingston"}
+    lines = [{"event": "run_started"}, {"event": "task_failed", "task": "readout"}, {"event": "run_failed"},   # a first try
+             {"event": "run_started"}, {"event": "job_submitted", "task": "readout", "job_id": "d1abc"}, waiting]
+    log = state / "events.jsonl"
+    log.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    steps = []
+
+    def step(run_dir, record, extra):                    # stands in for the script: the job has finished by now
+        steps.append((record["command"][0], extra))
+        record["pid"] = None
+        (run_dir / "run.json").write_text(json.dumps(record))
+        with open(log, "a") as fh:
+            for line in ({"event": "run_started"}, {"event": "task_completed", "task": "readout"},
+                         {"event": "run_completed"}):
+                fh.write(json.dumps(line) + "\n")
+        (state / "outputs.json").write_text(json.dumps({"histogram": {"00": 51, "11": 49}}))
+
+    monkeypatch.setattr(agent, "_launch", step)
+    listed = agent.collect()["runs"]
+    assert [r["status"] for r in listed if r["run_id"] == "bell-waiting"] == ["waiting"] and not steps
+    held = agent.collect("bell-waiting")                 # submitting is off here, so the run is not taken further
+    assert held["status"] == "waiting" and held["note"].startswith("not checked") and not steps
+    assert held["waiting_for"] == {"task": "readout", "job_id": "d1abc", "job_status": "QUEUED"}
+    assert "nothing here is waiting on it" in held["next"]      # an earlier failure does not colour the latest step
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    script = run_dir / "workload.py"
+    script.write_text('parser.add_argument("--detach", action="store_true")\n')
+    record = json.loads((run_dir / "run.json").read_text())
+    record["command"][1] = str(script)
+    (run_dir / "run.json").write_text(json.dumps(record))
+    done = agent.collect("bell-waiting")
+    assert steps == [(sys.executable, ["--resume", "--detach"])]
+    assert done["status"] == "completed" and done["outputs"] == {"histogram": {"00": 51, "11": 49}}
+    assert done["jobs"] == [{"task": "readout", "job_id": "d1abc"}]
+    assert agent.collect("bell-waiting")["status"] == "completed" and len(steps) == 1     # nothing left to do
 
 
 # ------------------------------------------------------------ the same check on the command line

@@ -65,6 +65,12 @@ def render(outputs) -> str:
         if outputs.get("not_run"):
             lines.append("  not run: " + ", ".join(outputs["not_run"]))
         return "\n".join(lines)
+    if isinstance(outputs, dict) and isinstance(outputs.get("waiting"), dict) and "job_id" in outputs["waiting"]:
+        w = outputs["waiting"]
+        where = f" on {w['backend']}" if w.get("backend") else ""
+        return (f"submitted, not waited for: task {w.get('task')}, job {w['job_id']}{where}"
+                f" (status {w.get('job_status')})\n"
+                "collect it later with the same command plus  --resume --detach")
     if not isinstance(outputs, dict):
         return json.dumps(outputs, indent=2)
     lines = []

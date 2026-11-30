@@ -907,7 +907,7 @@ processes, and for recovery, the **state directory** (default `.qwl/<name>`, or
 | `<task>/` | by a `launch` task | Its `files`. |
 | `backend.json` | when the script connects to an IBM backend | The backend's name. With `least_busy`, this is the machine that was chosen, and `--resume` reads it to stay there. |
 | `fingerprint` | at start | Identifies the workload and input values the directory belongs to. |
-| `events.jsonl` | as things happen | One timestamped line per event: run started, backend selected (with its name), task started, task submitted, job submitted (with its ID, once per job however often the run is resumed), task completed or failed, run completed, failed or interrupted. |
+| `events.jsonl` | as things happen | One timestamped line per event: run started, backend selected (with its name), task started, task submitted, job submitted (with its ID, once per job however often the run is resumed), task completed or failed, run waiting (with the job it stopped at), run completed, failed or interrupted. |
 | `outputs.json`, `dry-run.json` | at the end | Final values, or the dry-run report. |
 
 Result, journal and checkpoint files are written atomically. Pickles are a
@@ -939,6 +939,25 @@ tasks downstream of it. `--resume` continues an interrupted run:
 
 `--task` and `--resume` refuse a state directory whose fingerprint belongs to a
 different workload or to different input values, unless `--force` is given.
+
+**Without waiting.** IBM's queue can hold a job for hours, and not every
+machine keeps a process alive that long. With `--detach`, a task whose job can
+be fetched again by its ID does not wait for it: the script records the ID,
+prints
+
+```json
+{"waiting": {"task": "readout", "job_id": "d1abc...", "job_status": "QUEUED", "backend": "ibm_kingston"},
+ "next": "run again with --resume --detach: ..."}
+```
+
+and exits with status 0. `--resume --detach` later fetches that job. If it has
+finished, the run carries on, to the end or to the next job it would have to
+wait for; if not, the same report is printed again. No job is submitted twice,
+and a run started afresh while one is waiting is refused unless `--force` is
+given. The jobs this covers are the ones `--resume` can re-attach to, listed
+above; any other job, and every classical step, is waited for as usual. In
+batch and session modes the batch or session is closed when the script stops,
+and jobs already in it still run.
 
 **Errors.** The generated script prints full tracebacks, which is what a batch
 log needs. `qwl run` shortens them to one line naming the task (`-v` restores
@@ -1019,7 +1038,7 @@ circuits.
 | `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, packages and artifacts. |
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
-| `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--dry-run`, `--approve CODE` (see below), `--force`, `--json`, `-q`, `-v`. |
+| `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--approve CODE` (see below), `--force`, `--json`, `-q`, `-v`. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
@@ -1099,7 +1118,8 @@ managed-workflow service.
 | Use from Grok Bot: plan, dry run, submit, collect on IBM hardware | AGENTS-SETUP.md | Run on a Bot by the repository's owner (reported results): four completed runs on three choices of backend, a priced dry run, and the approval rule |
 | The machine a `least_busy` run used, in its record; a resumed run stays on it | `target.backend: least_busy` | Stand-in |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
-| Job-ID journal and re-attachment | section 10 | Stand-in |
+| Job-ID journal and re-attachment | section 10 | Run end to end with a stand-in for IBM's service around a simulated device; on a Grok Bot, a resumed run re-attached to its queued job on IBM hardware (its result was still pending when recorded) |
+| Submitting without waiting, and collecting later by job ID | `--detach`, `qwl_submit`, `qwl_collect` | Run end to end with the same stand-in, for one job and for two in sequence. Not yet run against IBM |
 | IBM backend through IBM Quantum Compute Service | `target.backend` | `sample` in job mode run on IBM hardware from a Grok Bot (Bell pair, 7-qubit GHZ state). Everything else on this path is Generated: `estimate` and its options, `execute`, feed-forward circuits, batch and session modes |
 | Raw and soft readout | `execute` `meas_level`, `options.execution.meas_type` | Generated |
 | Fractional gates, calibration selection | `target.use_fractional_gates`, `target.calibration_id` | Generated |

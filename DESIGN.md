@@ -473,9 +473,12 @@ an interruption; the state fingerprint; the preflight check; file and stdin
 hand-off to an external program; and the one-process-per-task mode that the
 Slurm pipeline uses.
 
-Exercised with a stand-in object: recording a job ID before waiting,
-re-attaching to it on resume, recording the machine a `least_busy` run chose
-and staying on it when resumed, and reading dry-run usage.
+Exercised with stand-ins: recording a job ID before waiting, re-attaching to
+it on resume, recording the machine a `least_busy` run chose and staying on it
+when resumed, and reading dry-run usage. A script built for an IBM backend is
+also run whole against a stand-in for IBM's service around a simulated device:
+it submits, stops without waiting, and collects the same job later, for one
+job and for two in sequence.
 
 Run through the official MCP client library: the agent server's handshake, its
 tool listing, a validate-fix-simulate exchange, refused submissions, and

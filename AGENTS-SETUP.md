@@ -281,9 +281,12 @@ starts `qwl mcp` to the repository; a session with one repository loads it.
 That has not been tried.
 
 **The machine does not stay awake.** It pauses after a few minutes without
-activity and background programs are stopped, so a run cannot sit and wait for
-IBM's queue as it does on a Grok Bot. A run cut off this way is continued with
-`--resume`, which fetches the job by the ID recorded before waiting.
+activity and background programs are stopped, so nothing there can sit and
+wait for IBM's queue. Nothing has to: `qwl run --detach` submits the job,
+records its ID and stops, and the same command with `--resume --detach`
+collects the result later by that ID. The run's record is kept in the
+session's files, so it lasts as long as they do; the job and its result stay
+at IBM under the job ID either way.
 
 ### What has been tried
 
@@ -370,8 +373,8 @@ that wait in a long queue, and anything but `sample` on hardware.
 | `qwl_plan` | What would run where; returns the `approval_code` and the backend's queue | only to read the queue, when an account is set up | no |
 | `qwl_backends` | The machines your account can use: those ready to run a job first, least busy first | yes, read-only | no |
 | `qwl_dry_run` | IBM validates and prices the jobs | yes | no |
-| `qwl_submit` | Starts the run in the background; returns a `run_id` | yes | **yes** |
-| `qwl_collect` | Job IDs, progress, outputs; resume an interrupted run | only to resume | only to resume |
+| `qwl_submit` | Submits the first job and stops; returns a `run_id`, the IBM job ID and status `waiting` | yes | **yes** |
+| `qwl_collect` | For a waiting run: asks IBM about the job, fetches a finished result, submits the plan's next job if there is one. Also lists runs, and resumes a failed or interrupted one | yes, except when listing | only for the plan's remaining jobs |
 
 ### When IBM rejects the credentials
 

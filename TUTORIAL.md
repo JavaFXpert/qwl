@@ -567,6 +567,10 @@ the approval code that `qwl plan` prints: `--approve CODE`. If a real run is int
 finished tasks and loop iterations and re-attaches to jobs that were already
 submitted instead of paying for them again.
 
+A queue can be hours long. Add `--detach` and the command submits the job,
+prints its ID and returns; the same command with `--resume --detach` collects
+the result whenever you come back.
+
 ## Where next
 
 * `examples/12-catalog-function.qwl.yaml`: calling a pre-built function from
