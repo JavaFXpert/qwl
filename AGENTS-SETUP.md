@@ -365,8 +365,38 @@ minutes was not observed. Before that submission Claude noticed that a fresh
 command line every run of a workload shared one folder. `qwl submit` and
 `qwl collect` now keep a folder per run, as the tools do.
 
-Not tried from Claude: `qwl submit` and `qwl collect` themselves, a job that
-waits for hours, and anything but `sample` on hardware.
+Then expectation values with error mitigation, asked for in English: a 3-qubit
+GHZ state and the observables ZZI, IZZ and XXX, each +1 without noise. Claude
+wrote one document, and a profile that turns on readout-error mitigation and
+twirling.
+
+| Where | ZZI | IZZ | XXX |
+|---|---|---|---|
+| Ideal simulator | 1.0000 | 1.0000 | 1.0000 |
+| FakeManilaV2, no mitigation | 0.787 ± 0.010 | 0.933 ± 0.006 | 0.732 ± 0.011 |
+| FakeManilaV2, mitigated | 0.967 ± 0.013 | 0.976 ± 0.007 | 0.923 ± 0.012 |
+| `ibm_kingston`, mitigated, `qwl run` | 0.992 ± 0.005 | 0.986 ± 0.005 | 0.980 ± 0.008 |
+| `ibm_kingston`, mitigated, `qwl submit` then `qwl collect` | 0.993 ± 0.005 | 0.991 ± 0.005 | 0.967 ± 0.009 |
+
+| Tried | Result reported |
+|---|---|
+| A dry run of the mitigated plan | 6 seconds of QPU time, 0.0851 resource units, status "complete": three times the Bell pair's figure |
+| `qwl submit` | A run ID, the IBM job ID and status "waiting", with the job reported as QUEUED |
+| `qwl collect` with that run ID | "completed", the three values, the same single job |
+
+Things this showed:
+
+* **Mitigation options reach IBM's service and do what they should**: on the
+  simulated device they recovered most of what noise removed, and on the real
+  one all three values came out within a few percent of +1.
+* **`qwl submit` and `qwl collect` work against IBM.**
+* **An approval code is not used up.** Both hardware runs carried the same
+  code, because they were the same document, profile and backend. The code
+  ties a submission to a plan; it does not limit how often that plan is run.
+  Each run here followed its own yes.
+
+Not tried from Claude: a job that waits for hours, and `execute`, feed-forward
+circuits, batch and session modes on hardware.
 
 ## 5. Other agents
 
