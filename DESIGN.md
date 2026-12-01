@@ -503,11 +503,14 @@ owner reported.
 Run on IBM hardware from the same Bot, as its owner reported: listing backends
 and queues, a plan with the queue read from IBM, a dry run priced by IBM, and
 four `sample` workloads submitted after approval and collected later (a Bell
-pair and a 7-qubit GHZ state, on named backends and on `least_busy`). That
-covers one verb in one execution mode. QWork was not run against IBM.
+pair and a 7-qubit GHZ state, on named backends and on `least_busy`). From a
+Claude session: Bell pairs, one of them submitted without waiting and fetched
+by job ID later, and an `estimate` of three observables with readout
+mitigation and twirling. That covers two verbs in one execution mode. QWork
+was not run against IBM.
 
 Generated and syntax-checked only: everything else that needs a QPU
-(`estimate` and its mitigation options, `execute`, feed-forward circuits, batch
-and session modes, re-attaching to a queued job after an interruption), and
+(`execute`, feed-forward circuits, other mitigation options, batch and session
+modes), and
 everything that needs a Slurm cluster, an MPI launcher, the Functions catalog
 or the managed-workflow service.

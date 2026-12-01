@@ -1088,7 +1088,7 @@ managed-workflow service.
 | Sweeps: lists, ranges, numbers written with `pi`, several parameters together or as a grid | `bind`, `sweep` | Run |
 | Sampling, with per-point histograms over sweeps | `sample` | Run (ideal and device simulators) |
 | Expectation values keyed by observable | `estimate` | Run; exact on the ideal simulator, checked against statevector values |
-| Twirling, readout mitigation, ZNE by gate folding | `estimate` `options` | Run (device simulator) |
+| Twirling, readout mitigation, ZNE by gate folding | `estimate` `options` | Run (device simulator). Readout mitigation with gate and measurement twirling also run on IBM hardware from a Claude session (3-qubit GHZ, three observables, twice) |
 | Dynamical decoupling | `estimate` `options` | Run on a fake backend (it needs gate durations) |
 | PEA, PEC | `estimate` `options` | Names validated |
 | Batch and session modes | `target.mode` | Run (device simulator) |
@@ -1121,8 +1121,8 @@ managed-workflow service.
 | The machine a `least_busy` run used, in its record; a resumed run stays on it | `target.backend: least_busy` | Stand-in |
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
 | Job-ID journal and re-attachment | section 10 | Run end to end with a stand-in for IBM's service around a simulated device; on a Grok Bot, a resumed run re-attached to its queued job on IBM hardware (its result was still pending when recorded) |
-| Submitting without waiting, and collecting later by job ID | `--detach`, `qwl submit`, `qwl collect`, `qwl_submit`, `qwl_collect` | Run end to end with the same stand-in, for one job and for two in sequence. `qwl run --detach` run on IBM hardware from a Claude session: submitted, a repeat refused, and the result fetched by job ID 17 minutes later. The `submit` and `collect` commands and tools in this form have not been run against IBM |
-| IBM backend through IBM Quantum Compute Service | `target.backend` | `sample` in job mode run on IBM hardware from a Grok Bot (Bell pair, 7-qubit GHZ state). Everything else on this path is Generated: `estimate` and its options, `execute`, feed-forward circuits, batch and session modes |
+| Submitting without waiting, and collecting later by job ID | `--detach`, `qwl submit`, `qwl collect`, `qwl_submit`, `qwl_collect` | Run end to end with the same stand-in, for one job and for two in sequence. `qwl run --detach` run on IBM hardware from a Claude session: submitted, a repeat refused, and the result fetched by job ID 17 minutes later. `qwl submit` and `qwl collect` run on IBM hardware from a Claude session (one `estimate` job). The `qwl_submit` and `qwl_collect` tools in this form have not been run against IBM |
+| IBM backend through IBM Quantum Compute Service | `target.backend` | Run on IBM hardware in job mode: `sample` from a Grok Bot and a Claude session (Bell pair, 7-qubit GHZ state), and `estimate` with readout mitigation and twirling from a Claude session. Everything else on this path is Generated: other `estimate` options, `execute`, feed-forward circuits, batch and session modes |
 | Raw and soft readout | `execute` `meas_level`, `options.execution.meas_type` | Generated |
 | Fractional gates, calibration selection | `target.use_fractional_gates`, `target.calibration_id` | Generated |
 | In-session calibration | `calibrate` | Generated |
