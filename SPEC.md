@@ -1094,7 +1094,7 @@ managed-workflow service.
 | Batch and session modes | `target.mode` | Run (device simulator) |
 | Batch mode submits independent tasks before waiting | `target.mode: batch` | Run (order checked in the event log) |
 | Reproducible local runs | `target.seed` | Run |
-| Feedback within a shot: mid-circuit measurement, feed-forward, reset, loops | `measure`, `if`, `reset`, `for`, `while` | Run |
+| Feedback within a shot: mid-circuit measurement, feed-forward, reset, loops | `measure`, `if`, `reset`, `for`, `while` | Run. Mid-circuit measurement with `if` also run on IBM hardware from a Claude session (teleportation) |
 | Feedback between jobs, with stopping conditions; nested | `repeat` | Run |
 | Directed execution: Executor, `QuantumProgram`, samplex items | `execute` | Run (device simulator) |
 | Executor counts with measurement flips undone | `execute` `counts` | Run; checked against `sample` |
@@ -1122,7 +1122,7 @@ managed-workflow service.
 | Checkpoints, `--resume` (also nested), state fingerprint | section 10 | Run |
 | Job-ID journal and re-attachment | section 10 | Run end to end with a stand-in for IBM's service around a simulated device; on a Grok Bot, a resumed run re-attached to its queued job on IBM hardware (its result was still pending when recorded) |
 | Submitting without waiting, and collecting later by job ID | `--detach`, `qwl submit`, `qwl collect`, `qwl_submit`, `qwl_collect` | Run end to end with the same stand-in, for one job and for two in sequence. `qwl run --detach` run on IBM hardware from a Claude session: submitted, a repeat refused, and the result fetched by job ID 17 minutes later. `qwl submit` and `qwl collect` run on IBM hardware from a Claude session (one `estimate` job). The `qwl_submit` and `qwl_collect` tools in this form have not been run against IBM |
-| IBM backend through IBM Quantum Compute Service | `target.backend` | Run on IBM hardware in job mode: `sample` from a Grok Bot and a Claude session (Bell pair, 7-qubit GHZ state), and `estimate` with readout mitigation and twirling from a Claude session. Everything else on this path is Generated: other `estimate` options, `execute`, feed-forward circuits, batch and session modes |
+| IBM backend through IBM Quantum Compute Service | `target.backend` | Run on IBM hardware in job mode: `sample` from a Grok Bot and a Claude session (Bell pair, 7-qubit GHZ state), and `estimate` with readout mitigation and twirling from a Claude session. A `sample` of a circuit with mid-circuit measurement and feed-forward has run there too. Everything else on this path is Generated: other `estimate` options, `execute`, batch and session modes |
 | Raw and soft readout | `execute` `meas_level`, `options.execution.meas_type` | Generated |
 | Fractional gates, calibration selection | `target.use_fractional_gates`, `target.calibration_id` | Generated |
 | In-session calibration | `calibrate` | Generated |

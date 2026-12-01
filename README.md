@@ -166,13 +166,14 @@ without approval. The same Bot has used IBM hardware through the tools: backends
 and queues listed, a dry run priced by IBM, and four sampling workloads (a Bell
 pair and a 7-qubit GHZ state) submitted after approval and collected later.
 A Claude cloud session has done the same through the command line: Bell pairs,
-and expectation values with readout mitigation and twirling, submitted without
+expectation values with readout mitigation and twirling, and a teleportation
+circuit with mid-circuit measurement and feed-forward, submitted without
 waiting and collected later.
 [AGENTS-SETUP.md](AGENTS-SETUP.md) lists what was tried.
 
 That is two verbs, `sample` and `estimate`, in one execution mode. The rest of
-the IBM path (`execute`, feed-forward circuits, other mitigation options, batch
-and session modes) has not been run on hardware, and nothing has been run on a
+the IBM path (`execute`, other mitigation options, batch and session modes) has
+not been run on hardware, and nothing has been run on a
 Slurm cluster, with MPI, or against the Functions catalog or the
 managed-workflow service. Those paths are generated from the installed
 packages' interfaces and syntax-checked; job re-attachment is tested with

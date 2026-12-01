@@ -505,12 +505,12 @@ and queues, a plan with the queue read from IBM, a dry run priced by IBM, and
 four `sample` workloads submitted after approval and collected later (a Bell
 pair and a 7-qubit GHZ state, on named backends and on `least_busy`). From a
 Claude session: Bell pairs, one of them submitted without waiting and fetched
-by job ID later, and an `estimate` of three observables with readout
-mitigation and twirling. That covers two verbs in one execution mode. QWork
+by job ID later, an `estimate` of three observables with readout mitigation
+and twirling, and a teleportation circuit with mid-circuit measurement and
+feed-forward. That covers two verbs in one execution mode. QWork
 was not run against IBM.
 
 Generated and syntax-checked only: everything else that needs a QPU
-(`execute`, feed-forward circuits, other mitigation options, batch and session
-modes), and
+(`execute`, other mitigation options, batch and session modes), and
 everything that needs a Slurm cluster, an MPI launcher, the Functions catalog
 or the managed-workflow service.
