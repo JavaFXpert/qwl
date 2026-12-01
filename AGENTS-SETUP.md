@@ -236,9 +236,10 @@ Things this showed:
   `backend_requested: least_busy` beside it, and a resumed run stays on that
   machine. Runs recorded before this change still show `least_busy`.
 
-Still not confirmed on hardware: resuming a run that was interrupted while its
-job was queued, error mitigation options on an `estimate`, feed-forward
-circuits, and batch and session modes.
+Still not confirmed on hardware from a Bot: the result of a run resumed while
+its job was queued (the resumed run did re-attach to the job), and batch and
+session modes. Error mitigation on an `estimate` and a feed-forward circuit
+have since run on hardware from Claude (section 4).
 
 ## 4. Claude in the cloud
 
@@ -395,8 +396,27 @@ Things this showed:
   ties a submission to a plan; it does not limit how often that plan is run.
   Each run here followed its own yes.
 
-Not tried from Claude: a job that waits for hours, and `execute`, feed-forward
-circuits, batch and session modes on hardware.
+Then a circuit with feed-forward, asked for in English: teleport a state from
+qubit 0 to qubit 2, with mid-circuit measurements of qubits 0 and 1 and
+corrections on qubit 2 that depend on the results. The state was chosen to
+read 1 in 75% of shots, so that corrections which did nothing would show as
+about 50%.
+
+| Where | Qubit 2 reads 1 |
+|---|---|
+| Ideal simulator, 2000 shots | 75.7% |
+| FakeManilaV2, 2000 shots | 68.5% |
+| `ibm_kingston`, 1000 shots, `qwl submit` then `qwl collect` | 69.4% |
+
+On hardware the fraction was about the same whatever the two mid-circuit
+results were (66% to 72% in each of the four cases). In the two cases where
+the bit-flip correction is needed it would have been near 25% without it, so
+the device did act on its own measurements within the shot. The phase
+correction does not change what this measurement sees, so it is not checked
+by this test. The dry run priced the job at 2 seconds.
+
+Not tried from Claude: a job that waits for hours, and `execute`, batch and
+session modes on hardware.
 
 ## 5. Other agents
 
