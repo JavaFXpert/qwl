@@ -510,14 +510,16 @@ and twirling, and a teleportation circuit with mid-circuit measurement and
 feed-forward. That covers two verbs in one execution mode. QWork
 was not run against IBM.
 
-The cluster path, in two halves. QRMI turned out to need no cluster: it reads
+The cluster path, with a stand-in for Slurm. QRMI turned out to need no cluster: it reads
 its resources from environment variables that the Slurm plugin sets for a job,
 so the script generated for QRMI was run from a Claude session with those
 variables set by hand, through the real `qrmi` package (0.28.1), and sampled a
 100-shot Bell pair on `ibm_kingston`. The Slurm job files are run by the tests
 with a stand-in for `sbatch` and `srun` in Slurm's place and a simulator behind
 them: the closed loop as one job, resubmitted with `--resume`, and the pipeline
-as three chained jobs. The stand-in replaces Slurm and what the QRMI plugin
+as three chained jobs. The two were then joined: a generated `job.sbatch` that
+requests `--qpu=ibm_kingston`, submitted with the stand-in's `sbatch`, ran a
+Bell pair on that machine. The stand-in replaces Slurm and what the QRMI plugin
 does for a job; it does not replace QRMI, so the switch to a real cluster is
 which `sbatch` is on `PATH` and nothing in QWL. The first attempt found one
 fault: installing `.[hpc]` chose a `qrmi` older than the classes the generated

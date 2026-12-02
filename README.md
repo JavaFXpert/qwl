@@ -176,10 +176,10 @@ waiting and collected later.
 
 That is two verbs, `sample` and `estimate`, in one execution mode. The rest of
 the IBM path (`execute`, other mitigation options, batch and session modes) has
-not been run on hardware. The cluster path has been run in two halves: the
-script generated for QRMI has sampled a Bell pair on IBM hardware through the
-real QRMI library, and the Slurm job files have run on a simulator with the
-stand-in in Slurm's place. Nothing has been run on a Slurm cluster, with more
+not been run on hardware. The cluster path has been run with a stand-in
+in Slurm's place: the script generated for QRMI has sampled a Bell pair on IBM
+hardware through the real QRMI library, started by the generated `job.sbatch`,
+and the larger Slurm examples have run that way on a simulator. Nothing has been run on a Slurm cluster, with more
 than one MPI task, or against the Functions catalog or the managed-workflow
 service. Those paths are generated from the installed packages' interfaces and
 syntax-checked; job re-attachment is tested with stand-in jobs.

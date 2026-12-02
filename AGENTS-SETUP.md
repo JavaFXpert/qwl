@@ -426,6 +426,7 @@ whose script reaches the QPU through QRMI where the others use IBM's client.
 | The generated `workload.py` for a Bell pair, 100 shots, started with `python workload.py` | Ran on `ibm_kingston` as an ordinary job in 26 seconds: 55 `00`, 45 `11` |
 | The pipeline's `submit.sh` and three `.sbatch` files, with the stand-in on `PATH` and the ideal simulator | Three chained jobs in 6 seconds, the solver started through `srun`, the exact energy |
 | A job with `#SBATCH --qpu=ibm_kingston,ibm_nowhere` through the stand-in, which only looked the resource up | QRMI found `ibm_kingston` and loaded the backend; the unknown name was dropped; the key was in neither the configuration file nor the job's record |
+| The whole path at once: `qwl slurm-standin DIR --qpu ibm_kingston`, a Bell pair compiled with `profiles/ibm-hpc-try.yaml`, then `sbatch --wait job.sbatch` | Ran on `ibm_kingston` in 31 seconds, 100 shots: 47 `00`, 53 `11`. `sacct` showed the job as completed, and the key was not in its record |
 
 Things this showed:
 
@@ -436,11 +437,11 @@ Things this showed:
   and the generated script does not. So a cluster run differs from this one
   in that respect; IBM's usage figure for the job was not read.
 * **The approval code was not involved.** `python workload.py` and `sbatch`
-  are not `qwl run`. The run above followed a yes given in the conversation.
+  are not `qwl run`. Each of the two hardware runs above followed its own yes
+  given in the conversation.
 
-Not tried: a quantum job submitted through the stand-in's `sbatch` (its two
-halves were, separately), `estimate` and `execute` through QRMI, and a real
-Slurm cluster.
+Not tried: `estimate` and `execute` through QRMI, a workload with more than
+one quantum job through the stand-in, and a real Slurm cluster.
 
 Not tried from Claude: a job that waits for hours, and `execute`, batch and
 session modes on hardware.
