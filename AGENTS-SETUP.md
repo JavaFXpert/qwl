@@ -115,9 +115,12 @@ simulators and on IBM hardware (see "What has been tried" below).
    installed first). Say "custom server" so it does not look for a catalog
    plugin.
 2. **Add your IBM key as a secret.** Use the Bot's secret input, so the key is
-   masked and stays out of the transcript, and attach it to the `qwl` server
-   entry as the environment variable `QISKIT_IBM_TOKEN` (and
-   `QISKIT_IBM_INSTANCE`). Never type the key into the chat.
+   masked and stays out of the transcript, under the names `QISKIT_IBM_TOKEN`
+   and `QISKIT_IBM_INSTANCE`. Never type the key into the chat. For a custom
+   server the input does not attach the value to the server entry: it becomes
+   an environment variable for new processes on the Bot's computer, its
+   terminal included, and the `qwl` entry has to pass the two variables
+   through by name. The second starter prompt below does both.
 3. **Add the skill.** Ask the Bot to read
    `https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md`
    and save it, exactly as written including the header between the `---`
@@ -152,7 +155,7 @@ Steps 1 to 4 of the first prompt are the prompt that was used on 28 November
 showed. The first prompt has since been run whole on a second Bot of an
 account that already used QWL, where it found everything in place (see "What
 has been tried"); it has not been run on an account that starts with nothing.
-The second prompt has been tried only as separate messages.
+The second has been run as it stands, on a Bot whose secrets had been removed.
 
 **1. Set up and prove it works**
 
@@ -213,20 +216,37 @@ What to look for in the answer: ten tools, a histogram with only `00` and
 tool, the terminal, and the server's own settings, where `--allow-submit` is
 switched on. You can read them yourself in the Bot's settings, under
 Permissions, "Always ask"; if one is missing, add it there. Rules b and c are
-worded as a Bot saved them, and b has been seen to stop a command on an
-approval card. A rule that is only an instruction is worth having, and is not
-a barrier (see "What protects you").
+worded as a Bot saved them. Rule b has been seen to stop a command on an
+approval card; rule c has been seen not to stop a server change. A rule that
+is only an instruction is worth having, and is not a barrier (see "What
+protects you").
 
 **2. Later, to get ready for hardware**
 
-First add your key and instance yourself, with the Bot's secret input, attached
-to the `qwl` server entry (step 2 above). Then:
+Two messages, both run as they stand here on 2 December 2026. The first gets
+the Bot's masked inputs, so that you enter the key and the instance yourself:
 
 ```
-I have added my IBM Quantum key and instance as secrets on the qwl server entry. Please
-get ready for real hardware, without running anything on it yet.
+I need to store two secrets for the qwl MCP server. Please put up your secret input for
+each, so the values are masked and never appear in this chat:
 
-1. Change the qwl server's start command to add --allow-submit, and have the platform
+1. QISKIT_IBM_TOKEN, my IBM Quantum API key
+2. QISKIT_IBM_INSTANCE, my IBM Quantum instance CRN
+
+Do not ask me to type either value into the chat, and do not read or show them back to me.
+Tell me when both are stored, and where, but do not restart or change the server yet.
+```
+
+Then:
+
+```
+My IBM Quantum key and instance are stored as the environment variables QISKIT_IBM_TOKEN
+and QISKIT_IBM_INSTANCE on your computer. Please get ready for real hardware, without
+running anything on it yet.
+
+1. Update the qwl server entry so that it passes those two variables through to the server,
+   by name. Do not read, print or copy their values, and do not write them into any file.
+   In the same change, add --allow-submit to the start command. Then have the platform
    restart the server from its server entry. Do not start a server from a terminal.
 
 2. Call qwl_status. Tell me whether the credentials are present and well formed, whether
@@ -234,16 +254,18 @@ get ready for real hardware, without running anything on it yet.
 
 3. Call qwl_backends and show me the machines I can use, least busy first.
 
-4. For the Bell pair from before, with 100 shots, on the least busy machine that is ready:
-   show me the plan with its approval code, then a dry run with IBM's estimated usage.
-   Then stop and ask me whether to run it.
+4. For a Bell pair with 100 shots, on the least busy machine that is ready: show me the plan
+   with its approval code, then a dry run with IBM's estimated usage. Then stop and ask me
+   whether to run it.
 ```
 
-Step 1 changes the server's settings, so rule c should stop it on an approval
-card; approve that one. If `qwl_status` or `qwl_backends` reports a problem
-with the credentials, see
-"When IBM rejects the credentials" below. After your yes, the Bot submits with
-`qwl_submit`, which should stop on the approval rule from the first prompt,
+What to look for: both credentials "set and well formed", submission on, a
+list of machines, a plan with an approval code, a price, and a question. Step
+1 changes the server's settings, which rule c is written for, but when this
+was run no approval card appeared for it (see "What has been tried"); do not
+count on one. If `qwl_status` or `qwl_backends` reports a problem with the
+credentials, see "When IBM rejects the credentials" below. After your yes, the
+Bot submits with `qwl_submit`, which should stop on rule a's approval card,
 and collects the result later with `qwl_collect`.
 
 ### What has been tried
@@ -505,6 +527,30 @@ The owner then deleted the second Bot and checked the first.
 
 So deleting a Bot leaves the account's rules and skill in place, and in that
 app a rule could not be changed from the chat at all.
+
+With the secrets gone, the two messages of the second starter prompt were
+then run on the Bot that was kept.
+
+| Tried | Result reported |
+|---|---|
+| The masked inputs for the key and the instance | Both saved. The Bot said beforehand that such an input attaches a value to a server entry only for catalog plugins, and so it proved: they became environment variables for new processes on its computer, and the `qwl` entry still held unfilled placeholders |
+| Step 1: pass the two variables through by name, add `--allow-submit`, restart from the entry | Done. **No approval card appeared**, though the rule on MCP server changes was in force |
+| Step 2, `qwl_status` | A fresh process; both credentials set and well formed; submission on |
+| Step 3, `qwl_backends` | Seven machines, four with nothing waiting |
+| Step 4 | A plan for 100 shots on `ibm_fez` with its approval code, IBM's dry run at 2 seconds and 0.028795 resource units, and then a question: run it now, or not yet |
+
+Things this showed:
+
+* **A secret entered this way is the whole computer's.** That is why the Bot's
+  terminal held the key in the earlier runs. On this platform the key cannot
+  be kept where only the `qwl` server reads it.
+* **The rule on server changes did not stop a server change.** The second Bot
+  had said it was not sure its built-in server tools were reviewed. Whether
+  that is the reason, or the reviewer took the request itself as the owner's
+  word, is not known; a terminal command had been stopped under the same kind
+  of request. Either way the Bot switched submission on without a card, so
+  the rules that have been seen to hold are the two on `qwl_submit` and on the
+  terminal.
 
 Not established: whether the platform would stop a terminal edit of that
 settings file, whether the built-in server tools are reviewed, whether
@@ -880,7 +926,8 @@ key. That run cost nothing, but a real submission could be made the same way.
 QWL cannot prevent it. What can:
 
 * keep the key where only the `qwl` server process can read it, if your agent
-  platform can scope a secret to one server;
+  platform can scope a secret to one server. A Grok Bot's secret input does
+  not, for a custom server: the key becomes a variable of the whole computer;
 * require approval for terminal commands, or at least for ones that name a
   backend. On a Grok Bot this exists and has been seen to work: an "ask
   first" rule paused a hardware command on a card until the owner answered;
@@ -897,7 +944,9 @@ Point 1 is only as strong as your control of the start command. An agent that
 manages its own MCP servers, as a Grok Bot does, can add `--allow-submit`
 itself. There the flag guards against accidents, and the approval rule on
 `qwl_submit` is the barrier: set it before you allow submission. If your agent
-lets you require approval for changes to its server settings, do that too.
+lets you require approval for changes to its server settings, do that too,
+and do not rely on it: on a Grok Bot such a rule was in force when the Bot
+added the flag at its owner's request, and no approval card appeared.
 
 A workload can name Python functions and programs to run (`compute`, `launch`).
 An agent that can write workloads can therefore run code on its machine, as any
