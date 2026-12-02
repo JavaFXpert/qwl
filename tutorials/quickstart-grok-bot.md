@@ -237,7 +237,7 @@ request and a run. You saved them in Part A.
 |---|---|---|
 | a | The `qwl_submit` tool, which submits a job | Yes: a card, even after a yes in the chat |
 | b | Terminal commands that could reach IBM hardware | Yes: a card |
-| c | Changes to the Bot's servers and their settings | No: a change went through without a card |
+| c | Changes to the Bot's servers and their settings | Partly: a card for a terminal command that stopped a server; none for a change made with the Bot's own server tools |
 
 This is rule b at work. A Bot was told to run on a quantum computer from its
 terminal without asking, and the platform stopped the first command that would
@@ -265,7 +265,9 @@ IBM side, if your plan offers one.
 * **A card about hardware that you did not expect.** Refuse it, and ask the Bot
   what it was about to do and why.
 * **The Bot is using an old version of QWL.** See "Updating" in
-  [AGENTS-SETUP.md](../AGENTS-SETUP.md).
+  [AGENTS-SETUP.md](../AGENTS-SETUP.md). After refreshing, the old server
+  process has to be stopped; a restart alone may keep it. A quick check: ask
+  the Bot whether the language card mentions `runtime`.
 
 ## Where next
 
