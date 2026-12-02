@@ -839,7 +839,59 @@ through the Quantum Resource Management Interface: `QRMIService().resource(name)
 `ExecutorEstimator` and `Executor`. Endpoints and credentials come from the
 site's QRMI configuration, not from the workload. With `cloud`, compute nodes
 call IBM Quantum Compute Service directly, which needs outbound network access
-and an account.
+and an account. The generated code needs `qrmi` 0.27 or newer, the release
+that added those three classes, and `requirements.txt` says so.
+
+**What the plugin gives a job.** QRMI finds its resources in the job's
+environment. For a job that asked for `--qpu=ibm_kingston`, IBM's guide has the
+plugin set `SLURM_JOB_QPU_RESOURCES=ibm_kingston` and `SLURM_JOB_QPU_TYPES`;
+`qrmi` 0.28 reads those and, first, the newer names `QRMI_JOB_QPU_RESOURCES`
+and `QRMI_JOB_QPU_TYPES`. The plugin also sets one variable per setting of the
+resource, prefixed with its name, such as `ibm_kingston_QRMI_IBM_QCS_ENDPOINT`,
+taking them from the site's `qrmi_config.json`. And it acquires the resource
+for the job and releases it when the job ends; for an IBM Quantum Compute
+Service resource, acquiring opens a session. The generated script reads nothing
+else from Slurm, so it also runs where those variables were set some other way.
+
+**Without a cluster.** `qwl slurm-standin DIR` writes five commands into
+`DIR/bin`: `sbatch`, `srun`, `squeue`, `sacct` and `scancel`. With that
+directory first on `PATH`, `sbatch job.sbatch` and `./submit.sh` run the
+generated files on this machine, unchanged. Moving to a cluster changes
+nothing in the workload, the profile or the generated files; there the same
+names are Slurm's. The stand-in
+
+* reads the `#SBATCH` lines and the command line, numbers the job, runs the
+  script in the submit directory with the `SLURM_*` variables set, and writes
+  the output file (`%j` and `%x` are filled in);
+* holds a job until the jobs named by `--dependency=afterok:` have succeeded,
+  and leaves it pending for ever if one of them fails, as Slurm does;
+* ends a job at its `--time` limit;
+* with `--wait`, or `SBATCH_WAIT=1` in the environment, returns when the job
+  has ended, with its exit code. Use it where background programs do not
+  survive, such as an agent's cloud machine: `SBATCH_WAIT=1 ./submit.sh`;
+* for `--qpu=NAMES`, sets the variables above from `DIR/qrmi_config.json`,
+  which has the plugin's format. `qwl slurm-standin DIR --qpu ibm_kingston`
+  writes an entry for an IBM backend. Its values may name a variable of the
+  submitting environment as `${NAME}`, so the file refers to
+  `${QISKIT_IBM_TOKEN}` and holds no key. That is the stand-in's one addition
+  to the format. A resource the file does not define is dropped from the
+  job, as the plugin drops it;
+* `srun` starts the program once. Set `QWL_STANDIN_MPIRUN` to an MPI
+  launcher, such as `mpirun --oversubscribe`, to start all the tasks.
+
+QRMI is not stood in for: the job uses the installed `qrmi` package and reaches
+IBM with it. So a job that asks for a configured QPU **uses QPU time, and
+nothing asks first**; the approval code that `qwl run` and `qwl submit`
+require does not apply to a generated script, here or on a cluster. Name a
+backend with `--qpu` only when you mean jobs to reach it.
+
+It is a check of the generated files, not of a cluster. It does not queue or
+schedule, does not limit CPUs, memory or GPUs (those requests are recorded),
+does not span nodes, and does not acquire the QPU: each quantum job is
+submitted on its own, as in `mode: job`, where the plugin would run them
+inside a session. Options it does not act on are accepted when written as
+`--name=value`. Job arrays, `--wrap` and dependency kinds other than `afterok`
+and `afterany` are refused. `sbatch --version` says what it is.
 
 ### 9.3 `managed_workflow`
 
@@ -1046,6 +1098,7 @@ circuits.
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts IBM's client needs, and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. |
 | `qwl backends` | List the IBM backends your account can use: qubits, jobs waiting, status. Machines that are operational with status `active` come first, least busy first; one that is operational with another status, such as `maintenance`, accepts jobs but may hold them, and is marked. `--min-qubits N`, `--json`. Read-only; needs an IBM account. |
+| `qwl slurm-standin DIR` | Write `sbatch`, `srun`, `squeue`, `sacct` and `scancel` into `DIR/bin`: commands that run the generated Slurm files on this machine (section 9.2). `--qpu NAMES` also writes a QRMI configuration for those IBM backends, after which a job that requests one uses QPU time. Not Slurm, and it says so. |
 | `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
 
 All but `new`, `schema`, `card`, `status`, `backends` and `mcp` accept `-f PROFILE` (repeatable),
@@ -1127,8 +1180,10 @@ managed-workflow service.
 | Fractional gates, calibration selection | `target.use_fractional_gates`, `target.calibration_id` | Generated |
 | In-session calibration | `calibrate` | Generated |
 | IBM Quantum Functions catalog; calling an uploaded managed workflow | `invoke` | Generated |
-| Slurm with QRMI, accelerator style | `runtime: slurm`, `coupling: tight` | Generated; workload logic run locally |
-| Slurm with QRMI, workflow style | `coupling: loose` | Generated; one-process-per-task mode run locally |
+| Slurm job files, accelerator style | `runtime: slurm`, `coupling: tight` | Run with the Slurm stand-in on a simulator: `job.sbatch` for the closed loop, then resubmitted with `--resume`. Not run on a Slurm cluster |
+| Slurm job files, workflow style | `coupling: loose` | Run with the Slurm stand-in on a simulator: `submit.sh` and its three chained jobs, the solver started through `srun`. Not run on a Slurm cluster, and not with more than one MPI task |
+| QPU through QRMI | `qpu_access: qrmi` | The generated script for a `sample` task run on IBM hardware through `qrmi` 0.28.1 from a Claude session, with the plugin's variables set by hand (one 100-shot Bell pair on `ibm_kingston`). The names it imports are checked against the installed `qrmi` by a test. `estimate` and `execute` through QRMI, and a job inside a session the plugin acquired, are Generated |
+| Slurm stand-in | `qwl slurm-standin` | Run: directives, output files, dependencies, time limit, `--wait`, cancelling, `srun`, and the QRMI variables for `--qpu` (stand-in key). With a real key, a job that requested a QPU found the resource and loaded the backend through QRMI; it submitted nothing |
 | Deploying a workload as a managed workflow | `runtime: managed_workflow` | Generated |
 
 ### Not modelled in 0.3

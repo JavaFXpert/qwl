@@ -1,4 +1,4 @@
-"""Command line: new, validate, plan, draw, show, run, compile, schema, card, status, backends, mcp."""
+"""Command line: new, validate, plan, draw, show, run, compile, schema, card, status, backends, slurm-standin, mcp."""
 
 from __future__ import annotations
 
@@ -251,6 +251,10 @@ def main(argv=None):
     b = sub.add_parser("backends", help="list the IBM backends your account can use, least busy first")
     b.add_argument("--min-qubits", type=int, metavar="N", help="only machines with at least N qubits")
     b.add_argument("--json", action="store_true", help="machine-readable result")
+    ss = sub.add_parser("slurm-standin", help="write sbatch, srun and friends that run Slurm job files on this machine")
+    ss.add_argument("directory", help="where to put the commands and the job records")
+    ss.add_argument("--qpu", metavar="NAMES", default="",
+                    help="IBM backends, comma separated, that jobs may request with --qpu (they use QPU time)")
     m = sub.add_parser("mcp", help="serve QWL to AI agents over the Model Context Protocol (stdio)")
     m.add_argument("--allow-submit", action="store_true",
                    help="let agents submit to IBM QPUs (uses QPU time); off unless you turn it on")
@@ -288,6 +292,16 @@ def main(argv=None):
                     mark = "" if r.get("ready") else ("  (accepts jobs, may hold them)" if r["operational"]
                                                       else "  (not operational)")
                     print(f"{r['name']:<{width}}  {r['qubits'] or '?':>6}  {waiting:>7}  {r['status']}{mark}")
+            return 0
+        if args.cmd == "slurm-standin":
+            from . import standin
+
+            made = standin.install(args.directory, [n.strip() for n in args.qpu.split(",") if n.strip()])
+            print(f"wrote {', '.join(standin.PROGRAMS)} to {made['bin']}")
+            if made["qpus_added"]:
+                print(f"wrote {made['config']}: jobs that ask for --qpu={','.join(made['qpus_added'])} reach IBM "
+                      "through QRMI with the key in QISKIT_IBM_TOKEN, and use QPU time. Nothing asks first.")
+            print(f"this is a stand-in, not Slurm. To use it:\n  export PATH={made['bin']}:$PATH")
             return 0
         if args.cmd in ("submit", "collect"):
             from . import agent

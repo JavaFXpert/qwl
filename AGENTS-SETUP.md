@@ -415,6 +415,33 @@ the device did act on its own measurements within the shot. The phase
 correction does not change what this measurement sees, so it is not checked
 by this test. The dry run priced the job at 2 seconds.
 
+On 2 December 2026, the cluster path, which until then had only been
+generated: a workload compiled with `runtime: {type: slurm, qpu_access: qrmi}`,
+whose script reaches the QPU through QRMI where the others use IBM's client.
+
+| Tried | Result |
+|---|---|
+| `pip install ".[hpc]"` | Installed `qrmi` 0.26.3, which lacks the `ExecutorSampler` the generated script imports. The requirement now says `qrmi[ibm]>=0.27`; 0.28.1 was used below |
+| QRMI with no Slurm: the two job variables and the four `ibm_kingston_QRMI_IBM_QCS_...` variables set by hand, the key and instance taken from the environment's variables | The service found `ibm_kingston` online and loaded it as a backend in about 5 seconds, over the two IBM hosts already allowed |
+| The generated `workload.py` for a Bell pair, 100 shots, started with `python workload.py` | Ran on `ibm_kingston` as an ordinary job in 26 seconds: 55 `00`, 45 `11` |
+| The pipeline's `submit.sh` and three `.sbatch` files, with the stand-in on `PATH` and the ideal simulator | Three chained jobs in 6 seconds, the solver started through `srun`, the exact energy |
+| A job with `#SBATCH --qpu=ibm_kingston,ibm_nowhere` through the stand-in, which only looked the resource up | QRMI found `ibm_kingston` and loaded the backend; the unknown name was dropped; the key was in neither the configuration file nor the job's record |
+
+Things this showed:
+
+* **QRMI needs no cluster.** It reads environment variables. Slurm's plugin
+  sets them on a cluster; anything else can set them elsewhere.
+* **The job went in outside any session.** By QRMI's source, a session is
+  opened only when a resource is acquired, which on a cluster the plugin does
+  and the generated script does not. So a cluster run differs from this one
+  in that respect; IBM's usage figure for the job was not read.
+* **The approval code was not involved.** `python workload.py` and `sbatch`
+  are not `qwl run`. The run above followed a yes given in the conversation.
+
+Not tried: a quantum job submitted through the stand-in's `sbatch` (its two
+halves were, separately), `estimate` and `execute` through QRMI, and a real
+Slurm cluster.
+
 Not tried from Claude: a job that waits for hours, and `execute`, batch and
 session modes on hardware.
 
@@ -424,6 +451,51 @@ session modes on hardware.
   `skill/quantum-workload/` into the project's skills folder and add the MCP
   configuration above. If MCP is not available, the skill's last section uses
   the `qwl` command line instead.
+
+## Slurm job files without a cluster
+
+A workload whose profile says `runtime: {type: slurm}` compiles to job files
+for a cluster (`job.sbatch`, or `submit.sh` and one `.sbatch` per task). An
+agent's machine has no Slurm, so until now those files could only be read
+there. A stand-in runs them:
+
+```
+qwl slurm-standin ~/slurm                 # writes sbatch, srun, squeue, sacct, scancel to ~/slurm/bin
+export PATH=~/slurm/bin:$PATH
+
+qwl compile w.qwl.yaml -f cluster.yaml --simulator ideal -o build
+cd build && SBATCH_WAIT=1 ./submit.sh     # or: sbatch --wait job.sbatch
+sacct                                     # every job and how it ended
+```
+
+`--simulator ideal` puts a simulator behind the same job files. `SBATCH_WAIT=1`
+makes each `sbatch` return when its job has ended, which suits a machine where
+background programs are stopped; without it the jobs run in the background and
+`squeue` shows them. Output files appear where Slurm would write them.
+
+To put a QPU behind the files instead, the person (not the agent) names the
+backends the stand-in may hand to jobs:
+
+```
+qwl slurm-standin ~/slurm --qpu ibm_kingston
+qwl compile w.qwl.yaml -f examples/profiles/ibm-hpc-try.yaml -o build
+```
+
+This needs `pip install "qwl[hpc] @ git+https://github.com/JavaFXpert/qwl"`
+(QRMI has wheels for Linux, macOS on Apple silicon and Windows, for Python 3.11
+and newer) and the same key, instance and hosts as section 4. The file it
+writes, `~/slurm/qrmi_config.json`, names the variables `QISKIT_IBM_TOKEN` and
+`QISKIT_IBM_INSTANCE` and holds no key. From then on **`sbatch` of a job that
+requests `--qpu=ibm_kingston` submits to the QPU with no plan and no approval
+code**, as it would on a cluster. Treat that `sbatch` as you treat `qwl
+submit`: an approval rule on terminal commands is the control that holds. To
+take the QPU away again, delete the entry from `qrmi_config.json`; jobs then
+find no resource and fail before contacting IBM.
+
+What the stand-in is and is not is in [SPEC.md section 9.2](SPEC.md#92-slurm).
+In short: it checks the generated files and the hand-off between jobs. It is
+not a scheduler, and on a real cluster the plugin runs a job's quantum work
+inside a session, which this does not.
 
 ## The tools
 
@@ -500,6 +572,8 @@ QWL cannot prevent it. What can:
   backend;
 * the skill's rule that anything contacting IBM goes through the tools (it is
   an instruction, so it holds only as far as the agent follows it);
+* leaving QPUs out of the Slurm stand-in's configuration (`qwl slurm-standin`
+  without `--qpu`), so that its `sbatch` can reach simulators only;
 * a usage limit set on the IBM side, if your plan offers one. It is the only
   control that does not depend on the agent or its platform at all.
 

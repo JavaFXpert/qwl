@@ -19,7 +19,7 @@ ibm = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import",
        "qiskit-ibm-runtime>=0.52", "samplomatic>=0.18", "qiskit-noise-learning", "qiskit-ibm-catalog>=0.22"]
 hpc = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import",
        "qiskit-ibm-runtime>=0.52", "samplomatic>=0.18", "qiskit-noise-learning", "qiskit-ibm-catalog>=0.22",
-       "qrmi[ibm]"]
+       "qrmi[ibm]>=0.27"]            # 0.27 brought the Executor classes the generated code uses
 test = ["pytest", "mcp"]            # mcp: the client library the agent tests drive the server with
 
 [project.scripts]

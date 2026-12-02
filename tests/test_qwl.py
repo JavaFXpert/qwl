@@ -33,6 +33,7 @@ EXAMPLES = sorted(glob.glob(str(EX / "*.qwl.yaml")))
 PROFILE = lambda name: str(EX / "profiles" / f"{name}.yaml")  # noqa: E731
 COMBOS = [(os.path.basename(p), ()) for p in EXAMPLES] + [
     ("01-bell.qwl.yaml", ("ibm",)),
+    ("01-bell.qwl.yaml", ("ibm-hpc-try",)),
     ("03-estimate.qwl.yaml", ("device",)),
     ("09-active-correction.qwl.yaml", ("nighthawk-qec",)),
     ("10-diagonalization.qwl.yaml", ("ibm-hpc",)),
@@ -105,6 +106,33 @@ def test_example_validates_and_compiles(example, profiles, tmp_path):
         if rel.endswith((".sh", ".sbatch")):
             subprocess.run(["bash", "-n", str(tmp_path / rel)], check=True)
     assert "requirements.txt" in files and "plan.txt" in files
+
+
+@pytest.mark.skipif(not have("qrmi", "qiskit_ibm_runtime"), reason="qrmi[ibm] not installed")
+def test_the_qrmi_calls_in_generated_code_exist_in_the_installed_qrmi(tmp_path):
+    """The Slurm path is written from QRMI's interface, so check that interface where QRMI is installed."""
+    import ast
+    import inspect
+
+    import qrmi.primitives
+    import qrmi.primitives.ibm
+
+    text = BASE + "  e:\n    estimate: c\n    bind: {theta: 0.1}\n    observables: [zz]\n"
+    a = check(text, "target: {backend: ibm_kingston, use_fractional_gates: true}\nruntime: {type: slurm}")
+    assert a.ok and a.access == "qrmi" and a.packages["qrmi[ibm]"] == ">=0.27"
+    from qwl.codegen import generate
+
+    used = set()
+    for node in ast.walk(ast.parse(generate(a))):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("qrmi"):
+            used |= {(node.module, alias.name) for alias in node.names}
+    assert used == {("qrmi.primitives", "QRMIService"), ("qrmi.primitives.ibm", "get_backend"),
+                    ("qrmi.primitives.ibm", "ExecutorSampler"), ("qrmi.primitives.ibm", "ExecutorEstimator")}
+    for module, name in used | {("qrmi.primitives.ibm", "Executor")}:
+        assert hasattr(importlib.import_module(module), name), f"{module}.{name}"
+    assert "use_fractional_gates" in inspect.signature(qrmi.primitives.ibm.get_backend).parameters
+    for cls in ("ExecutorSampler", "ExecutorEstimator", "Executor"):
+        assert "mode" in inspect.signature(getattr(qrmi.primitives.ibm, cls).__init__).parameters
 
 
 def test_examples_cover_every_verb():

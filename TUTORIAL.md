@@ -488,6 +488,12 @@ $ sbatch build/job.sbatch          # on the cluster
 | How samples reach the solver | a Python object in one process | the same: one process inside the allocation |
 | What survives a crash | checkpoints in `.qwl/` | checkpoints on `/scratch`; `sbatch job.sbatch --resume` continues |
 
+No cluster at hand? `qwl slurm-standin ~/slurm` writes an `sbatch` and an
+`srun` that run these files on your own machine; put `~/slurm/bin` first on
+`PATH` and the `sbatch` line above works as written. It is a way to check the
+generated files, with a simulator or a QPU behind them, before a cluster's
+queue is involved ([SPEC.md section 9.2](SPEC.md#92-slurm)).
+
 Two other shapes for the same science:
 
 * **One Slurm job per task.** `examples/11-diagonalization-pipeline.qwl.yaml`
