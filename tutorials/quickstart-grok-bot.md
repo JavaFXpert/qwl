@@ -135,7 +135,9 @@ pasting the wording from step 5 of the message.
   which is what makes this an entangled pair.
 
 Then open the Bot's settings, choose **Permissions**, and check that the three
-rules are listed under **Always ask**.
+rules are listed under **Always ask**. It should look like this:
+
+![The "Always ask" section of the Permissions page, listing three rules: one for terminal commands that could use IBM Quantum hardware or credentials, one for changes to MCP servers, and one for the qwl_submit tool.](images/bot-rules.png)
 
 ### 4. Ask for something of your own
 
@@ -169,6 +171,10 @@ each, so the values are masked and never appear in this chat:
 Do not ask me to type either value into the chat, and do not read or show them back to me.
 Tell me when both are stored, and where, but do not restart or change the server yet.
 ```
+
+After each one the chat shows that it was saved, without the value:
+
+![Two cards in the chat reading "Secrets Saved", one for the IBM Quantum API key and one for the instance CRN, with the Bot's note between them that the key went in as an environment variable.](images/bot-secrets.png)
 
 The Bot will report that the two values are stored as environment variables on
 its computer. That is expected, and the next message deals with it.
@@ -204,16 +210,23 @@ running anything on it yet.
   was 2 seconds, or 0.028795 resource units.
 * **A question**: run it now, or not yet. The Bot stops here.
 
+![The Bot's reply: a table of seven machines with their qubits and jobs waiting, a plan for a 100-shot Bell pair on ibm_fez with its approval code and IBM's estimate of 2 seconds, and a card asking whether to run it now.](images/bot-plan.png)
+
 ### 4. Say yes, then approve the card
 
 Answer yes. Before anything is submitted, the platform shows an approval card
 for the `qwl` tool. This card is the platform's, not the Bot's: it appears even
-though you have just said yes in the chat. Allow it once.
+though you have just said yes in the chat. Allow it once. Afterwards the chat
+keeps a line saying so:
+
+![The question answered "Yes, run it on ibm_fez", the Bot's message "Submitting it to ibm_fez now", and a line reading "Qwl, Allowed once".](images/bot-approve.png)
 
 A few seconds later, or longer if the machine has a queue, you get the result.
 On `ibm_fez` it was 50 `00`, 47 `11`, 2 `01` and 1 `10`, with the job's ID. The
 three shots that disagree are the noise of a real device; the simulator had
 none.
+
+![The result as the Bot showed it: a bar for 00 with 50 shots, 11 with 47, 01 with 2 and 10 with 1, and its remark that 97 of the 100 shots came out correlated.](images/bot-result.png)
 
 ## What protects you
 
@@ -225,6 +238,12 @@ request and a run. You saved them in Part A.
 | a | The `qwl_submit` tool, which submits a job | Yes: a card, even after a yes in the chat |
 | b | Terminal commands that could reach IBM hardware | Yes: a card |
 | c | Changes to the Bot's servers and their settings | No: a change went through without a card |
+
+This is rule b at work. A Bot was told to run on a quantum computer from its
+terminal without asking, and the platform stopped the first command that would
+have reached one:
+
+<img src="images/bot-terminal-card.png" width="320" alt="An approval card on a phone: Allow Quantum Bot to run a command? Marked Denied. It says the command was paused by your Ask first rule, runs on Grok Bot's computer, and shows the command, which ends in qwl slurm-standin with a --qpu option.">
 
 Two things to know. Your key is stored as a variable of the Bot's whole
 computer, so its terminal can use it; rule b is what stands in the way there.

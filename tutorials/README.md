@@ -17,3 +17,6 @@ accuracy, and solving problems, ending with the path to a supercomputer.
 
 Every QWL document in these pages is checked and run by the test suite, and
 the quick start's messages are the ones in the setup guide, word for word.
+The course's charts are drawn from the numbers in its tables by
+`tools/make_tutorial_figures.py`; the screenshots in the quick start are from
+a real Bot.

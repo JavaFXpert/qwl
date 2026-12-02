@@ -9,13 +9,14 @@ formula helps, it sits in a box marked *the maths*, and you can skip every one
 of them.
 
 Part 1 runs entirely on a simulator, so it needs no IBM account and spends
-nothing. It covers five ideas that everything later is built from:
+nothing. It covers six ideas that everything later is built from:
 
 1. [One qubit, measured](#lesson-1-one-qubit-measured)
 2. [Two qubits: separate, then entangled](#lesson-2-two-qubits-separate-then-entangled)
 3. [A dial, not a switch](#lesson-3-a-dial-not-a-switch)
 4. [From a histogram to one number](#lesson-4-from-a-histogram-to-one-number)
-5. [Is it really entangled?](#lesson-5-is-it-really-entangled)
+5. [Two questions you cannot both settle](#lesson-5-two-questions-you-cannot-both-settle)
+6. [Is it really entangled?](#lesson-6-is-it-really-entangled)
 
 **Before you start**, do Part A of the [quick start](quickstart-grok-bot.md),
 so that your Bot has QWL.
@@ -274,7 +275,7 @@ alone and it is as random as a coin: about half 0, half 1. Look at both and
 they never disagree.
 
 That is not yet proof of anything strange. Two coins glued together would also
-always agree. Lesson 5 shows how to tell the difference.
+always agree. Lesson 6 shows how to tell the difference.
 
 ### Try changing
 
@@ -356,6 +357,8 @@ meas: 1/═════════════════╩═
 | 3π/4 | 843 | 0.843 | 0.854 |
 | 7π/8 | 954 | 0.954 | 0.962 |
 | π | 1000 | 1.000 | 1.000 |
+
+![The fraction of shots that gave 1, against the angle of the RY gate. Nine measured points follow a smooth S-shaped theory curve from 0 at angle 0 to 1 at angle pi.](images/dial.svg)
 
 ### Reading it
 
@@ -467,42 +470,381 @@ scatters around the exact value, as a finite number of shots must.
 ### Try changing
 
 ```
-Estimate the expectation value of X instead of Z, for the same angles.
+Estimate the expectation value of Z for the same circuit at an angle of pi/3.
 ```
 
-X is a different question about the same qubit. The values run the other way
-round: 0 at the two ends and +1 in the middle, at π/2. A state can give a
-certain answer to one question and a coin-toss answer to another. At π/2 the
-qubit is sure about X and undecided about Z. No setting of the dial makes it
-sure about both, and that is the uncertainty principle, seen in two short
-experiments.
+You should get 0.5. A third of the way round, the qubit gives 0 in three
+quarters of the shots and 1 in a quarter, and 0.75 − 0.25 is one half. You can
+now go both ways: from a histogram to an average, and from an average back to
+the odds.
 
-> **The maths (optional).** For this circuit ⟨Z⟩ = cos θ and ⟨X⟩ = sin θ, so
-> their squares always add up to 1. From counts, ⟨Z⟩ = (zeros − ones) / shots.
+> **The maths (optional).** For this circuit ⟨Z⟩ = cos θ. From counts,
+> ⟨Z⟩ = (zeros − ones) / shots. Going back, the fraction of zeros is
+> (1 + ⟨Z⟩) / 2.
 
 ---
 
-## Lesson 5: Is it really entangled?
+## Lesson 5: Two questions you cannot both settle
 
 ### The idea
 
-Lesson 2 left a question open. A Bell pair always agrees, but so would two
-coins glued together, or two machines that copy a hidden coin. How can you
-tell an entangled pair from an ordinary correlation?
+Every measurement so far has put the same question to a qubit: "are you 0 or
+1?" That question is Z. It is not the only one a qubit can be asked.
 
-By asking a second question. For two qubits, the observable **ZZ** scores a
-shot +1 when the two answers agree and −1 when they differ. **XX** does the
-same after asking each qubit the X question from lesson 4. A pair that copies
-a hidden coin agrees about Z and has no reason to agree about X. An entangled
-pair agrees about both.
+Another is called **X**. Like Z it has two possible answers, and like Z its
+average runs from +1 to −1. You have already met the state that is certain
+about it. In lesson 1 an H gate turned a definite 0 into the half-and-half
+state. That state gives a coin toss to the Z question, and it gives the same
+answer every time to the X question. A definite 0 is the other way round: sure
+about Z, a coin toss about X.
+
+So here are two questions, and two states that are each sure of one and
+clueless about the other. Is there a state that is sure of both? The dial from
+lesson 3 passes through every state between the two, so we can look.
 
 ### Ask your Bot
 
-First the Bell pair:
+```
+Use the RY circuit without a measurement. Estimate the expectation values of both Z and X
+for 9 angles from 0 to pi, on the simulator. Show me the document and both lists.
+```
+
+### What comes back
+
+```yaml
+qwl: "0.3"
+name: two-questions
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+  x: {paulis: {X: 1.0}}
+tasks:
+  scan:
+    estimate: turn
+    observables: [z, x]
+    bind:
+      theta: {from: 0, to: pi, points: 9}
+outputs:
+  z: ${tasks.scan.values.z}
+  x: ${tasks.scan.values.x}
+```
+
+| Angle | ⟨Z⟩ | ⟨X⟩ | ⟨Z⟩² + ⟨X⟩² |
+|---|---|---|---|
+| 0 | 1.000 | 0.000 | 1 |
+| π/8 | 0.924 | 0.383 | 1 |
+| π/4 | 0.707 | 0.707 | 1 |
+| 3π/8 | 0.383 | 0.924 | 1 |
+| π/2 | 0.000 | 1.000 | 1 |
+| 5π/8 | −0.383 | 0.924 | 1 |
+| 3π/4 | −0.707 | 0.707 | 1 |
+| 7π/8 | −0.924 | 0.383 | 1 |
+| π | −1.000 | 0.000 | 1 |
+
+![Two charts. Left: the average answers to Z and to X against the angle; Z falls from 1 to minus 1 while X rises from 0 to 1 at a quarter turn and falls back to 0. Right: the same nine states plotted with X across and Z up; they lie on a circle of radius 1.](images/two-questions.svg)
+
+### Reading it
+
+**The document** asks two questions of the same circuit in one task:
+`observables: [z, x]`. The result has a list for each.
+
+**The table.** At angle 0 the qubit is sure about Z and has nothing to say
+about X. At π/2 it is the reverse. In between it is partly sure of each: at
+π/4 both averages are 0.707, which means either question would get its likelier
+answer about 85 times in 100. At no angle are both averages 1.
+
+**The last column** says why. Square the two averages and add them, and the
+total is always 1. Certainty is a fixed budget, and the dial only moves it
+from one question to the other. The right-hand chart shows the same thing as a
+picture: the nine states sit on a circle, and no point of a circle is at the
+top and at the far right at once.
+
+This is the **uncertainty principle**, and it is worth being exact about what
+it does and does not say.
+
+* **It is not about clumsy instruments.** These numbers come from a perfect
+  simulator. Nothing was disturbed, blurred or misread. The limit is in the
+  states themselves: there is no state of a qubit that answers both questions
+  with certainty, so no instrument could find one.
+* **It is not about hidden answers.** It is tempting to think the qubit
+  "really" has an answer to both and we just cannot see them together. Lesson
+  1 already spoke against that: a state that gives a coin toss to Z is not
+  secretly 0 or secretly 1, or two H gates could not bring it back to 0 every
+  time.
+* **It is about pairs of questions.** Z and X are such a pair. In 1927 Werner
+  Heisenberg found the first: where a particle is and how fast it is moving.
+  The qubit version is the same law in its smallest form, with two answers
+  instead of a continuous range.
+
+It matters in practice, too. A circuit has to choose which question to ask at
+the end, and a good part of designing an algorithm is arranging for the answer
+you want to be the one the final question can read. And the fact that looking
+changes things, which the next experiment shows, is what lets two parties
+detect an eavesdropper on a quantum link.
+
+### Seeing it in counts
+
+The averages above were calculated. Here is the same fact as measurements.
+Asking the X question in practice takes one extra gate: an H just before the
+measurement.
 
 ```
-Make a Bell pair without measurements, and estimate the expectation values of ZZ and XX
-on the simulator. Show me the document and the two values.
+Set one qubit with an RY gate at an angle of pi/2. Sample it 1000 times as it is. Then
+sample it 1000 times with an H gate added just before the measurement. One document, on
+the simulator.
+```
+
+```yaml
+qwl: "0.3"
+name: ask-twice
+circuits:
+  ask_z:
+    qubits: 1
+    ops:
+      - ry(pi/2): 0
+      - measure_all
+  ask_x:
+    qubits: 1
+    ops:
+      - ry(pi/2): 0
+      - h: 0
+      - measure_all
+tasks:
+  ask:
+    sample: [ask_z, ask_x]
+    shots: 1000
+outputs:
+  z_answers: ${tasks.ask.counts[0]}
+  x_answers: ${tasks.ask.counts[1]}
+```
+
+| Question | `0` | `1` |
+|---|---|---|
+| Z (measure as it is) | 514 | 486 |
+| X (an H, then measure) | 1000 | 0 |
+
+One state, prepared the same way two thousand times. Asked Z, it tosses a
+coin. Asked X, it gives the same answer every time. The document shows a new
+thing as well: a task can sample a list of circuits, and then its result is a
+list, read with `counts[0]` and `counts[1]`.
+
+### Try changing
+
+Ask both questions of the *same* qubit, one after the other:
+
+```
+Set one qubit with RY at pi/2. Measure it into bit 0. Then apply an H gate and measure it
+again into bit 1. 1000 shots on the simulator.
+```
+
+```yaml
+qwl: "0.3"
+name: disturbed
+circuits:
+  both:
+    qubits: 1
+    clbits: 2
+    ops:
+      - ry(pi/2): 0
+      - measure: {0: 0}
+      - h: 0
+      - measure: {0: 1}
+tasks:
+  ask:
+    sample: both
+    shots: 1000
+outputs:
+  answers: ${tasks.ask.counts}
+```
+
+```
+     ┌─────────┐┌─┐┌───┐┌─┐
+  q: ┤ Ry(π/2) ├┤M├┤ H ├┤M├
+     └─────────┘└╥┘└───┘└╥┘
+c: 2/════════════╩═══════╩═
+                 0       1
+```
+
+| Answer | Count |
+|---|---|
+| `00` | 227 |
+| `01` | 253 |
+| `10` | 272 |
+| `11` | 248 |
+
+Read each answer right to left: the right-hand character is the first
+measurement, the Z question, and the left-hand one is the second, the X
+question. A moment ago this state answered X with `0` every time. Now the X
+answer is `0` in about half the shots and `1` in the other half.
+
+Asking Z first is what changed it. The measurement made the qubit give a
+definite 0 or 1, and a qubit that is definitely 0 or 1 is, by the table above,
+clueless about X. Measuring is not a passive look. It leaves the qubit in a
+state that fits the answer it gave, and the certainty about the other question
+is gone.
+
+> **The maths (optional).** For this circuit ⟨Z⟩ = cos θ and ⟨X⟩ = sin θ, and
+> cos² + sin² = 1. A qubit has a third question of the same kind, Y, and in
+> general ⟨X⟩² + ⟨Y⟩² + ⟨Z⟩² can be at most 1. The RY dial keeps ⟨Y⟩ at 0, so
+> here the other two share the whole budget.
+
+---
+
+## Lesson 6: Is it really entangled?
+
+### The idea
+
+Lesson 2 left a question open. A Bell pair always gives `00` or `11`. But so
+would a much duller pair: one that was simply made as `00` on some runs and as
+`11` on others. Think of a pair of gloves posted in two boxes. Open one box,
+find the left glove, and you know the other holds the right. Nothing strange
+has happened; each box had its glove all along.
+
+Is a Bell pair just gloves? Lesson 5 gives a way to find out. A qubit that is
+definitely 0, or definitely 1, is clueless about the X question. So in the
+glove pair, each qubit asked X would toss its own coin, and the two coins
+would have no reason to agree. If a Bell pair still agrees when both qubits
+are asked X, its qubits cannot each have been carrying a definite 0 or 1.
+
+### Ask your Bot
+
+First build the dull pair, to see that the first question cannot tell it from
+a Bell pair:
+
+```
+Make two circuits on two qubits: one that just measures both qubits, and one that puts an
+X gate on each qubit and then measures both. Sample each 500 times on the simulator.
+```
+
+```yaml
+qwl: "0.3"
+name: impostor
+circuits:
+  zeros:
+    qubits: 2
+    ops:
+      - measure_all
+  ones:
+    qubits: 2
+    ops:
+      - x: [0, 1]
+      - measure_all
+tasks:
+  look:
+    sample: [zeros, ones]
+    shots: 500
+outputs:
+  zeros: ${tasks.look.counts[0]}
+  ones: ${tasks.look.counts[1]}
+```
+
+The first gives `00` in all 500 shots and the second `11` in all 500. Pool
+them and you have 1000 shots, half `00` and half `11`. The Bell pair in lesson
+2 gave 489 and 511. On this question the two cannot be told apart.
+
+Now ask the second question of all three:
+
+```
+Three circuits on two qubits, each ending with an H gate on both qubits and then a
+measurement of both: a Bell pair; a pair left as 00; and a pair set to 11 with X gates.
+Sample each 1000 times on the simulator.
+```
+
+### What comes back
+
+```yaml
+qwl: "0.3"
+name: second-question
+circuits:
+  bell:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - h: [0, 1]
+      - measure_all
+  zeros:
+    qubits: 2
+    ops:
+      - h: [0, 1]
+      - measure_all
+  ones:
+    qubits: 2
+    ops:
+      - x: [0, 1]
+      - h: [0, 1]
+      - measure_all
+tasks:
+  ask_x:
+    sample: [bell, zeros, ones]
+    shots: 1000
+outputs:
+  bell: ${tasks.ask_x.counts[0]}
+  zeros: ${tasks.ask_x.counts[1]}
+  ones: ${tasks.ask_x.counts[2]}
+```
+
+```
+        ┌───┐     ┌───┐ ░ ┌─┐
+   q_0: ┤ H ├──■──┤ H ├─░─┤M├───
+        └───┘┌─┴─┐├───┤ ░ └╥┘┌─┐
+   q_1: ─────┤ X ├┤ H ├─░──╫─┤M├
+             └───┘└───┘ ░  ║ └╥┘
+meas: 2/═══════════════════╩══╩═
+                           0  1
+```
+
+| Asked X | `00` | `01` | `10` | `11` |
+|---|---|---|---|---|
+| Bell pair | 489 | 0 | 0 | 511 |
+| A pair that is always `00` | 258 | 240 | 254 | 248 |
+| A pair that is always `11` | 258 | 264 | 264 | 214 |
+
+![Three bar charts of the answers after an H gate on each qubit. The Bell pair gives only 00 and 11. The pair that is always 00 and the pair that is always 11 each give all four answers about equally.](images/second-question.svg)
+
+### Reading it
+
+**The drawing** is the Bell circuit from lesson 2 with one H added on each
+line before the measurement: the X question, asked of both qubits.
+
+**The result.** The Bell pair still gives only `00` and `11`. Its two qubits
+agree about X as firmly as they agreed about Z. The glove pairs give all four
+answers about equally, whichever of the two they were. Their qubits were each
+definitely 0 or definitely 1, so each tossed its own coin, exactly as lesson 5
+said it must.
+
+**As numbers.** Score a shot +1 when the two answers agree and −1 when they
+differ, and average: the same idea as lesson 4, for a pair. The Z version of
+this score is called ⟨ZZ⟩ and the X version ⟨XX⟩.
+
+| | ⟨ZZ⟩: agree when asked Z | ⟨XX⟩: agree when asked X | Sum |
+|---|---|---|---|
+| Bell pair | 1 | 1 | 2 |
+| A pair that is always `00` | 1 | 0.012 | about 1 |
+| A pair that is always `11` | 1 | −0.056 | about 1 |
+
+The small numbers in the second column are the scatter of 1000 shots around
+zero: for the always-`00` pair, (258 + 248 − 240 − 254) / 1000.
+
+Here is the rule this lesson has been building to. Two qubits that each have a
+state of their own can never score more than 1 in total, however their states
+were chosen, and even if a shared coin chose them. It is lesson 5's budget
+again: a qubit sure about Z has nothing left for X. The Bell pair scores 2. So
+its qubits do not each have a state of their own. The pair has a state; the
+parts do not. That is what **entangled** means, and this pair of measurements
+is how you will check, in Part 2, that a real machine made the state you asked
+for.
+
+### Try changing
+
+```
+Make a Bell pair without measurements and estimate the expectation values of ZZ and XX
+on the simulator.
 ```
 
 ```yaml
@@ -526,14 +868,20 @@ outputs:
   xx: ${tasks.correlations.values.xx}
 ```
 
-Then the impostor: two qubits that each copy a third, hidden one.
+Both come back as 1, exactly, with no shots and no H gates to add: `estimate`
+works out how to ask. Your Bot may print them as `0.9999999999999998`; that is
+1 to the last digit a computer keeps. An observable on two qubits is written
+with one letter per qubit.
 
-```
-Now use three qubits. Put an H gate on qubit 2, then a CX from qubit 2 to qubit 0 and a CX
-from qubit 2 to qubit 1. Estimate ZZ and XX on qubits 0 and 1 only, leaving qubit 2 out.
-```
+### Going further
 
-### What comes back
+Two questions this lesson raises, for when you want them.
+
+<details>
+<summary>Where does a glove pair come from in the first place?</summary>
+
+From a third qubit that nobody looks at. Put an H on a spare qubit and copy it
+onto each of the other two with CX gates, then ask about those two only:
 
 ```yaml
 qwl: "0.3"
@@ -557,57 +905,33 @@ outputs:
   xx: ${tasks.correlations.values.xx}
 ```
 
-```
-          ┌───┐
-q_0: ─────┤ X ├─────
-          └─┬─┘┌───┐
-q_1: ───────┼──┤ X ├
-     ┌───┐  │  └─┬─┘
-q_2: ┤ H ├──■────■──
-     └───┘
-```
+The result is ⟨ZZ⟩ = 1 and ⟨XX⟩ = 0: a glove pair. In `IZZ` the letters are
+read right to left like the answers, and `I` means "leave this qubit out of
+the question". The twist is that the three qubits together *are* entangled.
+Looking at only part of an entangled group is exactly what makes that part
+look like ordinary gloves.
+</details>
 
-| | ⟨ZZ⟩ | ⟨XX⟩ |
-|---|---|---|
-| Bell pair | 1 | 1 |
-| Two copies of a hidden coin | 1 | 0 |
+<details>
+<summary>Could nature be using gloves of a cleverer kind?</summary>
 
-### Reading it
+This lesson showed that the Bell pair is not two qubits with states of their
+own. It leaned on lesson 5 to do so: it took for granted that a qubit cannot
+carry a ready answer to both Z and X. Someone who doubts that could imagine
+gloves that carry a ready answer to *every* question, and such gloves could
+agree about Z and about X.
 
-**The document.** An observable is written with one letter per qubit, and like
-the answers it is read right to left: in `IZZ` the two Z's are qubits 0 and 1,
-and the `I` says "leave qubit 2 out of the question". Your Bot may print the
-ones as `0.9999999999999998`; that is 1.
+In 1964 John Bell showed that even those cannot copy an entangled pair once
+the two qubits are asked questions in between Z and X. The agreement an
+entangled pair shows there is stronger than any set of ready answers allows.
+Experiments have confirmed it many times, and the 2022 Nobel Prize in Physics
+was given for that work. A later part of this course is planned to run the test.
+</details>
 
-**The result.** On ZZ the two pairs are indistinguishable. Both always agree,
-and a histogram of qubits 0 and 1 would show only `00` and `11` for either.
-On XX they part. The Bell pair still agrees every time. The copies agree only
-half the time, which averages to 0.
-
-So entanglement is not "always agreeing". It is agreeing in more ways than any
-shared hidden value could arrange. Checks of this kind, pushed further, are
-how experiments have ruled out hidden-coin explanations of nature, and how you
-will check in Part 2 that a real machine made the state you asked for.
-
-There is a twist worth noticing. The three qubits together *are* entangled.
-The hidden coin was a qubit too, and looking at only part of an entangled
-group is exactly what makes that part look merely classical.
-
-### Try changing
-
-```
-Go back to the Bell pair with measurements, add an H gate on each qubit just before
-measuring, and run 1000 shots.
-```
-
-An H before a measurement is how the X question is asked in practice. You
-should still see only `00` and `11`: the pair agrees about X too, and this time
-you are seeing it in the counts instead of as a calculated average.
-
-> **The maths (optional).** The Bell state is (|00⟩ + |11⟩)/√2, and it is left
-> unchanged when H is applied to both qubits, which is why ⟨XX⟩ = 1. Ignoring
-> qubit 2 of the three-qubit state leaves an even *mixture* of `00` and `11`
-> with no fixed relation between them: ⟨ZZ⟩ = 1 still, but ⟨XX⟩ = 0.
+> **The maths (optional).** The Bell state is (|00⟩ + |11⟩)/√2. It is left
+> unchanged when H is applied to both qubits, which is why ⟨XX⟩ = 1. For any
+> two qubits that are not entangled, ⟨ZZ⟩ + ⟨XX⟩ is at most 1; a pair that
+> beats 1 is entangled. A test of this kind is called an entanglement witness.
 
 ---
 
@@ -634,7 +958,8 @@ gave 0.
 <summary>3. You want a qubit that gives 1 in a quarter of the shots. Roughly what RY angle?</summary>
 
 About π/3, a third of the way round. From the lesson 3 table, a quarter falls
-between π/4 (0.146) and 3π/8 (0.309). Exactly: sin²(θ/2) = 0.25 at θ = π/3.
+between π/4 (0.146) and 3π/8 (0.309). Exactly: sin²(θ/2) = 0.25 at θ = π/3,
+the angle where lesson 4 found ⟨Z⟩ = 0.5.
 </details>
 
 <details>
@@ -644,10 +969,18 @@ between π/4 (0.146) and 3π/8 (0.309). Exactly: sin²(θ/2) = 0.25 at θ = π/3
 </details>
 
 <details>
-<summary>5. Two qubits give only <code>00</code> and <code>11</code>. Are they entangled?</summary>
+<summary>5. A qubit gives <code>0</code> in every shot. What will it give if you add an H gate before the measurement?</summary>
 
-You cannot tell from that alone. Estimate ⟨XX⟩ as well: close to 1 means an
-entangled pair, close to 0 means an ordinary correlation.
+A coin toss: about half 0 and half 1. Adding the H asks the X question, and a
+qubit that is certain about Z has no certainty left for X.
+</details>
+
+<details>
+<summary>6. Two qubits give only <code>00</code> and <code>11</code>. Are they entangled?</summary>
+
+You cannot tell from that alone; a glove pair does the same. Ask the X
+question too, with an H on each qubit before measuring. If they still agree
+every time they are entangled; if all four answers turn up, they are not.
 </details>
 
 ## What comes next
