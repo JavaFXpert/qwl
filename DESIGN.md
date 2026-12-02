@@ -527,7 +527,16 @@ which `sbatch` is on `PATH` and nothing in QWL. The first attempt found one
 fault: installing `.[hpc]` chose a `qrmi` older than the classes the generated
 code imports, and the requirement now names the release that added them.
 
+A run through QRMI can also stop and go on, as one through IBM's client can.
+QRMI's job handle stops its job when the handle is discarded, which made
+sense for a process that waits and would have cancelled every job a detached
+or interrupted run left behind; the generated script turns that off and
+rebuilds the handle from the recorded ID. This is tested with a simulated
+device in QRMI's place, the loop advancing one quantum job per call, and was
+then run on `ibm_kingston`: a `sample` job and an `estimate` job, each
+submitted by one process and collected by another.
+
 Generated and syntax-checked only: everything else that needs a QPU
-(`execute`, other mitigation options, batch and session modes), `estimate` and
-`execute` through QRMI, and everything that needs a Slurm cluster, more than
+(`execute`, other mitigation options, batch and session modes), `execute`
+through QRMI, and everything that needs a Slurm cluster, more than
 one MPI task, the Functions catalog or the managed-workflow service.

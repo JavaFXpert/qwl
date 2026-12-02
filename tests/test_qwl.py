@@ -127,12 +127,102 @@ def test_the_qrmi_calls_in_generated_code_exist_in_the_installed_qrmi(tmp_path):
         if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("qrmi"):
             used |= {(node.module, alias.name) for alias in node.names}
     assert used == {("qrmi.primitives", "QRMIService"), ("qrmi.primitives.ibm", "get_backend"),
-                    ("qrmi.primitives.ibm", "ExecutorSampler"), ("qrmi.primitives.ibm", "ExecutorEstimator")}
+                    ("qrmi.primitives.ibm", "ExecutorSampler"), ("qrmi.primitives.ibm", "ExecutorEstimator"),
+                    ("qrmi.primitives.ibm", "ExecutorJob"), ("qrmi.primitives.ibm", "executor")}
     for module, name in used | {("qrmi.primitives.ibm", "Executor")}:
-        assert hasattr(importlib.import_module(module), name), f"{module}.{name}"
+        exec(f"from {module} import {name}", {})                    # as the generated script imports it
+    from qrmi.primitives.ibm import executor
+
+    for decoder in ("ClientSideSamplerResultDecoder", "ClientSideEstimatorDecoder"):       # used when re-attaching
+        assert hasattr(executor, decoder), decoder
     assert "use_fractional_gates" in inspect.signature(qrmi.primitives.ibm.get_backend).parameters
     for cls in ("ExecutorSampler", "ExecutorEstimator", "Executor"):
         assert "mode" in inspect.signature(getattr(qrmi.primitives.ibm, cls).__init__).parameters
+    assert "post_processor" in inspect.signature(qrmi.primitives.ibm.ExecutorJob.__init__).parameters
+
+
+@pytest.mark.skipif(not have("qrmi", "qiskit_ibm_runtime"), reason="qrmi[ibm] not installed")
+def test_a_job_through_qrmi_is_left_running_and_found_again_by_its_id(tmp_path):
+    """QRMI's own job class with a stand-in resource: the handle is rebuilt from an ID and does not stop its job."""
+    import gc
+
+    from qrmi import TaskStatus
+    from qrmi.primitives.ibm import ExecutorJob
+
+    stopped = []
+
+    class Resource:                       # what a job handle asks of a QRMI resource
+        def task_status(self, job_id):
+            return TaskStatus.Queued
+
+        def task_stop(self, job_id):
+            stopped.append(job_id)
+
+    before = ExecutorJob.__dict__.get("__del__")
+    try:
+        ExecutorJob(Resource(), "lost")
+        gc.collect()
+        assert stopped == ["lost"]        # as QRMI ships it: letting go of the handle stops a queued job
+
+        a = check(BASE + "  e:\n    estimate: c\n    bind: {theta: 0.1}\n    observables: [zz]\n",
+                  "target: {backend: ibm_kingston}\nruntime: {type: slurm}")
+        write(a, tmp_path)
+        text = (tmp_path / "workload.py").read_text()
+        assert ("job = _attach('s', _loop, lambda job_id: _qrmi_job(job_id, 'sample')) or _keep(sampler.run(" in text
+                and "lambda job_id: _qrmi_job(job_id, 'estimate')) or _keep(estimator.run(" in text
+                and "result = _result('s', job)" in text)                 # so --detach need not wait for it
+        mod = module(tmp_path / "workload.py", "generated_qrmi")
+        mod._resource = lambda: Resource()
+        job = mod._qrmi_job("d1abc", "sample")
+        assert isinstance(job, ExecutorJob) and job.job_id() == "d1abc" and not mod._finished(job)
+        kinds = {k: mod._qrmi_job("x", k)._post_processor for k in ("sample", "estimate", "execute")}
+        assert kinds["sample"].__name__ == "ClientSideSamplerResultDecoder"
+        assert kinds["estimate"].__name__ == "ClientSideEstimatorDecoder" and kinds["execute"] is None
+        del job, kinds
+        gc.collect()
+        assert stopped == ["lost"]        # the generated script's jobs stay at IBM for --resume to collect
+    finally:
+        if before is not None:
+            ExecutorJob.__del__ = before
+
+
+@pytest.mark.skipif(not have("qrmi"), reason="qrmi[ibm] not installed")
+@device
+@sqd
+def test_a_loop_through_qrmi_stops_at_each_job_and_goes_on_from_it(tmp_path, capsys, monkeypatch):
+    """The closed loop built for Slurm and QRMI, with a simulated device where QRMI would be: every quantum job is
+    submitted once, the run stops rather than wait, and each later call collects one job and submits the next."""
+    import qiskit_ibm_runtime
+
+    monkeypatch.setenv("QWL_QUIET", "1")
+    monkeypatch.syspath_prepend(str(EX))
+    a = analyze(load(EX / "10-diagonalization.qwl.yaml", profiles=[PROFILE("ibm-hpc-try")]))
+    assert a.ok and a.access == "qrmi", a.errors
+    write(a, tmp_path / "build")
+    mod = module(tmp_path / "build" / "workload.py", "generated_qrmi_loop")
+    mod.STATE_DIR = tmp_path / "state"
+    service = _StandInService(mod, queued=[True, False] * 8)
+    kept = []
+    mod._backend = lambda: service.device
+    mod.Sampler = qiskit_ibm_runtime.SamplerV2                      # runs on the simulated device, as a job would
+    mod._keep = lambda job: kept.append(job) or job
+    mod._qrmi_job = lambda job_id, kind: service.jobs[job_id]
+
+    mod.main(["--detach"])
+    waiting = json.loads(capsys.readouterr().out)["waiting"]
+    assert waiting["task"] == "sample" and list(service.jobs) == [waiting["job_id"]] and len(kept) == 1
+    assert waiting["job_status"].isupper() and "." not in waiting["job_status"]      # a word such as QUEUED
+    for calls in range(1, 9):
+        mod.main(["--resume", "--detach"])
+        out = json.loads(capsys.readouterr().out)
+        if "waiting" not in out:
+            break
+        assert len(service.jobs) == calls + 1                        # the last job collected, the next one submitted
+    assert out["converged"] is True and out["subspace_dimension"] == 8
+    assert abs(out["energy"] - EXACT_TFIM3) < 1e-9
+    assert len(service.jobs) == out["iterations"] == len(kept)      # one job per iteration, none submitted twice
+    events = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    assert [e["event"] for e in events].count("job_submitted") == out["iterations"]
 
 
 def test_examples_cover_every_verb():

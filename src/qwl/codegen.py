@@ -104,6 +104,10 @@ class Gen:
             call = call[:-1] + ("" if call[:-1].endswith("(") else ", ") + f"dry_run=_is_dry({name!r}))"
         if fetch is None and self.a.access == "cloud":
             fetch = "lambda job_id: _service().job(job_id)"
+        if self.a.access == "qrmi" and t["type"] in ("sample", "estimate", "execute"):
+            self.helpers.add("qrmi_job")
+            fetch = f"lambda job_id: _qrmi_job(job_id, {t['type']!r})"
+            call = f"_keep({call})"
         L = []
         if fetch:
             self.helpers.add("journal")
@@ -449,9 +453,9 @@ class Gen:
             return L
         if self.a.access == "qrmi":
             name = (self.rt.get("qpu") or [t.get("backend")])[0]
-            L += ["@functools.cache", "def _backend():",
+            L += ["@functools.cache", "def _resource():",
+                  '    """The QPU this job was given, as QRMI presents it."""',
                   "    from qrmi.primitives import QRMIService",
-                  "    from qrmi.primitives.ibm import get_backend",
                   "    try:",
                   f"        resource = QRMIService().resource({name!r})",
                   "    except Exception as exc:  # QRMI raises when the job was given no QPU at all",
@@ -460,7 +464,13 @@ class Gen:
                   "    if resource is None:",
                   f"        raise RuntimeError('QRMI resource {name} is not available to this job; '",
                   "                           'check the --qpu request and the site qrmi_config.json')",
-                  f"    return get_backend(resource, use_fractional_gates={frac})"]
+                  "    STATE_DIR.mkdir(parents=True, exist_ok=True)",
+                  f"    _atomic(STATE_DIR / 'backend.json', json.dumps({{'backend': {name!r}}}).encode())",
+                  "    return resource",
+                  "", "",
+                  "@functools.cache", "def _backend():",
+                  "    from qrmi.primitives.ibm import get_backend",
+                  f"    return get_backend(_resource(), use_fractional_gates={frac})"]
             return L
         L += ["@functools.cache", "def _service():"]
         if self.managed:
@@ -754,6 +764,26 @@ def _attach(name, loop, fetch):
     _log(f"task {name}: re-attaching to job {record['job_id']}")
     return fetch(record["job_id"])
 ''',
+        "qrmi_job": '''
+def _keep(job):
+    """Leave the job at IBM when this process lets go of it.
+
+    QRMI's job handle stops a job that is still queued or running when the handle is discarded, which
+    includes this process ending. A run that stops with --detach, or is interrupted, needs its job to
+    go on, so that --resume can collect the result. This is how a job behaves on IBM's own client.
+    """
+    type(job).__del__ = lambda self: None
+    return job
+
+
+def _qrmi_job(job_id, kind):
+    """A handle on a job this run submitted earlier through QRMI, made again from its ID."""
+    from qrmi.primitives.ibm import ExecutorJob, executor
+
+    # What turns the Executor's raw result into the primitive's: the one QRMI's own sampler or estimator attaches.
+    decoder = {"sample": "ClientSideSamplerResultDecoder", "estimate": "ClientSideEstimatorDecoder"}.get(kind)
+    return _keep(ExecutorJob(_resource(), job_id, post_processor=getattr(executor, decoder) if decoder else None))
+''',
         "files": '''
 def _task_dir(name):
     """A directory of the task's own inside the state directory, for files handed to external programs."""
@@ -880,7 +910,7 @@ def _settled(loop, value, tolerance):
             body += ["def _stage(stage, task):", "    _log(f'{task}: {stage}')", "", ""]
         body += ["# --- target " + "-" * 66] + target + ["", ""] + mode + ["", ""]
         body += ["# --- circuits and observables " + "-" * 48] + mapping
-        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "files", "loop")
+        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "qrmi_job", "files", "loop")
         helper_src = "".join(self.HELPERS[h] for h in order if h in self.helpers)
         if helper_src:
             body += ["# --- helpers " + "-" * 65] + helper_src.strip("\n").split("\n") + ["", ""]
@@ -1169,7 +1199,8 @@ class _Waiting(Exception):
 def _paused(waiting):
     # Detached: say which job the run is waiting for, and stop without an error.
     try:
-        status = str(waiting.job.status())
+        status = waiting.job.status()
+        status = str(getattr(status, "name", status))   # IBM's client gives a word, QRMI's job an enumeration
     except Exception:
         status = "unknown"
     chosen = STATE_DIR / "backend.json"

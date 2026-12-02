@@ -985,9 +985,16 @@ tasks downstream of it. `--resume` continues an interrupted run:
   the interrupted inner loop continues and completed outer iterations are kept);
 * a task that had submitted a job but not collected the result fetches that job
   by ID instead of submitting a new one. This applies to `sample`, `estimate`,
-  `execute` and `learn_noise` on IBM Quantum Compute Service and to `invoke`.
-  Jobs submitted through QRMI, simulator jobs and `minimize` evaluations are
-  submitted again.
+  `execute` and `learn_noise` on IBM Quantum Compute Service, to `sample`,
+  `estimate` and `execute` through QRMI, and to `invoke`. Simulator jobs and
+  `minimize` evaluations are submitted again.
+
+A job stays at IBM when the script that submitted it stops, for whatever
+reason, so that it can be fetched. QRMI's own job handle would stop a job that
+is still queued or running when the process lets go of it; the generated
+script turns that off for the jobs it submits. A run that fails while a job is
+queued therefore leaves that job to run, as on IBM's client: resume the run to
+use its result, or cancel the job by its ID.
 
 `--task` and `--resume` refuse a state directory whose fingerprint belongs to a
 different workload or to different input values, unless `--force` is given.
@@ -1182,7 +1189,7 @@ managed-workflow service.
 | IBM Quantum Functions catalog; calling an uploaded managed workflow | `invoke` | Generated |
 | Slurm job files, accelerator style | `runtime: slurm`, `coupling: tight` | Run with the Slurm stand-in on a simulator: `job.sbatch` for the closed loop, then resubmitted with `--resume`. Not run on a Slurm cluster |
 | Slurm job files, workflow style | `coupling: loose` | Run with the Slurm stand-in on a simulator: `submit.sh` and its three chained jobs, the solver started through `srun`. Not run on a Slurm cluster, and not with more than one MPI task |
-| QPU through QRMI | `qpu_access: qrmi` | The generated script for a `sample` task run on IBM hardware through `qrmi` 0.28.1 from a Claude session, with the plugin's variables set by hand, and as `sbatch job.sbatch` with the Slurm stand-in setting them (100-shot Bell pairs on `ibm_kingston`). The closed loop of example 10 has run the second way too: two quantum jobs with the solver between them, converged at the exact energy. The names it imports are checked against the installed `qrmi` by a test. `estimate` and `execute` through QRMI, and a job inside a session the plugin acquired, are Generated |
+| QPU through QRMI | `qpu_access: qrmi` | The generated script for a `sample` task run on IBM hardware through `qrmi` 0.28.1 from a Claude session, with the plugin's variables set by hand, and as `sbatch job.sbatch` with the Slurm stand-in setting them (100-shot Bell pairs on `ibm_kingston`). The closed loop of example 10 has run the second way too: two quantum jobs with the solver between them, converged at the exact energy. The names it imports are checked against the installed `qrmi` by a test. Re-attachment and `--detach` through QRMI: run on IBM hardware from a Claude session, a `sample` job and an `estimate` job each submitted by one process and collected by a later one; also tested with a simulated device in QRMI's place (the closed loop, one job per call) and with QRMI's own job class and a stand-in resource. `execute` through QRMI, estimator options other than the defaults there, and a job inside a session the plugin acquired, are Generated |
 | Slurm stand-in | `qwl slurm-standin` | Run: directives, output files, dependencies, time limit, `--wait`, cancelling, `srun`, and the QRMI variables for `--qpu` (stand-in key). With a real key, from a Claude session: a job that requested a QPU found the resource and loaded the backend through QRMI, and a generated `job.sbatch` with `--qpu=ibm_kingston` ran a Bell pair on that machine |
 | Deploying a workload as a managed workflow | `runtime: managed_workflow` | Generated |
 
@@ -1208,7 +1215,7 @@ managed-workflow service.
   common fan-out; branching between jobs is a `compute` task's decision.
 * **Shot noise on the ideal simulator's expectation values.** They are exact;
   use a device simulator to see sampling and device noise.
-* **Re-attachment through QRMI**, and to the individual jobs of a `minimize`.
+* **Re-attachment to the individual jobs of a `minimize`.**
 
 ## 16. Versioning and extension
 
