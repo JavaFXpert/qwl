@@ -1199,7 +1199,8 @@ class _Waiting(Exception):
 def _paused(waiting):
     # Detached: say which job the run is waiting for, and stop without an error.
     try:
-        status = str(waiting.job.status())
+        status = waiting.job.status()
+        status = str(getattr(status, "name", status))   # IBM's client gives a word, QRMI's job an enumeration
     except Exception:
         status = "unknown"
     chosen = STATE_DIR / "backend.json"

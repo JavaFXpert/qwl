@@ -211,6 +211,7 @@ def test_a_loop_through_qrmi_stops_at_each_job_and_goes_on_from_it(tmp_path, cap
     mod.main(["--detach"])
     waiting = json.loads(capsys.readouterr().out)["waiting"]
     assert waiting["task"] == "sample" and list(service.jobs) == [waiting["job_id"]] and len(kept) == 1
+    assert waiting["job_status"].isupper() and "." not in waiting["job_status"]      # a word such as QUEUED
     for calls in range(1, 9):
         mod.main(["--resume", "--detach"])
         out = json.loads(capsys.readouterr().out)

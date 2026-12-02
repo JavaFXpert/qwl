@@ -455,9 +455,27 @@ basis states, and at three spins noise alone finds all eight. What the run
 shows is the path: a loop between quantum jobs and classical code, inside one
 job file, through QRMI.
 
-Not tried: `estimate` and `execute` through QRMI, a loop interrupted and
-resumed there, the pipeline's chained jobs with a QPU behind them, and a real
-Slurm cluster.
+Then stopping and going on, which a run through QRMI could not do before: a
+job was submitted again on `--resume`, and QRMI's job handle stopped a queued
+job when the process that held it ended. With both changed, a 3-qubit GHZ
+workload with a `sample` task and an `estimate` task was run through the
+stand-in on `ibm_kingston`, each call `sbatch --wait job.sbatch` with the
+script's own arguments after it.
+
+| Call | Result |
+|---|---|
+| `... --detach` | Submitted the `sample` job, reported it `QUEUED` and stopped after 4 seconds |
+| `... --resume --detach`, 50 seconds later | Re-attached to that job by its ID and took its result; submitted the `estimate` job and stopped |
+| `... --resume --detach`, a minute later | Re-attached to the `estimate` job and finished: 98 of 100 shots in `000` or `111`; ZZI 1.013, IZZ 0.982, XXX 0.984, each with a standard error near 0.012 |
+
+Two quantum jobs, each submitted once, across three processes. Dry runs
+through IBM's client had priced them at 2 and 3 seconds. A value above 1
+cannot come from raw counts, so the estimator's default mitigation was applied
+on this path too, on the client side as QRMI does it.
+
+Not tried: `execute` through QRMI, a loop interrupted (rather than detached)
+and resumed there, the pipeline's chained jobs with a QPU behind them, and a
+real Slurm cluster.
 
 Not tried from Claude: a job that waits for hours, and `execute`, batch and
 session modes on hardware.
