@@ -151,7 +151,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (152 tests) runs every local path on simulators: all examples
+The test suite (153 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -181,7 +181,9 @@ in Slurm's place: the script generated for QRMI has sampled a Bell pair on IBM
 hardware through the real QRMI library, started by the generated `job.sbatch`.
 The closed loop of the diagonalization example has run that way on hardware
 too, and the chained-job pipeline on a simulator. That was from a Claude
-session; a Grok Bot has repeated the install, the pipeline and the Bell pair. Nothing has been run on a Slurm cluster, with more
+session; a Grok Bot has repeated the install, the pipeline and the Bell pair,
+and has run the loop at 16 sites, where the samples matter: within half a
+percent of the exact energy, against 12% short for random bitstrings. Nothing has been run on a Slurm cluster, with more
 than one MPI task, or against the Functions catalog or the managed-workflow
 service. Those paths are generated from the installed packages' interfaces and
 syntax-checked; job re-attachment is tested with stand-in jobs.
