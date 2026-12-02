@@ -224,8 +224,9 @@ tool, the terminal, and the server's own settings, where `--allow-submit` is
 switched on. You can read them yourself in the Bot's settings, under
 Permissions, "Always ask"; if one is missing, add it there. Rules b and c are
 worded as a Bot saved them. Rules a and b have each been seen to stop an
-action on an approval card; rule c has stopped a terminal command that touched a server, and
-has not stopped a change made with the Bot's own server tools. A rule that
+action on an approval card; rule c has stopped a terminal command that
+touched a server, and has not stopped a change made with the Bot's own server
+tools. A rule that
 is only an instruction is worth having, and is not a barrier (see "What
 protects you").
 
