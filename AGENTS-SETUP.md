@@ -283,7 +283,9 @@ job.sbatch --resume --detach` in a loop until nothing was waiting.
 |---|---|
 | The same loop on the ideal simulator through the stand-in first | −17.20356986741143, 5,837 states, 7 iterations: the Claude session's figures |
 | Price beforehand, from a Claude session: IBM's dry run through its own client | 3 seconds and 0.037 resource units per iteration; 24 seconds if all 8 ran |
-| The loop on `ibm_kingston` | Converged in 7 iterations and 209 seconds. Seven quantum jobs for seven iterations, in 8 `sbatch` calls, each a separate process and each completed |
+| The loop on `ibm_kingston` | Converged in 7 iterations and 209 seconds. Seven quantum jobs for seven iterations, in 8 `sbatch` calls, each a separate process and each completed; the eighth call collected the last job and submitted nothing |
+| The seven IBM job IDs, in order | `dc7pm4vm9nnc73d7pfvg`, `dc7pmbph8vic73c7tvqg`, `dc7pmj7m9nnc73d7pglg`, `dc7pmqcqtr3c73bd0nu0`, `dc7pn1ph8vic73c7u15g`, `dc7pn9fm9nnc73d7phvg`, `dc7pngkqtr3c73bd0p1g` |
+| Taking the QPU away again | The Bot removed `ibm_kingston` from the stand-in's configuration, leaving no resources |
 
 Things this showed:
 
