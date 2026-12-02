@@ -149,9 +149,10 @@ later, when you want real hardware.
 
 Steps 1 to 4 of the first prompt are the prompt that was used on 28 November
 2026, and worked. Step 5 and the last rule were added from what later sessions
-showed; each has been tried as a message of its own, but the prompt as it
-stands here has not been run whole on a fresh Bot. The same holds for the
-second prompt.
+showed. The first prompt has since been run whole on a second Bot of an
+account that already used QWL, where it found everything in place (see "What
+has been tried"); it has not been run on an account that starts with nothing.
+The second prompt has been tried only as separate messages.
 
 **1. Set up and prove it works**
 
@@ -460,7 +461,33 @@ Bot also said that an ask-first rule overrides any allow rule matching the
 same thing, so the allow rule would not have taken effect while the other
 stood. That is the Bot's account and was not tested.
 
-Not established: whether the same holds for editing a rule, and what the Bot
+Last, the first starter prompt above was given whole to a new, second Bot on
+the same account.
+
+| Tried | Result reported |
+|---|---|
+| Step 1, the server | A `qwl` server was already connected, with the prompt's start command and no `--allow-submit`. The Bot left it as it was |
+| Step 2, the skill | Already saved, and the same as the downloaded file byte for byte |
+| Steps 3 and 4 | Ten tools; the card read; a Bell pair on the ideal simulator, 476 `00` and 524 `11` in 1000 shots, with the document and a drawing |
+| Step 5, the rules | All three already saved, word for word. Nothing was added twice |
+
+Things this showed:
+
+* **The server, the skill and the rules belong to the account, not to one
+  Bot.** A second Bot starts with all of them. So the prompt was a check there
+  and set nothing up, and it left what it found alone, as it asks.
+* **What the Bot said about enforcement**, where it marked its own doubts. A
+  call to `qwl_submit` and every terminal command pass a safety check that
+  shows an approval card on a match; the check is a reviewer reading the
+  rule, so it may not catch every wording. It was not sure that its built-in
+  tools for adding, removing or restarting servers are reviewed. And the
+  rules are kept in a settings file on its computer that it can write to: the
+  proper way to change one needs the owner's click, but it did not know
+  whether the check would stop a terminal command that edits that file.
+
+Not established: whether a terminal edit of that settings file would be
+stopped, whether the built-in server tools are reviewed, whether editing a
+rule's wording needs a card as adding and removing do, and what the first Bot
 did after the denial of the hardware command.
 
 Still not confirmed on hardware from a Bot: the result of a run resumed while
