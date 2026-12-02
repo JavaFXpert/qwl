@@ -440,8 +440,24 @@ Things this showed:
   are not `qwl run`. Each of the two hardware runs above followed its own yes
   given in the conversation.
 
-Not tried: `estimate` and `execute` through QRMI, a workload with more than
-one quantum job through the stand-in, and a real Slurm cluster.
+Then the workload the cluster path was written for: the closed loop of
+`examples/10-diagonalization.qwl.yaml` as written (3 sites, 2000 shots per
+iteration, at most 8 iterations), compiled with `profiles/ibm-hpc-try.yaml` and
+submitted with the stand-in's `sbatch job.sbatch`.
+
+| Step | Result |
+|---|---|
+| Price: `qwl run --backend ibm_kingston --dry-run` on the same workload, through IBM's client, since QRMI offers no dry run | 3 seconds and 0.037 resource units for one iteration; 24 seconds if all 8 ran |
+| The loop on `ibm_kingston`, one Slurm job holding the quantum jobs and the solver between them | Converged in 2 iterations and 79 seconds: energy −2.7865868506743725 on all 8 basis states. Two quantum jobs, the first back after 68 seconds and the second after 7 |
+
+The energy is the exact one because the solver computes it; the QPU supplies
+basis states, and at three spins noise alone finds all eight. What the run
+shows is the path: a loop between quantum jobs and classical code, inside one
+job file, through QRMI.
+
+Not tried: `estimate` and `execute` through QRMI, a loop interrupted and
+resumed there, the pipeline's chained jobs with a QPU behind them, and a real
+Slurm cluster.
 
 Not tried from Claude: a job that waits for hours, and `execute`, batch and
 session modes on hardware.
