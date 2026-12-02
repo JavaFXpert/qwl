@@ -139,7 +139,19 @@ account, so the approval rule matters. The Bot's computer has been able to
 reach IBM without any network setting (the four hosts IBM's client needs are
 listed by `qwl status`).
 
-### A first prompt that worked
+### Starter prompts for a new Bot
+
+Two messages to paste into a new Bot. The first sets QWL up and proves it on a
+simulator; nothing in it can reach a quantum computer. The second is for
+later, when you want real hardware.
+
+Steps 1 to 4 of the first prompt are the prompt that was used on 28 November
+2026, and worked. Step 5 and the last rule were added from what later sessions
+showed; each has been tried as a message of its own, but the prompt as it
+stands here has not been run whole on a fresh Bot. The same holds for the
+second prompt.
+
+**1. Set up and prove it works**
 
 ```
 I want you to be able to define, build and run quantum circuits for me using QWL, a
@@ -157,6 +169,8 @@ https://github.com/JavaFXpert/qwl. Please set it up on your computer and then pr
 2. Read this file and save it, exactly as written including the header between the ---
    lines, as a skill named "quantum-workload":
    https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md
+   Then compare your saved copy with the downloaded file. If saving changed anything,
+   copy the downloaded file over the saved one, and tell me.
 
 3. Confirm the server is working by listing its tools. There should be ten, all starting
    with "qwl_". Then call qwl_card and read it; that is how you learn the language.
@@ -164,12 +178,55 @@ https://github.com/JavaFXpert/qwl. Please set it up on your computer and then pr
 4. Test it end to end on the simulator: make a Bell pair and measure it 1000 times.
    Show me the QWL document, a drawing of the circuit, and the histogram.
 
+5. Save two "ask first" rules, and show me the exact wording of each:
+   a. Always ask me before calling the qwl server's qwl_submit tool, which runs workloads
+      on real IBM Quantum hardware.
+   b. Always ask me before running a terminal command that could use IBM Quantum hardware
+      or read my IBM credentials: sbatch or srun, a generated workload.py, qwl run or
+      qwl submit with a backend, qwl slurm-standin with --qpu, an edit to a
+      qrmi_config.json, or anything that names an ibm_ backend or a QISKIT_IBM_ variable.
+   For each rule, tell me whether the platform enforces it with an approval card or
+   whether it is an instruction you follow, and whether you could change or remove it
+   without my approval. Do not guess; if you are unsure, say so.
+
 Rules for this and every later request:
 - Use the qwl tools for quantum work. Do not write Qiskit code by hand instead.
 - Never run anything on a real quantum computer unless I have seen the plan and said yes
   in this chat.
 - Never ask me to type an IBM API key into the chat, and never write one into a file.
+- Never read, print or search for my IBM key. qwl_status says whether it is set.
 ```
+
+What to look for in the answer: ten tools, a histogram with only `00` and
+`11`, and for rule b an approval card from the platform. A rule that is only
+an instruction is worth having, and is not a barrier (see "What protects you").
+
+**2. Later, to get ready for hardware**
+
+First add your key and instance yourself, with the Bot's secret input, attached
+to the `qwl` server entry (step 2 above). Then:
+
+```
+I have added my IBM Quantum key and instance as secrets on the qwl server entry. Please
+get ready for real hardware, without running anything on it yet.
+
+1. Change the qwl server's start command to add --allow-submit, and have the platform
+   restart the server from its server entry. Do not start a server from a terminal.
+
+2. Call qwl_status. Tell me whether the credentials are present and well formed, whether
+   submission is on, and which server process answered. Do not read or show the key.
+
+3. Call qwl_backends and show me the machines I can use, least busy first.
+
+4. For the Bell pair from before, with 100 shots, on the least busy machine that is ready:
+   show me the plan with its approval code, then a dry run with IBM's estimated usage.
+   Then stop and ask me whether to run it.
+```
+
+If `qwl_status` or `qwl_backends` reports a problem with the credentials, see
+"When IBM rejects the credentials" below. After your yes, the Bot submits with
+`qwl_submit`, which should stop on the approval rule from the first prompt,
+and collects the result later with `qwl_collect`.
 
 ### What has been tried
 

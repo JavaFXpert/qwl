@@ -101,7 +101,8 @@ qwl mcp --allow-submit     # also submit to IBM QPUs, after your approval
 
 The server needs nothing beyond this package. Submission is off unless you turn
 it on, and a submission must carry the code of the plan that was shown.
-[AGENTS-SETUP.md](AGENTS-SETUP.md) has the setup for Grok Bot and other agents;
+[AGENTS-SETUP.md](AGENTS-SETUP.md) has the setup for Grok Bot and other agents,
+with starter prompts to paste into a new Bot;
 `skill/quantum-workload/SKILL.md` is the procedure the agent follows, and
 `qwl card` prints the short language reference it learns from.
 
