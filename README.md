@@ -120,6 +120,7 @@ qwl compile FILE -o DIR      write the script and the deployment files
 qwl card                     the short language card
 qwl status                   what is installed and set up here, with no secrets shown
 qwl backends                 the IBM backends your account can use, least busy first
+qwl slurm-standin DIR        sbatch and srun for this machine: run the Slurm job files without a cluster
 qwl mcp                      serve QWL to AI agents (Model Context Protocol)
 ```
 
@@ -150,10 +151,12 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (139 tests) runs every local path on simulators: all examples
+The test suite (150 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
-stdin hand-off to external programs, and the dry-run flow. The agent server is
+stdin hand-off to external programs, and the dry-run flow. The files generated
+for a Slurm cluster are run too, unchanged, by a stand-in for `sbatch` and
+`srun` (`qwl slurm-standin`). The agent server is
 driven by the official MCP client library: handshake, tool listing, a
 validate-fix-simulate exchange, refused submissions, and background runs that
 are interrupted and resumed.
@@ -173,11 +176,13 @@ waiting and collected later.
 
 That is two verbs, `sample` and `estimate`, in one execution mode. The rest of
 the IBM path (`execute`, other mitigation options, batch and session modes) has
-not been run on hardware, and nothing has been run on a
-Slurm cluster, with MPI, or against the Functions catalog or the
-managed-workflow service. Those paths are generated from the installed
-packages' interfaces and syntax-checked; job re-attachment is tested with
-stand-in jobs.
+not been run on hardware. The cluster path has been run with a stand-in
+in Slurm's place: the script generated for QRMI has sampled a Bell pair on IBM
+hardware through the real QRMI library, started by the generated `job.sbatch`,
+and the larger Slurm examples have run that way on a simulator. Nothing has been run on a Slurm cluster, with more
+than one MPI task, or against the Functions catalog or the managed-workflow
+service. Those paths are generated from the installed packages' interfaces and
+syntax-checked; job re-attachment is tested with stand-in jobs.
 [SPEC.md section 15](SPEC.md#15-coverage) lists every capability with its
 status.
 

@@ -764,7 +764,7 @@ def analyze(surface) -> Analysis:
     if "invoke" in types or a.runtime == "managed_workflow":
         pk.setdefault("qiskit-ibm-catalog", ">=0.22")
     if a.access == "qrmi":
-        pk.setdefault("qrmi[ibm]", "")
+        pk.setdefault("qrmi[ibm]", ">=0.27")      # the release that added ExecutorSampler, ExecutorEstimator, Executor
     if "minimize" in types:
         pk.setdefault("scipy", "")
     if any(c.source in ("qasm3", "qasm_file") for c in a.circuits.values()):

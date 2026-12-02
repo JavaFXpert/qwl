@@ -1,0 +1,225 @@
+"""Tests for the Slurm stand-in: the generated job files, run on this machine by commands named as Slurm's are.
+
+Nothing here contacts IBM Quantum or needs Slurm. The QPU part is tested as far as a job can see it:
+the variables QRMI reads are set from a configuration file in the plugin's format.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+from qwl import cli, standin
+from test_qwl import EX, EXACT_TFIM3, ideal, sqd
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stand-in runs batch scripts with a POSIX shell")
+
+
+@pytest.fixture
+def slurm(tmp_path, monkeypatch):
+    """A stand-in installed in a fresh directory and put first on PATH, as a person would."""
+    made = standin.install(tmp_path / "slurm")
+    monkeypatch.setenv("PATH", os.pathsep.join([made["bin"], os.path.dirname(sys.executable), os.environ["PATH"]]))
+    monkeypatch.setenv("QWL_SLURM_STANDIN", made["directory"])
+    monkeypatch.delenv("SBATCH_WAIT", raising=False)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    return work
+
+
+def script(path, body, *directives):
+    path.write_text("#!/bin/bash\n" + "".join(f"#SBATCH {d}\n" for d in directives) + body + "\n")
+    return path.name
+
+
+def sh(*cmd, expect=0, **env):
+    proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, **env})
+    assert proc.returncode == expect, proc.stdout + proc.stderr
+    return proc
+
+
+def finished(jid, seconds=20):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        job = standin.read(jid)
+        if job["state"] not in standin.ACTIVE:
+            return job
+        time.sleep(0.05)
+    raise AssertionError(f"job {jid} still {job['state']} ({job['reason']})")
+
+
+def test_sbatch_reads_directives_runs_in_the_submit_directory_and_writes_the_output_file(slurm):
+    name = script(slurm / "a.sh", 'echo "$SLURM_JOB_ID $SLURM_JOB_NAME $SLURM_CPUS_PER_TASK $PWD $*"',
+                  "--job-name=hello", "--output=hello-%j.out", "--cpus-per-task=4", "--partition=hybrid  # a comment")
+    out = sh("sbatch", name, "x", "y z").stdout
+    assert out == "Submitted batch job 1\n"
+    job = finished(1)
+    assert (job["state"], job["exit_code"], job["options"]["partition"]) == ("COMPLETED", 0, "hybrid")
+    assert (slurm / "hello-1.out").read_text() == f"1 hello 4 {slurm} x y z\n"
+    # The command line wins over the script, and --parsable prints the number alone.
+    assert sh("sbatch", "--parsable", "-J", "other", "--output", "%x.txt", name).stdout == "2\n"
+    finished(2)
+    assert (slurm / "other.txt").read_text().startswith("2 other 4 ")
+    assert "--qpu=names" in sh("sbatch", "--help").stdout         # how the real plugin's presence is checked
+
+
+def test_sbatch_copies_the_script_and_refuses_what_is_not_one(slurm):
+    name = script(slurm / "a.sh", "sleep 0.3; echo first")
+    sh("sbatch", name)
+    (slurm / "a.sh").write_text("#!/bin/bash\necho edited\n")      # edited while job 1 is still asleep
+    assert finished(1)["state"] == "COMPLETED"
+    assert (slurm / "slurm-1.out").read_text() == "first\n"        # the job ran what was submitted
+    (slurm / "plain.txt").write_text("echo hi\n")
+    assert "does not look like a batch script" in sh("sbatch", "plain.txt", expect=1).stderr
+    assert "Unable to open file" in sh("sbatch", "missing.sh", expect=1).stderr
+    assert "job arrays" in sh("sbatch", "--array=1-3", name, expect=1).stderr
+    assert "Invalid --time" in sh("sbatch", "--time=soon", name, expect=1).stderr
+
+
+def test_a_job_waits_for_the_jobs_it_depends_on_and_never_runs_if_one_fails(slurm):
+    first = script(slurm / "first.sh", "sleep 0.4; date +%s%N > first.done")
+    second = script(slurm / "second.sh", "test -f first.done && date +%s%N > second.done")
+    a = sh("sbatch", "--parsable", first).stdout.strip()
+    b = sh("sbatch", "--parsable", f"--dependency=afterok:{a}", second).stdout.strip()
+    assert standin.read(b)["state"] == "PENDING" and standin.read(b)["reason"] == "Dependency"
+    assert "(Dependency)" in sh("squeue").stdout
+    assert finished(b)["state"] == "COMPLETED"
+    assert int((slurm / "first.done").read_text()) < int((slurm / "second.done").read_text())
+    assert sh("squeue", "-h").stdout == ""                          # nothing active is left to list
+
+    bad = script(slurm / "bad.sh", "exit 3")
+    c = sh("sbatch", "--parsable", bad).stdout.strip()
+    d = sh("sbatch", "--parsable", f"--dependency=afterok:{c}", script(slurm / "never.sh", "touch never.done"))
+    e = sh("sbatch", "--parsable", f"--dependency=afterany:{c}", script(slurm / "any.sh", "touch any.done"))
+    assert (finished(c)["state"], finished(c)["exit_code"]) == ("FAILED", 3)
+    assert finished(e.stdout.strip())["state"] == "COMPLETED" and (slurm / "any.done").exists()
+    deadline = time.time() + 10
+    while standin.read(d.stdout.strip())["reason"] != "DependencyNeverSatisfied" and time.time() < deadline:
+        time.sleep(0.05)
+    stuck = standin.read(d.stdout.strip())                          # as Slurm leaves it: pending, for ever
+    assert (stuck["state"], stuck["reason"]) == ("PENDING", "DependencyNeverSatisfied")
+    assert not (slurm / "never.done").exists()
+    rows = sh("sacct", "-n", "-P", "-j", f"{c},{d.stdout.strip()}").stdout.split()
+    assert rows == [f"{c}|bad.sh|FAILED|3:0", f"{d.stdout.strip()}|never.sh|PENDING|0:0"]
+    sh("scancel", d.stdout.strip())
+    assert standin.read(d.stdout.strip())["state"] == "CANCELLED"
+    assert "Job dependency problem" in sh("sbatch", "--dependency=afterok:999", bad, expect=1).stderr
+
+
+def test_wait_returns_the_exit_code_and_the_time_limit_ends_a_job(slurm):
+    sh("sbatch", "--wait", script(slurm / "bad.sh", "exit 7"), expect=7)
+    sh("sbatch", script(slurm / "good.sh", "true"), SBATCH_WAIT="1")
+    assert standin.read(2)["state"] == "COMPLETED"                  # no waiting needed: sbatch returned after the job
+    started = time.time()
+    sh("sbatch", "--wait", "--time=0:01", script(slurm / "slow.sh", "echo started; sleep 30"), expect=1)
+    job = standin.read(3)
+    assert (job["state"], job["reason"]) == ("TIMEOUT", "TimeLimit") and time.time() - started < 15
+    assert "DUE TO TIME LIMIT" in (slurm / "slurm-3.out").read_text()
+    assert [standin.seconds(t) for t in ("90", "1:30", "01:00:00", "1-0", "1-01:30", "2-00:00:05")] == [
+        5400, 90, 3600, 86400, 91800, 172805]
+
+
+def test_scancel_stops_a_running_job(slurm):
+    jid = sh("sbatch", "--parsable", script(slurm / "slow.sh", "sleep 30; touch finished")).stdout.strip()
+    deadline = time.time() + 10
+    while standin.read(jid)["state"] != "RUNNING" and time.time() < deadline:
+        time.sleep(0.05)
+    sh("scancel", jid)
+    time.sleep(0.5)
+    job = standin.read(jid)
+    assert job["state"] == "CANCELLED" and not (slurm / "finished").exists()
+    sh("scancel", "999", expect=1)
+
+
+def test_qpu_sets_what_qrmi_reads_from_a_configuration_in_the_plugins_format(slurm, tmp_path, capsys):
+    assert cli.main(["slurm-standin", str(tmp_path / "slurm"), "--qpu", "ibm_kingston,ibm_boston"]) == 0
+    said = capsys.readouterr().out
+    assert "use QPU time" in said and "not Slurm" in said
+    config = tmp_path / "slurm" / "qrmi_config.json"
+    assert oct(config.stat().st_mode & 0o777) == "0o600"
+    doc = json.loads(config.read_text())
+    assert [r["name"] for r in doc["resources"]] == ["ibm_kingston", "ibm_boston"]
+    assert "stand-in-key" not in config.read_text()                 # the file names the variable, not the key
+    cli.main(["slurm-standin", str(tmp_path / "slurm"), "--qpu", "ibm_boston,ibm_fez"])       # adds, keeps
+    assert [r["name"] for r in json.loads(config.read_text())["resources"]] == ["ibm_kingston", "ibm_boston", "ibm_fez"]
+
+    body = ('echo "$QRMI_JOB_QPU_RESOURCES|$QRMI_JOB_QPU_TYPES|$SLURM_JOB_QPU_RESOURCES|$SLURM_JOB_QPU_TYPES"\n'
+            'echo "$ibm_kingston_QRMI_IBM_QCS_IAM_APIKEY|$ibm_kingston_QRMI_IBM_QCS_SERVICE_CRN|'
+            '$ibm_kingston_QRMI_IBM_QCS_ENDPOINT|${ibm_boston_QRMI_IBM_QCS_ENDPOINT:-unset}"')
+    name = script(slurm / "q.sh", body, "--qpu=ibm_kingston,ibm_nowhere")
+    keys = {"QISKIT_IBM_TOKEN": "stand-in-key-for-this-test", "QISKIT_IBM_INSTANCE": "crn:stand-in"}
+    sh("sbatch", "--wait", name, **keys)
+    kind = "ibm-quantum-compute-service"
+    assert (slurm / "slurm-1.out").read_text().splitlines() == [
+        f"ibm_kingston|{kind}|ibm_kingston|{kind}",                 # the resource nobody configured is dropped
+        "stand-in-key-for-this-test|crn:stand-in|https://quantum.cloud.ibm.com/api/v1|unset"]
+    record = (tmp_path / "slurm" / "jobs" / "1" / "job.json").read_text()
+    assert json.loads(record)["qpu_resources"] == ["ibm_kingston"] and json.loads(record)["qpu_ignored"] == ["ibm_nowhere"]
+    assert "stand-in-key-for-this-test" not in record
+
+    sh("sbatch", "--wait", name, expect=1, QISKIT_IBM_INSTANCE="crn:stand-in", QISKIT_IBM_TOKEN="")    # no key
+    assert standin.read(2)["state"] == "FAILED"
+    assert "needs the variable QISKIT_IBM_TOKEN" in (slurm / "slurm-2.out").read_text()
+    # A job that asks for no QPU is given none of this.
+    sh("sbatch", "--wait", script(slurm / "plain.sh", 'echo "${QRMI_JOB_QPU_RESOURCES:-none}"'), **keys)
+    assert (slurm / "slurm-3.out").read_text() == "none\n"
+
+
+def test_srun_starts_the_program_passes_stdin_and_can_hand_over_to_an_mpi_launcher(slurm):
+    proc = subprocess.run(["srun", "--kill-on-bad-exit=1", "--input=0", "-n", "4", sys.executable, "-c",
+                           "import sys; print(sys.stdin.read().upper(), sys.argv[1:])", "--bits=x", "-n"],
+                          input="request", capture_output=True, text=True)
+    assert proc.returncode == 0 and proc.stdout == "REQUEST ['--bits=x', '-n']\n"     # the program's own options are its own
+    assert "1 process in place of 4 tasks" in proc.stderr
+    assert subprocess.run(["srun", "sh", "-c", "exit 5"]).returncode == 5
+    assert "execve()" in sh("srun", "no-such-program", expect=1).stderr
+    (slurm / "launcher").write_text('#!/bin/sh\necho "launcher $1 $2"; shift 2; exec "$@"\n')
+    (slurm / "launcher").chmod(0o755)
+    out = sh("srun", "-n", "4", "echo", "ran", QWL_STANDIN_MPIRUN=str(slurm / "launcher")).stdout
+    assert out == "launcher -n 4\nran\n"
+
+
+@ideal
+@sqd
+def test_the_pipelines_generated_slurm_files_run_unchanged(slurm, tmp_path):
+    """submit.sh and the three .sbatch files, exactly as compiled for a cluster, with the ideal simulator behind them."""
+    profile = tmp_path / "cluster.yaml"
+    profile.write_text("runtime: {type: slurm, coupling: loose, state_dir: state}\n"
+                       "tasks: {diagonalize: {mpi: true, resources: {mpi_tasks: 4, cpus: 2, walltime: 10m}}}\n")
+    build = slurm / "build"
+    assert cli.main(["compile", str(EX / "11-diagonalization-pipeline.qwl.yaml"), "-f", str(profile),
+                     "--simulator", "ideal", "-o", str(build)]) == 0
+    os.symlink(EX / "lib", build / "lib")
+    assert "srun --kill-on-bad-exit=1" in (build / "workload.py").read_text()
+    out = sh(str(build / "submit.sh")).stdout                       # returns at once; Slurm's order does the rest
+    assert out.split() == ["sample:", "job", "1", "diagonalize:", "job", "2", "summary:", "job", "3"]
+    assert finished(3, seconds=120)["state"] == "COMPLETED"
+    assert [standin.read(j)["state"] for j in (1, 2)] == ["COMPLETED", "COMPLETED"]
+    result = json.loads((build / "state" / "outputs.json").read_text())["result"]
+    assert abs(result["energy"] - EXACT_TFIM3) < 1e-9
+    assert "task diagonalize: done" in (build / "diagonalization-pipeline-diagonalize-2.out").read_text()
+    assert standin.read(2)["options"]["ntasks"] == "4"
+
+
+@ideal
+@sqd
+def test_the_loops_generated_job_file_runs_unchanged_and_resumes(slurm, tmp_path):
+    """job.sbatch for the closed loop, one allocation: run, then resubmitted with --resume as on a cluster."""
+    profile = tmp_path / "cluster.yaml"
+    profile.write_text("runtime: {type: slurm, coupling: tight, state_dir: state, resources: {walltime: 10m}}\n")
+    build = slurm / "build"
+    assert cli.main(["compile", str(EX / "10-diagonalization.qwl.yaml"), "-f", str(profile),
+                     "--simulator", "ideal", "-o", str(build)]) == 0
+    os.symlink(EX / "lib", build / "lib")
+    os.chdir(build)
+    sh("sbatch", "--wait", "job.sbatch")
+    out = json.loads((build / "state" / "outputs.json").read_text())
+    assert abs(out["energy"] - EXACT_TFIM3) < 1e-9 and out["converged"] is True
+    before = (build / "state" / "refine.pkl").stat().st_mtime_ns
+    sh("sbatch", "--wait", "job.sbatch", "--resume")                # the script's own arguments reach workload.py
+    assert (build / "state" / "refine.pkl").stat().st_mtime_ns == before
+    assert "#SBATCH --time=00:10:00" in (build / "job.sbatch").read_text() and standin.read(1)["time_limit"] == 600

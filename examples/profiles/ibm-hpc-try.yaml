@@ -1,0 +1,15 @@
+# Profile for trying the cluster path on one machine: the same Slurm files and
+# the same QRMI calls as profiles/ibm-hpc.yaml, without that site's partition,
+# virtual environment and scratch directory. Meant for a small cluster of your
+# own or for the Slurm stand-in ('qwl slurm-standin'); works with any example.
+# The quantum tasks run on the QPU and use QPU time.
+target:
+  backend: ibm_kingston
+
+runtime:
+  type: slurm
+  coupling: tight                 # one job.sbatch; write "loose" for one job per task
+  qpu_access: qrmi                # -> #SBATCH --qpu=ibm_kingston
+  state_dir: state                # next to the generated files
+  resources:
+    walltime: 30m
