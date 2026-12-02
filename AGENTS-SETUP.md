@@ -406,9 +406,29 @@ Things this showed:
 * **It stopped at the right command**: the one that gives the stand-in a QPU,
   before any job file was compiled or submitted.
 
-Not established: the rule's exact wording and which other commands it
-matches, whether the Bot can change or remove the rule without approval, and
-what the Bot did after the denial.
+The rules are kept in the Bot's settings, under Permissions, in a list headed
+"Always ask", where the owner can read, edit and delete them. Approvals were
+set to "Auto-review", described there as "Grok Bot checks each action against
+your rules and asks when one needs your OK". The two rules the Bot saved, as
+that page shows them:
+
+> Always ask me before any terminal command that could use IBM Quantum
+> hardware or credentials: running sbatch or srun, running a generated
+> workload.py, qwl run or qwl submit with --backend, qwl slurm-standin with
+> --qpu, editing any qrmi_config.json, naming an IBM backend (ibm_...), or
+> reading QISKIT_IBM_TOKEN or QISKIT_IBM_INSTANCE; commands that only
+> simulate, validate, plan or list backends don't need approval.
+
+> Always ask me before adding, removing, restarting or changing any MCP server
+> or its settings, whether through a connector tool or a terminal command that
+> edits MCP configuration files.
+
+The rules are sentences that a reviewer matches actions against, not
+patterns, so what they catch is a matter of that reviewer's reading. Only the
+one command above has been seen stopped.
+
+Not established: whether the Bot can change or remove a rule without
+approval, and what the Bot did after the denial.
 
 Still not confirmed on hardware from a Bot: the result of a run resumed while
 its job was queued through the tools (the resumed run did re-attach to the
