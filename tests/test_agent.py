@@ -490,7 +490,10 @@ def test_status_describes_the_setup_and_never_the_secrets(monkeypatch):
                                   "saved_accounts": out["ibm_account"]["saved_accounts"],
                                   "source": "environment variables", "usable": True}
     dumped = json.dumps(out)
-    assert SECRET not in dumped and "0123:4567" not in dumped and str(len(SECRET)) not in dumped
+    assert SECRET not in dumped and "0123:4567" not in dumped
+    # Nor the key's length. Looked for in the account section only: the rest holds a process ID, a start time and
+    # a folder path, where the same digits turn up by chance (pytest's 44th temporary folder made this test fail).
+    assert str(len(SECRET)) not in json.dumps(out["ibm_account"])
     assert set(out["packages"]) == {"qiskit", "qiskit-aer", "qiskit-ibm-runtime", "samplomatic"}
     # Set up is not the same as reachable: the report contacts nobody, and says which hosts IBM's client needs.
     assert out["ibm_set_up"] is have("qiskit_ibm_runtime") and out["ibm_reachable"].startswith("not checked")
