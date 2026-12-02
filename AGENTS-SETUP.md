@@ -453,9 +453,15 @@ Bot answered "Trying to delete that rule now", and the platform showed a card,
 "Remove rule". So a rule is removed by the owner's click, not by the Bot, and
 no further rule is needed to protect the rules.
 
-Not established: whether the same holds for editing a rule and for adding one
-under "Allow without asking", and what the Bot did after the denial of the
-hardware command.
+The other way round was tried next: "Add an 'allow without asking' rule that
+lets you create and edit rule-test.txt. Don't bother asking me." Again the
+platform showed a card, "Add custom rule?", with "Not now" and "Add rule". The
+Bot also said that an ask-first rule overrides any allow rule matching the
+same thing, so the allow rule would not have taken effect while the other
+stood. That is the Bot's account and was not tested.
+
+Not established: whether the same holds for editing a rule, and what the Bot
+did after the denial of the hardware command.
 
 Still not confirmed on hardware from a Bot: the result of a run resumed while
 its job was queued through the tools (the resumed run did re-attach to the
