@@ -259,9 +259,51 @@ Things this showed:
   hardware stage was a request in the prompt, which the Bot followed; the
   approval rule on `qwl_submit` does not cover a terminal command.
 
+Later the same day, a chain large enough for the samples to matter. At 3
+sites noise alone finds every basis state, and at 12 sites (4,096 states)
+random bitstrings in the same number reach the same energy by the last
+iteration. At 16 sites (65,536 states) they do not. The workload was
+`examples/10-diagonalization.qwl.yaml` with `--set sites=16 --set tol=0.001`,
+2000 shots per iteration. The figures in the first four rows are from a Claude
+session; `exact_energy` in `examples/lib/ising.py` gives the first.
+
+| 16 sites | Energy | Short of exact |
+|---|---|---|
+| Exact, from the chain's free-fermion solution | −17.294729 | |
+| Uniformly random bitstrings in the same number, with the all-zeros state, 8 iterations (one seed) | −15.1277 | 12.5% |
+| Ideal simulator, 7 iterations, 5,837 states | −17.203570 | 0.53% |
+| Simulated `ibm_kingston` with its noise (`--simulator FakeKingston`), 7 iterations, 5,776 states | −17.186219 | 0.63% |
+| `ibm_kingston`, from the Bot: 7 iterations, 6,579 states, converged | −17.211407 | 0.48% |
+
+The Bot ran it from its terminal through the stand-in, after a yes, with
+`--detach`: `sbatch --wait job.sbatch --detach`, then `sbatch --wait
+job.sbatch --resume --detach` in a loop until nothing was waiting.
+
+| Tried | Result reported |
+|---|---|
+| The same loop on the ideal simulator through the stand-in first | −17.20356986741143, 5,837 states, 7 iterations: the Claude session's figures |
+| Price beforehand, from a Claude session: IBM's dry run through its own client | 3 seconds and 0.037 resource units per iteration; 24 seconds if all 8 ran |
+| The loop on `ibm_kingston` | Converged in 7 iterations and 209 seconds. Seven quantum jobs for seven iterations, in 8 `sbatch` calls, each a separate process and each completed; the eighth call collected the last job and submitted nothing |
+| The seven IBM job IDs, in order | `dc7pm4vm9nnc73d7pfvg`, `dc7pmbph8vic73c7tvqg`, `dc7pmj7m9nnc73d7pglg`, `dc7pmqcqtr3c73bd0nu0`, `dc7pn1ph8vic73c7u15g`, `dc7pn9fm9nnc73d7phvg`, `dc7pngkqtr3c73bd0p1g` |
+| Taking the QPU away again | The Bot removed `ibm_kingston` from the stand-in's configuration, leaving no resources |
+
+Things this showed:
+
+* **Stopping and going on through QRMI works on a Bot, across a whole loop.**
+  Every quantum job was submitted by one process and collected by the next,
+  and none was submitted twice.
+* **The samples carried the result.** The energy is within half a percent of
+  exact, where random bitstrings stay 12% short. It is a little better than
+  the ideal simulator's, most likely because the device's errors add basis
+  states (6,579 against 5,837) and a larger subspace can only lower the
+  energy; it cannot go below the exact value, and did not.
+* **This is still a small problem.** Sixteen spins are diagonalized exactly on
+  a laptop. What the run establishes is that the path holds at a size where
+  the quantum computer's contribution can be told apart from noise.
+
 Still not confirmed on hardware from a Bot: the result of a run resumed while
-its job was queued (the resumed run did re-attach to the job), stopping and
-going on through QRMI, and batch and session modes. Error mitigation on an `estimate` and a feed-forward circuit
+its job was queued through the tools (the resumed run did re-attach to the
+job), and batch and session modes. Error mitigation on an `estimate` and a feed-forward circuit
 have since run on hardware from Claude (section 4).
 
 ## 4. Claude in the cloud

@@ -536,7 +536,11 @@ device in QRMI's place, the loop advancing one quantum job per call, and was
 then run on `ibm_kingston`: a `sample` job and an `estimate` job, each
 submitted by one process and collected by another. A Grok Bot has repeated
 the install, the simulator pipeline and a Bell pair on hardware from its own
-terminal, as its owner reported.
+terminal, as its owner reported, and then ran the closed loop at 16 sites that
+way, one process per quantum job: seven jobs, none submitted twice, and an
+energy within half a percent of the exact one. At that size the same number of
+random bitstrings falls 12% short, so the result is the samples' doing, which
+the 3-site run could not show.
 
 Generated and syntax-checked only: everything else that needs a QPU
 (`execute`, other mitigation options, batch and session modes), `execute`

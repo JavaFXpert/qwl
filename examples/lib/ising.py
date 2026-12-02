@@ -16,6 +16,16 @@ def hamiltonian(sites, j=1.0, h=0.7):
     return SparsePauliOp.from_sparse_list(terms, num_qubits=sites)
 
 
+def exact_energy(sites, j=1.0, h=0.7):
+    """Ground energy of the same chain from its free-fermion solution, for checking results at any size.
+
+    The open transverse-field Ising chain maps to free fermions; its ground energy is minus the sum of
+    the singular values of the bidiagonal matrix with ``h`` on the diagonal and ``j`` above it.
+    """
+    matrix = np.diag(np.full(sites, float(h))) + np.diag(np.full(sites - 1, float(j)), 1)
+    return -float(np.linalg.svd(matrix, compute_uv=False).sum())
+
+
 def sampling_circuit(sites, j=1.0, h=0.7, dt=0.3, steps=2):
     """|00...0> evolved under H for time (k + 1) * dt by Trotter steps, then measured.
 

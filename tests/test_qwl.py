@@ -1046,6 +1046,21 @@ def test_run_diagonalization_reaches_the_exact_energy(tmp_path):
     assert abs(ground_energy(four, h) - (-2.22065556)) < 1e-7
 
 
+@scripts
+def test_the_exact_energy_helper_agrees_with_diagonalizing_the_hamiltonian(monkeypatch):
+    """The free-fermion figure quoted for larger chains, checked where the full matrix is small enough to diagonalize."""
+    import numpy as np
+
+    monkeypatch.syspath_prepend(str(EX))
+    from lib.ising import exact_energy, hamiltonian
+
+    assert abs(exact_energy(3) - EXACT_TFIM3) < 1e-12
+    for sites, j, h in ((2, 1.0, 0.7), (6, 1.0, 0.7), (7, 0.5, 1.3)):
+        dense = np.linalg.eigvalsh(hamiltonian(sites, j, h).to_matrix())[0]
+        assert abs(exact_energy(sites, j, h) - dense) < 1e-10
+    assert abs(exact_energy(16) - (-17.294729378061767)) < 1e-12
+
+
 @ideal
 @sqd
 def test_run_pipeline_one_process_per_task_with_file_handoff(tmp_path):
