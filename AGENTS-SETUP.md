@@ -166,7 +166,8 @@ https://github.com/JavaFXpert/qwl. Please set it up on your computer and then pr
    uvx --from "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl" qwl mcp
 
    Do not add the --allow-submit flag. I will ask for that separately when I am ready to
-   use real hardware.
+   use real hardware. If a server named "qwl" is already there, do not add another and
+   do not change it: tell me its start command and go on.
 
 2. Read this file and save it, exactly as written including the header between the ---
    lines, as a skill named "quantum-workload":
@@ -181,7 +182,8 @@ https://github.com/JavaFXpert/qwl. Please set it up on your computer and then pr
    Show me the QWL document, a drawing of the circuit, and the histogram.
 
 5. Save these three "always ask" rules in your permissions, worded exactly as here, and
-   show me the saved list:
+   show me the saved list. If a rule that covers the same thing is already there, keep
+   it and do not add a second:
    a. Always ask me before calling the qwl server's qwl_submit tool, which runs workloads
       on real IBM Quantum hardware.
    b. Always ask me before any terminal command that could use IBM Quantum hardware or
