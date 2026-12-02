@@ -13,7 +13,7 @@ import yaml
 from qwl.cli import write
 from qwl.loader import merge
 from qwl.validate import analyze
-from test_qwl import execute, ideal, outputs
+from test_qwl import device, execute, ideal, outputs
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TUTORIALS = ROOT / "tutorials"
@@ -43,12 +43,18 @@ def run(doc, tmp_path, change=None):
 
 def test_every_document_in_the_tutorials_is_valid():
     found = documents()
-    assert set(found) == {"bell", "coin", "not-a-coin", "two-coins", "dial", "average", "two-questions", "ask-twice",
-                          "disturbed", "impostor", "second-question", "agree", "hidden-coin"}
+    on_a_device = {"noisy-bell", "idle", "ghz", "ghz-check", "mitigate"}       # Parts 2 and 3: a simulated IBM machine
+    assert set(found) == on_a_device | {
+        "bell", "coin", "not-a-coin", "two-coins", "dial", "average", "two-questions", "ask-twice", "disturbed",
+        "impostor", "second-question", "agree", "hidden-coin",                  # Part 1
+        "teleport", "repair", "search", "bell-test", "tune"}                    # Parts 3 and 4
     for name, doc in found.items():
         a = analyze(doc)
         assert a.ok, (name, a.errors)
-        assert a.access == "ideal" and "target" not in doc, name      # as a Bot writes them: the simulator, no seed
+        if name in on_a_device:
+            assert doc["target"] == {"simulator": "FakeManilaV2"} and a.access == "device", name
+        else:
+            assert a.access == "ideal" and "target" not in doc, name   # as a Bot writes them: the simulator, no seed
 
 
 @ideal
@@ -129,7 +135,8 @@ def test_the_quick_start_uses_the_setup_guides_prompts_word_for_word():
         assert prompt in quick, prompt[:60]
 
 
-@pytest.mark.parametrize("name", ["quickstart-grok-bot.md", "course-1-foundations.md", "README.md"])
+@pytest.mark.parametrize("name", ["quickstart-grok-bot.md", "course-1-foundations.md", "course-2-real-machines.md",
+                                  "course-3-algorithms.md", "course-4-solving-problems.md", "README.md"])
 def test_links_between_the_documents_lead_somewhere(name):
     text = (TUTORIALS / name).read_text()
     for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", text) + re.findall(r'<img src="([^"]+)"', text):
@@ -152,5 +159,92 @@ def test_the_figures_are_drawn_from_the_numbers_in_the_lessons():
     for row in re.findall(r"^\| (?:Bell pair|A pair that is always `\d\d`) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$", course, re.M):
         wanted = {k: int(v) for k, v in zip(("00", "01", "10", "11"), row) if int(v)}
         assert str(wanted).replace("'", '"') in script, wanted                               # lesson 6's table
-    for name in ("dial", "two-questions", "second-question"):
+    for numbers in ("[968, 851, 838, 793]", "[762, 948, 311]", "[0.792, 0.927, 0.710]", "[0.995, 1.003, 0.942]"):
+        assert numbers in script, numbers                                                     # Parts 2 and 3
+    for name in ("dial", "two-questions", "second-question", "ghz-growth", "search-rounds", "mitigation", "chain-16"):
         assert (TUTORIALS / "images" / f"{name}.svg").exists()
+
+
+# ----------------------------------------------------------------- Parts 2 to 4
+def ones(counts, bit):
+    """Shots in which the bit ``bit`` places from the right was 1."""
+    return sum(n for answer, n in counts.items() if answer[-1 - bit] == "1")
+
+
+@ideal
+def test_the_algorithm_lessons_give_what_they_say(tmp_path):
+    found = documents()
+    sent = run(found["teleport"], tmp_path / "teleport")["answers"]
+    assert abs(ones(sent, 2) / 1000 - 0.75) < 0.06                                          # the message arrived
+    for pair in ("00", "01", "10", "11"):                                                   # the sender's bits: chance
+        assert abs(sum(n for answer, n in sent.items() if answer[1:] == pair) - 250) < 70
+    no_ifs = dict(found["teleport"], circuits={"teleport": dict(found["teleport"]["circuits"]["teleport"], ops=[
+        op for op in found["teleport"]["circuits"]["teleport"]["ops"] if not (isinstance(op, dict) and "if" in op)])})
+    assert abs(ones(run(no_ifs, tmp_path / "noifs")["answers"], 2) - 500) < 80              # without the fix: a coin
+
+    assert run(found["repair"], tmp_path / "repair") == {"syndrome": {"11": 1000}, "final": {"111": 1000}}
+    for where, syndrome in (("data[0]", "01"), ("data[2]", "10"), (None, "00")):            # the lesson's table
+        ops = list(found["repair"]["circuits"]["code"]["ops"])
+        at = ops.index({"x": "data[1]"})
+        ops[at:at + 1] = [{"x": where}] if where else []
+        moved = dict(found["repair"], circuits={"code": dict(found["repair"]["circuits"]["code"], ops=ops)})
+        assert run(moved, tmp_path / f"repair-{syndrome}") == {"syndrome": {syndrome: 1000}, "final": {"111": 1000}}
+
+    assert run(found["search"], tmp_path / "search")["histogram"] == {"11": 1000}
+    ops = list(found["search"]["circuits"]["grover"]["ops"])
+    ops[1:2] = [{"x": 0}, {"cz": [0, 1]}, {"x": 0}]
+    other = dict(found["search"], circuits={"grover": {"qubits": 2, "ops": ops}})
+    assert run(other, tmp_path / "other")["histogram"] == {"10": 1000}                      # a different box marked
+    round_ = [{"ccz": [0, 1, 2]}, {"h": [0, 1, 2]}, {"x": [0, 1, 2]}, {"ccz": [0, 1, 2]}, {"x": [0, 1, 2]},
+              {"h": [0, 1, 2]}]
+    three = {"qwl": "0.3", "name": "search-three",
+             "circuits": {f"r{n}": {"qubits": 3, "ops": [{"h": [0, 1, 2]}] + round_ * n + ["measure_all"]}
+                          for n in (1, 2, 3)},
+             "tasks": {"find": {"sample": ["r1", "r2", "r3"], "shots": 1000}},
+             "outputs": {"found": "${tasks.find.counts}"}}
+    hits = [counts.get("111", 0) for counts in run(three, tmp_path / "three")["found"]]
+    assert abs(hits[0] - 781) < 50 and abs(hits[1] - 945) < 30 and abs(hits[2] - 330) < 55  # a third round overshoots
+
+    values = run(found["bell-test"], tmp_path / "belltest")["values"]
+    s_value = values["z_with_plus"] + values["z_with_minus"] + values["x_with_plus"] - values["x_with_minus"]
+    assert abs(s_value - 2 * math.sqrt(2)) < 1e-6                                           # past the limit of 2
+    gloves = dict(found["bell-test"], circuits={"bell": {"qubits": 2, "ops": [{"id": 0}]}})
+    g = run(gloves, tmp_path / "gloves")["values"]
+    assert abs(g["z_with_plus"] + g["z_with_minus"] + g["x_with_plus"] - g["x_with_minus"] - math.sqrt(2)) < 1e-6
+
+    tuned = run(found["tune"], tmp_path / "tune")
+    assert abs(tuned["energy"] + math.sqrt(1.64)) < 1e-6 and len(tuned["settings"]) == 4
+    strong = dict(found["tune"], observables={"energy": {"paulis": {"ZZ": 1.0, "XI": 1.0, "IX": 1.0}}})
+    assert abs(run(strong, tmp_path / "strong")["energy"] + math.sqrt(5)) < 1e-5
+
+
+@device
+def test_the_lessons_on_a_simulated_device_give_what_they_say(tmp_path):
+    found = documents()
+    noisy = run(found["noisy-bell"], tmp_path / "noisy")["histogram"]
+    wrong = noisy.get("01", 0) + noisy.get("10", 0)
+    assert 5 <= wrong <= 90                                                                 # some wrong answers, not many
+    idle = run(found["idle"], tmp_path / "idle")
+    assert 0 < idle["rest"].get("1", 0) < 60 and 0 < idle["flip"].get("0", 0) < 60          # readout slips
+    grown = run(found["ghz"], tmp_path / "ghz")
+    right = [sum(n for answer, n in grown[size].items() if len(set(answer)) == 1) for size in ("two", "three", "four", "five")]
+    assert right[0] > right[1] > right[3] and right[0] > 930 and right[3] < 880             # bigger is harder
+    check = run(found["ghz-check"], tmp_path / "check")
+    assert all(abs(v - 1) < 0.12 for v in check["values"].values())
+    assert all(0 < e < 0.05 for e in check["errors"].values())                              # a measured number has an error
+    both = run(found["mitigate"], tmp_path / "mitigate")
+    for name in ("zzi", "izz", "xxx"):
+        assert abs(both["mitigated"][name] - 1) < abs(both["plain"][name] - 1)              # closer to the truth
+    assert both["plain"]["xxx"] < 0.85 < both["mitigated"]["xxx"]
+
+
+def test_the_loop_lesson_quotes_the_examples_as_they_are():
+    """Lesson 16 prints parts of an example and its Python function; they must be the files' own text."""
+    lesson = (TUTORIALS / "course-4-solving-problems.md").read_text()
+    function = (ROOT / "examples" / "lib" / "search.py").read_text()
+    quoted = re.search(r"```python\n(.*?)```", lesson, re.S).group(1)
+    for line in quoted.strip().splitlines():
+        assert line in function, line
+    profile = (ROOT / "examples" / "profiles" / "ibm-hpc-try.yaml").read_text()
+    for line in ("  backend: ibm_kingston", "  type: slurm", "  qpu_access: qrmi", "    walltime: 30m"):
+        assert line in lesson and line in profile, line

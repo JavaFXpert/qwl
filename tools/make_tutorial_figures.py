@@ -1,4 +1,4 @@
-"""Draw the figures of tutorials/course-1-foundations.md from the numbers printed in its lessons.
+"""Draw the figures of the course in tutorials/ from the numbers printed in its lessons.
 
     pip install matplotlib
     python tools/make_tutorial_figures.py            # writes tutorials/images/*.svg
@@ -106,8 +106,83 @@ def second_question():
     save(fig, "second-question")
 
 
+def ghz_growth():
+    qubits = [2, 3, 4, 5]
+    right = [968, 851, 838, 793]                                      # lesson 9: all zeros or all ones, of 1000
+    fig, ax = plt.subplots(figsize=(7.2, 4.0), layout="constrained")
+    ax.plot(qubits, [100] * 4, color=BLUE, linewidth=2, marker="o", markersize=8.5, markeredgecolor=SURFACE,
+            markeredgewidth=2, label="Ideal simulator")
+    ax.plot(qubits, [n / 10 for n in right], color=ORANGE, linewidth=2, marker="o", markersize=8.5,
+            markeredgecolor=SURFACE, markeredgewidth=2, label="Simulated device")
+    ax.annotate("ideal simulator", (4, 100), xytext=(-40, -17), textcoords="offset points", color=INK)
+    ax.annotate("simulated device", (4, 83.8), xytext=(-40, -19), textcoords="offset points", color=INK)
+    ax.set_xticks(qubits)
+    ax.set_ylim(0, 106)
+    ax.set_xlabel("Qubits in the GHZ state")
+    ax.set_ylabel("Shots with the right answer (%)")
+    ax.legend(loc="lower left")
+    save(fig, "ghz-growth")
+
+
+def search_rounds():
+    found = [762, 948, 311]                                           # lesson 12: shots that gave 111, of 1000
+    fig, ax = plt.subplots(figsize=(6.2, 3.8), layout="constrained")
+    ax.bar(["1 round", "2 rounds", "3 rounds"], found, width=0.55, color=BLUE)
+    for i, n in enumerate(found):
+        ax.annotate(str(n), (i, n), xytext=(0, 5), textcoords="offset points", ha="center", color=INK)
+    ax.grid(axis="x", visible=False)
+    ax.set_ylim(0, 1080)
+    ax.set_ylabel("Shots that found the answer, of 1000")
+    save(fig, "search-rounds")
+
+
+def mitigation():
+    names = ["⟨ZZI⟩", "⟨IZZ⟩", "⟨XXX⟩"]
+    plain = [0.792, 0.927, 0.710]                                     # lesson 14
+    mitigated, errors = [0.995, 1.003, 0.942], [0.015, 0.007, 0.019]
+    fig, ax = plt.subplots(figsize=(7.2, 4.0), layout="constrained")
+    width = 0.34
+    ax.bar([i - width / 2 - 0.02 for i in range(3)], plain, width=width, color=BLUE, label="No mitigation")
+    ax.bar([i + width / 2 + 0.02 for i in range(3)], mitigated, width=width, color=ORANGE, label="Mitigated",
+           yerr=errors, error_kw={"ecolor": INK, "elinewidth": 1.2, "capsize": 3})
+    ax.axhline(1, color=MUTED, linewidth=1, linestyle=(0, (4, 3)))
+    ax.text(-0.56, 1.035, "true value", color=INK, ha="left", va="bottom")
+    ax.set_xticks(range(3), names)
+    ax.grid(axis="x", visible=False)
+    ax.set_ylim(0, 1.34)
+    ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    ax.set_ylabel("Average")
+    ax.legend(loc="upper left", ncols=2)
+    save(fig, "mitigation")
+
+
+def chain_16():
+    rows = [("Random arrangements", -15.13), ("Simulated ibm_kingston", -17.1862), ("Ideal simulator", -17.2036),
+            ("Real ibm_kingston", -17.2114)]                           # lesson 17
+    exact = -17.2947
+    fig, ax = plt.subplots(figsize=(7.6, 3.2), layout="constrained")
+    ax.axvline(exact, color=MUTED, linewidth=1, linestyle=(0, (4, 3)))
+    ax.annotate("exact  −17.29", (exact, 3.62), xytext=(6, 0), textcoords="offset points", color=INK, va="center")
+    for i, (name, energy) in enumerate(rows):
+        ax.plot([energy], [i], linestyle="none", marker="o", markersize=9.5, color=BLUE, markeredgecolor=SURFACE,
+                markeredgewidth=2)
+        ax.annotate(f"{energy:.2f}".replace("-", "−"), (energy, i), xytext=(10, 0), textcoords="offset points",
+                    va="center", color=INK)
+    ax.set_yticks(range(len(rows)), [name for name, _ in rows])
+    ax.tick_params(axis="y", colors=INK, length=0)
+    ax.set_ylim(-0.6, 3.95)
+    ax.set_xlim(-17.6, -14.6)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("Energy found for 16 magnets (lower is better)")
+    save(fig, "chain-16")
+
+
 if __name__ == "__main__":
     dial()
     two_questions()
     second_question()
+    ghz_growth()
+    search_rounds()
+    mitigation()
+    chain_16()
     print("wrote", ", ".join(sorted(p.name for p in OUT.glob("*.svg"))))
