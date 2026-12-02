@@ -111,7 +111,7 @@ def _missing(a):
 
 
 def _uses_qpu_time(a, args) -> bool:
-    return a.access == "cloud" and not (args.dry_run or a.doc["target"].get("dry_run"))
+    return a.access in ("cloud", "qrmi") and not (args.dry_run or a.doc["target"].get("dry_run"))
 
 
 def _approved(a, args):
@@ -154,8 +154,33 @@ def _show_run(state, as_json) -> int:
     return 1 if state.get("status") == "failed" else 0
 
 
+def _run_slurm(a, args, outdir):
+    """A workload for Slurm: submit its job files to this machine's scheduler, or to the stand-in, and wait."""
+    from . import slurm_run
+
+    extra = ["--" + flag.replace("_", "-") for flag in ("resume", "dry_run", "force", "detach") if getattr(args, flag)]
+    if args.task:
+        raise QwlError("--task runs one task in this process; a Slurm workload runs its tasks as jobs")
+    env = dict(os.environ)
+    env.setdefault("PYTHONWARNINGS", "ignore")
+    if not args.verbose:
+        env["QWL_BRIEF_ERRORS"] = "1"
+    try:
+        result = slurm_run.run(a, outdir, os.path.join(".qwl", a.doc["name"]), env, extra, write=write)
+    except slurm_run.SlurmRunError as e:
+        raise QwlError(str(e)) from None
+    print(slurm_run.report(result), file=sys.stderr)
+    if result["outputs"] is None:
+        return 0
+    if args.json or not sys.stdout.isatty():
+        print(json.dumps(result["outputs"], indent=2))
+    else:
+        print(render(result["outputs"]))
+    return 0
+
+
 def _run(a, args):
-    if a.runtime != "client":
+    if a.runtime not in ("client", "slurm"):
         raise QwlError(f"'qwl run' executes on this machine; this workload's runtime is '{a.runtime}'. "
                        "Use 'qwl compile' and submit the generated files.")
     if _uses_qpu_time(a, args):
@@ -165,6 +190,8 @@ def _run(a, args):
         raise QwlError("this workload needs packages that are not installed: " + ", ".join(missing)
                        + "\n  install them with:  pip install " + " ".join(f'"{m}{a.packages[m]}"' for m in missing))
     outdir = args.output or os.path.join(".qwl", "build", a.doc["name"])
+    if a.runtime == "slurm":
+        return _run_slurm(a, args, outdir)
     write(a, outdir)
     cmd = [sys.executable, os.path.join(outdir, "workload.py")]
     if args.task:
@@ -355,6 +382,8 @@ def main(argv=None):
             print(targets.plan(a), end="")
             if a.access == "cloud" and a.runtime == "client":
                 print(f"approval:  {report.approval_code(a)}  (pass it to qwl submit or qwl run as --approve CODE)")
+            elif a.access == "qrmi":
+                print(f"approval:  {report.approval_code(a)}  (pass it to qwl run as --approve CODE)")
         elif args.cmd == "show":
             code = generate(a)
             print(code if args.all else code[:code.index(DRIVER_MARK)].rstrip()

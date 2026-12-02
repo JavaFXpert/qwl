@@ -288,6 +288,20 @@ def _new_run(a) -> pathlib.Path:
     return run_dir
 
 
+def _slurm(a, timeout):
+    """A workload for Slurm, on a simulator: its jobs are run by this machine's scheduler or by the stand-in."""
+    from . import slurm_run
+    from .cli import _missing, write
+
+    _require(a, _missing)
+    run_dir = _new_run(a)
+    try:
+        result = slurm_run.run(a, run_dir / "build", run_dir / "state", _env(run_dir), timeout=timeout, write=write)
+    except slurm_run.SlurmRunError as e:
+        raise ToolError(str(e)[-3000:]) from None
+    return run_dir, result
+
+
 def _foreground(a, extra, timeout):
     from .cli import _missing
 
@@ -314,6 +328,11 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
     _, a = _analysis(None, str(src), inputs, None, chosen)
     if not a.local:
         raise ToolError("simulate runs on a simulator only")
+    if a.runtime == "slurm":
+        run_dir, ran = _slurm(a, timeout_seconds)
+        return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": ran["outputs"],
+                "slurm": {"scheduler": ran["scheduler"], "jobs": ran["jobs"], "job_files": ran["job_files"]},
+                "notes": list(a.warnings), "files": str(run_dir)}
     run_dir, outputs = _foreground(a, [], timeout_seconds)
     return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": outputs,
             "notes": list(a.warnings), "files": str(run_dir)}

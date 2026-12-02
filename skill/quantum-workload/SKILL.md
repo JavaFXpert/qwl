@@ -167,12 +167,15 @@ with a `minimize` task, `qwl submit` returns `running` and leaves a process on
 this machine for the whole loop (step 6); `qwl collect` reports `running`
 until the loop ends.
 
-A workload for a Slurm cluster compiles to job files (`qwl compile`). If the
-machine has the Slurm stand-in (`sbatch --version` says so), run them with
-`sbatch --wait` on a simulator freely. A job file with a `#SBATCH --qpu=` line
-submits to a QPU when it is run and no approval code guards it: show the plan
-and wait for a yes first, exactly as for `qwl submit`, and never add a QPU to
-the stand-in's configuration yourself.
+A workload with `runtime: {type: slurm}` runs as Slurm jobs. On a simulator,
+`qwl_simulate` (or `qwl run` on the command line) runs them, with QWL's
+stand-in where the machine has no Slurm, and returns the jobs and the job
+files: use it freely, and say which scheduler ran them. On an IBM backend,
+`qwl run` needs the plan's approval code, as any hardware run does. A job file
+with a `#SBATCH --qpu=` line handed straight to `sbatch` submits to a QPU and
+no approval code guards it: show the plan and wait for a yes first, exactly as
+for `qwl submit`, and never add a QPU to the stand-in's configuration
+yourself.
 
 The same rules apply: validate, simulate, show the plan, wait for a yes. A run
 on an IBM backend is refused without the `approval_code` of its plan, exactly

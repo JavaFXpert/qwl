@@ -116,7 +116,8 @@ qwl validate FILE            check everything that can be checked without runnin
 qwl plan FILE                what runs where, in what order
 qwl draw FILE [CIRCUIT]      draw the circuits
 qwl show FILE                the Qiskit code this workload becomes
-qwl run FILE                 run on this machine      (--resume, --dry-run, --task, --json)
+qwl run FILE                 run on this machine      (--resume, --dry-run, --task, --json); a workload
+                             for Slurm runs as its jobs, through Slurm or the stand-in
 qwl submit FILE              submit to an IBM backend without waiting   (--backend, --approve)
 qwl collect [RUN]            where a submitted run stands; its result once the job is done
 qwl compile FILE -o DIR      write the script and the deployment files
@@ -154,7 +155,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (169 tests) runs every local path on simulators: all examples
+The test suite (173 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
