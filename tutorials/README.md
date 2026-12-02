@@ -28,6 +28,11 @@ Only lesson 8 needs an IBM Quantum account, and it can be read without being
 run. Results quoted from real machines are from runs on record, with the
 machine and the date.
 
+Every lesson's documents have been run, by the tests, on the simulators. What
+a Bot makes of each lesson's request is a separate matter. Lesson 18 has been
+given to a Grok Bot as written and came back as the lesson shows; the other
+lessons have not yet been tried that way.
+
 Every QWL document in these pages is checked and run by the test suite, and
 the quick start's messages are the ones in the setup guide, word for word.
 The course's charts are drawn from the numbers in its tables by

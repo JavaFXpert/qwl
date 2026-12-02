@@ -568,6 +568,18 @@ Things this showed:
   the job was submitted. That is the stop a hardware run through the tools
   rests on, and it was the platform's.
 
+On the same day the Bot was brought up to a new build, and then given lesson
+18 of the course in `tutorials/` exactly as written: run a Bell pair and its
+check "the way a supercomputer would", as Slurm jobs on the simulator.
+
+| Tried | Result reported |
+|---|---|
+| Updating: the cache refreshed, the platform asked to restart the server | The platform reported a restart and kept the old process, which still served the old language card. Stopping the old processes, after an approval card, brought up the new build |
+| The lesson's request, in English, with no commands | The Bot wrote a workload with `runtime: {type: slurm, coupling: loose}` and the resources asked for, ran it with `qwl_simulate`, and showed the document, the two job files, `submit.sh`, the two jobs (both completed, the second waiting on the first), 501 `00` and 499 `11`, and ZZ and XX at 1. It said that QWL's stand-in had run the jobs and that nothing went to IBM |
+
+So a Slurm workload can be asked for in a sentence, on a machine with no
+Slurm, and no terminal commands or setup were needed.
+
 Not established: whether the platform would stop a terminal edit of that
 settings file, whether the built-in server tools are reviewed, whether
 editing a rule's wording needs a card as adding and removing do, and what the
