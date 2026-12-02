@@ -149,6 +149,13 @@ qiskit-ibm-runtime and have no effect on the ideal simulator.
 
 Never put an API key or token in a workload.
 
+`runtime` says where the classical side runs. Leave it out unless the person asks for Slurm
+or supercomputer jobs. Then: `runtime: {type: slurm, coupling: loose, resources: {cpus: 4,
+memory: 8G, walltime: 10m}}`. `coupling: loose` is one job per task, chained in the order the
+tasks need; `tight` (the default) is one job for the whole workload. `needs: [other_task]` on
+a task makes it wait for a task whose outputs it does not use. `qwl_simulate` runs the jobs,
+with QWL's stand-in where the machine has no Slurm, and returns them under `slurm`.
+
 ## Worked examples
 
 **"Make a Bell pair and measure it 1000 times."**

@@ -223,3 +223,92 @@ def test_the_loops_generated_job_file_runs_unchanged_and_resumes(slurm, tmp_path
     sh("sbatch", "--wait", "job.sbatch", "--resume")                # the script's own arguments reach workload.py
     assert (build / "state" / "refine.pkl").stat().st_mtime_ns == before
     assert "#SBATCH --time=00:10:00" in (build / "job.sbatch").read_text() and standin.read(1)["time_limit"] == 600
+
+
+# ------------------------------------------- qwl run and qwl_simulate on a Slurm workload
+JOBS = """
+qwl: "0.3"
+name: bell-jobs
+runtime:
+  type: slurm
+  coupling: loose
+  resources: {cpus: 4, memory: 8G, walltime: 10m}
+circuits:
+  measured: {qubits: 2, ops: [{h: 0}, {cx: [0, 1]}, measure_all]}
+  bell: {qubits: 2, ops: [{h: 0}, {cx: [0, 1]}]}
+observables:
+  zz: {paulis: {ZZ: 1.0}}
+  xx: {paulis: {XX: 1.0}}
+tasks:
+  count: {sample: measured, shots: 1000}
+  check: {estimate: bell, observables: [zz, xx], needs: [count]}
+outputs:
+  histogram: ${tasks.count.counts}
+  zz: ${tasks.check.values.zz}
+"""
+
+
+@pytest.fixture
+def no_slurm(tmp_path, monkeypatch):
+    """A machine with no Slurm of its own: the stand-in is set up where QWL is told to keep it."""
+    import shutil
+
+    assert shutil.which("sbatch") is None, "these tests are for a machine without Slurm"
+    monkeypatch.setenv("QWL_SLURM_STANDIN", str(tmp_path / "standin"))
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@ideal
+def test_qwl_run_runs_a_slurm_workload_as_its_jobs(no_slurm, capsys):
+    (no_slurm / "w.qwl.yaml").write_text(JOBS)
+    assert cli.main(["run", "w.qwl.yaml", "--json"]) == 0
+    said = capsys.readouterr()
+    out = json.loads(said.out)
+    assert set(out["histogram"]) == {"00", "11"} and abs(out["zz"] - 1) < 1e-9
+    assert "stand-in" in said.err and "count" in said.err and "check" in said.err         # it says what ran the jobs
+    monkeypatch_root = os.environ["QWL_SLURM_STANDIN"]
+    first, second = (json.load(open(os.path.join(monkeypatch_root, "jobs", n, "job.json"))) for n in ("1", "2"))
+    assert (first["state"], second["state"]) == ("COMPLETED", "COMPLETED")
+    assert second["dependency"] == [{"type": "afterok", "jobs": [1]}]                       # chained, as submit.sh says
+    assert first["options"]["cpus-per-task"] == "4" and first["options"]["mem"] == "8G"     # the requests reached it
+    # One job for the whole workload, and options for the script passed through it.
+    (no_slurm / "t.qwl.yaml").write_text(JOBS.replace("coupling: loose", "coupling: tight"))
+    assert cli.main(["run", "t.qwl.yaml", "--json"]) == 0
+    assert "(all tasks)" in capsys.readouterr().err
+    assert cli.main(["run", "t.qwl.yaml", "--resume", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["zz"] == out["zz"]
+    assert cli.main(["run", "w.qwl.yaml", "--resume"]) == 1                                 # per-task jobs take no options
+    assert "coupling: loose" in capsys.readouterr().err
+
+
+@ideal
+def test_the_simulate_tool_runs_a_slurm_workload_and_returns_its_jobs(no_slurm):
+    from qwl import agent
+
+    out = agent.simulate(document=JOBS)
+    assert out["ok"] and set(out["outputs"]["histogram"]) == {"00", "11"}
+    ran = out["slurm"]
+    assert ran["scheduler"] == "stand-in"
+    assert [(j["task"], j["state"]) for j in ran["jobs"]] == [("count", "COMPLETED"), ("check", "COMPLETED")]
+    assert set(ran["job_files"]) == {"count.sbatch", "check.sbatch", "submit.sh"}
+    assert "#SBATCH --cpus-per-task=4" in ran["job_files"]["check.sbatch"]
+    assert "--dependency=afterok:${jid_count} check.sbatch" in ran["job_files"]["submit.sh"]
+    tight = agent.simulate(document=JOBS.replace("coupling: loose", "coupling: tight"))
+    assert set(tight["slurm"]["job_files"]) == {"job.sbatch"} and len(tight["slurm"]["jobs"]) == 1
+    # A workload that names a backend is simulated all the same, and never reaches for a QPU.
+    on_hardware = agent.simulate(document=JOBS.replace("runtime:", "target: {backend: ibm_kingston}\nruntime:"))
+    assert on_hardware["ok"] and "--qpu" not in "".join(on_hardware["slurm"]["job_files"].values())
+
+
+def test_a_slurm_run_on_hardware_needs_its_plans_approval_code(no_slurm, capsys, monkeypatch):
+    (no_slurm / "w.qwl.yaml").write_text(JOBS.replace("runtime:", "target: {backend: ibm_kingston}\nruntime:"))
+    submitted = []
+    monkeypatch.setattr("qwl.slurm_run.run", lambda *a, **k: submitted.append(a) or {})
+    assert cli.main(["run", "w.qwl.yaml"]) == 1 and not submitted                           # no code: nothing is submitted
+    assert "needs the approval code of its plan" in capsys.readouterr().err
+    assert cli.main(["run", "w.qwl.yaml", "--approve", "000000000000"]) == 1 and not submitted
+    assert cli.main(["plan", "w.qwl.yaml"]) == 0
+    plan = capsys.readouterr().out
+    assert "via QRMI" in plan and "approval:  " in plan

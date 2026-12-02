@@ -13,11 +13,11 @@ real machine.
 17. [A real problem: a chain of magnets](#lesson-17-a-real-problem-a-chain-of-magnets)
 18. [When the classical side needs a supercomputer](#lesson-18-when-the-classical-side-needs-a-supercomputer)
 
-Every experiment here runs on a simulator and spends nothing. Lessons 16 to 18
-use files from the QWL repository, so the Bot works in a copy of it, from its
-terminal. Simulator numbers were produced by running the documents and
-commands shown. The results from a real machine in lessons 17 and 18 are from
-a run on record.
+Every experiment here runs on a simulator and spends nothing. Lessons 16 and 17
+use files from the QWL repository, so there the Bot works in a copy of it,
+from its terminal. Simulator numbers were produced by running the documents
+and commands shown. The results from a real machine in lessons 17 and 18 are
+from a run on record.
 
 ---
 
@@ -358,18 +358,147 @@ arrangements that matter.
 ### The idea
 
 In lesson 17 the classical step took a few seconds. For a system of fifty or
-more qubits it can take a supercomputer hours. A supercomputer is shared, and
-nobody runs things on it directly. You hand a **job file** to a scheduler,
-most often one called Slurm, saying what you need: how many processors, how
-much memory, for how long. The scheduler runs it when its turn comes.
+more qubits it can take a supercomputer hours.
 
-A quantum computer can be attached to such a machine as one more resource to
-ask for. IBM's interface for that is called QRMI, and with it a job requests a
-quantum computer in one line, beside its processors and memory.
+It is worth being clear about which work that is. It is not the tuning of
+lesson 15: turning a few dials is light work for any computer, however many
+quantum jobs it takes. The heavy classical work in quantum computing today is
+of other kinds:
 
-For a workload, moving there changes nothing in the document. The circuits,
-tasks and loop stay as they are. A separate small file, a **profile**, says
-*where*:
+* solving a problem among a very large set of sampled arrangements, as in
+  lesson 17;
+* undoing a machine's errors after the fact, the mitigation of lesson 14
+  carried much further;
+* stitching together the results of a large circuit that was cut into pieces
+  small enough to run;
+* simulating a quantum circuit classically, to check a machine's answer.
+
+A supercomputer is shared, and nobody runs things on it directly. You hand a
+**job** to a scheduler, most often one called Slurm, saying what you need: how
+many processors, how much memory, for how long. The scheduler runs each job
+when its turn comes, and can be told that one job must wait for another.
+
+For a workload, moving there changes nothing in the circuits or the tasks.
+One new section, `runtime`, says where the classical side runs, just as
+`target` says where the quantum side runs.
+
+### Ask your Bot
+
+```
+Take the Bell pair and its check from lesson 6: one task that samples it 1000 times, and
+one that estimates ZZ and XX and runs after the first. Run it the way a supercomputer
+would: as Slurm jobs, one job per task, each asking for 4 processors, 8 GB of memory and
+10 minutes. Use the simulator. Show me the document, the job files, the list of jobs and
+the results.
+```
+
+### What comes back
+
+```yaml
+qwl: "0.3"
+name: bell-jobs
+runtime:
+  type: slurm
+  coupling: loose
+  resources: {cpus: 4, memory: 8G, walltime: 10m}
+circuits:
+  measured:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - measure_all
+  bell:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+observables:
+  zz: {paulis: {ZZ: 1.0}}
+  xx: {paulis: {XX: 1.0}}
+tasks:
+  count:
+    sample: measured
+    shots: 1000
+  check:
+    estimate: bell
+    observables: [zz, xx]
+    needs: [count]
+outputs:
+  histogram: ${tasks.count.counts}
+  zz: ${tasks.check.values.zz}
+  xx: ${tasks.check.values.xx}
+```
+
+One of the two job files, `check.sbatch`:
+
+```bash
+#!/bin/bash
+#SBATCH --job-name=bell-jobs-check
+#SBATCH --output=bell-jobs-check-%j.out
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=8G
+#SBATCH --time=00:10:00
+
+set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"
+
+python workload.py --task check
+```
+
+The script that hands both to the scheduler, `submit.sh`:
+
+```bash
+jid_count=$(sbatch --parsable count.sbatch)
+echo "count: job ${jid_count}"
+jid_check=$(sbatch --parsable --dependency=afterok:${jid_count} check.sbatch)
+echo "check: job ${jid_check}"
+```
+
+| Job | Task | Ended |
+|---|---|---|
+| 1 | `count` | completed |
+| 2 | `check` | completed |
+
+| Result | |
+|---|---|
+| Histogram | 489 `00`, 511 `11` |
+| ⟨ZZ⟩ | 1 |
+| ⟨XX⟩ | 1 |
+
+### Reading it
+
+**The document.** The circuits and tasks are lesson 6's. The new section is
+`runtime`. `type: slurm` says the classical side runs as Slurm jobs.
+`coupling: loose` says one job per task; the other choice, `tight`, is one job
+for the whole workload. `resources` is what each job asks for. And `needs:
+[count]` makes the second task wait for the first even though it uses none of
+its results.
+
+**The job file** is what a scheduler reads. The lines that begin `#SBATCH` are
+the requests: four processors, 8 GB, ten minutes. Below them is the work: run
+this one task of the workload. You did not write this file, and neither did
+the Bot. QWL wrote it from the document.
+
+**The submit script** hands over the jobs in order. The `--dependency=afterok`
+on the second line tells the scheduler to start `check` only when `count` has
+succeeded. That order came from the `needs` in the document.
+
+**The list of jobs.** Two jobs ran, one after the other, and both completed.
+The results are the ones lesson 6 gave.
+
+**What actually ran them.** Your Bot's computer is not a supercomputer and has
+no Slurm. QWL noticed, and ran the job files with a stand-in of its own: a
+small program that reads the same job files and obeys the same requests to
+wait, on one machine. The Bot's answer says so. On a real cluster the same
+document meets the real scheduler, and nothing in it changes.
+
+### A quantum computer as one more resource
+
+A quantum computer can be attached to a supercomputer as something a job asks
+for, beside its processors and memory. IBM's interface for that is called
+QRMI. In a workload it is a matter of the two sections that say *where*:
 
 ```yaml
 target:
@@ -384,93 +513,36 @@ runtime:
     walltime: 30m
 ```
 
-From the workload and the profile, QWL writes the job file:
+With that, the job file gains one line, `#SBATCH --qpu=ibm_kingston`, and the
+quantum tasks reach the machine through QRMI.
 
-```bash
-#!/bin/bash
-#SBATCH --job-name=diagonalization
-#SBATCH --output=diagonalization-%j.out
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=1
-#SBATCH --time=00:30:00
-#SBATCH --qpu=ibm_kingston
+This is how the 16-magnet run in lesson 17 was done: with exactly this
+profile, the stand-in in the scheduler's place, and the real QRMI library
+reaching `ibm_kingston`. Each of its seven quantum jobs was submitted by one
+process and collected by a later one, so nothing sat waiting on IBM's queue,
+and none was submitted twice.
 
-set -euo pipefail
-cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"
-export QWL_STATE_DIR=state
-
-python workload.py "$@"
-```
-
-The lines that begin `#SBATCH` are the requests to the scheduler. The one that
-ends `--qpu=ibm_kingston` asks for the quantum computer.
-
-### Ask your Bot
-
-You almost certainly have no supercomputer to hand, and neither does your Bot.
-QWL includes a stand-in: small programs with the scheduler's command names
-that run job files on an ordinary computer. It lets you see the job files
-work. This experiment uses the simulator.
-
-```
-In ~/qwl-course/examples, with the virtual environment active, run these and show me the
-output of each:
-  qwl slurm-standin ~/slurm-course
-  export PATH=~/slurm-course/bin:$PATH
-  printf 'runtime: {type: slurm, coupling: loose, state_dir: state}\n' > /tmp/cluster.yaml
-  qwl compile 11-diagonalization-pipeline.qwl.yaml -f /tmp/cluster.yaml --simulator ideal -o build-sim
-  ln -s "$PWD/lib" build-sim/lib
-  SBATCH_WAIT=1 build-sim/submit.sh
-  sacct
-  cat build-sim/state/outputs.json
-This uses the simulator only. Do not add a --qpu option to anything.
-```
-
-### What comes back
-
-```
-sample: job 1
-diagonalize: job 2
-summary: job 3
-```
-
-```
-JobID    JobName                  State      ExitCode
-1        diagonalization-pipeline COMPLETED  0:0
-2        diagonalization-pipeline COMPLETED  0:0
-3        diagonalization-pipeline COMPLETED  0:0
-```
-
-and an energy of −2.7865868506743725, the exact value for three magnets.
-
-### Reading it
-
-This example is lesson 17's method split into three separate jobs: one that
-samples, one that solves, one that summarises. With `coupling: loose` in the
-profile, QWL wrote a job file for each and a script, `submit.sh`, that hands
-them to the scheduler in a chain: the second starts only when the first has
-succeeded, the third after the second. The results travel between them as
-files.
-
-On a real cluster only the first job would ask for the quantum computer, and
-the second could be given a hundred processors. Each task gets the machine it
-needs, and the workload document knows nothing about any of it.
-
-**On a real machine.** The 16-magnet run in lesson 17 was done exactly this
-way: compiled with the profile above, submitted with the stand-in's `sbatch`,
-reaching `ibm_kingston` through the real QRMI library. Each of the seven
-quantum jobs was submitted by one process and collected by a later one, so
-nothing sat waiting on IBM's queue, and none was submitted twice.
+Running a workload like that spends machine time, so it is treated as lesson 8
+treated a real run: the Bot shows you the plan, and the run needs the plan's
+approval code. One caution remains. A job file handed directly to the
+scheduler carries no such check, here or on a cluster, and the
+[quick start](quickstart-grok-bot.md) describes the rule that stops a Bot's
+terminal from doing that unasked.
 
 **What has not been done.** These job files have not been run on a real Slurm
-cluster. The stand-in checks that they do what they should; it does not
-schedule, share or limit anything, as a real one does.
+cluster. The stand-in shows that they do what they should; it does not
+schedule, share or limit anything, as a real scheduler does.
 
-**A warning.** A job file that asks for `--qpu` spends machine time when it is
-run, and no plan or approval code stands in front of it, here or on a
-cluster. The stand-in hands a quantum computer to a job only if you have named
-that machine to it. The [quick start](quickstart-grok-bot.md) describes the
-rule that stops a Bot's terminal from doing so unasked.
+### Try changing
+
+```
+Run it again as a single job for the whole workload.
+```
+
+The Bot changes `coupling` to `tight`. There is now one job file and one job
+in the list, and both tasks run inside it. That is the form to use when the
+quantum and classical steps must stay close together, as in lesson 17's loop,
+where each round needs the one before.
 
 ---
 

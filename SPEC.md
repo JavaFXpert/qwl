@@ -853,6 +853,21 @@ for the job and releases it when the job ends; for an IBM Quantum Compute
 Service resource, acquiring opens a session. The generated script reads nothing
 else from Slurm, so it also runs where those variables were set some other way.
 
+**Running it.** `qwl run` on a workload whose runtime is `slurm` compiles it,
+hands the job files to `sbatch` (`sbatch --wait job.sbatch`, or `submit.sh`
+with each job waited for), and prints the outputs when the jobs have ended,
+with a note on standard error of which scheduler ran them and how each job
+ended. The scheduler is the `sbatch` on `PATH`. Where there is none, QWL sets
+up its stand-in (below) under `~/.qwl/slurm-standin` and uses that, and says
+so. The `qwl_simulate` tool does the same for an agent, on simulators only,
+and returns the jobs and the job files. The jobs run `python` as the
+interpreter that ran `qwl`, unless the profile names a `venv` or `modules`.
+With `coupling: tight`, `--resume`, `--force` and `--detach` are passed on to
+the script. On an IBM backend `qwl run` needs the approval code of the plan,
+as it does for any run that uses QPU time; `qwl plan` prints it. The stand-in
+QWL sets up for itself is given no QPU, so such a run reaches a machine only
+through a real cluster, or a stand-in to which you have named one.
+
 **Without a cluster.** `qwl slurm-standin DIR` writes five commands into
 `DIR/bin`: `sbatch`, `srun`, `squeue`, `sacct` and `scancel`. With that
 directory first on `PATH`, `sbatch job.sbatch` and `./submit.sh` run the
@@ -880,9 +895,10 @@ names are Slurm's. The stand-in
   launcher, such as `mpirun --oversubscribe`, to start all the tasks.
 
 QRMI is not stood in for: the job uses the installed `qrmi` package and reaches
-IBM with it. So a job that asks for a configured QPU **uses QPU time, and
-nothing asks first**; the approval code that `qwl run` and `qwl submit`
-require does not apply to a generated script, here or on a cluster. Name a
+IBM with it. So a job file that asks for a configured QPU, handed to `sbatch`
+by hand, **uses QPU time, and nothing asks first**; the approval code that
+`qwl run` and `qwl submit` require does not apply to a generated file run
+directly, here or on a cluster. Name a
 backend with `--qpu` only when you mean jobs to reach it.
 
 It is a check of the generated files, not of a cluster. It does not queue or
@@ -1097,7 +1113,7 @@ circuits.
 | `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, packages and artifacts. |
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
-| `qwl run FILE` | Compile and run on this machine. `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--approve CODE` (see below), `--force`, `--json`, `-q`, `-v`. |
+| `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--approve CODE` (see below), `--force`, `--json`, `-q`, `-v`. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
 | `qwl collect [RUN]` | Where a submitted run stands. For a waiting run it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recorded runs and contacts nobody. `--resume` continues a run that failed or was interrupted. `--json`. |
@@ -1190,6 +1206,7 @@ managed-workflow service.
 | Slurm job files, accelerator style | `runtime: slurm`, `coupling: tight` | Run with the Slurm stand-in on a simulator: `job.sbatch` for the closed loop, then resubmitted with `--resume`. Not run on a Slurm cluster |
 | Slurm job files, workflow style | `coupling: loose` | Run with the Slurm stand-in on a simulator: `submit.sh` and its three chained jobs, the solver started through `srun`. Not run on a Slurm cluster, and not with more than one MPI task |
 | QPU through QRMI | `qpu_access: qrmi` | The generated script for a `sample` task run on IBM hardware through `qrmi` 0.28.1 from a Claude session, with the plugin's variables set by hand, and as `sbatch job.sbatch` with the Slurm stand-in setting them (100-shot Bell pairs on `ibm_kingston`); the second way also from a Grok Bot's terminal. The closed loop of example 10 has run the second way too: at 3 sites from a Claude session (two quantum jobs with the solver between them, the exact energy), and at 16 sites from a Grok Bot's terminal with `--detach` (seven quantum jobs, each collected by a later process; energy −17.2114 against the exact −17.2947, where random bitstrings in the same number give −15.13). The names it imports are checked against the installed `qrmi` by a test. Re-attachment and `--detach` through QRMI: run on IBM hardware from a Claude session, a `sample` job and an `estimate` job each submitted by one process and collected by a later one; also tested with a simulated device in QRMI's place (the closed loop, one job per call) and with QRMI's own job class and a stand-in resource. `execute` through QRMI, estimator options other than the defaults there, and a job inside a session the plugin acquired, are Generated |
+| Running a Slurm workload in one step | `qwl run`, `qwl_simulate` | Run on simulators through the stand-in: one job per task and one job for all, the jobs and job files returned to an agent, and the refusal of a hardware run without its plan's approval code. Not run where `sbatch` is a real Slurm, and not on hardware by this route |
 | Slurm stand-in | `qwl slurm-standin` | Run: directives, output files, dependencies, time limit, `--wait`, cancelling, `srun`, and the QRMI variables for `--qpu` (stand-in key). With a real key, from a Claude session: a job that requested a QPU found the resource and loaded the backend through QRMI, and a generated `job.sbatch` with `--qpu=ibm_kingston` ran a Bell pair on that machine. On a Grok Bot (reported results): a fresh install, the pipeline's three chained jobs on a simulator, and the same Bell pair on hardware |
 | Deploying a workload as a managed workflow | `runtime: managed_workflow` | Generated |
 

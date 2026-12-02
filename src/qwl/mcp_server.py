@@ -70,7 +70,10 @@ TOOLS = [
                              "simulator": _SIMULATOR})},
     {"name": "qwl_simulate", "fn": agent.simulate, "read_only": True,
      "description": "Run the workload on a local simulator and return its outputs. Free; never contacts IBM. "
-                    "A backend named in the document is replaced by the ideal simulator for this run.",
+                    "A backend named in the document is replaced by the ideal simulator for this run. A workload "
+                    "with 'runtime: {type: slurm}' is run as its Slurm jobs, by this machine's Slurm or, where "
+                    "there is none, by QWL's stand-in; the result then has 'slurm', with the scheduler used, the "
+                    "jobs and the job files.",
      "inputSchema": _schema({**_DOC, "simulator": _SIMULATOR,
                              "timeout_seconds": {"type": "integer", "minimum": 1, "default": 300}})},
     {"name": "qwl_plan", "fn": agent.plan, "read_only": True,

@@ -1,0 +1,115 @@
+"""Run a workload whose runtime is Slurm: compile it, hand the job files to the scheduler, wait, read the result.
+
+The scheduler is whatever ``sbatch`` is on PATH. Where there is none, QWL's stand-in is used
+(see standin.py), so the same request works on a laptop or an agent's machine as on a cluster.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+from . import standin, targets
+
+
+class SlurmRunError(Exception):
+    pass
+
+
+def scheduler(env) -> tuple:
+    """-> ("slurm" | "stand-in", env). Puts the stand-in on PATH when this machine has no sbatch."""
+    env = dict(env)
+    if shutil.which("sbatch", path=env.get("PATH")) is None:
+        root = pathlib.Path(env.get("QWL_SLURM_STANDIN") or "~/.qwl/slurm-standin").expanduser()
+        made = standin.install(root)
+        env["PATH"] = made["bin"] + os.pathsep + env.get("PATH", "")
+    try:
+        said = subprocess.run(["sbatch", "--version"], env=env, capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        said = ""
+    return ("stand-in" if "stand-in" in said else "slurm"), env
+
+
+def run(a, outdir, state_dir, env, extra=(), timeout=None, write=None) -> dict:
+    """Compile ``a`` into ``outdir``, submit its jobs and wait for them.
+
+    -> {"scheduler", "jobs": [{"job", "task", "name", "state"}], "job_files": {name: text}, "outputs", "output_files"}
+    """
+    outdir = pathlib.Path(outdir).resolve()
+    write(a, outdir)
+    rt = a.doc["runtime"]
+    kind, env = scheduler(env)
+    if not (rt.get("venv") or rt.get("modules")):       # the job files say "python": make it the one running this
+        env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
+    if rt.get("state_dir"):                              # the job files export it themselves, relative to the submit dir
+        state = pathlib.Path(os.path.expandvars(rt["state_dir"]))
+        state = state if state.is_absolute() else outdir / state
+    else:
+        state = pathlib.Path(state_dir).resolve()
+        env["QWL_STATE_DIR"] = str(state)
+    tight = rt.get("coupling", "tight") == "tight"
+    if tight:
+        command = ["sbatch", "--wait", "--parsable", "job.sbatch", *extra]
+    else:
+        if extra:
+            raise SlurmRunError("with one job per task (coupling: loose), run options such as --resume are given to "
+                                "the jobs themselves: use 'qwl compile' and submit the files")
+        command = ["bash", "submit.sh"]
+        env["SBATCH_WAIT"] = "1"                         # each sbatch returns when its job has ended
+    try:
+        proc = subprocess.run(command, cwd=outdir, env=env, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise SlurmRunError(f"the jobs were still running after {timeout} seconds") from None
+    if tight:
+        found = re.search(r"\d+", proc.stdout)
+        ids = [(a.order[0] if len(a.order) == 1 else "(all tasks)", found.group(0))] if found else []
+    else:
+        ids = re.findall(r"^(\S+): job (\d+)", proc.stdout, re.M)
+    jobs = []
+    for task, job in ids:
+        name = a.doc["name"] if tight else f"{a.doc['name']}-{task}"
+        state_word = "COMPLETED" if proc.returncode == 0 else "UNKNOWN"
+        if kind == "stand-in":
+            try:
+                state_word = standin_state(job, env)
+            except (OSError, ValueError):
+                pass
+        jobs.append({"job": job, "task": task, "name": name, "state": state_word,
+                     "output_file": f"{name}-{job}.out"})
+    job_files = targets.slurm(a)                         # the files of this compile, not leftovers of an earlier one
+    result = {"scheduler": kind, "jobs": jobs, "job_files": job_files, "state_dir": str(state)}
+    if proc.returncode != 0:
+        tail = ""
+        written = sorted(outdir.glob("*.out"), key=lambda path: path.stat().st_mtime)
+        for path in reversed(written):                   # the last job that wrote anything says what went wrong
+            if path.read_text().strip():
+                tail = path.read_text().strip()[-1500:]
+                break
+        hint = ""
+        if a.access == "qrmi" and kind == "stand-in" and "QRMI has no resource" in tail:
+            hint = ("\nThe stand-in was given no quantum computer. The person names one to it with "
+                    "'qwl slurm-standin DIR --qpu NAME' and puts DIR/bin first on PATH.")
+        raise SlurmRunError((tail or proc.stderr.strip() or proc.stdout.strip() or "the jobs failed") + hint)
+    outputs = state / "outputs.json"
+    result["outputs"] = json.loads(outputs.read_text()) if outputs.exists() else None
+    return result
+
+
+def standin_state(job, env) -> str:
+    root = env.get("QWL_SLURM_STANDIN") or str(pathlib.Path(shutil.which("sbatch", path=env.get("PATH"))).parent.parent)
+    with open(os.path.join(root, "jobs", str(job), "job.json"), encoding="utf-8") as fh:
+        return json.load(fh)["state"]
+
+
+def report(result) -> str:
+    """A few lines for a person: which scheduler ran the jobs, and how each ended."""
+    what = "QWL's Slurm stand-in (this machine has no Slurm)" if result["scheduler"] == "stand-in" else "Slurm"
+    lines = [f"scheduler  {what}"]
+    for job in result["jobs"]:
+        lines.append(f"job {job['job']:<6} {job['task']:<16} {job['state']}")
+    return "\n".join(lines)

@@ -47,7 +47,7 @@ def test_every_document_in_the_tutorials_is_valid():
     assert set(found) == on_a_device | {
         "bell", "coin", "not-a-coin", "two-coins", "dial", "average", "two-questions", "ask-twice", "disturbed",
         "impostor", "second-question", "agree", "hidden-coin",                  # Part 1
-        "teleport", "repair", "search", "bell-test", "tune"}                    # Parts 3 and 4
+        "teleport", "repair", "search", "bell-test", "tune", "bell-jobs"}       # Parts 3 and 4
     for name, doc in found.items():
         a = analyze(doc)
         assert a.ok, (name, a.errors)
@@ -248,3 +248,28 @@ def test_the_loop_lesson_quotes_the_examples_as_they_are():
     profile = (ROOT / "examples" / "profiles" / "ibm-hpc-try.yaml").read_text()
     for line in ("  backend: ibm_kingston", "  type: slurm", "  qpu_access: qrmi", "    walltime: 30m"):
         assert line in lesson and line in profile, line
+
+
+@ideal
+def test_the_supercomputer_lesson_runs_as_jobs_and_shows_the_files_it_prints(tmp_path, monkeypatch):
+    """Lesson 18: the document through the simulate tool, as a Bot would run it, on a machine with no Slurm."""
+    import shutil
+
+    from qwl import agent
+
+    if shutil.which("sbatch"):
+        pytest.skip("this checks the stand-in, for a machine without Slurm")
+    monkeypatch.setenv("QWL_SLURM_STANDIN", str(tmp_path / "standin"))
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    lesson = (TUTORIALS / "course-4-solving-problems.md").read_text()
+    out = agent.simulate(document=yaml.safe_dump(documents()["bell-jobs"], sort_keys=False))
+    assert out["slurm"]["scheduler"] == "stand-in"
+    assert [(j["task"], j["state"]) for j in out["slurm"]["jobs"]] == [("count", "COMPLETED"), ("check", "COMPLETED")]
+    assert set(out["outputs"]["histogram"]) == {"00", "11"} and abs(out["outputs"]["xx"] - 1) < 1e-9
+    assert out["slurm"]["job_files"]["check.sbatch"].strip() in lesson            # the job file printed is the one written
+    for line in out["slurm"]["job_files"]["submit.sh"].splitlines():
+        if line.startswith(("jid_", "echo")):
+            assert line in lesson, line
+    tight = dict(documents()["bell-jobs"], runtime={"type": "slurm", "coupling": "tight"})
+    one = agent.simulate(document=yaml.safe_dump(tight, sort_keys=False))
+    assert len(one["slurm"]["jobs"]) == 1 and set(one["slurm"]["job_files"]) == {"job.sbatch"}
