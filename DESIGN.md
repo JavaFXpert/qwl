@@ -519,7 +519,9 @@ with a stand-in for `sbatch` and `srun` in Slurm's place and a simulator behind
 them: the closed loop as one job, resubmitted with `--resume`, and the pipeline
 as three chained jobs. The two were then joined: a generated `job.sbatch` that
 requests `--qpu=ibm_kingston`, submitted with the stand-in's `sbatch`, ran a
-Bell pair on that machine. The stand-in replaces Slurm and what the QRMI plugin
+Bell pair on that machine, and then the closed loop of the diagonalization
+example: two quantum jobs with the classical solver between them, in one job
+file. The stand-in replaces Slurm and what the QRMI plugin
 does for a job; it does not replace QRMI, so the switch to a real cluster is
 which `sbatch` is on `PATH` and nothing in QWL. The first attempt found one
 fault: installing `.[hpc]` chose a `qrmi` older than the classes the generated
