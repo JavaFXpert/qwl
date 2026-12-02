@@ -14,8 +14,8 @@ closer to the right number on a machine that makes mistakes.
 13. [Bell's test](#lesson-13-bells-test)
 14. [Closer to the truth](#lesson-14-closer-to-the-truth)
 
-Everything here runs on the ideal simulator or the simulated device, and
-spends nothing. Those numbers were produced by running the documents shown,
+Every experiment you are asked to run here uses the ideal simulator or the
+simulated device, and spends nothing. Those numbers were produced by running the documents shown,
 with seed 7. Where a result from a real machine is on record, the lesson
 quotes it with its machine and date.
 
@@ -452,14 +452,14 @@ outputs:
   values: ${tasks.test.values}
 ```
 
-| Pairing | Ideal simulator | Simulated device |
-|---|---|---|
-| (Z, plus) | 0.707 | 0.710 |
-| (Z, minus) | 0.707 | 0.704 |
-| (X, plus) | 0.707 | 0.722 |
-| (X, minus) | −0.707 | −0.693 |
-| **S** | **2.828** | **2.830** |
-| The most any ready answers can give | 2 | 2 |
+| Pairing | Ideal simulator | Simulated device | `ibm_kingston`, 2 December 2026 |
+|---|---|---|---|
+| (Z, plus) | 0.707 | 0.710 | 0.702 ± 0.014 |
+| (Z, minus) | 0.707 | 0.704 | 0.708 ± 0.014 |
+| (X, plus) | 0.707 | 0.722 | 0.690 ± 0.014 |
+| (X, minus) | −0.707 | −0.693 | −0.718 ± 0.014 |
+| **S** | **2.828** | **2.830** | **2.817 ± 0.03** |
+| The most any ready answers can give | 2 | 2 | 2 |
 
 ### Reading it
 
@@ -478,12 +478,24 @@ That is Bell's theorem, and it closes the question lesson 6 left open. The
 agreement in an entangled pair is not something the two qubits were each given
 in advance. It exists only in the pair.
 
-A caution about what was shown here. A simulator shows what quantum theory
-*predicts*. Whether nature agrees is a matter for experiment, and experiments
-on real entangled particles have found S above 2 again and again since the
-1970s, with every known loophole closed by 2015. The 2022 Nobel Prize in
-Physics was given for that work. This test has not been run on a real machine
-for this course; the simulated device, noise and all, gives 2.83.
+**On a real machine.** A simulator shows what quantum theory *predicts*.
+Whether nature agrees is a matter for experiment, so this document was also
+run on `ibm_kingston`, a real quantum computer, on 2 December 2026. IBM's dry
+run priced it at 6 seconds. The result is the last column: S = 2.817, give or
+take about 0.03. That is far outside anything the limit of 2 could produce by
+chance. Two superconducting circuits on a chip gave correlations that no
+ready answers can.
+
+Two cautions, in the spirit of lesson 9. The values include `estimate`'s
+correction for readout error, which lesson 14 explains. And this is not a
+strict test of nature. In a strict one the two qubits are far apart and
+their questions are chosen at the last instant, so that no signal could pass
+between them; here they sit a fraction of a millimetre apart on one chip.
+What this run shows is that a real machine produces the correlations quantum
+theory predicts. The strict experiments, on entangled particles far apart,
+have found S above 2 again and again since the 1970s, with every known
+loophole closed by 2015. The 2022 Nobel Prize in Physics was given for that
+work.
 
 ### Try changing
 
