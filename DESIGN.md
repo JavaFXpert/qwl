@@ -534,7 +534,9 @@ or interrupted run left behind; the generated script turns that off and
 rebuilds the handle from the recorded ID. This is tested with a simulated
 device in QRMI's place, the loop advancing one quantum job per call, and was
 then run on `ibm_kingston`: a `sample` job and an `estimate` job, each
-submitted by one process and collected by another.
+submitted by one process and collected by another. A Grok Bot has repeated
+the install, the simulator pipeline and a Bell pair on hardware from its own
+terminal, as its owner reported.
 
 Generated and syntax-checked only: everything else that needs a QPU
 (`execute`, other mitigation options, batch and session modes), `execute`

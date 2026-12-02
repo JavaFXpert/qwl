@@ -180,7 +180,8 @@ not been run on hardware. The cluster path has been run with a stand-in
 in Slurm's place: the script generated for QRMI has sampled a Bell pair on IBM
 hardware through the real QRMI library, started by the generated `job.sbatch`.
 The closed loop of the diagonalization example has run that way on hardware
-too, and the chained-job pipeline on a simulator. Nothing has been run on a Slurm cluster, with more
+too, and the chained-job pipeline on a simulator. That was from a Claude
+session; a Grok Bot has repeated the install, the pipeline and the Bell pair. Nothing has been run on a Slurm cluster, with more
 than one MPI task, or against the Functions catalog or the managed-workflow
 service. Those paths are generated from the installed packages' interfaces and
 syntax-checked; job re-attachment is tested with stand-in jobs.

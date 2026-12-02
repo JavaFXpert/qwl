@@ -236,9 +236,32 @@ Things this showed:
   `backend_requested: least_busy` beside it, and a resumed run stays on that
   machine. Runs recorded before this change still show `least_busy`.
 
+On 2 December 2026, the cluster path (the section "Slurm job files without a
+cluster" below), from the Bot's terminal and not through the tools. The Bot
+was given the commands, told to stop at any failure, and told to wait for a
+yes before the hardware stage.
+
+| Tried | Result reported |
+|---|---|
+| A fresh clone of `main` and `pip install ".[hpc]"` in a new virtual environment, Python 3.13.5 | 45 seconds; `qwl` 0.3.0 with `qrmi` 0.28.1 |
+| `qwl status` in the terminal | Credentials set and usable, from environment variables |
+| The pipeline's `submit.sh` and three job files through the stand-in, ideal simulator | Three jobs completed in about 8 seconds, the exact energy −2.7865868506743725 |
+| After a yes: `qwl slurm-standin DIR --qpu ibm_kingston`, a 100-shot Bell pair compiled with `profiles/ibm-hpc-try.yaml`, `sbatch --wait job.sbatch` | Ran on `ibm_kingston` through QRMI in 20 seconds, submitted once: 51 `00`, 48 `11`, 1 `01` |
+| Taking the QPU away again | The Bot removed `ibm_kingston` from the stand-in's configuration, leaving `{"resources": []}` |
+
+Things this showed:
+
+* **QRMI installs and runs on a Bot's computer** as it does in a Claude
+  session, from the same commands.
+* **The Bot's terminal holds the IBM key**, in environment variables. So the
+  stand-in's `sbatch` needs no extra setup there, and nothing but the Bot's
+  instructions stood between that terminal and a QPU. The stop before the
+  hardware stage was a request in the prompt, which the Bot followed; the
+  approval rule on `qwl_submit` does not cover a terminal command.
+
 Still not confirmed on hardware from a Bot: the result of a run resumed while
-its job was queued (the resumed run did re-attach to the job), and batch and
-session modes. Error mitigation on an `estimate` and a feed-forward circuit
+its job was queued (the resumed run did re-attach to the job), stopping and
+going on through QRMI, and batch and session modes. Error mitigation on an `estimate` and a feed-forward circuit
 have since run on hardware from Claude (section 4).
 
 ## 4. Claude in the cloud
@@ -475,7 +498,8 @@ on this path too, on the client side as QRMI does it.
 
 Not tried: `execute` through QRMI, a loop interrupted (rather than detached)
 and resumed there, the pipeline's chained jobs with a QPU behind them, and a
-real Slurm cluster.
+real Slurm cluster. The install, the simulator pipeline and the Bell pair have
+since been repeated on a Grok Bot (section 3).
 
 Not tried from Claude: a job that waits for hours, and `execute`, batch and
 session modes on hardware.
