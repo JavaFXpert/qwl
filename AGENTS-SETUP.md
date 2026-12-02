@@ -106,6 +106,10 @@ with no environment variables.
 
 ## 3. Grok Bot
 
+In a hurry? [tutorials/quickstart-grok-bot.md](tutorials/quickstart-grok-bot.md)
+is this section as a fifteen-minute walk-through, with what you should see at
+each step. What follows is the full account.
+
 Grok Bot runs on a cloud computer of its own and can start a stdio MCP server
 there from a command. Both sides of this setup have been tried on a Bot, on
 simulators and on IBM hardware (see "What has been tried" below).

@@ -579,6 +579,9 @@ the result whenever you come back.
 
 ## Where next
 
+* [tutorials/](tutorials/README.md): the same subject from the other side, for
+  people who would rather ask an AI agent than type commands. A quick start
+  for Grok Bot, and a course in quantum computing that starts from one qubit.
 * `examples/12-catalog-function.qwl.yaml`: calling a pre-built function from
   the IBM Quantum Functions catalog with `invoke`.
 * [SPEC.md](SPEC.md): every field, output and rule.
