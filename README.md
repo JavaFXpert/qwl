@@ -154,7 +154,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (163 tests) runs every local path on simulators: all examples
+The test suite (169 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -196,7 +196,7 @@ status.
 ## Documents
 
 * [tutorials/](tutorials/README.md) — a fifteen-minute quick start on a Grok Bot, and a course that teaches
-  quantum computing by asking a Bot for experiments (Part 1 so far).
+  quantum computing by asking a Bot for experiments, in eighteen lessons.
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
 * [DESIGN.md](DESIGN.md) — the reasoning, and how this version combines two earlier designs.

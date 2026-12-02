@@ -803,6 +803,14 @@ through IBM's client had priced them at 2 and 3 seconds. A value above 1
 cannot come from raw counts, so the estimator's default mitigation was applied
 on this path too, on the client side as QRMI does it.
 
+Later that day, for lesson 13 of the course in `tutorials/`: Bell's test, an
+`estimate` of four observables that are each a sum of two Pauli terms, on a
+Bell pair. Planned, priced by a dry run at 6 seconds and 0.0887 resource
+units, submitted with `qwl submit` and its approval code after the owner's
+yes, and collected 20 seconds later. On `ibm_kingston`, job
+`dc86dkvm9nnc73d8h940`: 0.702, 0.708, 0.690 and −0.718, each ± 0.014, which
+makes S = 2.817 where no ready answers can exceed 2.
+
 Not tried: `execute` through QRMI, a loop interrupted (rather than detached)
 and resumed there, the pipeline's chained jobs with a QPU behind them, and a
 real Slurm cluster. The install, the simulator pipeline and the Bell pair have

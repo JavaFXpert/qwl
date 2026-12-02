@@ -5,15 +5,28 @@ Three ways in, depending on what you want.
 | You want to | Read | Needs |
 |---|---|---|
 | Have a Grok Bot run a quantum circuit for you in fifteen minutes | [Quick start: QWL on a Grok Bot](quickstart-grok-bot.md) | A Grok Bot. An IBM Quantum account only for its optional second part |
-| Learn quantum computing by asking your Bot for experiments | [The course, Part 1: Foundations](course-1-foundations.md) | The quick start's Part A. Nothing else: it runs on a simulator |
+| Learn quantum computing by asking your Bot for experiments | The course, in four parts (below) | The quick start's Part A. Nothing else for most of it: it runs on simulators |
 | Learn the QWL language itself, typing commands | [TUTORIAL.md](../TUTORIAL.md) | Python and a terminal |
 
 The course is written for a Bot, but its lessons are requests in ordinary
 English, so any agent set up with QWL can follow them
 ([AGENTS-SETUP.md](../AGENTS-SETUP.md) covers the others).
 
-Parts 2 to 4 of the course are planned: real machines, algorithms and
-accuracy, and solving problems, ending with the path to a supercomputer.
+## The course
+
+Eighteen lessons, each a request to your Bot, its result, and how to read it.
+No mathematics is assumed.
+
+| Part | Lessons | What it covers |
+|---|---|---|
+| [1. Foundations](course-1-foundations.md) | 1 to 6 | One qubit, entanglement, rotations, averages, the uncertainty principle, and how to tell an entangled pair from an ordinary one |
+| [2. Real machines](course-2-real-machines.md) | 7 to 9 | Noise, a first run on a real IBM quantum computer, and how results worsen as circuits grow |
+| [3. Algorithms and accuracy](course-3-algorithms.md) | 10 to 14 | Teleportation, repairing an error, Grover's search, Bell's test, and error mitigation |
+| [4. Solving problems](course-4-solving-problems.md) | 15 to 18 | Tuning a circuit automatically, quantum and classical steps taking turns, the energy of a chain of magnets on a real machine, and the path to a supercomputer |
+
+Only lesson 8 needs an IBM Quantum account, and it can be read without being
+run. Results quoted from real machines are from runs on record, with the
+machine and the date.
 
 Every QWL document in these pages is checked and run by the test suite, and
 the quick start's messages are the ones in the setup guide, word for word.

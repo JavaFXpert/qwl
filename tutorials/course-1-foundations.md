@@ -925,7 +925,7 @@ In 1964 John Bell showed that even those cannot copy an entangled pair once
 the two qubits are asked questions in between Z and X. The agreement an
 entangled pair shows there is stronger than any set of ready answers allows.
 Experiments have confirmed it many times, and the 2022 Nobel Prize in Physics
-was given for that work. A later part of this course is planned to run the test.
+was given for that work. [Lesson 13](course-3-algorithms.md#lesson-13-bells-test) runs the test.
 </details>
 
 > **The maths (optional).** The Bell state is (|00⟩ + |11⟩)/√2. It is left
@@ -985,18 +985,15 @@ every time they are entangled; if all four answers turn up, they are not.
 
 ## What comes next
 
-Part 1 used a perfect simulator. The remaining parts are planned and not yet
-written:
+Part 1 used a perfect simulator. Three more parts follow:
 
-* **Part 2, real machines.** Noise on a simulated device, your first run on an
-  IBM quantum computer (the plan, the price, the approval, the result), and
-  how quality falls as entangled states grow.
-* **Part 3, algorithms and accuracy.** Measuring in the middle of a circuit and
-  acting on the answer, a search algorithm, and error mitigation.
-* **Part 4, solving problems.** Tuning a circuit automatically, loops between
-  quantum and classical code, the energy of a chain of magnets from 3 sites to
-  16, and what changes when the classical side needs a supercomputer.
-
-Until then, [TUTORIAL.md](../TUTORIAL.md) covers the same ground from the
-language's side, and Part B of the [quick start](quickstart-grok-bot.md) takes
-you to a real machine.
+* **[Part 2, real machines.](course-2-real-machines.md)** Noise on a simulated
+  device, your first run on an IBM quantum computer (the plan, the price, the
+  approval, the result), and how results worsen as entangled states grow.
+* **[Part 3, algorithms and accuracy.](course-3-algorithms.md)** Measuring in
+  the middle of a circuit and acting on the answer, repairing an error, a
+  search algorithm, Bell's test, and error mitigation.
+* **[Part 4, solving problems.](course-4-solving-problems.md)** Tuning a
+  circuit automatically, loops between quantum and classical code, the energy
+  of a chain of magnets from 3 sites to 16, and what changes when the
+  classical side needs a supercomputer.
