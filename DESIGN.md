@@ -546,3 +546,69 @@ Generated and syntax-checked only: everything else that needs a QPU
 (`execute`, other mitigation options, batch and session modes), `execute`
 through QRMI, and everything that needs a Slurm cluster, more than
 one MPI task, the Functions catalog or the managed-workflow service.
+
+## 10. Considered and tabled: a second generator, for PennyLane
+
+In December 2026 the question was whether QWL should also compile to native
+PennyLane, for people who prefer that framework, running on PennyLane's own
+simulators. It was explored and set aside. This section records why, so that
+the question can be reopened from where it was left and not from the start.
+
+**What was tried.** Four examples were written by hand as PennyLane scripts,
+as a generator might emit them, and run on `default.qubit` with PennyLane
+0.45.1. Nothing was added to this repository.
+
+| Example | QWL's Qiskit path | Native PennyLane |
+|---|---|---|
+| `01-bell`, 1024 shots | 533 `00`, 491 `11` | 497 `00`, 527 `11` |
+| `03-estimate`, two observables over five points | exact values | the same to 15 decimal places |
+| `05-vqe`, same optimizer and starting point | −1.2806248446, 157 evaluations | −1.2806248334, 151 evaluations |
+| `04-feedforward`, three message states | 2000 `0`; 959 and 1041; 2000 `1` | 2000 `0`; 958 and 1042; 2000 `1` |
+
+What that showed:
+
+* The mapping is direct. Each verb became a few lines of ordinary PennyLane,
+  including mid-circuit measurement with conditions.
+* The order of bits differs. For an X gate on qubit 0 of three, PennyLane
+  reports `100` where QWL reports `001`; a generator would reverse the keys.
+* A seed does not give the same counts on both paths, because the simulators
+  draw their random numbers differently. Expectation values agree exactly.
+* With gradients from automatic differentiation the variational example
+  reached −1.2806248474, nearer the exact −1.2806248475 than the
+  gradient-free optimizer did on either path.
+
+**How it would be built.** The language names no framework, so the route is a
+second generator, chosen by the target (`simulator: default.qubit`). The first
+step would be a refactor: today the module that checks a circuit also writes
+the Qiskit lines for it, and those two jobs would have to be separated. The
+part of a generated script that orders tasks, keeps state and resumes could be
+shared as it is. A document would run on both paths only if its circuits are
+written inline; a circuit or observable from a Python function, a circuit from
+Qiskit's library, and samples handed to a `compute` step are each tied to one
+framework. `execute`, `learn_noise`, `calibrate`, `invoke` and the
+managed-workflow runtime would stay with Qiskit.
+
+Reaching IBM hardware through PennyLane was ruled out early. Its Qiskit plugin
+(0.45.1, read in source) waits for each result and does not expose the job, so
+submitting without waiting, re-attachment and dry-run pricing would be lost;
+it runs one execution per sweep point; and it pins an older IBM client than
+this package uses.
+
+**Why it was tabled.** QWL is first a tool for learning Qiskit and running on
+IBM machines. For the circuits it handles, PennyLane's simulators give the
+same answers as Qiskit's. What sets PennyLane apart, gradients into
+machine-learning tools and very fast simulation of large circuits, is not
+what QWL's users need, and Qiskit's simulator can imitate a particular IBM
+device's noise, which a PennyLane path without the plugin could not. Against
+that stood a refactor, a second generator to maintain, and two frameworks'
+changes to follow, for a path that was to be left unadvertised. An agent can
+already translate a small circuit into PennyLane on request, unchecked, which
+covers the most likely use.
+
+**What would reopen it.** A group that works in PennyLane asking for it;
+wanting QWL to reach hardware other than IBM's, where PennyLane is a plausible
+route; or wanting gradient-based training in the language. If it is reopened,
+the intended form is unadvertised but documented: absent from the README and
+the tutorials, present in the reference and its coverage table, an install
+extra of its own, and one line on the language card so that an agent uses it
+only when the person names PennyLane.
