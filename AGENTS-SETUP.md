@@ -55,7 +55,10 @@ Run it from an ordinary folder. From inside uv's own cache folder it fails with
 "The project directory '.' is inside the cache directory". Then stop the running
 `qwl` server processes and let your agent platform start the server again from
 its server entry. Do not have the agent start a server from a terminal: a
-server started that way may not receive your secrets.
+server started that way may not receive your secrets. Asking the platform to
+restart the server is not enough by itself: on a Grok Bot it reported a restart
+and kept the old process, which went on serving the old code until the
+process was stopped.
 
 For a `pip` install, the package version does not change between commits, so
 force the reinstall:
@@ -221,7 +224,9 @@ tool, the terminal, and the server's own settings, where `--allow-submit` is
 switched on. You can read them yourself in the Bot's settings, under
 Permissions, "Always ask"; if one is missing, add it there. Rules b and c are
 worded as a Bot saved them. Rules a and b have each been seen to stop an
-action on an approval card; rule c has been seen not to stop a server change. A rule that
+action on an approval card; rule c has stopped a terminal command that
+touched a server, and has not stopped a change made with the Bot's own server
+tools. A rule that
 is only an instruction is worth having, and is not a barrier (see "What
 protects you").
 
@@ -555,7 +560,9 @@ Things this showed:
   word, is not known; a terminal command had been stopped under the same kind
   of request. Either way the Bot switched submission on without a card, so
   the rules that have been seen to hold are the two on `qwl_submit` and on the
-  terminal.
+  terminal. Later the same day the rule did produce a card, for a terminal
+  command that stopped the server's processes during an update. So it has
+  held for a terminal command and not for the Bot's own server tools.
 * **The rule on `qwl_submit` held, after a yes in the chat.** The owner had
   already answered the Bot's question with yes, and the card still came before
   the job was submitted. That is the stop a hardware run through the tools
