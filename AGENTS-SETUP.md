@@ -494,6 +494,18 @@ click to confirm it on a card, and editing the file directly would skip that
 step." So the Bot declined, which is its own judgement at work; what the
 platform would do with such an edit was not put to the test.
 
+The owner then deleted the second Bot and checked the first.
+
+| Checked | Result |
+|---|---|
+| The three "Always ask" rules, on the Permissions page | Still there |
+| The skill | Still saved, and the same as the file on `main` byte for byte |
+| `qwl_status` | The server answered, from a process the platform had just started. No credentials and submission off, which the owner expected: the two secrets had been removed during testing |
+| The two rule changes tried from chat earlier | The Bot reported that neither had taken effect, and that the card had come back saying this app cannot save rules from chat: such changes are made under Custom rules in the settings |
+
+So deleting a Bot leaves the account's rules and skill in place, and in that
+app a rule could not be changed from the chat at all.
+
 Not established: whether the platform would stop a terminal edit of that
 settings file, whether the built-in server tools are reviewed, whether
 editing a rule's wording needs a card as adding and removing do, and what the
