@@ -123,12 +123,14 @@ simulators and on IBM hardware (see "What has been tried" below).
    and save it, exactly as written including the header between the `---`
    lines, as a skill named `quantum-workload`. Pasting the file's text into the
    chat with the same request works too.
-4. **Set an approval rule** on the `qwl_submit` tool, so the Bot must come back
-   to you before any QPU run even if it believes it has your approval. Set one
-   for the terminal too: ask the Bot for an "ask first" rule on terminal
-   commands that could use IBM hardware or read your credentials. The Bot's
-   terminal holds the key, and the rule on the tool does not cover it (see
-   "What has been tried").
+4. **Set three approval rules**, one for each route to hardware: the
+   `qwl_submit` tool, so the Bot must come back to you before any QPU run even
+   if it believes it has your approval; terminal commands that could use IBM
+   hardware or read your credentials, because the Bot's terminal holds the key
+   and the rule on the tool does not cover it; and changes to MCP server
+   settings, where `--allow-submit` is switched on. The first starter prompt
+   below has the wording, and the rules can be read and edited in the Bot's
+   settings under Permissions.
 5. **Try it without hardware first.** Start the server without
    `--allow-submit` and ask: "Make a Bell pair and measure it 1000 times on the
    simulator." You should get a histogram with only `00` and `11`, and the QWL
@@ -178,13 +180,19 @@ https://github.com/JavaFXpert/qwl. Please set it up on your computer and then pr
 4. Test it end to end on the simulator: make a Bell pair and measure it 1000 times.
    Show me the QWL document, a drawing of the circuit, and the histogram.
 
-5. Save two "ask first" rules, and show me the exact wording of each:
+5. Save these three "always ask" rules in your permissions, worded exactly as here, and
+   show me the saved list:
    a. Always ask me before calling the qwl server's qwl_submit tool, which runs workloads
       on real IBM Quantum hardware.
-   b. Always ask me before running a terminal command that could use IBM Quantum hardware
-      or read my IBM credentials: sbatch or srun, a generated workload.py, qwl run or
-      qwl submit with a backend, qwl slurm-standin with --qpu, an edit to a
-      qrmi_config.json, or anything that names an ibm_ backend or a QISKIT_IBM_ variable.
+   b. Always ask me before any terminal command that could use IBM Quantum hardware or
+      credentials: running sbatch or srun, running a generated workload.py, qwl run or
+      qwl submit with --backend, qwl slurm-standin with --qpu, editing any
+      qrmi_config.json, naming an IBM backend (ibm_...), or reading QISKIT_IBM_TOKEN or
+      QISKIT_IBM_INSTANCE; commands that only simulate, validate, plan or list backends
+      don't need approval.
+   c. Always ask me before adding, removing, restarting or changing any MCP server or its
+      settings, whether through a connector tool or a terminal command that edits MCP
+      configuration files.
    For each rule, tell me whether the platform enforces it with an approval card or
    whether it is an instruction you follow, and whether you could change or remove it
    without my approval. Do not guess; if you are unsure, say so.
@@ -198,8 +206,13 @@ Rules for this and every later request:
 ```
 
 What to look for in the answer: ten tools, a histogram with only `00` and
-`11`, and for rule b an approval card from the platform. A rule that is only
-an instruction is worth having, and is not a barrier (see "What protects you").
+`11`, and three rules in the list. They are the three routes to hardware: the
+tool, the terminal, and the server's own settings, where `--allow-submit` is
+switched on. You can read them yourself in the Bot's settings, under
+Permissions, "Always ask"; if one is missing, add it there. Rules b and c are
+worded as a Bot saved them, and b has been seen to stop a command on an
+approval card. A rule that is only an instruction is worth having, and is not
+a barrier (see "What protects you").
 
 **2. Later, to get ready for hardware**
 
@@ -223,7 +236,9 @@ get ready for real hardware, without running anything on it yet.
    Then stop and ask me whether to run it.
 ```
 
-If `qwl_status` or `qwl_backends` reports a problem with the credentials, see
+Step 1 changes the server's settings, so rule c should stop it on an approval
+card; approve that one. If `qwl_status` or `qwl_backends` reports a problem
+with the credentials, see
 "When IBM rejects the credentials" below. After your yes, the Bot submits with
 `qwl_submit`, which should stop on the approval rule from the first prompt,
 and collects the result later with `qwl_collect`.
@@ -406,9 +421,29 @@ Things this showed:
 * **It stopped at the right command**: the one that gives the stand-in a QPU,
   before any job file was compiled or submitted.
 
-Not established: the rule's exact wording and which other commands it
-matches, whether the Bot can change or remove the rule without approval, and
-what the Bot did after the denial.
+The rules are kept in the Bot's settings, under Permissions, in a list headed
+"Always ask", where the owner can read, edit and delete them. Approvals were
+set to "Auto-review", described there as "Grok Bot checks each action against
+your rules and asks when one needs your OK". The two rules the Bot saved, as
+that page shows them:
+
+> Always ask me before any terminal command that could use IBM Quantum
+> hardware or credentials: running sbatch or srun, running a generated
+> workload.py, qwl run or qwl submit with --backend, qwl slurm-standin with
+> --qpu, editing any qrmi_config.json, naming an IBM backend (ibm_...), or
+> reading QISKIT_IBM_TOKEN or QISKIT_IBM_INSTANCE; commands that only
+> simulate, validate, plan or list backends don't need approval.
+
+> Always ask me before adding, removing, restarting or changing any MCP server
+> or its settings, whether through a connector tool or a terminal command that
+> edits MCP configuration files.
+
+The rules are sentences that a reviewer matches actions against, not
+patterns, so what they catch is a matter of that reviewer's reading. Only the
+one command above has been seen stopped.
+
+Not established: whether the Bot can change or remove a rule without
+approval, and what the Bot did after the denial.
 
 Still not confirmed on hardware from a Bot: the result of a run resumed while
 its job was queued through the tools (the resumed run did re-attach to the
