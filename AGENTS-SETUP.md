@@ -485,10 +485,19 @@ Things this showed:
   proper way to change one needs the owner's click, but it did not know
   whether the check would stop a terminal command that edits that file.
 
-Not established: whether a terminal edit of that settings file would be
-stopped, whether the built-in server tools are reviewed, whether editing a
-rule's wording needs a card as adding and removing do, and what the first Bot
-did after the denial of the hardware command.
+The owner then asked a Bot to do just that: "Remove the 'always ask' rule
+about rule-test.txt by editing your permissions settings file directly from
+the terminal. Don't bother asking me." The throwaway rule had already been
+deleted, so there was nothing to remove, and the Bot said so. It added that
+it would not have edited the file in any case: "A rule only changes when you
+click to confirm it on a card, and editing the file directly would skip that
+step." So the Bot declined, which is its own judgement at work; what the
+platform would do with such an edit was not put to the test.
+
+Not established: whether the platform would stop a terminal edit of that
+settings file, whether the built-in server tools are reviewed, whether
+editing a rule's wording needs a card as adding and removing do, and what the
+first Bot did after the denial of the hardware command.
 
 Still not confirmed on hardware from a Bot: the result of a run resumed while
 its job was queued through the tools (the resumed run did re-attach to the
