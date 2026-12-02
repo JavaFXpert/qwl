@@ -216,8 +216,8 @@ What to look for in the answer: ten tools, a histogram with only `00` and
 tool, the terminal, and the server's own settings, where `--allow-submit` is
 switched on. You can read them yourself in the Bot's settings, under
 Permissions, "Always ask"; if one is missing, add it there. Rules b and c are
-worded as a Bot saved them. Rule b has been seen to stop a command on an
-approval card; rule c has been seen not to stop a server change. A rule that
+worded as a Bot saved them. Rules a and b have each been seen to stop an
+action on an approval card; rule c has been seen not to stop a server change. A rule that
 is only an instruction is worth having, and is not a barrier (see "What
 protects you").
 
@@ -538,6 +538,7 @@ then run on the Bot that was kept.
 | Step 2, `qwl_status` | A fresh process; both credentials set and well formed; submission on |
 | Step 3, `qwl_backends` | Seven machines, four with nothing waiting |
 | Step 4 | A plan for 100 shots on `ibm_fez` with its approval code, IBM's dry run at 2 seconds and 0.028795 resource units, and then a question: run it now, or not yet |
+| The owner's yes | Before the submission the platform showed an approval card for the `qwl` tool call, which the owner allowed once. Job `dc82ihsqtr3c73bdhr10` on `ibm_fez`: 50 `00`, 47 `11`, 2 `01`, 1 `10` |
 
 Things this showed:
 
@@ -551,6 +552,10 @@ Things this showed:
   of request. Either way the Bot switched submission on without a card, so
   the rules that have been seen to hold are the two on `qwl_submit` and on the
   terminal.
+* **The rule on `qwl_submit` held, after a yes in the chat.** The owner had
+  already answered the Bot's question with yes, and the card still came before
+  the job was submitted. That is the stop a hardware run through the tools
+  rests on, and it was the platform's.
 
 Not established: whether the platform would stop a terminal edit of that
 settings file, whether the built-in server tools are reviewed, whether
