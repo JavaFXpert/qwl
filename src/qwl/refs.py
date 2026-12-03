@@ -295,3 +295,44 @@ def emit_number(value) -> str:
             return emit(value)
         return compile_param_expr(value, set(), {})
     raise RefError(f"expected a number, got {value!r}")
+
+
+def number_expr(text):
+    """The number that a constant expression such as ``pi/3`` or ``2**10`` stands for, or None.
+
+    Allowed: numbers, ``pi``, + - * / ** and parentheses; nothing else (no names, calls or
+    references), so a value that only looks like arithmetic is left alone. Used for input
+    values, which must end up as numbers. The generated script carries a copy of this
+    function (its source is copied in), so keep it self-contained.
+    """
+    import ast
+    import math
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        tree = ast.parse(text.strip(), mode="eval")
+    except SyntaxError:
+        return None
+    ops = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b,
+           ast.Div: lambda a, b: a / b, ast.Pow: lambda a, b: a ** b}
+
+    def ev(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return node.value
+        if isinstance(node, ast.Name) and node.id == "pi":
+            return math.pi
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            v = ev(node.operand)
+            return -v if isinstance(node.op, ast.USub) else v
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            left, right = ev(node.left), ev(node.right)
+            if isinstance(node.op, ast.Pow) and abs(right) > 64:
+                raise ValueError("exponent too large")
+            return ops[type(node.op)](left, right)
+        raise ValueError("not a constant expression")
+
+    try:
+        value = ev(tree.body)
+    except (ValueError, ZeroDivisionError, OverflowError):
+        return None
+    return value if isinstance(value, int) or math.isfinite(value) else None

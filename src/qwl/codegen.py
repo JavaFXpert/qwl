@@ -13,6 +13,7 @@ Three kinds of target share this generator:
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import pprint
@@ -893,6 +894,21 @@ def _settled(loop, value, tolerance):
                 "",
                 "# Workload inputs; override with --set name=value.",
                 f"INPUTS = {_py(inputs)}", "", "",
+                *inspect.getsource(refs.number_expr).rstrip("\n").split("\n"), "", "",
+                "def _input(name, value):",
+                "    \"\"\"An input given from outside, as JSON or text. A number input also takes an expression such as pi/3.\"\"\"",
+                "    if isinstance(value, str):",
+                "        try:",
+                "            value = json.loads(value)",
+                "        except json.JSONDecodeError:",
+                "            pass",
+                "    default = INPUTS.get(name)",
+                "    if isinstance(value, str) and isinstance(default, (int, float)) and not isinstance(default, bool):",
+                "        number = number_expr(value)",
+                "        if number is None:",
+                "            raise ValueError(f'input {name}: expected a number, got {value!r} (an expression such as pi/3 also works)')",
+                "        return number",
+                "    return value", "", "",
                 "def _log(message):",
                 "    if not os.environ.get('QWL_QUIET'):",
                 "        print(f'[qwl] {message}', file=sys.stderr, flush=True)", "", "",
@@ -933,7 +949,7 @@ def _settled(loop, value, tolerance):
         body += DRIVER.strip("\n").split("\n")
         if self.managed:
             body += ["", "", "if __name__ == '__main__':",
-                     "    INPUTS.update({k: v for k, v in qiskit_serverless.get_arguments().items() if k in INPUTS})",
+                     "    INPUTS.update({k: _input(k, v) for k, v in qiskit_serverless.get_arguments().items() if k in INPUTS})",
                      "    qiskit_serverless.save_result(run())"]
         else:
             body += ["", "", "if __name__ == '__main__':", "    main()"]
@@ -1300,9 +1316,9 @@ def main(argv=None):
         if key not in INPUTS:
             parser.error(f"unknown input '{key}'; inputs are {sorted(INPUTS)}")
         try:
-            INPUTS[key] = json.loads(text)
-        except json.JSONDecodeError:
-            INPUTS[key] = text
+            INPUTS[key] = _input(key, text)
+        except ValueError as exc:
+            parser.error(str(exc))
     DRY_RUN = DRY_RUN or args.dry_run
     DETACH = args.detach
     try:
