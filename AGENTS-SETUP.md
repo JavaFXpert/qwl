@@ -607,13 +607,16 @@ has been tried there through to a job run on IBM hardware (see below).
    works too, and is what the earlier sessions below used; into the machine's
    own Python it replaces packages that other tools there depend on (seen:
    `python-dateutil` and `certifi`, with a warning from pip about `conan`).
+   As a setup script it has been tried, with the skill beside it: see the
+   quick start's "Keeping QWL between sessions" and the record below.
 2. **Give Claude the skill.** Have it download and read
    `skill/quantum-workload/SKILL.md` at the start of the conversation, as the
    starter message below does; that is the way that has been tried. To have it
    loaded without asking, commit `skill/quantum-workload/` into the
    `.claude/skills/` folder of the repository the session works in, or enable
-   it as a skill on your account. A skill file written into the session's own
-   `~/.claude/skills/` while the session runs is not picked up by that session.
+   it as a skill on your account. With no repository, have the environment's
+   setup script save it into `~/.claude/skills/quantum-workload/`, as the
+   script below does: a skill that is there when Claude starts is loaded.
 3. **Let the session reach IBM.** By default it cannot. In the cloud
    environment's settings, keep network access limited, leave package managers
    allowed, and add these four hosts to the allowed domains:
@@ -932,7 +935,7 @@ hosts and the two variables, in Auto mode):
 | The first starter message, then with `pip install`, given as written to a fresh Claude agent inside the session, which was told only which folder to work in and not to contact IBM | Installed in 17 seconds, read the skill and the card, wrote a Bell pair that was valid on the first attempt, drew it, got 494 `00` and 506 `11`, and reported the status. It did not contact IBM |
 | The same message, sent by this session to a new session with no repository in the Default environment | Stopped at step 1. That session's permission check refused the install; Claude there put it down to the message having come from another session and not from a person, did not look for another way, and asked for a person's confirmation. It had downloaded and read the skill by then |
 | `uv tool install` with the same argument | 5 seconds with the downloads already cached. The Bell pair, `FakeManilaV2` and the two Slurm jobs of the course's lesson 18 ran from that copy |
-| A skill file written into `~/.claude/skills/` while the session ran | Not picked up by that session |
+| A skill file written into `~/.claude/skills/` while the session ran | Not available a minute later, when it was removed. A second one, written later that day, was in the session's list of skills within a few minutes |
 
 Things this showed:
 
@@ -966,6 +969,24 @@ Things this showed:
 * **On the command line a plan carries no queue figure.** `qwl_plan` adds one;
   `qwl plan` contacts nobody. Claude said so and gave the figure from
   `qwl backends`.
+
+Then the setup script, so that a session starts with QWL and needs no first
+message. The script is the one printed in the quick start under "Keeping QWL
+between sessions": `uv tool install` for the command, and the skill file
+saved into `~/.claude/skills/quantum-workload/`, each step allowed to fail so
+that it cannot stop a session from starting.
+
+| Tried | Result |
+|---|---|
+| The script, run twice by hand in the development session, from the folder above the repository | 10 seconds the first time; `qwl 0.3.0` at `~/.local/bin/qwl`; the skill file identical to the repository's; the second run changed nothing |
+| Claude proposing it as the setup script of the environment with the key | An approval card with the script; saved once the owner approved |
+| A new session in that environment, with no repository, sent a read-only request | The log showed the script run in about 6 seconds, the clone of this public repository included. `qwl 0.3.0` was on the path, and a skill named `quantum-workload` was in the session's list |
+| Another new session there, sent only "Make a Bell pair and measure it 1000 times on the simulator. Show me the document, a drawing of the circuit, and the histogram." | Claude invoked the skill by itself, ran `qwl card`, wrote and validated the document, drew it and ran it: 490 `00`, 510 `11`, in 35 seconds |
+
+Both of those sessions were started by the development session, not by a
+person; neither had anything to install, and nothing was refused. Not tried:
+a hardware run in a session set up this way, a session started after the kept
+results expire, and the same script on an environment without the key.
 
 Not tried: `execute` through QRMI, a loop interrupted (rather than detached)
 and resumed there, the pipeline's chained jobs with a QPU behind them, and a
