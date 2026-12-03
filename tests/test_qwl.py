@@ -787,7 +787,8 @@ EST = "tasks: {e: {estimate: c, observables: [zz], bind: {theta: 0.1}, precision
 
 def test_counts_and_precision_have_limits():
     assert "tasks.s.shots: 0 is not a whole number of at least 1" in errors(BASE, "tasks: {s: {shots: 0}}")
-    assert "tasks.e.precision: 5 is not a number above 0 and at most 1" in errors(BASE, EST % 5)
+    assert "tasks.e.precision: -0.1 is not a number above 0" in errors(BASE, EST % -0.1)
+    assert check(BASE, EST % 5).ok            # the Estimator has no upper limit, and neither has QWL
     assert "tasks.e.precision: 0 is not" in errors(BASE, EST % 0)
     assert "defaults.sample.shots: -1 is not" in errors(BASE, "defaults: {sample: {shots: -1}}")
     assert check(BASE, "tasks: {s: {shots: 1}}", EST % 1).ok
@@ -803,8 +804,8 @@ def test_an_input_has_to_suit_the_place_that_uses_it():
         errors(BASE, "inputs: {n: 0, p: 0.02}", *use)
     assert "tasks.s.shots: input 'n' is 'many'" in errors(BASE, "inputs: {n: many, p: 0.02}", *use)
     assert "tasks.s.shots: input 'n' is 2.5" in errors(BASE, "inputs: {n: 10/4, p: 0.02}", *use)
-    assert "tasks.e.precision: input 'p' is 5, and precision takes a number above 0 and at most 1" in \
-        errors(BASE, "inputs: {n: 100, p: 5}", *use)
+    assert "tasks.e.precision: input 'p' is 0, and precision takes a number above 0" in \
+        errors(BASE, "inputs: {n: 100, p: 0}", *use)
     assert "defaults.sample.shots: input 'n' is 0" in \
         errors(BASE, "inputs: {n: 0}", "defaults: {sample: {shots: '${inputs.n}'}}")
     # an input that sweeps a parameter is still a list

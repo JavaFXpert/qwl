@@ -182,8 +182,8 @@ minimize, options for learn_noise. (The schema also accepts, say,
 card says which tasks take each default, and a task says what defaults gives
 it.
 
-Shots are a whole number of at least 1 and a precision is above 0 and at most
-1, in a task and in defaults; the limits come from the schema. A setting you
+Shots are a whole number of at least 1 and a precision is above 0, in a task
+and in defaults; the limits come from the schema. A setting you
 add is written where the schema puts it, and one you remove leaves no empty
 section behind.
 

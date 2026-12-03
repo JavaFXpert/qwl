@@ -30,7 +30,7 @@ DEFAULTS_USED = {"sample": ("shots", "options"), "estimate": ("precision", "opti
 # Limits the schema puts on numbers that may also be given by a reference, and how to say them.
 COUNTS = ("shots", "randomizations", "chunk_size", "max_iterations")
 THRESHOLDS = ("below", "at_most", "above", "at_least")
-_TAKES = {"count": "a whole number of at least 1", "precision": "a number above 0 and at most 1", "number": "a number"}
+_TAKES = {"count": "a whole number of at least 1", "precision": "a number above 0", "number": "a number"}
 RESERVED = {"inputs", "tasks", "circuits", "observables", "target", "loop", "task", "env"}
 
 # pip distributions inferred from what a workload uses: module root -> requirement
@@ -315,7 +315,7 @@ def _check_number(value, where, errors, inputs=None):
 
 
 _SUITS = {"count": lambda v: _is_number(v) and float(v).is_integer() and v >= 1,
-          "precision": lambda v: _is_number(v) and 0 < v <= 1,
+          "precision": lambda v: _is_number(v) and v > 0,
           "number": _is_number}
 
 

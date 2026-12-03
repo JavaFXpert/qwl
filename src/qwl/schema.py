@@ -21,8 +21,9 @@ INT = _or_ref({"type": "integer"})
 NUM = _or_ref({"type": "number"})
 # How many times something is done (shots, randomizations, rounds of a repeat): at least once.
 COUNT = _or_ref({"type": "integer", "minimum": 1})
-# The standard error an estimate aims for.
-PRECISION = _or_ref({"type": "number", "exclusiveMinimum": 0, "maximum": 1})
+# The standard error an estimate aims for. Above 0, as the Estimator asks; an observable with large
+# coefficients can reasonably aim for more than 1.
+PRECISION = _or_ref({"type": "number", "exclusiveMinimum": 0})
 STR_LIST = {"type": "array", "items": {"type": "string"}}
 PYREF = {"type": "string", "pattern": r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$",
          "description": "Python callable as 'package.module:attribute'."}

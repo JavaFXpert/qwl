@@ -473,7 +473,7 @@ async function newPage(browser, viewport, errs, label) {
   check(!(await sendOff(p)), 'default shots set by an input should be accepted', await errText(p));
   await type(p, F('defaults', 'sample', 'shots'), '500');
   check(/Every sample task sets its own shots/.test(await p.textContent('[data-defaults="sample"]')), 'the card should say when no task takes the default');
-  await refuses(p, F('defaults', 'estimate', 'precision'), '2', /at most 1/, 'default precision');
+  await refuses(p, F('defaults', 'estimate', 'precision'), '0', /a number above 0/, 'default precision');
   await type(p, F('defaults', 'estimate', 'precision'), '0.05');
   await p.click('button[data-act="prec-clear"][data-task="scan"]');
   await refuses(p, F('defaults', 'estimate', 'precision'), '${inputs.nope}', /no input named nope/, 'default precision');
@@ -824,8 +824,8 @@ async function newPage(browser, viewport, errs, label) {
   await refuses(p, T('search', 'optimizer', 'tolerance'), '${inputs.nope}', /a reference cannot be used here: type a number/, 'optimizer.tolerance');
   await type(p, T('search', 'optimizer', 'tolerance'), '1e-4');
   await addSetting(p, 'search', ['precision']);
-  await refuses(p, T('search', 'precision'), '5', /a number above 0 and at most 1/, 'minimize precision');
-  await refuses(p, T('search', 'precision'), '1/100', /a number above 0 and at most 1/, 'minimize precision');
+  await refuses(p, T('search', 'precision'), '0', /a number above 0/, 'minimize precision');
+  await refuses(p, T('search', 'precision'), '1/100', /a number above 0/, 'minimize precision');
   await type(p, T('search', 'precision'), '0.05');
   await addSetting(p, 'search', ['description']);
   await type(p, T('search', 'description'), 'Find the ground state');
@@ -843,7 +843,7 @@ async function newPage(browser, viewport, errs, label) {
   check(/a minimize task needs initial/.test(await says('vqe', 'delete doc.tasks.search.initial;')), 'minimize: a task without initial should be refused');
   check(/search, shots is not a field QWL has here/.test(await says('vqe', 'doc.tasks.search.shots = 100;')), 'a field of another verb should be refused');
   check(/a task has one of sample, estimate/.test(await says('vqe', "doc.tasks.confirm.sample = 'ansatz';")), 'a task with two verbs should be refused');
-  check(/precision must be above 0 and at most 1/.test(await says('vqe', "doc.inputs = {p: 5}; doc.tasks.search.precision = '${inputs.p}';")), 'minimize: precision from an input that is out of range should be refused');
+  check(/precision must be above 0/.test(await says('vqe', "doc.inputs = {p: 0}; doc.tasks.search.precision = '${inputs.p}';")), 'minimize: precision from an input that is out of range should be refused');
   check(/sweep says how the parameter values written under bind combine/.test(await says('bell', "doc.tasks.readout.sweep = 'grid';")), 'sweep with no parameter values should be refused');
 
   // repeat, with a compute task inside it

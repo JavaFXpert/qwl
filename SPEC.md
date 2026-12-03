@@ -570,7 +570,7 @@ energy:
 | `estimate` | A circuit name, or a list of `{circuit, observables, bind}` entries. |
 | `observables` | An observable name or a list of names. |
 | `bind`, `sweep` | Parameter values (8.1). |
-| `precision` | Target precision for the job: a number above 0 and at most 1. |
+| `precision` | Target precision for the job: a number above 0. |
 | `options` | `EstimatorOptions`: `resilience_level`, `resilience.zne*`, `resilience.pec*`, `twirling`, `dynamical_decoupling`, ... |
 
 | Output | Value |
