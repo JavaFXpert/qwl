@@ -178,6 +178,11 @@ expression stays text, and an input declared `text` is never evaluated: write
 Inputs can be used anywhere a value is expected, including gate parameters
 (`- rx(${inputs.angle}): 0`) and loop counts in circuits (`- for: ${inputs.rounds}`).
 
+An input's value has to suit the place that uses it. `shots: ${inputs.shots}`
+needs `shots` to be a whole number of at least 1, and a parameter given by an
+input needs a number or a list of numbers. The validator checks this with the
+values the run has, so `--set shots=0` is refused before anything runs.
+
 ## 5. Target
 
 `target` describes the quantum side of the run.
@@ -482,13 +487,15 @@ Each key is a parameter name or a parameter-vector name. A value is:
 |---|---|
 | a number | One value. |
 | a list of numbers | A **sweep**: the circuit runs once per value. |
-| `{from, to, points}` | A sweep of `points` evenly spaced values, including both ends. |
-| `{from, to, step}` | A sweep from `from` in steps of `step`, including `to` when a step lands on it. |
+| `{from, to, points}` | A sweep of `points` evenly spaced values, including both ends. `points` is a whole number of at least 1. |
+| `{from, to, step}` | A sweep from `from` in steps of `step`, including `to` when a step lands on it. `step` is not 0 and has the sign of the direction: negative when `to` is below `from`. |
 | `{from, to, points, spacing: log}` | The same number of points, evenly spaced in ratio instead of in difference. |
 | a reference | Whatever the reference yields: one value or a list. |
 
 A **number** here may be an expression: `pi`, `pi/2`, `2*pi`, `-pi/4`, with
-`+ - * / **`, parentheses and `${inputs.*}`.
+`+ - * / **`, parentheses and `${inputs.*}`. It has to work out to a number:
+`1/0` is refused, and so is an expression that uses an input holding text. A
+list has at least one value.
 
 For a parameter vector of length *n*, one value is a list of *n* numbers
 (`phi: [0.4, 0.8]`), and a sweep is a list of such lists.
@@ -533,7 +540,7 @@ run:                                                 # several circuits in one j
 |---|---|
 | `sample` | A circuit name, or a list of circuit names and `{circuit, bind}` entries. |
 | `bind`, `sweep` | Parameter values (8.1), in the one-circuit form. |
-| `shots` | Shots for the job. |
+| `shots` | Shots for the job: a whole number of at least 1. |
 | `options` | `SamplerOptions`, spelled as in qiskit-ibm-runtime. |
 | `dry_run` | See 5.4. |
 
@@ -563,7 +570,7 @@ energy:
 | `estimate` | A circuit name, or a list of `{circuit, observables, bind}` entries. |
 | `observables` | An observable name or a list of names. |
 | `bind`, `sweep` | Parameter values (8.1). |
-| `precision` | Target precision for the job. |
+| `precision` | Target precision for the job: a number above 0 and at most 1. |
 | `options` | `EstimatorOptions`: `resilience_level`, `resilience.zne*`, `resilience.pec*`, `twirling`, `dynamical_decoupling`, ... |
 
 | Output | Value |
@@ -592,7 +599,7 @@ run:
 | Field | Meaning |
 |---|---|
 | `execute` | A circuit name, or a list of circuit names and item entries. |
-| `shots` | Required. Shots per item, or per randomization for samplex items. |
+| `shots` | Required. Shots per item, or per randomization for samplex items. A whole number of at least 1, as are `randomizations` and `chunk_size`. |
 | `meas_level` | `classified`, `kerneled`, `avg_kerneled` or `both`. |
 | `noise_maps` | Mapping of noise reference to `PauliLindbladMap`, normally `${tasks.<learner>.noise_maps}`. |
 | `options` | `ExecutorOptions`. |
@@ -648,7 +655,7 @@ search:
 |---|---|
 | `minimize` | The cost observable. |
 | `circuit` | The ansatz. |
-| `initial` | Starting values: a list of numbers in the circuit's parameter order, `{random: {seed, low, high}}` (default range −π to π), or a reference. |
+| `initial` | Starting values: a list of numbers in the circuit's parameter order, `{random: {seed, low, high}}` (default range −π to π), or a reference. A number may be written as an expression, as in `bind`. |
 | `optimizer` | `method` (default `COBYLA`; any method of `scipy.optimize.minimize`), `tolerance`, `max_iterations`, and `options`, which pass to the optimiser unchanged. |
 | `precision`, `options` | As for `estimate`. |
 
@@ -762,7 +769,7 @@ refine:
 | Field | Meaning |
 |---|---|
 | `repeat` | The inner tasks: a mapping, like `tasks`. Task names are unique across the whole workload. |
-| `max_iterations` | Required upper bound. |
+| `max_iterations` | Required upper bound: a whole number of at least 1. |
 | `state` | Values carried between iterations, with their initial values. |
 | `update` | New state after each iteration. All right-hand sides are evaluated before any assignment. |
 | `until` | When to stop (below). Without it the loop runs `max_iterations` times. |
