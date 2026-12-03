@@ -67,7 +67,7 @@ cannot be sent, and each problem says what to type instead.
 
 | Tab | Settings |
 |---|---|
-| Tasks | shots, precision, parameter values and sweeps, run inputs, and every option of the task's primitive (see below) |
+| Tasks | shots, precision, parameter values and sweeps, run inputs, and every option of the task's primitive (see below); `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Observables | add and remove Pauli observables |
 
@@ -88,7 +88,18 @@ the noise is the `learn_noise` verb: qiskit-ibm-runtime 0.52 has no
 layer-noise-learning options on the Estimator.
 
 The page shows what the workload sets and offers everything else under **Add a
-setting**. An option you add starts at the primitive's own default. A setting you add is written where the schema puts it, and one you
+setting**. An option you add starts at the primitive's own default.
+
+**Defaults for tasks**, at the top of the Tasks tab, holds what every task of
+one verb takes unless it sets its own. It offers only what QWL uses: shots and
+options for sample and execute, precision and options for estimate and
+minimize, options for learn_noise. (The schema also accepts, say,
+`defaults.estimate.shots`; nothing reads it, and `qwl validate` notes it.) The
+card says which tasks take each default, and a task says what defaults gives
+it.
+
+The page refuses 0 shots and a precision outside 0 to 1, in a task and in
+defaults. `qwl validate` itself has no such limits. A setting you add is written where the schema puts it, and one you
 remove leaves no empty section behind.
 
 ### The catalog

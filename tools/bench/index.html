@@ -130,6 +130,12 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
 .grp>summary .count{margin-left:auto;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap}
 .grp>summary .count.on{color:var(--ink);font-weight:600}
 .grp-body{padding:4px 14px 14px}
+.grp-card>summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px;cursor:pointer;list-style:none}
+.grp-card>summary::-webkit-details-marker{display:none}
+.grp-card>summary h3{margin:0}
+.grp-card>summary .count{margin-left:auto;font-size:13px;color:var(--muted)}
+.grp-card>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);flex:none;margin:0 4px 4px 6px}
+.grp-card[open]>summary::after{transform:rotate(-135deg);margin:4px 4px 0 6px}
 .opt{padding:10px 0;border-top:1px solid var(--line)}
 .opt>label,.opt>.olabel{display:block;font-size:14px;font-weight:600;margin-bottom:6px;overflow-wrap:anywhere}
 .opt .what{font-family:"Schibsted Grotesk",system-ui,sans-serif;font-weight:400;color:var(--muted);margin-left:6px}
@@ -456,6 +462,7 @@ function checks(doc){
   const E = (path, m) => errs.push({tn: '@path', f: JSON.stringify(path), m});
   checkTarget(doc, E);
   checkVerbs(doc, E);
+  checkDefaults(doc, E);
   checkOptions(doc, E);
   checkRefs(doc, E);
   for (const [k, v] of Object.entries(doc.inputs || {})) if (v === '' || (typeof v === 'string' && !refName(v) && !Number.isFinite(evalExpr(v)))) errs.push({tn: '@inputs', f: k, m: `Input ${k}: enter a number.`});
@@ -579,8 +586,7 @@ function optionGroups(model){
 // The options of one task, or of defaults for one verb: a section for each group, showing what is set, with the rest addable.
 function optionsBlock(model, opts, path, keep, errAt, title, nulls, skip = []){
   const fields = CAT.options[model], head = `<div class="flabel">Options <span class="pcode">of the ${esc(model.replace('_', ' '))} primitive, qiskit-ibm-runtime ${esc(CAT.qiskit_ibm_runtime)}</span></div>`;
-  if (isRefStr(opts) || (opts !== undefined && !isMap(opts))){ const e = errAt(path);
-    return `<div class="field">${head}<div class="row">${control({type: 'ref'}, opts, path, {bad: !!e, label: `Options of ${title}`})}<button class="icon-btn" data-act="unset" ${pattr(path, keep)} aria-label="Remove the options of ${esc(title)}">Remove</button></div>${e}<div class="hint">Set as a whole by a reference.</div></div>`; }
+  if (opts !== undefined && !isMap(opts)) return `<div class="field">${head}<div class="row"><span class="mono">${esc(showLoose(opts))}</span><button class="icon-btn" data-act="unset" ${pattr(path, keep)} aria-label="Remove the options of ${esc(title)}">Remove</button></div>${errAt(path)}</div>`;
   const body = optionGroups(model).map(([g, name, note, pick]) => {
     const use = k => pick(k) && !skip.includes(k), r = fieldRows(fields, opts, path, keep, errAt, `${title}, ${name}`, use, nulls);
     if (!r.html) return '';
@@ -1032,7 +1038,7 @@ function checkRefs(doc, E){
       add(look(v, [...tp, k], outer, verb === 'launch'));
     }
     const dflt = (isMap(doc.defaults) ? doc.defaults[verb] : 0) || {};
-    if (isMap(dflt) && 'options' in dflt && MODEL[verb]) add(look(dflt.options, ['defaults', verb, 'options'], outer, verb === 'launch'));
+    if (isMap(dflt)) for (const k of ['shots', 'precision', 'options']) if (k in dflt && !(k in t && k !== 'options')) add(look(dflt[k], ['defaults', verb, k], outer));
     used.delete(name); uses[name] = used;
   }
   for (const [cn, c] of Object.entries(isMap(doc.circuits) ? doc.circuits : {})){
@@ -1081,6 +1087,27 @@ function refShape(doc, r, name, t){
     return `${r.text}: ${name} runs at one point, so ${out} is ${out === 'counts' ? 'the histogram itself' : 'the samples themselves'}, not a list: remove [${rest[0][1]}].`;
   return null;
 }
+// What defaults gives the tasks of each verb (the schema lets shots and precision be written for all five).
+const DEFAULTS_USED = {sample: ['shots', 'options'], estimate: ['precision', 'options'], execute: ['shots', 'options'], learn_noise: ['options'], minimize: ['precision', 'options']};
+const SHOTS = {type: 'integer', min: 1}, PRECISION = {type: 'number', above: 0, max: 1};
+function checkDefaults(doc, E){
+  const d = doc.defaults; if (d === undefined) return;
+  if (!isMap(d)){ E(['defaults'], 'Defaults: expected a group of settings.'); return; }
+  for (const [verb, v] of Object.entries(d)){
+    if (!DEFAULTS_USED[verb]){ E(['defaults', verb], `Defaults can be given for ${Object.keys(DEFAULTS_USED).join(', ')}, not for ${verb}: remove it.`); continue; }
+    if (!isMap(v)){ E(['defaults', verb], `Defaults for ${verb}: expected a group of settings.`); continue; }
+    for (const [k, x] of Object.entries(v)){
+      const p = ['defaults', verb, k];
+      if (k === 'options'){ if (!isMap(x)) E(p, `Defaults for ${verb}, options: expected a group of settings, not ${isRefStr(x) ? 'one reference' : 'a single value'}.`); }
+      else if (k === 'shots' || k === 'precision'){
+        const spec = k === 'shots' ? SHOTS : PRECISION, val = isRefStr(x) && refName(x) ? inputNum(inputVal(doc, x)) : x;
+        if (isRefStr(x) && (!refName(x) || val === undefined)) continue;   // reported as a reference
+        const m = leafError(spec, val); if (m) E(p, `Defaults for ${verb}, ${k}: ${m}${isRefStr(x) ? ` (input ${refName(x)} is ${JSON.stringify(val)})` : ''}.`);
+      }
+      else E(p, `Defaults for ${verb}: ${k} is not something defaults can give; it gives shots, precision and options. Remove it.`);
+    }
+  }
+}
 // QWL merges a task's options over those of defaults, and there a null removes the option.
 const dropsDefaults = (doc, t) => { const d = isMap(doc.defaults) ? doc.defaults[verbOf(t)] : null; return isMap(d) && 'options' in d; };
 // The options each task ends up with (its own over those of defaults): each must be an option of the task's
@@ -1091,6 +1118,8 @@ function checkOptions(doc, E){
     const verb = verbOf(t), model = MODEL[verb]; if (!model) continue;
     const own = 'options' in t, shared = dropsDefaults(doc, t);
     if (!own && !shared) continue;
+    if (own && !isMap(t.options)){ E([...tp, 'options'], `${name}, options: expected a group of settings, not ${isRefStr(t.options) ? 'one reference' : 'a single value'}.`); continue; }
+    if (shared && !isMap(doc.defaults[verb].options)) continue;          // reported with defaults
     const eff = shared ? mergeOptions(doc.defaults[verb].options, own ? t.options : {}) : t.options;
     for (const [keys, m] of fieldProblems(CAT.options[model], eff, `an option of the ${model.replace('_', ' ')} primitive`)){
       const mine = own && (!shared || !isMap(t.options) || getAt(t.options, keys) !== undefined);
@@ -1128,6 +1157,13 @@ function change(fn){
   const base = W().doc;
   orderNew(S.draft, base, TOP);
   orderFields(S.draft.target, base.target, CAT.target);
+  if (isMap(S.draft.defaults)){
+    const bd = isMap(base.defaults) ? base.defaults : {};
+    orderNew(S.draft.defaults, bd, Object.keys(DEFAULTS_USED));
+    for (const [verb, v] of Object.entries(S.draft.defaults)){ if (!isMap(v)) continue;
+      orderNew(v, bd[verb], ['shots', 'precision', 'options']);
+      if (MODEL[verb] && isMap(v.options)) orderFields(v.options, isMap(bd[verb]) ? bd[verb].options : undefined, CAT.options[MODEL[verb]]); }
+  }
   for (const [n, t] of allTasks(S.draft)){ const m = MODEL[verbOf(t)], b = taskOf(base, n);
     if (m && isMap(t.options)) orderFields(t.options, b && isMap(b.options) ? b.options : undefined, CAT.options[m]); }
   S.msg = null;
@@ -1177,11 +1213,13 @@ function renderSettings(){
         ${errFor('@inputs', k)}<div class="hint">${uses[k].length ? 'Sets ' + esc(uses[k].join(' and ')) : 'Not used by any task.'}</div></div>`).join('') +
       `<div class="hint">Inputs hold the values meant to change from run to run. You can type an expression such as pi/3 or 2**10. It is saved as you typed it, and QWL works out the number when it reads the workload.</div></div>`);
   }
+  out.push(renderDefaults(d, errAt));
   const refField = (tn, f, label) => { const r = refName(taskOf(d, tn)[f]);
     return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(showVal(inputVal(d, taskOf(d, tn)[f])) ?? '—')}</b></span>
       <button class="chip-btn" data-act="ref-fix" data-task="${esc(tn)}" data-field="${f}">Use a fixed value here</button></div>${errFor(tn, f)}</div>`; };
   for (const [tn, t, tp] of allTasks(d)){
     const v = verbOf(t), rows = [];
+    const given = k => (DEFAULTS_USED[v] || []).includes(k) && isMap(d.defaults) && isMap(d.defaults[v]) ? d.defaults[v][k] : undefined;
     let body = '';
     const [cname, circ] = taskCircuit(d, t), params = paramList(circ);
     if (params.length){
@@ -1198,7 +1236,7 @@ function renderSettings(){
       body += `<div class="field"><label for="shots-${esc(tn)}">Shots</label><div class="row">
         <input type="number" id="shots-${esc(tn)}" data-act="shots" data-task="${esc(tn)}" min="1" step="1" value="${esc(sh ?? '')}"${errFor(tn, 'shots') ? ' aria-invalid="true"' : ''}>
         ${[100, 1000, 4000, 10000].map(p => `<button class="chip-btn" data-act="shots-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${sh === p}">${p.toLocaleString('en-US')}</button>`).join('')}</div>
-        ${errFor(tn, 'shots')}<div class="hint">Times the circuit is run${sweepSize(d, t) > 1 ? ' at each parameter point' : ''}. More shots give smoother counts and cost more QPU time.</div></div>`;
+        ${errFor(tn, 'shots')}<div class="hint">${sh === undefined && given('shots') !== undefined ? `Not set here: defaults gives ${esc(showLoose(given('shots')))}. ` : ''}Times the circuit is run${sweepSize(d, t) > 1 ? ' at each parameter point' : ''}. More shots give smoother counts and cost more QPU time.</div></div>`;
     }
     if (v === 'estimate'){
       if (refName(t.precision)) body += refField(tn, 'precision', 'Target precision');
@@ -1208,7 +1246,7 @@ function renderSettings(){
           <input type="number" id="prec-${esc(tn)}" data-act="precision" data-task="${esc(tn)}" min="0.001" max="1" step="0.001" value="${esc(pr ?? '')}"${errFor(tn, 'precision') ? ' aria-invalid="true"' : ''}>
           ${[0.05, 0.02, 0.01].map(p => `<button class="chip-btn" data-act="prec-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${pr === p}">${p}</button>`).join('')}
           ${pr !== undefined ? `<button class="chip-btn" data-act="prec-clear" data-task="${esc(tn)}">Default</button>` : ''}</div>
-          ${errFor(tn, 'precision')}<div class="hint">${typeof pr === 'number' && pr > 0 ? `About ${Math.round(1 / (pr * pr)).toLocaleString('en-US')} shots per value${n > 1 ? `, at each of ${n} points` : ''}; halving the precision costs four times as much.` : 'Not set: IBM chooses its default.'}</div></div>`;
+          ${errFor(tn, 'precision')}<div class="hint">${typeof pr === 'number' && pr > 0 ? `About ${Math.round(1 / (pr * pr)).toLocaleString('en-US')} shots per value${n > 1 ? `, at each of ${n} points` : ''}; halving the precision costs four times as much.` : given('precision') !== undefined ? `Not set here: defaults gives ${esc(showLoose(given('precision')))}.` : 'Not set: IBM chooses its default.'}</div></div>`;
       }
       const lvl = isMap(t.options) ? t.options.resilience_level : undefined, dl = (((d.defaults || {}).estimate || {}).options || {}).resilience_level;
       const L = [[0, 'None', 'Raw values from the machine.'], [1, 'Readout mitigation', 'Measurement twirling and readout correction (TREX). Small extra cost.'], [2, 'Readout + zero-noise extrapolation', 'Also corrects gate errors by running amplified-noise copies. Several times the cost and larger error bars.']];
@@ -1233,6 +1271,36 @@ function renderSettings(){
   const t = d.target;
   out.push(`<p class="note">Where it runs: ${t && (t.backend || t.simulator) ? esc(typeof (t.backend || t.simulator) === 'object' ? 'aer' : t.backend || t.simulator) + ' (written in the workload)' : 'chosen at run time; the ideal simulator unless Claude is asked for another'}${t && t.seed !== undefined ? ` · seed ${esc(t.seed)}` : ''}. Change it on the Target tab.</p>`);
   return out.join('');
+}
+// Defaults: shots, precision and options that every task of one verb takes unless it sets its own.
+function renderDefaults(d, errAt){
+  const dfl = isMap(d.defaults) ? d.defaults : {}, tasks = allTasks(d);
+  const verbs = Object.keys(DEFAULTS_USED).filter(v => v in dfl || tasks.some(([, t]) => verbOf(t) === v));
+  if (!verbs.length && !Object.keys(dfl).length) return '';
+  const an = v => (/^[aeiou]/.test(v) ? 'an ' : 'a ') + v;
+  const blocks = verbs.map(verb => {
+    const v = isMap(dfl[verb]) ? dfl[verb] : {}, mine = tasks.filter(([, t]) => verbOf(t) === verb), names = mine.map(([n]) => n);
+    const one = (k, label, spec, what) => {
+      const p = ['defaults', verb, k], e = errAt(p), used = DEFAULTS_USED[verb].includes(k);
+      if (!used && !(k in v)) return '';
+      const takers = mine.filter(([, t]) => !(k in t)).map(([n]) => n);
+      const hint = !used ? `Not used: ${an(verb)} task takes ${DEFAULTS_USED[verb].join(' and ')} from defaults. Empty it to remove it.`
+        : !(k in v) ? `Leave it empty for none. ${what}`
+        : isRefStr(v[k]) && refName(v[k]) ? `Set by input ${esc(refName(v[k]))}: ${esc(showVal(inputVal(d, v[k])) ?? '—')}.`
+        : takers.length ? `Used by ${esc(takers.join(', '))}.` : names.length ? `Every ${esc(verb)} task sets its own ${k}, so this is not used now.` : `No ${esc(verb)} task uses it yet.`;
+      return `<div class="field"><label for="${pid(p)}">${label} <span class="mono pcode">${k}</span></label><div class="row">${control(spec, v[k], p, {optional: true, bad: !!e, keep: 0})}</div>${e}<div class="hint">${hint}</div></div>`;
+    };
+    return `<div class="sub" data-defaults="${verb}"><div class="subhead" style="margin:0 0 10px"><span class="verb">${verb}</span> ${names.length ? `for ${esc(names.join(', '))}` : 'no task of this kind yet'}</div>${errAt(['defaults', verb])}
+      ${one('shots', 'Shots', {...SHOTS, ref: true}, 'A whole number of at least 1, or a reference to an input.')}
+      ${one('precision', 'Target precision', {...PRECISION, ref: true}, 'A number above 0 and at most 1, or a reference to an input.')}
+      ${Object.keys(v).filter(k => !['shots', 'precision', 'options'].includes(k)).map(k => `<div class="field"><div class="flabel mono">${esc(k)}</div><div class="row"><span class="mono">${esc(showLoose(v[k]))}</span><button class="icon-btn" data-act="unset" ${pattr(['defaults', verb, k], 0)} aria-label="Remove ${esc(k)} from the defaults for ${verb}">Remove</button></div>${errAt(['defaults', verb, k])}</div>`).join('')}
+      ${optionsBlock(MODEL[verb], v.options, ['defaults', verb, 'options'], 0, errAt, `defaults for ${verb}`, false)}</div>`;
+  }).join('');
+  const odd = Object.keys(dfl).filter(k => !DEFAULTS_USED[k]).map(k => `<div class="field"><div class="flabel mono">${esc(k)}</div><div class="row"><span class="mono">${esc(showLoose(dfl[k]))}</span><button class="icon-btn" data-act="unset" ${pattr(['defaults', k], 0)} aria-label="Remove ${esc(k)} from defaults">Remove</button></div>${errAt(['defaults', k])}</div>`).join('');
+  const n = Object.keys(dfl).length;
+  const open = S.open.defaults === undefined ? n > 0 : S.open.defaults;
+  return `<details class="task grp-card" data-open="defaults"${open ? ' open' : ''}><summary><span class="verb">defaults</span><h3>Defaults for tasks</h3><span class="count${n ? ' on' : ''}">${n ? `set for ${esc(Object.keys(dfl).join(', '))}` : 'none set'}</span></summary>
+    <p class="note" style="margin:12px 0 4px">What every task of one kind takes unless it sets its own. A task’s options are laid over the defaults one by one, so a task can change a single option and keep the rest.</p>${errAt(['defaults'])}${blocks}${odd}</details>`;
 }
 const FAKES = ['FakeManilaV2', 'FakeSherbrooke', 'FakeTorino', 'FakeBrisbane', 'FakeKyiv'];
 function renderTarget(){

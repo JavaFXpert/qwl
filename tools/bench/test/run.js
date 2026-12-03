@@ -432,6 +432,46 @@ async function newPage(browser, viewport, errs, label) {
   validFile('options-minimize.qwl.yaml', o.y);
   }
 
+  if (want('defaults')) {
+  // Defaults: shots, precision and options for every task of one verb
+  await show(p, 'ghz-phase');
+  if (!(await p.$eval('#reset', b => b.disabled))) await p.click('#reset');
+  await p.click('#tab-tasks');
+  check(!(await p.$eval('details[data-open="defaults"]', el => el.open)) && /none set/.test(await p.textContent('details[data-open="defaults"] summary')), 'with no defaults, the defaults card should be closed and say so');
+  await p.click('details[data-open="defaults"] > summary');
+  check((await p.$(F('defaults', 'estimate', 'shots'))) === null && (await p.$(F('defaults', 'sample', 'precision'))) === null, 'only what a verb takes from defaults should be offered: no shots for estimate, no precision for sample');
+  await type(p, F('defaults', 'estimate', 'precision'), '0.5');       // estimate first: the YAML must still put sample first
+  await refuses(p, F('defaults', 'sample', 'shots'), '0', /at least 1/, 'default shots');
+  await refuses(p, F('defaults', 'sample', 'shots'), 'many', /whole number/, 'default shots');
+  await type(p, F('defaults', 'sample', 'shots'), '${inputs.shots}');
+  check(!(await sendOff(p)), 'default shots set by an input should be accepted', await errText(p));
+  await type(p, F('defaults', 'sample', 'shots'), '500');
+  check(/Every sample task sets its own shots/.test(await p.textContent('[data-defaults="sample"]')), 'the card should say when no task takes the default');
+  await refuses(p, F('defaults', 'estimate', 'precision'), '2', /at most 1/, 'default precision');
+  await type(p, F('defaults', 'estimate', 'precision'), '0.05');
+  await p.click('button[data-act="prec-clear"][data-task="scan"]');
+  await refuses(p, F('defaults', 'estimate', 'precision'), '${inputs.nope}', /no input named nope/, 'default precision');
+  await type(p, F('defaults', 'estimate', 'precision'), '0.05');
+  check(/Used by scan/.test(await p.textContent('[data-defaults="estimate"]')) && /defaults gives 0\.05/.test(await p.textContent('.task:has(#prec-scan)')), 'a task with no precision of its own should say what defaults gives it');
+  await p.$eval('details[data-open="defaults/estimate/options/twirling"]', el => { if (!el.open) el.querySelector('summary').click(); });
+  await addSetting(p, 'defaults for estimate, Twirling', ['twirling', 'enable_gates']);
+  await p.$eval('details[data-open="defaults/estimate/options/resilience"]', el => { if (!el.open) el.querySelector('summary').click(); });
+  await addSetting(p, 'defaults for estimate, Error mitigation', ['resilience', 'zne', 'noise_factors']);
+  await refuses(p, F('defaults', 'estimate', 'options', 'resilience', 'zne', 'noise_factors'), '1', /at least 2/, 'a default option');
+  await type(p, F('defaults', 'estimate', 'options', 'resilience', 'zne', 'noise_factors'), '1, 2, 3');
+  if (keepAt > 0) await (await p.$('details[data-open="defaults"]')).screenshot({ path: path.join(out, 'defaults.png') });
+  let dv = await yamlNow(p, 'tasks');
+  check(/^defaults:\n  sample: \{shots: 500\}\n  estimate:\n    precision: 0\.05\n    options:\n      resilience: \{zne: \{noise_factors: \[1, 2, 3\]\}\}\n      twirling: \{enable_gates: true\}\ntasks:$/m.test(dv.y) && !(await sendOff(p)),
+    'defaults should be written before the tasks, each verb with shots, precision, then options', dv.y);
+  validFile('defaults.qwl.yaml', dv.y);
+  await type(p, F('defaults', 'sample', 'shots'), '');
+  await type(p, F('defaults', 'estimate', 'precision'), '');
+  await removeSetting(p, ['defaults', 'estimate', 'options', 'twirling', 'enable_gates']);
+  await removeSetting(p, ['defaults', 'estimate', 'options', 'resilience', 'zne', 'noise_factors']);
+  dv = await yamlNow(p, 'tasks');
+  check(!/defaults/.test(dv.y), 'emptying every default should remove the defaults section', dv.y);
+  }
+
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
@@ -501,7 +541,7 @@ async function newPage(browser, viewport, errs, label) {
     const nest = (keys, v) => keys.reduceRight((x, k) => ({ [k]: x }), v);
     for (const [verb, [wl, task]] of Object.entries(hosts)){
       const fields = CAT.options[MODEL[verb]];
-      const cases = [[['not_an_option'], 1, false], [['twirlin'], { enable_gates: true }, false]];
+      const cases = [[['not_an_option'], 1, false], [['twirlin'], { enable_gates: true }, false], [[], 5, false], [[], '${inputs.' + Object.keys(seed[wl].doc.inputs || { x: 1 })[0] + '}', false]];
       for (const [keys, spec] of leaves(fields)){
         for (const v of good(spec)) cases.push([keys, v, true]);
         for (const v of bad(spec)) cases.push([keys, v, false]);
@@ -516,6 +556,14 @@ async function newPage(browser, viewport, errs, label) {
           out.push({ id: `${verb}-${place}-${i}`, what: `${verb} ${place} ${keys.join('.')} = ${JSON.stringify(v)}`, expect: ok, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) });
         }
       });
+    }
+    // defaults: shots and precision, and what defaults cannot hold (values the page refuses by its own rule, such as 0 shots, are not compared)
+    for (const [verb, [wl]] of Object.entries(hosts)){
+      const sets = [{ shots: 100 }, { precision: 0.1 }, { shots: 1.5 }, { shots: 'x' }, { shots: null }, { shots: '${inputs.nope}' }, { shots: '${tasks.nope.counts}' }, { precision: 'x' }, { precision: [1] }, { depth: 3 }, { options: 5 }];
+      sets.forEach((v, i) => { const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { [verb]: v };
+        out.push({ id: `${verb}-dflt-${i}`, what: `defaults ${verb} = ${JSON.stringify(v)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
+      const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { compute: { shots: 1 } };
+      out.push({ id: `${verb}-dflt-verb`, what: 'defaults compute', errors: checks(doc).map(e => e.m), yaml: toYAML(doc) });
     }
     return out;
   }, { seed, hosts });
@@ -549,9 +597,12 @@ async function newPage(browser, viewport, errs, label) {
     await m.click('#tab-' + tab);
     check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the ${tab} tab should not scroll sideways`);
   }
+  await m.click('#tab-tasks');
+  await m.click('details[data-open="defaults"] > summary');
+  check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: the open defaults card should not scroll sideways');
   const small = await m.evaluate(() => { const bad = [];
     for (const tab of ['tasks', 'target', 'observables']){ document.querySelector('#tab-' + tab).click();
-      for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view label.choice, #view label.checkrow')){
+      for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view label.choice, #view label.checkrow, #view summary')){
         const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
       for (const el of document.querySelectorAll('#view input, #view select')){
         if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`); } }
