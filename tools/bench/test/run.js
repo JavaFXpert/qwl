@@ -160,6 +160,12 @@ async function newPage(browser, viewport, errs, label) {
   await p.fill('#in-readout_phase', 'pi/3');
   await p.press('#in-readout_phase', 'Enter');
   check((await p.inputValue('#in-readout_phase')) === 'pi/3', 'an input typed as pi/3 should still read pi/3', await p.inputValue('#in-readout_phase'));
+  await p.fill('#in-shots', '2**10');
+  await p.press('#in-shots', 'Enter');
+  check((await p.inputValue('#in-shots')) === '2**10' && (await errText(p)).trim() === '' && !(await p.$eval('#send', b => b.disabled)),
+    'shots set by an input written as 2**10 should be accepted as typed', await errText(p));
+  check(/2\*\*10 = 1024/.test(await p.textContent('.task:has(#shots-readout), .task:has([data-field="shots"])')), 'the task should show what the shots input works out to');
+  await p.click('#undo');
   await p.click(sel('bind-rangekind', 'phi', 'scan'));
   check((await p.inputValue(sel('bind-step', 'phi', 'scan'))) === 'pi/6', 'switching 7 points from 0 to pi to a step should give pi/6', await p.inputValue(sel('bind-step', 'phi', 'scan')));
   await p.click(sel('bind-rangekind', 'phi', 'scan'));
@@ -181,7 +187,7 @@ async function newPage(browser, viewport, errs, label) {
   await p.click('#undo');
   await p.click('#tab-yaml');
   const phase = await yamlOf(p);
-  check(/points: 7/.test(phase) && /readout_phase: 1\.0471975511965976\b/.test(phase) && !/sweep: grid/.test(phase) && /\$\{inputs\.shots\}/.test(phase), 'ghz-phase edits should show in the YAML, with grid dropped once only one parameter sweeps', phase);
+  check(/points: 7/.test(phase) && /readout_phase: pi\/3\b/.test(phase) && !/sweep: grid/.test(phase) && /\$\{inputs\.shots\}/.test(phase), 'ghz-phase edits should show in the YAML, with grid dropped once only one parameter sweeps', phase);
   validFile('edited-ghz-phase.qwl.yaml', phase);
 
   // 5. phone width, light and dark
