@@ -1,0 +1,37 @@
+# A demo workload for the bench test: it asks for a calibration inside a
+# session and then runs a twirled circuit through the Executor. It gives the
+# test a calibrate task, a single-circuit execute task and a task with "needs".
+qwl: "0.3"
+name: calibrated
+description: Recalibrate inside a session, then sample a Pauli-twirled GHZ state.
+
+target:
+  backend: least_busy
+  min_qubits: 3
+  mode: session
+  max_time: 30m
+
+circuits:
+  ghz:
+    qubits: 3
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - measure_all
+    boxing:
+      enable_gates: true
+      enable_measures: true
+      twirling_group: pauli
+
+tasks:
+  tune:
+    calibrate: target
+  run:
+    execute: ghz
+    randomizations: 16
+    shots: 64
+    needs: [tune]
+
+outputs:
+  first_randomization: ${tasks.run.counts[0]}

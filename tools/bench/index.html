@@ -147,6 +147,12 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
 .orow:first-of-type{border-top:0}
 .task-head .uses{margin-left:auto;text-align:right}
 .addrow{padding-top:12px;border-top:1px solid var(--line)}
+.kv{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.kv>label{min-width:72px;font-size:14px;overflow-wrap:anywhere}
+.kv>input[type=text]{flex:1 1 140px;min-width:0;width:auto;max-width:380px}
+.entry{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:10px}
+.entry>.olabel{font-weight:600;overflow-wrap:anywhere}
+.entry .opt:first-of-type{margin-top:8px}
 .addrow select{width:min(100%,380px)}
 .seg2{display:flex;gap:4px;flex-wrap:wrap}
 .preview{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -154,7 +160,7 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
 .circ .ro{max-width:560px;margin-top:6px}
 [hidden]{display:none!important}
 @media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.panel{border-right:0}.label{border-left:0;border-top:1px solid var(--pink-line)}}
-@media(max-width:600px){.band .state{margin-left:0;width:100%}input[type=number],input[type=text]{width:120px}input.wide,select.wide{width:100%}}
+@media(max-width:600px){.band .state{margin-left:0;width:100%}input[type=number],input[type=text]{width:120px}input.wide,select.wide{width:100%}div.kv>label{flex:1}div.kv>input[type=text]{order:3;flex:1 1 100%;max-width:none}}
 @media(prefers-reduced-motion:no-preference){.ln.chg{transition:background .4s}}
 </style>
 </head>
@@ -571,7 +577,9 @@ function checks(doc){
   const errs = [];
   const E = (path, m) => errs.push({tn: '@path', f: JSON.stringify(path), m});
   checkTarget(doc, E);
+  checkDryRun(doc, E);
   checkVerbs(doc, E);
+  checkTasks(doc, E);
   checkObservables(doc, E, (tn, m) => errs.push({tn, f: 'observables', m}));
   checkDefaults(doc, E);
   checkOptions(doc, E);
@@ -582,8 +590,9 @@ function checks(doc){
     const v = verbOf(t);
     for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && !(isMap(doc.inputs) && r in doc.inputs)) errs.push({tn, f, m: `${tn}: ${f} uses input ${r}, which does not exist.`}); }
     const shots = numOf(doc, t.shots), prec = numOf(doc, t.precision);
-    if ('shots' in t && !(Number.isInteger(shots) && shots >= 1)) errs.push({tn, f: 'shots', m: `${tn}: shots must be a whole number of at least 1.`});
-    if ('precision' in t && !(typeof prec === 'number' && prec > 0 && prec <= 1)) errs.push({tn, f: 'precision', m: `${tn}: precision must be above 0 and at most 1.`});
+    const elsewhere = x => isRefStr(x) && !refName(x);      // set by a task's result: checked as a reference
+    if ('shots' in t && !elsewhere(t.shots) && !(Number.isInteger(shots) && shots >= 1)) errs.push({tn, f: 'shots', m: `${tn}: shots must be a whole number of at least 1.`});
+    if ('precision' in t && !elsewhere(t.precision) && (v !== 'minimize' || refName(t.precision)) && !(typeof prec === 'number' && prec > 0 && prec <= 1)) errs.push({tn, f: 'precision', m: `${tn}: precision must be above 0 and at most 1.`});
     const [, c] = taskCircuit(doc, t), sizes = [];
     for (const p of v === 'minimize' ? [] : paramList(c)){   // minimize chooses its circuit's parameters itself
       const b = (t.bind || {})[p.name];
@@ -663,7 +672,17 @@ const NAMES = {
   scheduling_method: 'as late or as soon as possible', skip_reset_qubits: 'leave qubits still in |0⟩ alone', init_qubits: 'reset qubits before each shot', rep_delay: 'delay between shots, in seconds',
   meas_type: 'what a measurement returns', scheduler_timing: 'return circuit timing', stretch_values: 'return stretch values', job_tags: 'tags on the job', log_level: 'logging level',
   private: 'private job', image: 'runtime image', experimental: 'experimental options, as JSON', seed_simulator: 'seed for the simulator', layer_pair_depths: 'circuit depths to learn at',
-  x_pulse_type: 'X pulse used', angle_decimals: 'decimals kept for angles', warn_absent: 'warn when a noise model is missing',
+  x_pulse_type: 'X pulse used',
+  // fields of tasks
+  description: 'what the task is for', needs: 'tasks that must finish first', as: 'how the circuit is run', randomizations: 'twirled copies of the circuit', shape: 'shape of the randomizations, instead of a count',
+  samplex_arguments: 'values for the samplex', chunk_size: 'randomizations in each chunk', meas_level: 'what a measurement returns', noise_maps: 'learned noise, from a learn_noise task',
+  implementation: 'where the learning runs', learn_noise: 'circuits whose noise is learned', calibrate: 'what is calibrated', minimize: 'observable to minimize', circuit: 'circuit whose parameters are varied',
+  initial: 'starting values of the parameters', 'optimizer.method': 'SciPy method, such as COBYLA', 'optimizer.tolerance': 'stop when the change is smaller than this', 'optimizer.max_iterations': 'most iterations',
+  'optimizer.options': 'passed to the optimizer', python: 'function to call, as module:function', args: 'arguments', cpus: 'CPU cores for each process', memory: 'memory, such as 120G', gpus: 'GPUs',
+  nodes: 'nodes', mpi_tasks: 'MPI ranks', walltime: 'time limit', launch: 'program and its arguments', files: 'files written before it starts', stdin: 'value sent on standard input',
+  env: 'environment variables', mpi: 'start through the MPI launcher', capture: 'what is kept of its output', timeout: 'time limit', invoke: 'function to call', service: 'where the function lives',
+  max_iterations: 'most rounds', state: 'values carried from round to round', update: 'new state after each round', value: 'the value to compare', change_in: 'the value whose change is compared',
+  below: 'stop when below this', at_most: 'stop when at most this', above: 'stop when above this', at_least: 'stop when at least this', equals: 'stop when equal to this', angle_decimals: 'decimals kept for angles', warn_absent: 'warn when a noise model is missing',
 };
 // The catalog's groups of options, in the order the page shows them, with a line on what each is for.
 const GROUPS = {
@@ -767,7 +786,7 @@ function specAt(doc, path){
     const [tp, rest] = splitTaskPath(path), t = getAt(doc, tp); if (!isMap(t)) return null;
     const verb = verbOf(t);
     if (rest[0] === 'options') return MODEL[verb] ? walkSpec({fields: CAT.options[MODEL[verb]]}, rest.slice(1)) : null;
-    return walkSpec({fields: CAT.verbs[verb] || {}}, rest);
+    return walkSpec({fields: taskFields(doc, verb, tp[tp.length - 1])}, rest);
   }
   return null;
 }
@@ -830,12 +849,16 @@ function showBy(spec, v){
   return typeof v === 'object' ? JSON.stringify(v) : String(v);
 }
 // null when the value fits the field, else what to type instead.
-function leafError(spec, v){
-  if (isRefStr(v)) return null;                       // references are checked as references
+function leafError(spec, v, refsOK){
+  if (isRefStr(v)){                                   // a reference is checked as a reference, where the field takes one
+    if (!spec.noref && (refsOK || spec.ref || (['ref', 'object', 'any'].includes(spec.type) && !spec.group))) return null;
+    if (spec.type !== 'text') return `a reference cannot be used here: ${spec.group ? 'remove it, then add the settings you want' : 'type ' + say(spec)}`;
+  }
   if (spec.type === 'group') return 'this is a group of settings: remove it, then add the settings you want';
-  if (v === null) return spec.nullable && spec.type !== 'choice' ? null : `type ${say(spec)}`;
+  if (spec.check) return spec.check(v);
+  if (v === null) return (spec.nullable && spec.type !== 'choice') || spec.type === 'any' ? null : `type ${say(spec)}`;
   if (spec.or && spec.or.includes(v)) return null;
-  const type = () => `type ${say(spec)}`;
+  const type = () => spec.msg || `type ${say(spec)}`;
   const inLimits = (s, x) => !((s.min !== undefined && x < s.min) || (s.above !== undefined && x <= s.above) || (s.max !== undefined && x > s.max) || (s.below !== undefined && x >= s.below));
   switch (spec.type){
     case 'boolean': return typeof v === 'boolean' ? null : 'choose on or off';
@@ -848,13 +871,14 @@ function leafError(spec, v){
       const a = spec.or_one && !Array.isArray(v) ? [v] : v;
       return Array.isArray(a) && a.length >= (spec.min_items || 0) && (!spec.or_one || a.length > 0) && a.every(x => !isRefStr(x) && !leafError(spec.items, x)) ? null : type();
     }
-    case 'mapping': return isMap(v) ? null : type();
+    case 'mapping': return isMap(v) && (!spec.keys || Object.keys(v).every(k => new RegExp(spec.keys).test(k))) && (!spec.values || Object.values(v).every(x => !leafError(spec.values, x))) ? null : type();
     case 'object': case 'ref': return 'use ' + say(spec);
     default: return null;
   }
 }
 // The value a field starts with when it is added: the primitive's own default where the catalog has one.
 function initial(spec){
+  if (spec.start !== undefined) return clone(spec.start);
   if (spec.default !== undefined) return clone(spec.default);
   return spec.type === 'boolean' ? true : spec.type === 'mapping' ? {} : '';
 }
@@ -889,20 +913,31 @@ function setLeaves(fields, obj, prefix = []){
   for (const [k, v] of Object.entries(obj)){
     const s = fields[k];
     if (s && s.fields && isMap(v)) out.push(...setLeaves(s.fields, v, [...prefix, k]));
-    else out.push([[...prefix, k], s ? (s.fields ? (isRefStr(v) ? {type: 'ref'} : {type: 'group'}) : s) : null, v]);
+    else out.push([[...prefix, k], s ? (s.fields ? (isRefStr(v) ? {type: 'ref', group: true, ref: !!s.ref} : {type: 'group'}) : s) : null, v]);
   }
   return out;
 }
+// A mapping or a list as rows: a control for each entry, a way to remove it, and a way to add one.
+function rowsEditor(spec, v, p, e, name, head, remove){
+  const map = spec.type === 'mapping', item = map ? spec.values || {type: 'any'} : spec.items;
+  const rows = Object.entries(v).map(([k, x]) => { const q = [...p, map ? k : Number(k)], label = map ? k : String(Number(k) + 1);
+    return `<div class="kv"><label for="${pid(q)}" class="mono">${esc(label)}</label>${control(item, x, q, {keep: p.length})}<button class="icon-btn" data-act="unset" ${pattr(q, p.length)} aria-label="Remove ${esc(map ? k : 'item ' + label)} from ${esc(name)}">Remove</button></div>`; }).join('');
+  const hint = spec.hint || (map ? (item.type === 'text' ? 'Each value is text.' : 'A value is a number, text, true or false, a reference, or JSON for a list or a mapping.') : 'New items go at the end.');
+  return `<div class="opt" data-rows="${esc(name)}"><div class="olabel">${head}</div>${rows}
+    <form class="kv" data-act="row-add" ${pattr(p)}><input type="text" class="mono" aria-label="${map ? 'Name of a new entry of' : 'A new item of'} ${esc(name)}" placeholder="${map ? 'name' : 'new item'}" spellcheck="false" autocomplete="off" autocapitalize="off"><button class="chip-btn" type="submit">Add</button>${remove}</form>
+    <div class="fielderr live" role="alert"></div>${e}<div class="hint">${esc(hint)}</div></div>`;
+}
 // "Show what the workload sets, and make anything else addable": the rows for one group of fields.
-function fieldRows(fields, obj, path, keep, errAt, title, pick = () => true, nulls = false){
+function fieldRows(fields, obj, path, keep, errAt, title, pick = () => true, nulls = false, must = []){
   const set = setLeaves(fields, obj).filter(([keys]) => pick(keys[0]));
   const plain = keys => NAMES[keys.join('.')] || NAMES[keys[keys.length - 1]];
   const rows = set.map(([keys, spec, v]) => {
     const p = [...path, ...keys], name = keys.join('.'), e = errAt(p), sp = spec || {type: 'any'}, what = plain(keys);
-    const remove = `<button class="icon-btn" data-act="unset" ${pattr(p, keep)} aria-label="Remove ${esc(name)}">Remove</button>`;
+    const remove = must.includes(name) ? '' : `<button class="icon-btn" data-act="unset" ${pattr(p, keep)} aria-label="Remove ${esc(name)}">${spec && spec.rows ? 'Remove ' + esc(name) : 'Remove'}</button>`;
     const head = `<span class="mono">${esc(name)}</span>${what ? `<span class="what">${esc(what)}</span>` : ''}`;
     if (v === null && (nulls || !spec || spec.nullable)) return `<div class="opt"><div class="olabel">${head}</div><div class="row"><span class="mono">null</span>${remove}</div>${e || `<div class="hint">${nulls ? 'Written as null, which drops the value that defaults gives this option.' : 'Written as null: no value.'}</div>`}</div>`;
     if (sp.type === 'group') return `<div class="opt"><div class="olabel">${head}</div><div class="row"><span class="mono">${esc(showLoose(v))}</span>${remove}</div>${e}</div>`;
+    if (sp.rows && (sp.type === 'mapping' ? isMap(v) : Array.isArray(v))) return rowsEditor(sp, v, p, e, name, head, remove);
     return `<div class="opt"><label for="${pid(p)}">${head}</label>
       <div class="row">${control(sp, v, p, {bad: !!e, keep})}${remove}</div>
       ${e || (spec && needsTyping(spec, v) ? `<div class="hint">${isRefStr(v) ? 'Set by a reference.' : 'Type ' + esc(say(spec)) + '.'}</div>` : spec && spec.default !== undefined && !same(spec.default, v) ? `<div class="hint">The default is ${esc(spec.type === 'boolean' ? (spec.default ? 'on' : 'off') : showBy(spec, spec.default))}.</div>` : '')}</div>`;
@@ -913,13 +948,13 @@ function fieldRows(fields, obj, path, keep, errAt, title, pick = () => true, nul
 }
 // Check every value under a group of fields; `name` starts each message.
 // What is wrong under a group of fields: [[keys, message], …], with [] for the group itself.
-function fieldProblems(fields, obj, what = 'a setting QWL has here'){
+function fieldProblems(fields, obj, what = 'a setting QWL has here', refsOK = false){
   if (isRefStr(obj)) return [];
   if (!isMap(obj)) return [[[], 'expected a group of settings']];
   const out = [];
   for (const [keys, spec, v] of setLeaves(fields, obj)){
     if (!spec){ out.push([keys, `is not ${what}: remove it`]); continue; }
-    const m = leafError(spec, v); if (m) out.push([keys, m]);
+    const m = leafError(spec, v, refsOK); if (m) out.push([keys, m]);
   }
   return out;
 }
@@ -964,11 +999,18 @@ function checkTarget(doc, E){
     const m = leafError(spec, v); if (m) E(p, `${name}: ${m}.`);
   }
   if ('simulator' in t && 'backend' in t) E(['target', 'where'], 'The workload names a simulator and a backend: choose one.');
-  const {access} = accessOf(doc), dry = t.dry_run === true || allTasks(doc).some(([, x]) => x.dry_run === true);
-  if (dry && (t.mode || 'job') === 'session') E(['target', 'dry_run'], 'IBM runs dry runs in job and batch modes only: change the mode, or turn the dry run off.');
-  if (dry && access === 'ideal') E(['target', 'dry_run'], 'A dry run prices a job on an IBM backend, and the ideal simulator has nothing to price: choose a device simulator or a backend, or turn the dry run off.');
-  if (dry && access === 'qrmi') E(['target', 'dry_run'], 'Dry runs are not available through QRMI: turn the dry run off.');
   if (t.calibration_id && t.backend === 'least_busy') E(['target', 'calibration_id'], 'A calibration belongs to one machine: name the backend, or remove the calibration.');
+}
+
+// A dry run, asked for by the target or by a task, needs a place that can price it.
+function checkDryRun(doc, E){
+  const t = isMap(doc.target) ? doc.target : {}, {access} = accessOf(doc);
+  const asked = [...(t.dry_run === true ? [[['target', 'dry_run'], '', '']] : []), ...allTasks(doc).filter(([, x]) => x.dry_run === true).map(([n, , tp]) => [[...tp, 'dry_run'], n + ': ', ' on the Target tab'])];
+  for (const [at, who, where] of asked){
+    if ((t.mode || 'job') === 'session') E(at, `${who}IBM runs dry runs in job and batch modes only: change the mode${where}, or turn the dry run off.`);
+    if (access === 'ideal') E(at, `${who}A dry run prices a job on an IBM backend, and the ideal simulator has nothing to price: choose a device simulator or a backend${where}, or turn the dry run off.`);
+    if (access === 'qrmi') E(at, `${who}Dry runs are not available through QRMI: turn the dry run off.`);
+  }
 }
 
 // What qwl.circuits works out about a circuit, as far as the checks here need it.
@@ -1033,6 +1075,142 @@ function checkVerbs(doc, E){
       const names = verb === 'minimize' ? [t.circuit] : Array.isArray(t.estimate) ? t.estimate.map(x => (isMap(x) ? x.circuit : x)) : [t.estimate];
       for (const c of names){ const f = circuitFacts((doc.circuits || {})[c]);
         if (f.dynamic && !f.loops && access === 'ideal') E(at, `${name}: the ideal simulator estimates from the statevector, so circuit ${c} cannot branch on measurements there: ${device}.`); }
+    }
+  }
+}
+
+// ---------- the fields of a task ----------
+// What each circuit of a task that runs a list of circuits may hold, and what then belongs inside each entry.
+const ENTRY_KEYS = {sample: ['circuit', 'bind', 'sweep'], estimate: ['circuit', 'observables', 'bind', 'sweep'], execute: ['circuit', 'as', 'bind', 'sweep', 'randomizations', 'shape', 'samplex_arguments', 'chunk_size']};
+const LIST_INSIDE = ['bind', 'observables', 'randomizations', 'shape', 'samplex_arguments', 'as', 'chunk_size'];
+// Fields that have an editor of their own on a task's card; the rest get a control built from the catalog.
+const OWN = {sample: ['sample', 'bind', 'sweep', 'shots', 'options'], estimate: ['estimate', 'observables', 'bind', 'sweep', 'precision', 'options'], execute: ['execute', 'bind', 'sweep', 'shots', 'options'],
+  learn_noise: ['options'], calibrate: ['options'], minimize: ['options'], repeat: ['repeat']};
+// Fields a task cannot do without.
+const mustHave = verb => [verb, ...(CAT.required[verb] || []), ...(verb === 'compute' ? ['compute.python'] : [])];
+const an = v => (/^[aeiou]/.test(v) ? 'an ' : 'a ') + v;
+const seconds = v => (typeof v === 'number' ? v : typeof v === 'string' && /^\d+\s*[smhd]$/.test(v) ? parseInt(v, 10) * {s: 1, m: 60, h: 3600, d: 86400}[v.slice(-1)] : NaN);
+// The starting point of a minimize task: a value for each parameter, a random start, or a reference.
+function initialHow(doc, t){
+  const c = (isMap(doc.circuits) ? doc.circuits : {})[t.circuit], n = circuitFacts(c).known ? paramList(c).reduce((a, p) => a + (p.len || 1), 0) : null;
+  return {n, how: `a JSON list with a starting value for each ${n ? `of the ${n} parameters` : 'parameter'}, such as [${Array(n || 2).fill(0).join(', ')}]; or {"random": {"seed": 1}} for a random start; or a reference`};
+}
+function initialError(doc, t, v){
+  const {n, how} = initialHow(doc, t), numberish = x => (typeof x === 'number' ? Number.isFinite(x) : typeof x === 'string' && Number.isFinite(evalIn(doc, x)));
+  if (Array.isArray(v)){
+    if (!v.every(x => numberish(x) || isRefStr(x))) return `each starting value is a number or an expression such as pi/2: type ${how}`;
+    return n !== null && v.length !== n ? `${v.length} starting value${v.length === 1 ? '' : 's'} for ${n} parameter${n === 1 ? '' : 's'}: type ${how}` : null;
+  }
+  if (isMap(v)){
+    const r = v.random;
+    if (Object.keys(v).length !== 1 || !isMap(r) || Object.keys(r).some(k => !['seed', 'low', 'high'].includes(k))) return `a random start holds only seed, low and high: type ${how}`;
+    if ('seed' in r && !Number.isInteger(r.seed)) return 'the seed of a random start is a whole number, such as {"random": {"seed": 1}}';
+    for (const k of ['low', 'high']) if (k in r && !numberish(r[k])) return `${k} of a random start is a number or an expression, such as {"random": {"low": "-pi", "high": "pi"}}`;
+    return null;
+  }
+  return `type ${how}`;
+}
+// The catalog's fields of one task, with what this workload adds: the names that can be chosen, and limits the schema leaves open.
+function taskFields(doc, verb, name){
+  const rowsIn = fields => Object.fromEntries(Object.entries(fields).map(([k, sp]) => [k, sp.fields ? {...sp, fields: rowsIn(sp.fields)} : sp.type === 'mapping' ? {...sp, rows: true} : sp]));
+  const f = rowsIn(CAT.verbs[verb] || {}), t = taskOf(doc, name) || {};
+  const tell = (keys, say) => { let o = f; for (const k of keys.slice(0, -1)){ if (!o[k]) return; o[k] = {...o[k], fields: {...o[k].fields}}; o = o[k].fields; } const k = keys[keys.length - 1]; if (o[k]) o[k] = {...o[k], say}; };
+  tell(['compute', 'python'], 'the function as module:function, such as lib.ising:report');
+  tell(['invoke'], 'provider/title for a function in the catalog, such as ibm/circuit-function, or the title of a workflow you uploaded');
+  tell(['optimizer', 'method'], 'the name of a SciPy method, such as COBYLA');
+  tell(['resources', 'memory'], 'a size in M or G, such as 120G');
+  tell(['description'], 'a line on what the task is for');
+  const circuits = Object.keys(isMap(doc.circuits) ? doc.circuits : {}), observables = Object.keys(isMap(doc.observables) ? doc.observables : {});
+  if (f.needs) f.needs = {type: 'list', items: {type: 'choice', choices: allTasks(doc).map(([n]) => n).filter(n => n !== name)}, start: []};
+  for (const k of ['randomizations', 'chunk_size', 'max_iterations']) if (f[k]) f[k] = {...f[k], min: 1};
+  if (ENTRY_KEYS[verb]) f[verb] = {type: 'list', items: {fields: Object.fromEntries(ENTRY_KEYS[verb].map(k => [k, k === 'circuit' ? {type: 'choice', choices: circuits} : f[k] || {type: 'any'}]))}};
+  if (verb === 'learn_noise') f.learn_noise = {type: 'list', or_one: true, collapse: true, min_items: 1, items: {type: 'choice', choices: circuits}, msg: 'choose at least one circuit'};
+  if (verb === 'minimize'){
+    f.minimize = {type: 'choice', choices: observables}; f.circuit = {type: 'choice', choices: circuits}; f.precision = {...PRECISION, ref: true};
+    f.initial = {type: 'any', check: v => initialError(doc, t, v), say: initialHow(doc, t).how};
+  }
+  if (verb === 'launch'){
+    f.launch = {type: 'list', items: {type: 'text'}, rows: true, noref: true, hint: 'The program, then each argument as its own item. New items go at the end.',
+      check: v => (Array.isArray(v) && v.length && v.every(x => typeof x === 'string' && x !== '') ? null : 'give the program, then each argument as its own item of text')};
+    f.files = {...f.files, keysay: 'A file name ends in .npy, .json, .pkl or .txt, such as bits.npy.', msg: 'name each file with an ending of .npy, .json, .pkl or .txt, such as bits.npy',
+      hint: 'Each value is written to a file of that name before the program starts. The ending picks the format.'};
+    f.env = {...f.env, msg: 'give each variable some text, such as 4'};
+  }
+  return f;
+}
+// The rules of the schema and of qwl.validate for the fields of each task.
+function checkTasks(doc, E){
+  const circuits = isMap(doc.circuits) ? doc.circuits : {}, runtime = isMap(doc.runtime) ? doc.runtime.type || 'client' : 'client';
+  const eachLeaf = (fields, obj, path, label, skip, base = {}) => {
+    for (const [keys, spec, v] of setLeaves(fields, obj)){
+      if (skip(keys[0], v)) continue;
+      const p = [...path, ...keys], what = `${label}, ${keys.join('.')}`, sp = base[keys[0]] && keys.length === 1 ? base[keys[0]] : spec;
+      if (!sp){ E(p, `${what} is not a field QWL has here: remove it.`); continue; }
+      const m = leafError(sp, v); if (m){ E(p, `${what}: ${m}.`); continue; }
+      const r = refName(v);                                // a number that comes from an input: the input's value has to suit
+      if (r && isMap(doc.inputs) && r in doc.inputs && ['integer', 'number'].includes(sp.type) && keys[0] !== 'precision'){
+        const val = inputOf(doc.inputs[r]).value, m2 = leafError(sp, val); if (m2) E(p, `${what}: ${m2} (input ${r} is ${showLoose(val)}).`); }
+    }
+  };
+  for (const [name, t, tp] of allTasks(doc)){
+    const verb = verbOf(t), verbs = VERBS.filter(v => v in t);
+    if (verbs.length !== 1){ E(tp, `${name}: a task has one of ${VERBS.join(', ')}${verbs.length ? ', and this one has ' + verbs.join(' and ') : ''}.`); continue; }
+    const fields = taskFields(doc, verb, name), own = OWN[verb] || [];
+    eachLeaf(fields, t, tp, name, (k, v) => (k in fields && own.includes(k)) || (verb === 'minimize' && k === 'minimize' && typeof v === 'string'), {needs: CAT.verbs[verb].needs});
+    for (const k of mustHave(verb)) if (getAt(t, k.split('.')) === undefined && isMap(getAt(t, k.split('.').slice(0, -1)))) E([...tp, ...k.split('.')], `${name}: ${an(verb)} task needs ${k.split('.').pop()}: add it.`);
+    if (ENTRY_KEYS[verb]){
+      const obj = t[verb], known = c => typeof c === 'string' && c in circuits;
+      if (Array.isArray(obj)){
+        if (!obj.length) E([...tp, verb], `${name}: ${verb} needs at least one circuit.`);
+        obj.forEach((e, i) => {
+          const at = [...tp, verb, i];
+          if (!isMap(e)){ if (!known(e)) E(at, `${name}, circuit ${i + 1}: there is no circuit named ${showLoose(e)}.`); return; }
+          if (!('circuit' in e)) E(at, `${name}, circuit ${i + 1}: an entry names its circuit.`);
+          eachLeaf(fields[verb].items.fields, e, at, `${name}, circuit ${i + 1}`, k => ['bind', 'observables'].includes(k));
+        });
+        for (const k of LIST_INSIDE) if (k in t) E([...tp, k], `${name}: ${verb} runs a list of circuits here, so ${k} belongs inside each entry: remove it from the task.`);
+      } else if (!known(obj)) E([...tp, verb], `${name}: there is no circuit named ${showLoose(obj)}.`);
+    }
+    if (ENTRY_KEYS[verb]){ const {single, list} = entriesOf(t);
+      list.forEach((e, i) => { if ('sweep' in e && (e.bind === undefined || e.bind === null || isRefStr(e.bind)))
+        E(single ? [...tp, 'sweep'] : [...tp, verb, i, 'sweep'], `${single ? name : `${name}, circuit ${i + 1}`}: sweep says how the parameter values written under bind combine, and there are none: remove it.`); });
+    }
+    if (verb === 'execute'){
+      const {single, list} = entriesOf(t);
+      list.forEach((e, i) => {
+        const c = circuits[e.circuit]; if (!isMap(c)) return;
+        const at = single ? tp : [...tp, verb, i], where = single ? name : `${name}, circuit ${i + 1}`, f = circuitFacts(c), kind = e.as || 'auto', samplex = kind === 'samplex' || (kind === 'auto' && f.boxed);
+        if (kind === 'samplex' && !f.boxed && f.source === 'ops') E([...at, 'as'], `${where}: samplex needs a boxed circuit, and ${e.circuit} is not boxed: choose auto or circuit.`);
+        if (!samplex) for (const k of ['randomizations', 'shape', 'samplex_arguments']) if (k in e) E([...at, k], `${where}: ${k} only applies to a boxed circuit run as a samplex: remove it${f.boxed ? ', or choose auto or samplex' : ''}.`);
+        if ('randomizations' in e && 'shape' in e) E([...at, 'shape'], `${where}: give randomizations or shape, not both: remove one.`);
+      });
+    }
+    if (verb === 'learn_noise') for (const cn of [].concat(t.learn_noise)){
+      const c = circuits[cn]; if (!isMap(c)) continue;
+      const f = circuitFacts(c);
+      if (!f.boxed && f.source === 'ops') E([...tp, 'learn_noise'], `${name}: noise learning works on twirled boxes, and circuit ${cn} has none: choose a circuit with boxing.`);
+      if (f.boxing && ((isMap(c.boxing) ? c.boxing.inject_noise_targets : 0) || 'none') === 'none') E([...tp, 'learn_noise'], `${name}: the boxing of circuit ${cn} has inject_noise_targets: none, so there is no noise to learn: choose another circuit.`);
+    }
+    if (verb === 'minimize' && isMap(circuits[t.circuit])){
+      const c = circuits[t.circuit], f = circuitFacts(c), at = [...tp, 'circuit'];
+      if (f.known && !paramList(c).length) E(at, `${name}: circuit ${t.circuit} has no parameters to vary: choose a circuit with parameters.`);
+      if (f.loops) E(at, `${name}: circuit ${t.circuit} uses for or while loops, which only sample and execute run: choose another circuit.`);
+      if (f.boxes) E(at, `${name}: circuit ${t.circuit} is written with box ops, which only execute and learn_noise run: choose another circuit.`);
+    }
+    if (verb === 'invoke' && (t.service || 'catalog') === 'catalog' && typeof t.invoke === 'string' && !t.invoke.includes('/'))
+      E([...tp, 'invoke'], `${name}: a function in the catalog is named provider/title: type it that way, or choose managed_workflow as the service.`);
+    if (verb === 'repeat'){
+      if (isMap(t.update)) for (const k of Object.keys(t.update)) if (!(isMap(t.state) && k in t.state)) E([...tp, 'update'], `${name}: update sets ${k}, which state does not declare: add ${k} to state, or take it out of update.`);
+      if (isMap(t.until)){
+        const ks = Object.keys(t.until), ops = ks.filter(k => k !== 'value' && k !== 'change_in'), has = k => k in t.until;
+        if (!(ks.length === 2 && has('value') !== has('change_in') && (has('change_in') ? ops[0] === 'below' : true)))
+          E([...tp, 'until'], `${name}: until holds value with one of below, at_most, above, at_least or equals, or change_in with below. Or remove until, and the loop runs max_iterations rounds.`);
+      }
+    }
+    if (runtime === 'managed_workflow'){
+      const res = isMap(t.resources) ? t.resources : {};
+      if (seconds(res.walltime) > 86400) E([...tp, 'resources', 'walltime'], `${name}: a managed workflow job runs for at most 24 hours: type 24h or less.`);
+      if (verb === 'launch' && t.mpi === true && res.nodes > 1) E([...tp, 'resources', 'nodes'], `${name}: a managed workflow runs each job on one node: type 1, or remove nodes.`);
     }
   }
 }
@@ -1442,7 +1620,9 @@ function change(fn){
       orderNew(v, bd[verb], ['shots', 'precision', 'options']);
       if (MODEL[verb] && isMap(v.options)) orderFields(v.options, isMap(bd[verb]) ? bd[verb].options : undefined, CAT.options[MODEL[verb]]); }
   }
-  for (const [n, t] of allTasks(S.draft)){ const m = MODEL[verbOf(t)], b = taskOf(base, n);
+  for (const [n, t] of allTasks(S.draft)){ const verb = verbOf(t), m = MODEL[verb], b = taskOf(base, n), cat = CAT.verbs[verb];
+    // a task's new fields go where a person would write them: what it is for and what it runs first, what it waits for last
+    if (cat) orderFields(t, b, Object.fromEntries(['description', verb, ...Object.keys(cat).filter(k => k !== verb && k !== 'needs' && k !== 'description'), 'needs'].filter(k => k in cat).map(k => [k, cat[k]])));
     if (m && isMap(t.options)) orderFields(t.options, b && isMap(b.options) ? b.options : undefined, CAT.options[m]); }
   S.msg = null;
   if (same(S.draft, base)) store.del(draftKey()); else store.set(draftKey(), {base_version: W().version, doc: S.draft});
@@ -1486,15 +1666,26 @@ function renderSettings(){
     return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(inputShow(d, r))}</b></span>
       <button class="chip-btn" data-act="goto-input" data-input="${esc(r)}">Change the input</button>
       <button class="chip-btn" data-act="ref-fix" data-task="${esc(tn)}" data-field="${f}">Use a fixed value here</button></div>${errFor(tn, f)}</div>`; };
+  const elseField = (tn, f, label) => `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by a reference: <span class="mono">${esc(taskOf(d, tn)[f])}</span></span>
+      <button class="chip-btn" data-act="ref-fix" data-task="${esc(tn)}" data-field="${f}">Use a fixed value here</button></div>${errAt([...allTasks(d).find(([n]) => n === tn)[2], f])}</div>`;
   // inputs that could set a task's shots or precision
   const fitting = ok => Object.keys(isMap(d.inputs) ? d.inputs : {}).filter(k => { const x = inputOf(d.inputs[k]).value; return typeof x === 'number' && ok(x); });
   const fromInput = (tn, f, names) => (names.length ? `<select class="from-input" data-act="ref-use" data-task="${esc(tn)}" data-field="${f}" aria-label="Set the ${f} of ${esc(tn)} from an input"><option value="" selected>From an input…</option>${names.map(k => `<option value="${esc(k)}">${esc(k)} = ${esc(inputShow(d, k))}</option>`).join('')}</select>` : '');
   const shotInputs = fitting(x => Number.isInteger(x) && x >= 1), precInputs = fitting(x => x > 0 && x <= 1);
   for (const [tn, t, tp] of allTasks(d)){
-    const v = verbOf(t), rows = [];
+    const v = verbOf(t), fields = taskFields(d, v, tn), own = OWN[v] || [], listed = !!ENTRY_KEYS[v] && Array.isArray(t[v]);
     const given = k => (DEFAULTS_USED[v] || []).includes(k) && isMap(d.defaults) && isMap(d.defaults[v]) ? d.defaults[v][k] : undefined;
+    // what the task runs: one circuit, a list of circuits, or the tasks of a loop
     let body = '';
-    const [cname, circ] = taskCircuit(d, t), params = paramList(circ);
+    if (v === 'repeat') body += `<div class="field"><div class="flabel">Tasks repeated each round</div><div class="mono">${esc(Object.keys(isMap(t.repeat) ? t.repeat : {}).join(', '))}</div>${errAt(tp)}<div class="hint">Each has its own card below.</div></div>`;
+    else if (listed) body += `<div class="field"><div class="flabel">Circuits, in the order they run</div>${errAt([...tp, v])}${t[v].map((e, i) => {
+      const at = [...tp, v, i], cn = isMap(e) ? e.circuit : e, fixed = ['bind', 'sweep', 'observables'].filter(k => isMap(e) && k in e);
+      const r = fieldRows(fields[v].items.fields, isMap(e) ? e : {}, at, at.length, errAt, `${tn}, circuit ${i + 1}`, k => !['circuit', 'bind', 'sweep', 'observables'].includes(k));
+      return `<div class="entry"><div class="olabel"><span class="pcode">${i + 1}</span> <span class="mono">${esc(showLoose(cn))}</span></div>${errAt(at)}${errAt([...at, 'circuit'])}
+        ${fixed.length ? `<table class="ro">${fixed.map(k => `<tr><td>${esc(k)}</td><td>${esc(typeof e[k] === 'object' ? JSON.stringify(e[k]) : e[k])}</td></tr>`).join('')}</table>${fixed.map(k => errAt([...at, k])).join('')}` : ''}${r.html}</div>`; }).join('')}
+      ${t[v].some(e => isMap(e) && ('bind' in e || 'observables' in e)) ? '<div class="hint">Ask Claude to change the parameter values or observables of a task that runs several circuits.</div>' : ''}</div>`;
+    else if (ENTRY_KEYS[v]) body += `<div class="field"><div class="flabel">Circuit</div><div class="mono">${esc(showLoose(t[v]))}</div>${errAt([...tp, v])}</div>`;
+    const [cname, circ] = taskCircuit(d, t), params = v === 'minimize' ? [] : paramList(circ);
     if (params.length){
       const n = sweepSize(d, t), swept = params.filter(p => { const b = (t.bind || {})[p.name]; if (b === undefined) return false; const r = bindPoints(d, b, p.len); return !r.error && r.sweep; });
       const nObs = v === 'estimate' ? [].concat(t.observables || []).length : 0;
@@ -1504,15 +1695,17 @@ function renderSettings(){
         <div class="hint">${n > 1 ? `This task runs the circuit at ${n} parameter points${nObs ? `: ${n} × ${nObs} observables = ${n * nObs} values` : ', one histogram each'}.` : 'One parameter point.'}</div></div>`;
     }
     if (refName(t.shots)) body += refField(tn, 'shots', 'Shots');
-    else if ('shots' in t || v === 'sample'){
+    else if (isRefStr(t.shots)) body += elseField(tn, 'shots', 'Shots');
+    else if ('shots' in t || v === 'sample' || v === 'execute'){
       const sh = t.shots;
       body += `<div class="field"><label for="shots-${esc(tn)}">Shots</label><div class="row">
         <input type="number" id="shots-${esc(tn)}" data-act="shots" data-task="${esc(tn)}" min="1" step="1" value="${esc(sh ?? '')}"${errFor(tn, 'shots') ? ' aria-invalid="true"' : ''}>
         ${[100, 1000, 4000, 10000].map(p => `<button class="chip-btn" data-act="shots-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${sh === p}">${p.toLocaleString('en-US')}</button>`).join('')}${fromInput(tn, 'shots', shotInputs)}</div>
-        ${errFor(tn, 'shots')}<div class="hint">${sh === undefined && given('shots') !== undefined ? `Not set here: defaults gives ${esc(showLoose(given('shots')))}. ` : ''}Times the circuit is run${sweepSize(d, t) > 1 ? ' at each parameter point' : ''}. More shots give smoother counts and cost more QPU time.</div></div>`;
+        ${errFor(tn, 'shots')}${errAt([...tp, 'shots'])}<div class="hint">${sh === undefined && given('shots') !== undefined ? `Not set here: defaults gives ${esc(showLoose(given('shots')))}. ` : ''}Times the circuit is run${sweepSize(d, t) > 1 ? ' at each parameter point' : ''}. More shots give smoother counts and cost more QPU time.</div></div>`;
     }
     if (v === 'estimate'){
       if (refName(t.precision)) body += refField(tn, 'precision', 'Target precision');
+      else if (isRefStr(t.precision)) body += elseField(tn, 'precision', 'Target precision');
       else {
         const pr = t.precision, n = sweepSize(d, t);
         body += `<div class="field"><label for="prec-${esc(tn)}">Target precision</label><div class="row">
@@ -1531,15 +1724,16 @@ function renderSettings(){
         ${Object.entries(d.observables || {}).map(([on_, o]) => `<label class="checkrow"><input type="checkbox" data-act="obs-toggle" data-task="${esc(tn)}" value="${esc(on_)}"${on.has(on_) ? ' checked' : ''}><span class="mono oname">${esc(on_)}</span>${chips(obsLabel(o))}</label>`).join('')}
         ${errFor(tn, 'observables')}<div class="hint">Add or remove observables on the Observables tab.</div></div>`;
     }
-    if (MODEL[v]) body += optionsBlock(MODEL[v], t.options, [...tp, 'options'], tp.length, errAt, tn, dropsDefaults(d, t), v === 'estimate' ? ['resilience_level'] : [])
-      + (access === 'ideal' && 'options' in t ? '<div class="hint" style="margin:-8px 0 12px">On the ideal simulator results are exact, so options are kept in the workload but not applied. Choose a device simulator or a backend on the Target tab to use them.</div>' : '');
-    const shown = new Set([v, 'shots', 'precision', 'observables', 'options', 'bind', 'sweep']);
-    rows.unshift(v === 'repeat' ? ['tasks repeated', Object.keys(isMap(t[v]) ? t[v] : {}).join(', ')] : [v === 'minimize' ? 'observable' : ['sample', 'estimate', 'execute', 'learn_noise'].includes(v) ? 'circuit' : v, typeof t[v] === 'object' ? JSON.stringify(t[v]) : t[v]]);
-    for (const [k, val] of Object.entries(t)) if (!shown.has(k)) rows.push([k, typeof val === 'object' ? JSON.stringify(val) : val]);
-    if (!MODEL[v] && 'options' in t) rows.push(['options', JSON.stringify(t.options)]);
-    out.push(`<div class="task"><div class="task-head"><span class="verb">${esc(v)}</span><h3 class="mono">${esc(tn)}</h3>${tp.length > 2 ? `<span class="pcode">inside ${esc(tp[tp.length - 3])}</span>` : ''}</div>${body}
-      <table class="ro">${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td>${esc(val)}</td></tr>`).join('')}</table>
-      ${rows.length > 1 ? '<div class="hint">Ask Claude to change the fields in this table.</div>' : ''}</div>`);
+    // every other field of the task, from the catalog
+    const others = fields.needs ? fields.needs.items.choices.length : 0;
+    const errBoth = p => errAt(p) + (p.length === tp.length + 1 && p[tp.length] === 'precision' ? errFor(tn, 'precision') : p.length === tp.length + 1 && p[tp.length] === 'minimize' ? errFor(tn, 'observables') : '');
+    const r = fieldRows(fields, t, tp, tp.length, errBoth, tn, k => !(k in fields && own.includes(k)) && !(listed && LIST_INSIDE.includes(k) && !(k in t)) && (k !== 'needs' || 'needs' in t || others > 0), false, mustHave(v));
+    const lacking = mustHave(v).filter(k => !own.includes(k) && getAt(t, k.split('.')) === undefined).map(k => errAt([...tp, ...k.split('.')])).join('');
+    const grouped = Object.keys(fields).filter(k => fields[k].fields && isMap(t[k])).map(k => errAt([...tp, k])).join('');
+    const settings = r.html ? `<div class="field"><div class="flabel">Settings of this task</div>${lacking}${r.html}${grouped}</div>` : '';
+    const options = MODEL[v] ? optionsBlock(MODEL[v], t.options, [...tp, 'options'], tp.length, errAt, tn, dropsDefaults(d, t), v === 'estimate' ? ['resilience_level'] : [])
+      + (access === 'ideal' && 'options' in t ? '<div class="hint" style="margin:-8px 0 12px">On the ideal simulator results are exact, so options are kept in the workload but not applied. Choose a device simulator or a backend on the Target tab to use them.</div>' : '') : '';
+    out.push(`<div class="task" data-task-card="${esc(tn)}"><div class="task-head"><span class="verb">${esc(v)}</span><h3 class="mono">${esc(tn)}</h3>${tp.length > 2 ? `<span class="pcode">inside ${esc(tp[tp.length - 3])}</span>` : ''}</div>${body}${settings}${options}</div>`);
   }
   const t = d.target;
   out.push(`<p class="note">Where it runs: ${t && (t.backend || t.simulator) ? esc(typeof (t.backend || t.simulator) === 'object' ? 'aer' : t.backend || t.simulator) + ' (written in the workload)' : 'chosen at run time; the ideal simulator unless Claude is asked for another'}${t && t.seed !== undefined ? ` · seed ${esc(t.seed)}` : ''}. Change it on the Target tab.</p>`);
@@ -1953,7 +2147,8 @@ $('#view').addEventListener('click', e => {
   else if (act === 'item'){
     const path = JSON.parse(b.dataset.path), spec = specAt(S.draft, path), c = spec.items.choices[Number(b.dataset.v)];
     change(d => { const cur = getAt(d, path), a = cur === undefined || cur === '' ? [] : Array.isArray(cur) ? cur : [cur];
-      setAt(d, path, a.includes(c) ? a.filter(x => x !== c) : [...a, c]); });
+      const next = a.includes(c) ? a.filter(x => x !== c) : [...a, c];
+      setAt(d, path, spec.collapse && next.length === 1 ? next[0] : next); });
   }
   else if (act === 'copy'){
     const text = toYAML(S.draft);
@@ -1974,7 +2169,9 @@ $('#view').addEventListener('change', e => {
   }
   else if (act === 'add'){ if (el.value === '') return;
     const path = [...JSON.parse(el.dataset.path), ...JSON.parse(el.value)], spec = specAt(S.draft, path) || {type: 'any'};
-    change(d => setAt(d, path, initial(spec)));
+    change(d => { const up = path.slice(0, -1), cur = getAt(d, up);
+      if (typeof cur === 'string' && typeof up[up.length - 1] === 'number') setAt(d, up, {circuit: cur});   // a circuit of a list, written by its name alone
+      setAt(d, path, initial(spec)); });
     const made = document.getElementById(pid(path)); if (made) (made.matches('input,select') ? made : made.querySelector('button') || made).focus();
   }
   else if (act === 'obs-name'){
@@ -2064,6 +2261,24 @@ $('#view').addEventListener('change', e => {
 });
 $('#view').addEventListener('submit', e => {
   e.preventDefault();
+  if (e.target.dataset.act === 'row-add'){
+    const path = JSON.parse(e.target.dataset.path), spec = specAt(S.draft, path) || {type: 'mapping'}, inp = e.target.querySelector('input'), text = inp.value.trim();
+    const say = m => { e.target.nextElementSibling.textContent = m; inp.setAttribute('aria-invalid', 'true'); };
+    let made;
+    if (spec.type === 'mapping'){
+      if (text === '') return say('Type a name for the new entry.');
+      if (spec.keys && !new RegExp(spec.keys).test(text)) return say(spec.keysay || 'A name starts with a small letter and has only small letters, digits and _, such as step_size.');
+      if (text in getAt(S.draft, path)) return say(`${text} already exists.`);
+      made = [...path, text];
+      change(d => setAt(d, made, spec.values && spec.values.type === 'text' ? '' : 0));
+    } else {
+      if (text === '') return say('Type the new item.');
+      made = [...path, getAt(S.draft, path).length];
+      change(d => getAt(d, path).push(parseBy(spec.items, text)));
+    }
+    const el = document.getElementById(pid(made)); if (el){ el.focus(); if (el.select) el.select(); }
+    return;
+  }
   if (e.target.id === 'addinput'){
     const name = $('#newinput').value.trim(), err = $('#inputerr');
     if (!IDENT.test(name)){ err.textContent = 'A name starts with a small letter and has only small letters, digits and _, such as shots_per_point.'; return; }
@@ -2127,7 +2342,7 @@ $('#send').addEventListener('click', async () => {
 
 render();
 connect();
-window.qwlBench = {checks, toYAML, CAT, MODEL, leaves, renameInput, inputUses};   // for the bench test: the page's own checks and YAML writer
+window.qwlBench = {checks, toYAML, CAT, MODEL, leaves, renameInput, inputUses, taskFields, mustHave, OWN};   // for the bench test: the page's own checks and YAML writer
 }
 </script>
 </body>

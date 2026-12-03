@@ -26,7 +26,7 @@ const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync
 fs.mkdirSync(out, { recursive: true });
 
 // BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
-// first, target, options, defaults, observables, inputs, outputs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+// first, target, options, defaults, observables, inputs, outputs, verbs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
 const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
 const want = name => !parts || parts.includes(name);
 const failures = [];
@@ -765,6 +765,240 @@ async function newPage(browser, viewport, errs, label) {
   validFile('outputs-vqe.qwl.yaml', (await yamlNow(p, 'outputs')).y);
   }
 
+  if (want('verbs')) {
+  // The other verbs: every field of every task has a control, and the settings that change from run to run can be edited
+  const T = (...keys) => F('tasks', ...keys);
+  const removeBtn = keys => `button[data-act="unset"][data-path='${JSON.stringify(['tasks', ...keys])}']`;
+  const addRow = async (keys, text) => { const f = `form[data-act="row-add"][data-path='${JSON.stringify(['tasks', ...keys])}']`; await p.fill(f + ' input', text); await p.click(f + ' button[type=submit]');
+    return p.$eval(f, el => el.nextElementSibling.textContent); };
+  const offered = title => p.$$eval(`select[aria-label="Add a setting to ${title}"] option`, os => os.map(o => o.value));
+  // the page's verdict on a workload changed by hand, for rules no control can break on its own
+  const has = selector => p.evaluate(s => !!document.querySelector(s), selector);
+  const says = (name, change) => p.evaluate(({ doc, change }) => { new Function('doc', change)(doc); return window.qwlBench.checks(doc).map(e => e.m).join(' | '); }, { doc: JSON.parse(JSON.stringify(seed[name].doc)), change });
+
+  // every key of every task is on its card
+  for (const name of Object.keys(seed)) {
+    await fresh(p, name, 'tasks');
+    const missing = await p.evaluate(doc => {
+      const { OWN } = window.qwlBench, out = [], id = keys => 'f-' + keys.join('-').replace(/[^A-Za-z0-9_-]/g, '_');
+      const walk = (tasks, path) => { for (const [tn, t] of Object.entries(tasks)) {
+        const verb = Object.keys(OWN).find(v => v in t) || ['compute', 'launch', 'invoke'].find(v => v in t);
+        for (const k of Object.keys(t)) { if ((OWN[verb] || []).includes(k)) continue;
+          const at = id([...path, tn, k]); if (![...document.querySelectorAll('#view [id]')].some(el => el.id === at || el.id.startsWith(at + '-'))) out.push(`${tn}.${k}`); }
+        if (t.repeat) walk(t.repeat, [...path, tn, 'repeat']); } };
+      walk(doc.tasks, ['tasks']);
+      return out; }, seed[name].doc);
+    check(missing.length === 0, `${name}: every field of a task should have a control`, missing);
+  }
+
+  // minimize
+  await fresh(p, 'vqe', 'tasks');
+  check((await p.inputValue(T('search', 'initial'))) === '{"random":{"seed":3}}' && (await p.inputValue(T('search', 'optimizer', 'method'))) === 'COBYLA' && (await p.$eval(T('search', 'circuit'), el => el.selectedOptions[0].textContent)) === 'ansatz',
+    'a minimize task should show its observable, circuit, starting point and optimizer');
+  for (const k of ['minimize', 'circuit', 'initial']) check((await p.$(removeBtn(['search', k]))) === null, `minimize: ${k} cannot be removed, so it should have no Remove button`);
+  await refuses(p, T('search', 'initial'), '[0, 0, 0]', /3 starting values for 4 parameters/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '["abc", 0, 0, 0]', /a number or an expression such as pi\/2/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '{"random": {"seed": 1.5}}', /seed of a random start is a whole number/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '{"random": {"low": "junk"}}', /low of a random start is a number or an expression/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '5', /a JSON list with a starting value for each of the 4 parameters/, 'minimize initial');
+  await type(p, T('search', 'initial'), '[0, "pi/2", 0, 0.5]');
+  await refuses(p, T('search', 'optimizer', 'max_iterations'), '0', /whole number of at least 1/, 'optimizer.max_iterations');
+  await type(p, T('search', 'optimizer', 'max_iterations'), '50');
+  await addSetting(p, 'search', ['optimizer', 'tolerance']);
+  check(await sendOff(p), 'a setting just added and still empty should hold Send back');
+  await refuses(p, T('search', 'optimizer', 'tolerance'), '${inputs.nope}', /a reference cannot be used here: type a number/, 'optimizer.tolerance');
+  await type(p, T('search', 'optimizer', 'tolerance'), '1e-4');
+  await addSetting(p, 'search', ['precision']);
+  await refuses(p, T('search', 'precision'), '5', /a number above 0 and at most 1/, 'minimize precision');
+  await refuses(p, T('search', 'precision'), '1/100', /a number above 0 and at most 1/, 'minimize precision');
+  await type(p, T('search', 'precision'), '0.05');
+  await addSetting(p, 'search', ['description']);
+  await type(p, T('search', 'description'), 'Find the ground state');
+  let vy = await yamlNow(p, 'tasks');
+  check(/^    initial: \[0, pi\/2, 0, 0\.5\]$/m.test(vy.y) && /max_iterations: 50/.test(vy.y) && /tolerance: 0\.0001/.test(vy.y) && /^    precision: 0\.05$/m.test(vy.y) && /^    description: Find the ground state$/m.test(vy.y) && !(await sendOff(p)),
+    'minimize: a starting point, optimizer settings, precision and a description should be written', vy.y);
+  check(/^  search:\n    description: Find the ground state\n    minimize: hamiltonian\n    circuit: ansatz$/m.test(vy.y) && /max_iterations: 50\}\n    precision: 0\.05\n  confirm:/.test(vy.y), 'a new field of a task should be written where a person would put it, not last', vy.y);
+  validFile('verbs-minimize.qwl.yaml', vy.y);
+  for (const k of ['method', 'max_iterations', 'tolerance']) await p.click(removeBtn(['search', 'optimizer', k]));
+  vy = await yamlNow(p, 'tasks');
+  check(!/optimizer/.test(vy.y) && !(await sendOff(p)), 'removing every optimizer setting should remove the optimizer section', vy.y);
+  validFile('verbs-minimize-bare.qwl.yaml', vy.y);
+  check(/has no parameters to vary/.test(await says('vqe', "doc.circuits.flat = {qubits: 2, ops: [{h: 0}]}; doc.tasks.search.circuit = 'flat'; doc.tasks.search.initial = [];")), 'minimize: a circuit with no parameters should be refused');
+  check(/uses for or while loops/.test(await says('vqe', "doc.circuits.ansatz.ops.push({for: 2, do: [{h: 0}]});")), 'minimize: a circuit with loops should be refused');
+  check(/a minimize task needs initial/.test(await says('vqe', 'delete doc.tasks.search.initial;')), 'minimize: a task without initial should be refused');
+  check(/search, shots is not a field QWL has here/.test(await says('vqe', 'doc.tasks.search.shots = 100;')), 'a field of another verb should be refused');
+  check(/a task has one of sample, estimate/.test(await says('vqe', "doc.tasks.confirm.sample = 'ansatz';")), 'a task with two verbs should be refused');
+  check(/precision must be above 0 and at most 1/.test(await says('vqe', "doc.inputs = {p: 5}; doc.tasks.search.precision = '${inputs.p}';")), 'minimize: precision from an input that is out of range should be refused');
+  check(/sweep says how the parameter values written under bind combine/.test(await says('bell', "doc.tasks.readout.sweep = 'grid';")), 'sweep with no parameter values should be refused');
+
+  // repeat, with a compute task inside it
+  await fresh(p, 'feedback-search', 'tasks');
+  await refuses(p, T('search', 'max_iterations'), '0', /whole number of at least 1/, 'repeat max_iterations');
+  await refuses(p, T('search', 'max_iterations'), '${inputs.tolerance}', /whole number of at least 1 \(input tolerance is /, 'repeat max_iterations from an input that is not a whole number');
+  await type(p, T('search', 'max_iterations'), '12');
+  check(await has(T('search', 'state', 'low')) && await has(T('search', 'update', 'angle')), 'each entry of a mapping should have its own box');
+  await type(p, T('search', 'state', 'low'), 'pi/4');
+  check(/small letter/.test(await addRow(['search', 'state'], 'Step Size')), 'a state entry with a bad name should be turned down with what to type');
+  check(/low already exists/.test(await addRow(['search', 'state'], 'low')), 'a state entry that exists should be turned down');
+  await addRow(['search', 'state'], 'step');
+  await type(p, T('search', 'state', 'step'), '0.1');
+  await addRow(['search', 'update'], 'extra');
+  check(await sendOff(p) && /update sets extra, which state does not declare/.test(await errAt(p, T('search', 'update', 'extra'))), 'repeat: update of something state does not declare should be refused', await errText(p));
+  await p.click(removeBtn(['search', 'update', 'extra']));
+  await p.click(removeBtn(['search', 'until', 'below']));
+  check(await sendOff(p) && /until holds value with one of below, at_most/.test(await errText(p)), 'repeat: until with a value and nothing to compare it with should be refused', await errText(p));
+  await addSetting(p, 'search', ['until', 'at_most']);
+  await type(p, T('search', 'until', 'at_most'), '0.01');
+  await refuses(p, T('search', 'until', 'value'), 'error', /use a reference to a task result/, 'repeat until.value');
+  await type(p, T('search', 'until', 'value'), '${tasks.narrow.result.error}');
+  const inner = ['search', 'repeat', 'narrow'];
+  check((await p.$(removeBtn([...inner, 'compute', 'python']))) === null, 'compute: the function cannot be removed, so it should have no Remove button');
+  await refuses(p, T(...inner, 'compute', 'python'), 'not a function', /module:function, such as lib\.ising:report/, 'compute.python');
+  await type(p, T(...inner, 'compute', 'python'), 'lib.search:golden');
+  await type(p, T(...inner, 'args', 'target'), '0.25');
+  await addSetting(p, 'narrow', ['resources', 'memory']);
+  await refuses(p, T(...inner, 'resources', 'memory'), 'lots', /a size in M or G, such as 120G/, 'resources.memory');
+  await type(p, T(...inner, 'resources', 'memory'), '4G');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    max_iterations: 12$/m.test(vy.y) && /low: pi\/4/.test(vy.y) && /step: 0\.1/.test(vy.y) && /until: \{value: "\$\{tasks\.narrow\.result\.error\}", at_most: 0\.01\}/.test(vy.y) && /compute: \{python: lib\.search:golden\}/.test(vy.y)
+    && /target: 0\.25/.test(vy.y) && /resources: \{memory: 4G\}/.test(vy.y) && !/extra/.test(vy.y) && !(await sendOff(p)), 'repeat and compute: state, until, the function, its arguments and resources should be written', vy.y);
+  validFile('verbs-repeat.qwl.yaml', vy.y);
+  await p.click(removeBtn(['search', 'state', 'angle']));
+  check(await sendOff(p) && /update sets angle, which state does not declare/.test(await errText(p)), 'repeat: removing a state entry that update sets should be refused', await errText(p));
+  await p.click('#undo');
+  await p.click(removeBtn(['search', 'until', 'value'])); await p.click(removeBtn(['search', 'until', 'at_most']));
+  vy = await yamlNow(p, 'tasks');
+  check(!/until/.test(vy.y) && !(await sendOff(p)), 'repeat: removing both parts of until should remove it', vy.y);
+  validFile('verbs-repeat-no-until.qwl.yaml', vy.y);
+  check(/change_in|until holds/.test(await says('feedback-search', "doc.tasks.search.until = {change_in: '${tasks.narrow.result.error}', above: 1};")), 'repeat: change_in with anything but below should be refused');
+
+  // execute: a list of circuits, each with its own settings
+  await fresh(p, 'directed-execution', 'tasks');
+  const e0 = ['run', 'execute', 0], e1 = ['run', 'execute', 1];
+  const forTask = await offered('run');
+  check(!forTask.includes('["randomizations"]') && !forTask.includes('["as"]') && forTask.includes('["meas_level"]') && forTask.includes('["dry_run"]'), 'a task that runs a list should not offer, for the task, what belongs inside each circuit', forTask);
+  check(await has(T(...e0, 'randomizations')) && await has('select[aria-label="Add a setting to run, circuit 2"]'), 'each circuit of a list should show its own settings, and offer the others');
+  await refuses(p, T(...e0, 'randomizations'), '0', /whole number of at least 1/, 'execute randomizations');
+  await type(p, T(...e0, 'randomizations'), '8');
+  await addSetting(p, 'run, circuit 1', ['shape']);
+  await type(p, T(...e0, 'shape'), '2, 4');
+  check(await sendOff(p) && /give randomizations or shape, not both/.test(await errAt(p, T(...e0, 'shape'))), 'execute: randomizations and shape together should be refused', await errText(p));
+  await p.click(removeBtn([...e0, 'randomizations']));
+  await addSetting(p, 'run, circuit 2', ['as']);
+  check(await sendOff(p), 'a choice just added and not yet made should hold Send back');
+  await p.selectOption(T(...e1, 'as'), { label: 'samplex' });
+  check(await sendOff(p) && /samplex needs a boxed circuit, and plain is not boxed/.test(await errAt(p, T(...e1, 'as'))), 'execute: samplex for a circuit without boxes should be refused', await errText(p));
+  await p.selectOption(T(...e1, 'as'), { label: 'circuit' });
+  await addSetting(p, 'run, circuit 2', ['randomizations']);
+  await type(p, T(...e1, 'randomizations'), '4');
+  check(await sendOff(p) && /randomizations only applies to a boxed circuit/.test(await errAt(p, T(...e1, 'randomizations'))), 'execute: randomizations for a circuit that is not boxed should be refused', await errText(p));
+  await p.click(removeBtn([...e1, 'randomizations']));
+  await addSetting(p, 'run', ['meas_level']);
+  await p.selectOption(T('run', 'meas_level'), { label: 'kerneled' });
+  await addSetting(p, 'run', ['dry_run']);
+  vy = await yamlNow(p, 'tasks');
+  check(/- circuit: ghz\n +shape: \[2, 4\]\n/.test(vy.y) && /- circuit: plain\n +as: circuit\n/.test(vy.y) && /^    meas_level: kerneled$/m.test(vy.y) && /^    dry_run: true$/m.test(vy.y) && !(await sendOff(p)),
+    'execute: settings of each circuit and of the task should be written, and a circuit named alone should become an entry', vy.y);
+  validFile('verbs-execute-list.qwl.yaml', vy.y);
+  await p.click(removeBtn([...e1, 'as']));
+  vy = await yamlNow(p, 'tasks');
+  check(/- circuit: plain\n    shots/.test(vy.y) && !(await sendOff(p)), 'execute: removing the last setting of a circuit should keep the circuit', vy.y);
+  validFile('verbs-execute-list-2.qwl.yaml', vy.y);
+  check(/belongs inside each entry/.test(await says('directed-execution', 'doc.tasks.run.randomizations = 4;')), 'execute: a per-circuit setting on a task that runs a list should be refused');
+  check(/there is no circuit named nope/.test(await says('directed-execution', "doc.tasks.run.execute[1] = 'nope';")), 'execute: a circuit that does not exist should be refused');
+
+  // execute one circuit, calibrate, and needs
+  await fresh(p, 'calibrated', 'tasks');
+  check((await p.inputValue(T('tune', 'calibrate'))) !== '' && (await p.$(removeBtn(['tune', 'calibrate']))) === null, 'calibrate: what is calibrated should be shown, with no Remove button');
+  await addSetting(p, 'run', ['as']);
+  await p.selectOption(T('run', 'as'), { label: 'circuit' });
+  check(await sendOff(p) && /randomizations only applies to a boxed circuit run as a samplex: remove it, or choose auto or samplex/.test(await errAt(p, T('run', 'randomizations'))), 'execute: randomizations for a circuit run as a plain circuit should be refused', await errText(p));
+  await p.selectOption(T('run', 'as'), { label: 'samplex' });
+  await addSetting(p, 'run', ['chunk_size']);
+  await refuses(p, T('run', 'chunk_size'), '0', /whole number of at least 1/, 'execute chunk_size');
+  await type(p, T('run', 'chunk_size'), '4');
+  await addSetting(p, 'run', ['dry_run']);
+  check(await sendOff(p) && /run: IBM runs dry runs in job and batch modes only: change the mode on the Target tab/.test(await errAt(p, T('run', 'dry_run'))), 'a dry run of one task in session mode should be refused at the task', await errText(p));
+  await p.click(removeBtn(['run', 'dry_run']));
+  check(await p.evaluate(s => { const b = document.querySelector(s); return !!b && b.textContent.trim() === 'tune' && b.getAttribute('aria-pressed') === 'true'; }, T('run', 'needs') + ' button'), 'needs should show the other tasks, with the ones needed switched on');
+  await addSetting(p, 'tune', ['needs']);
+  await p.click(T('tune', 'needs') + ' button');
+  check(await sendOff(p) && /wait for each other/.test(await errText(p)), 'two tasks that need each other should be refused', await errText(p));
+  await p.click(T('tune', 'needs') + ' button');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    as: samplex$/m.test(vy.y) && /^    chunk_size: 4$/m.test(vy.y) && /^    needs: \[\]$/m.test(vy.y) && !(await sendOff(p)), 'execute: as, chunk_size and an emptied needs should be written', vy.y);
+  validFile('verbs-execute.qwl.yaml', vy.y);
+  check(/an execute task needs shots/.test(await says('calibrated', 'delete doc.tasks.run.shots;')), 'execute: a task without shots should be refused');
+  check((await says('calibrated', "doc.tasks.plan = {compute: {python: 'lib.plan:shots'}}; doc.tasks.run.shots = '${tasks.plan.result}';")) === '', 'shots set by another task’s result should be accepted', await says('calibrated', "doc.tasks.plan = {compute: {python: 'lib.plan:shots'}}; doc.tasks.run.shots = '${tasks.plan.result}';"));
+
+  // learn_noise
+  await fresh(p, 'noise-learning', 'tasks');
+  await p.click(T('learn', 'learn_noise') + ' button');
+  check(await sendOff(p) && /choose at least one circuit/.test(await errText(p)), 'learn_noise: no circuit should be refused', await errText(p));
+  await p.click(T('learn', 'learn_noise') + ' button');
+  vy = await yamlNow(p, 'tasks');
+  check(vy.marked === 0, 'learn_noise: choosing the same circuit again should leave the workload as it was', vy.y);
+  await addSetting(p, 'learn', ['implementation']);
+  await p.selectOption(T('learn', 'implementation'), { label: 'server' });
+  check(await sendOff(p) && /server-side noise learner does not run on a simulator/.test(await errAt(p, T('learn', 'implementation'))), 'learn_noise: the server-side learner on a simulator should be refused', await errText(p));
+  await p.selectOption(T('learn', 'implementation'), { label: 'client' });
+  await type(p, T('amplified', 'execute', 0, 'samplex_arguments', 'noise_scales'), '0.25');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    implementation: client$/m.test(vy.y) && /samplex_arguments: \{noise_scales: 0\.25\}/.test(vy.y) && !(await sendOff(p)), 'learn_noise and execute: implementation and a samplex argument should be written', vy.y);
+  validFile('verbs-learn.qwl.yaml', vy.y);
+  check(/noise learning works on twirled boxes, and circuit plain has none/.test(await says('directed-execution', "doc.tasks.learn = {learn_noise: 'plain'};")), 'learn_noise: a circuit without boxes should be refused');
+  check(/inject_noise_targets: none/.test(await says('noise-learning', "doc.circuits.ghz.boxing.inject_noise_targets = 'none';")), 'learn_noise: boxing that injects no noise should be refused');
+
+  // launch
+  await fresh(p, 'native-solver', 'tasks');
+  check(await p.evaluate(s => { const el = document.querySelector(s); return !!el && el.value === '--bits=${task.dir}/bits.txt'; }, T('solve', 'launch', 1)) && (await p.$(removeBtn(['solve', 'launch']))) === null, 'launch: each argument should have its own box, and the command no Remove button');
+  await type(p, T('solve', 'launch', 3), '--h=0.9');
+  await addRow(['solve', 'launch'], '--verbose');
+  await p.click(removeBtn(['solve', 'launch', 2]));
+  check(/ends in \.npy, \.json, \.pkl or \.txt/.test(await addRow(['solve', 'files'], 'notes.md')), 'launch: a file of another kind should be turned down with what to type');
+  await addRow(['solve', 'files'], 'notes.txt');
+  await type(p, T('solve', 'files', 'notes.txt'), 'hello');
+  await addSetting(p, 'solve', ['env']);
+  await addRow(['solve', 'env'], 'OMP_NUM_THREADS');
+  check(await sendOff(p) && /give each variable some text/.test(await errText(p)), 'launch: an environment variable with no value should be refused', await errText(p));
+  await type(p, T('solve', 'env', 'OMP_NUM_THREADS'), '4');
+  await refuses(p, T('solve', 'timeout'), '10 minutes', /a number of seconds, or a time such as 90s, 30m/, 'launch timeout');
+  await type(p, T('solve', 'timeout'), '15m');
+  await p.selectOption(T('solve', 'capture'), { label: 'text' });
+  await addSetting(p, 'solve', ['mpi']);
+  await addSetting(p, 'solve', ['resources', 'nodes']);
+  await type(p, T('solve', 'resources', 'nodes'), '2');
+  vy = await yamlNow(p, 'tasks');
+  check(/launch:\n +- native\/tfim_solver\n +- "--bits=\$\{task\.dir\}\/bits\.txt"\n +- "--h=0\.9"\n +- "--verbose"\n/.test(vy.y) && /notes\.txt: hello/.test(vy.y) && /env: \{OMP_NUM_THREADS: "4"\}/.test(vy.y) && /^    timeout: 15m$/m.test(vy.y)
+    && /^    capture: text$/m.test(vy.y) && /^    mpi: true$/m.test(vy.y) && /resources: \{nodes: 2\}/.test(vy.y) && !(await sendOff(p)), 'launch: the command, files, environment, timeout, capture, mpi and resources should be written', vy.y);
+  validFile('verbs-launch.qwl.yaml', vy.y);
+  for (const i of [3, 2, 1, 0]) await p.click(removeBtn(['solve', 'launch', i]));
+  check(await sendOff(p) && /give the program, then each argument/.test(await errText(p)), 'launch: an empty command should be refused', await errText(p));
+  check(/at most 24 hours/.test(await says('native-solver', "doc.runtime = {type: 'managed_workflow'}; doc.tasks.solve.resources = {walltime: '2d'};")), 'a managed workflow job longer than 24 hours should be refused');
+  check(/each job on one node/.test(await says('native-solver', "doc.runtime = {type: 'managed_workflow'}; doc.tasks.solve.mpi = true; doc.tasks.solve.resources = {nodes: 2};")), 'a managed workflow MPI job on two nodes should be refused');
+
+  // invoke
+  await fresh(p, 'catalog-function', 'tasks');
+  await refuses(p, T('solve', 'invoke'), 'optimizer', /a function in the catalog is named provider\/title/, 'invoke');
+  await addSetting(p, 'solve', ['service']);
+  await p.selectOption(T('solve', 'service'), { label: 'managed_workflow' });
+  check(!(await sendOff(p)), 'invoke: a title alone should be accepted for a managed workflow', await errText(p));
+  await refuses(p, T('solve', 'invoke'), 'two words', /provider\/title for a function in the catalog/, 'invoke');
+  await type(p, T('solve', 'invoke'), 'my-optimizer');
+  await type(p, T('solve', 'args', 'problem_type'), 'spin');
+  await type(p, T('solve', 'args', 'options'), '{"shots": 100}');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    invoke: my-optimizer$/m.test(vy.y) && /^    service: managed_workflow$/m.test(vy.y) && /problem_type: spin/.test(vy.y) && /options: \{shots: 100\}/.test(vy.y) && !(await sendOff(p)), 'invoke: the function, its service and its arguments should be written', vy.y);
+  validFile('verbs-invoke.qwl.yaml', vy.y);
+
+  // sample: a dry run needs a place that can price it
+  await fresh(p, 'bell', 'tasks');
+  await addSetting(p, 'readout', ['dry_run']);
+  check(await sendOff(p) && /readout: A dry run prices a job on an IBM backend/.test(await errAt(p, T('readout', 'dry_run'))), 'a dry run of one task on the ideal simulator should be refused at the task', await errText(p));
+  await p.selectOption(T('readout', 'dry_run'), { label: 'off' });
+  check(!(await sendOff(p)), 'a dry run switched off should be accepted', await errText(p));
+  }
+
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
@@ -815,6 +1049,8 @@ async function newPage(browser, viewport, errs, label) {
       else if (s.type === 'number') v.push(...num(s, false), 0.75 + (s.min || s.above || 0));
       else if (s.type === 'text') v.push(s.pattern ? 'repo/image:1.0' : 'abc');
       else if (s.type === 'mapping') v.push({ a: 1 }, {});
+      else if (s.type === 'duration') v.push(60, '30m');
+      else if (s.type === 'any') v.push(1, 'a', { a: 1 }, [1]);
       else if (s.type === 'list'){ const one = good(s.items).filter(x => x !== null); v.push(one.slice(0, 2).length >= (s.min_items || 0) ? one.slice(0, 2) : [one[0], one[0] + 1, one[0] + 2]); if (s.or_one) v.push(one[0]); }
       return v;
     };
@@ -826,6 +1062,7 @@ async function newPage(browser, viewport, errs, label) {
       else if (s.type === 'number'){ v.push('x'); if (s.min !== undefined) v.push(s.min - 0.5); if (s.above !== undefined) v.push(s.above); }
       else if (s.type === 'text'){ v.push(5, ['a']); if (s.pattern) v.push('not an image!'); }
       else if (s.type === 'mapping') v.push(5, 'x');
+      else if (s.type === 'duration') v.push('x', 0, 1.5, '5 minutes');
       else if (s.type === 'object') v.push(5, 'model.json');
       else if (s.type === 'list'){ v.push(5, { a: 1 }, bad(s.items).slice(0, 1)); if (s.min_items) v.push(good(s.items).filter(x => x !== null).slice(0, s.min_items - 1)); }
       if (!s.nullable) v.push(null);
@@ -904,6 +1141,72 @@ async function newPage(browser, viewport, errs, label) {
     withInputs('input-sweep', 'a list input that sweeps a parameter', doc => { doc.inputs.readout_phase = [0, 0.5, 1]; });
     withInputs('input-sweep-long', 'a list input in the long form that sweeps a parameter', doc => { doc.inputs.readout_phase = { type: 'list', default: [0, 'pi/2'] }; });
     withInputs('input-long-used', 'long-form inputs that set shots and a parameter', doc => { doc.inputs = { shots: { type: 'integer', default: '2**10', description: 'd' }, readout_phase: { type: 'number', default: 'pi/3' } }; });
+    // the fields of each task: values the catalog says they take and values it does not, references, fields of other verbs, and each field removed
+    // (values the page refuses by its own rule, such as 0 randomizations or a precision of 5, are not compared)
+    const { taskFields, OWN } = window.qwlBench, copy = x => JSON.parse(JSON.stringify(x));
+    const put = (obj, keys, v) => { let o = obj; keys.slice(0, -1).forEach(k => { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; }); o[keys[keys.length - 1]] = v; };
+    const withDoc = (name, id, what, change) => { const doc = copy(seed[name].doc); doc.inputs = { ...(doc.inputs || {}), spare_n: 3 }; change(doc); out.push({ id, what, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); };
+    const pageOnly = ['randomizations', 'chunk_size', 'max_iterations', 'precision'];
+    const valuesFor = (fields, skip) => { const cases = [];
+      for (const [keys, spec] of leaves(fields)){
+        if (skip.includes(keys[0])) continue;
+        for (const v of spec.check ? [] : [...good(spec), ...bad(spec)]) if (v !== '' && !(pageOnly.includes(keys[keys.length - 1]) && typeof v === 'number')) cases.push([keys, v]);
+        if (!pageOnly.includes(keys[keys.length - 1])) cases.push([keys, '${inputs.spare_n}']);
+        cases.push([keys, '${tasks.nope.result}']);
+        if (keys.length > 1) cases.push([[...keys.slice(0, -1), 'nope'], 1], [keys.slice(0, 1), 5], [keys.slice(0, 1), '${inputs.spare_n}']);
+      }
+      return cases; };
+    const vhosts = { sample: ['bell', 'readout'], estimate: ['estimate', 'energy'], execute: ['calibrated', 'run'], learn_noise: ['noise-learning', 'learn'], calibrate: ['calibrated', 'tune'], minimize: ['vqe', 'search'],
+      compute: ['diagonalization-pipeline', 'summary'], launch: ['native-solver', 'solve'], invoke: ['catalog-function', 'solve'], repeat: ['feedback-search', 'search'] };
+    for (const [verb, [wl, task]] of Object.entries(vhosts)){
+      const fields = taskFields(seed[wl].doc, verb, task), cases = valuesFor(fields, OWN[verb] || []);
+      cases.push([['nope'], 1]);
+      for (const k of ['shots', 'precision', 'dry_run', 'bind', 'options', 'observables', 'resources', 'args', 'needs']) if (!(k in fields)) cases.push([[k], k === 'dry_run' ? true : k === 'shots' ? 10 : k === 'precision' ? 0.1 : k === 'needs' ? [] : {}]);
+      cases.forEach(([keys, v], i) => withDoc(wl, `task-${verb}-${i}`, `${verb} ${keys.join('.')} = ${JSON.stringify(v)}`, doc => put(doc.tasks[task], keys, v)));
+      Object.keys(seed[wl].doc.tasks[task]).forEach(k => withDoc(wl, `task-${verb}-without-${k}`, `${verb} without ${k}`, doc => { delete doc.tasks[task][k]; }));
+    }
+    { // the circuits of a task that runs a list: one written as an entry, one by its name alone
+      const fields = taskFields(seed['directed-execution'].doc, 'execute', 'run').execute.items.fields;
+      valuesFor(fields, ['bind']).forEach(([keys, v], i) => { for (const n of i % 3 ? [0] : [0, 1])
+        withDoc('directed-execution', `entry-${n}-${i}`, `execute circuit ${n + 1} ${keys.join('.')} = ${JSON.stringify(v)}`, doc => { const e = doc.tasks.run.execute; if (typeof e[n] === 'string') e[n] = { circuit: e[n] }; put(e[n], keys, v); }); });
+    }
+    let handN = 0;
+    const hand = (name, cases) => cases.forEach(([what, change]) => withDoc(name, `hand-${name}-${handN++}`, `${name}: ${what}`, change));
+    hand('vqe', [[0, 0, 0, 0], ['pi/2', 0, 0, 0], [0.1], [true, 0, 0, 0], [[0], 0, 0, 0], [], 5, null, { random: {} }, { random: { seed: 1 } }, { random: { low: '-pi', high: 'pi' } }, { random: { seed: 1, x: 1 } }, { random: { seed: 1.5 } },
+      { random: 5 }, { random: {}, x: 1 }, '${inputs.spare_n}', '${tasks.confirm.values.hamiltonian}'].map(v => [`initial ${JSON.stringify(v)}`, doc => { doc.tasks.search.initial = v; }]));
+    hand('vqe', [['a circuit with no parameters', doc => { doc.circuits.flat = { qubits: 2, ops: [{ h: 0 }] }; doc.tasks.search.circuit = 'flat'; doc.tasks.search.initial = []; }],
+      ['a circuit with a loop', doc => { doc.circuits.ansatz.ops.push({ for: 2, do: [{ h: 0 }] }); }], ['a circuit with box ops', doc => { doc.circuits.ansatz.ops.push({ box: [{ h: 0 }] }); }],
+      ['a task with no verb', doc => { doc.tasks.extra = { shots: 5 }; }], ['a task with two verbs', doc => { doc.tasks.confirm.sample = 'ansatz'; }]]);
+    const until = (v, also) => [`until ${JSON.stringify(v)}`, doc => { if (v === undefined) delete doc.tasks.search.until; else doc.tasks.search.until = v; if (also) also(doc); }], err = '${tasks.narrow.result.error}';
+    hand('feedback-search', [until(err), until({ value: err }), until({ value: err, below: 1, above: 0 }), until({ change_in: err, above: 1 }), until({ change_in: err, below: 1 }), until({ change_in: err, value: err }), until({ below: 1, above: 0 }),
+      until({ value: 3, below: 1 }), until({ value: err, equals: 'done' }), until({ value: err, below: '${loop.index}' }), until({ value: err, below: 'x' }), until({ value: err, nope: 1 }), until(undefined), until({}), until(5),
+      until({ value: '${tasks.nope.result}', below: 1 }),
+      ['update of something state does not declare', doc => { doc.tasks.search.update.extra = 1; }], ['no state', doc => { delete doc.tasks.search.state; }], ['a state entry named Bad', doc => { doc.tasks.search.state.Bad = 1; }],
+      ['max_iterations from the loop index', doc => { doc.tasks.search.max_iterations = '${loop.index}'; }], ['a state entry more', doc => { doc.tasks.search.state.step = 'pi/8'; }]]);
+    hand('native-solver', [[], ['a'], ['a', 5], 'prog', ['${inputs.j}'], null, ['prog', '--n=${inputs.spare_n}']].map(v => [`launch ${JSON.stringify(v)}`, doc => { doc.tasks.solve.launch = v; }]));
+    hand('native-solver', [['a file of another kind', doc => { doc.tasks.solve.files['a.md'] = 1; }], ['a text file more', doc => { doc.tasks.solve.files['a.txt'] = 1; }], ['env of text', doc => { doc.tasks.solve.env = { A: 'x' }; }],
+      ['env of a number', doc => { doc.tasks.solve.env = { A: 1 }; }], ['resources', doc => { doc.tasks.solve.resources = { cpus: 4, memory: '8G', gpus: 0, nodes: 2, mpi_tasks: 8, walltime: '2h' }; doc.tasks.solve.mpi = true; }],
+      ['a managed workflow', doc => { doc.runtime = { type: 'managed_workflow' }; }], ['a managed workflow job of two days', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { walltime: '2d' }; }],
+      ['a managed workflow job of one day', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { walltime: '1d' }; }],
+      ['a managed workflow job of 90000 seconds', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { walltime: 90000 }; }],
+      ['a managed workflow MPI job on two nodes', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.mpi = true; doc.tasks.solve.resources = { nodes: 2 }; }],
+      ['a managed workflow job on two nodes without MPI', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { nodes: 2 }; }]]);
+    hand('catalog-function', [['a title alone in the catalog', doc => { doc.tasks.solve.invoke = 'optimizer'; }], ['a title alone as a managed workflow', doc => { doc.tasks.solve.invoke = 'optimizer'; doc.tasks.solve.service = 'managed_workflow'; }],
+      ['provider/title with the catalog named', doc => { doc.tasks.solve.service = 'catalog'; }], ['a title of two words', doc => { doc.tasks.solve.invoke = 'two words'; }]]);
+    hand('diagonalization-pipeline', [['a function', doc => { doc.tasks.summary.compute.python = 'lib.mod:fn'; }], ['a function with no module', doc => { doc.tasks.summary.compute.python = 'fn'; }], ['no function', doc => { doc.tasks.summary.compute = {}; }],
+      ['a function in another language', doc => { doc.tasks.summary.compute.julia = 'x'; }], ['memory', doc => { doc.tasks.summary.resources = { memory: '512M' }; }], ['needs', doc => { doc.tasks.summary.needs = ['sample', 'diagonalize']; }],
+      ['needs a task that is not there', doc => { doc.tasks.summary.needs = ['nope']; }], ['needs as text', doc => { doc.tasks.summary.needs = 'sample'; }], ['needs itself', doc => { doc.tasks.summary.needs = ['summary']; }]]);
+    hand('calibrated', [['a boxed circuit run as a circuit, with randomizations', doc => { doc.tasks.run.as = 'circuit'; }], ['a boxed circuit run as a circuit', doc => { doc.tasks.run.as = 'circuit'; delete doc.tasks.run.randomizations; }],
+      ['shape in place of randomizations', doc => { delete doc.tasks.run.randomizations; doc.tasks.run.shape = [2, 3]; }], ['shape and randomizations', doc => { doc.tasks.run.shape = [2, 3]; }], ['an empty shape', doc => { delete doc.tasks.run.randomizations; doc.tasks.run.shape = []; }],
+      ['shots from another task', doc => { doc.tasks.plan = { compute: { python: 'lib.plan:shots' } }; doc.tasks.run.shots = '${tasks.plan.result}'; }], ['no shots', doc => { delete doc.tasks.run.shots; }],
+      ['a dry run of one task in a session', doc => { doc.tasks.run.dry_run = true; }], ['a dry run switched off', doc => { doc.tasks.run.dry_run = false; }]]);
+    hand('directed-execution', [['a setting of one circuit on a task that runs a list', doc => { doc.tasks.run.randomizations = 4; }], ['a circuit that is not there', doc => { doc.tasks.run.execute[1] = 'nope'; }], ['no circuits', doc => { doc.tasks.run.execute = []; }],
+      ['an entry with no circuit', doc => { doc.tasks.run.execute[1] = { as: 'circuit' }; }], ['an entry that is a number', doc => { doc.tasks.run.execute[1] = 5; }], ['a dry run of one task', doc => { doc.tasks.run.dry_run = true; }],
+      ['noise learning on a circuit without boxes', doc => { doc.tasks.learn = { learn_noise: 'plain' }; }], ['noise learning on a boxed circuit that injects no noise', doc => { doc.tasks.learn = { learn_noise: 'ghz' }; }],
+      ['samplex for a circuit without boxes', doc => { doc.tasks.run.execute[1] = { circuit: 'plain', as: 'samplex' }; }], ['bind on a task that runs a list', doc => { doc.tasks.run.bind = {}; }]]);
+    hand('noise-learning', [['boxing that injects no noise', doc => { doc.circuits.ghz.boxing.inject_noise_targets = 'none'; }], ['two circuits', doc => { doc.circuits.more = copy(doc.circuits.ghz); doc.tasks.learn.learn_noise = ['ghz', 'more']; }],
+      ['no circuits', doc => { doc.tasks.learn.learn_noise = []; }], ['the server-side learner', doc => { doc.tasks.learn.implementation = 'server'; }]]);
+    hand('bell', [['a dry run of one task on the ideal simulator', doc => { doc.tasks.readout.dry_run = true; }], ['a description', doc => { doc.tasks.readout.description = 'Read the Bell pair out'; }]]);
     return out;
   }, { seed, hosts });
   check(new Set(tried.map(v => v.id)).size === tried.length, 'every case compared with qwl validate needs its own name', tried.map(v => v.id).filter((id, i, all) => all.indexOf(id) !== i));
@@ -920,6 +1223,8 @@ async function newPage(browser, viewport, errs, label) {
   check(optLoose.length === 0, `the page accepts ${optLoose.length} of ${tried.length} option values that qwl validate rejects`, optLoose.slice(0, 12));
   check(optStrict.length === 0, `the page refuses ${optStrict.length} of ${tried.length} option values that qwl validate accepts`, optStrict.slice(0, 12));
   check(tried.filter(v => v.errors.length).length > 200 && tried.filter(v => !v.errors.length).length > 200, 'the option values tried should include many good and many bad ones', tried.length);
+  const ofTasks = tried.filter(v => /^(task|entry|hand)-/.test(v.id));
+  check(ofTasks.filter(v => v.errors.length).length > 150 && ofTasks.filter(v => !v.errors.length).length > 150, 'the task fields tried should include many good and many bad values', [ofTasks.filter(v => !v.errors.length).length, ofTasks.filter(v => v.errors.length).length]);
   }
 
   if (want('catalog')) {
@@ -953,6 +1258,19 @@ async function newPage(browser, viewport, errs, label) {
   await addSetting(m, 'readout, Environment', ['environment', 'job_tags']);
   check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: an open group of options should not scroll sideways');
   if (keepAt > 0) await (await m.$('.task:has(#shots-readout), .task:has([data-open="tasks/readout/options/twirling"])')).screenshot({ path: path.join(out, 'options-phone.png') });
+  // the cards of the other verbs: a loop, a program, a list of circuits, an optimization
+  for (const name of ['feedback-search', 'native-solver', 'directed-execution', 'vqe']) {
+    await m.goto(page + '#' + name);
+    await m.waitForFunction(n => document.querySelector('#wname').textContent === n, name);
+    await m.click('#tab-tasks');
+    check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the tasks of ${name} should not scroll sideways`);
+    const poor = await m.evaluate(() => { const bad = [];
+      for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text]')){ const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
+      for (const el of document.querySelectorAll('#view input, #view select')) if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`);
+      return bad; });
+    check(poor.length === 0, `phone: every control of the tasks of ${name} should be at least 44px tall and labelled`, poor.slice(0, 8));
+    if (keepAt > 0) await m.screenshot({ path: path.join(out, `tasks-${name}-phone.png`), fullPage: true });
+  }
   await m.goto(page + '#sweep');
   await m.waitForFunction(() => document.querySelector('#wname').textContent === 'sweep');
   await m.click('#tab-target');
