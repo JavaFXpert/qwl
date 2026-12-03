@@ -180,8 +180,12 @@ Inputs can be used anywhere a value is expected, including gate parameters
 
 An input's value has to suit the place that uses it. `shots: ${inputs.shots}`
 needs `shots` to be a whole number of at least 1, and a parameter given by an
-input needs a number or a list of numbers. The validator checks this with the
-values the run has, so `--set shots=0` is refused before anything runs.
+input needs a number or a list of numbers. An input inside a gate's parameter
+expression has to be a number, an input that counts the rounds of a `for` a
+whole number, and an input that sets `qubits` or `clbits` a whole number of at
+least 1. The validator checks this with the values the run has, so
+`--set shots=0` is refused before anything runs. An input that a gate uses has
+to exist, like any other.
 
 ## 5. Target
 
@@ -383,6 +387,10 @@ circuits:
 A **bit** is an integer (index in circuit order), `"reg[i]"`, or `"reg"` for a
 whole register where a list of bits is accepted.
 
+`qubits` and `clbits` are whole numbers of at least 1, or named registers with
+at least one bit each. Either may be a reference such as `${inputs.sites}`; the
+input then has to be a whole number of at least 1.
+
 An **op** is one of:
 
 | Form | Meaning |
@@ -412,7 +420,14 @@ rcccx rccx rx rxx ry ryy rz rzx rzz s sdg swap sx sxdg t tdg u x y z`.
 A **parameter expression** may contain numbers, `pi`, declared parameters,
 `vector[i]`, `+ - * / **`, parentheses and `${inputs.*}` references. Function
 calls and attribute access are rejected. Every name must be declared under
-`parameters`.
+`parameters`. A parameter cannot be named `pi`, or with a word that Python keeps
+for itself, such as `lambda`, `in` or `not`: the expression is read as Python,
+where such a word is not a name. `lambda_` and `lam` are fine.
+
+Every declared parameter, and every element of a declared vector, has to be
+used by at least one gate. A run gives a value to each parameter of the circuit
+it built, and a parameter no gate uses is not in that circuit, so the validator
+refuses it instead of letting the run fail.
 
 A **condition** compares one clbit or one classical register with an integer:
 `"bell[0] == 1"`, `"syn == 3"`.
@@ -498,7 +513,8 @@ A **number** here may be an expression: `pi`, `pi/2`, `2*pi`, `-pi/4`, with
 list has at least one value.
 
 For a parameter vector of length *n*, one value is a list of *n* numbers
-(`phi: [0.4, 0.8]`), and a sweep is a list of such lists.
+(`phi: [0.4, 0.8]`), and a sweep is a list of such lists. A single parameter
+takes a number or a list of numbers, never a list of lists.
 
 **Several swept parameters.** By default they advance **together**: they must
 have the same number of points, and point *i* takes the *i*-th value of each.
@@ -570,7 +586,7 @@ energy:
 | `estimate` | A circuit name, or a list of `{circuit, observables, bind}` entries. |
 | `observables` | An observable name or a list of names. |
 | `bind`, `sweep` | Parameter values (8.1). |
-| `precision` | Target precision for the job: a number above 0 and at most 1. |
+| `precision` | Target precision for the job: a number above 0. |
 | `options` | `EstimatorOptions`: `resilience_level`, `resilience.zne*`, `resilience.pec*`, `twirling`, `dynamical_decoupling`, ... |
 
 | Output | Value |
@@ -1102,7 +1118,9 @@ get a suggestion.
 * every reference resolves, to an output that the verb publishes, indexed the
   way that output is shaped (8.2, 8.3);
 * gates exist and have the right number of parameters and qubits; bit indices
-  and register names are in range; expressions use declared parameters;
+  and register names are in range; expressions use declared parameters, and
+  every declared parameter is used by a gate; the inputs a gate uses exist and
+  are numbers;
 * `bind` covers exactly the circuit's parameters, when they are known; ranges
   and number expressions are well formed; parameters swept together have the
   same number of points;

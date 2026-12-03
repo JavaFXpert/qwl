@@ -5,6 +5,7 @@ One traversal does both jobs, so what validates is exactly what is generated.
 
 from __future__ import annotations
 
+import keyword
 import re
 from dataclasses import dataclass, field
 
@@ -66,6 +67,7 @@ class _Lower:
     def __init__(self, info: CircuitInfo):
         self.i = info
         self.path = f"circuits.{info.name}"
+        self.used = set()      # (parameter, "") and (vector, "index"), as the gates use them
 
     def err(self, where, msg):
         self.i.problems.append(f"{self.path}.{where}: {msg}")
@@ -183,6 +185,7 @@ class _Lower:
         for a in args:
             try:
                 py_args.append(compile_param_expr(a, i.scalars, i.vectors))
+                self.used.update(re.findall(r"P\['([a-z][a-z0-9_]*)'\](?:\[(\d+)\])?", py_args[-1]))
             except RefError as e:
                 self.err(where, str(e))
                 py_args.append("0")
@@ -349,6 +352,9 @@ def analyze_circuit(name: str, spec: dict) -> CircuitInfo:
         pname = p if isinstance(p, str) else p["vector"]
         if pname in info.scalars or pname in info.vectors or pname == "pi":
             info.problems.append(f"{path}.parameters: '{pname}' is declared twice or reserved")
+        elif keyword.iskeyword(pname):     # an angle is read as a Python expression, where such a word is not a name
+            info.problems.append(f"{path}.parameters: '{pname}' is a word of Python, so an angle cannot use it; "
+                                 f"choose another name, such as '{pname}_'")
         if isinstance(p, str):
             info.scalars.add(p)
         else:
@@ -356,6 +362,15 @@ def analyze_circuit(name: str, spec: dict) -> CircuitInfo:
     info.has_measure = False
     lower = _Lower(info)
     ops_lines = lower.ops(spec.get("ops"), "ops", 0)
+    # A run gives a value to each parameter of the circuit it built, and Qiskit only keeps the ones a gate uses.
+    for s in sorted(info.scalars):
+        if (s, "") not in lower.used:
+            info.problems.append(f"{path}.parameters: no gate uses '{s}'; remove it, since a run cannot give it a value")
+    for v, n in sorted(info.vectors.items()):
+        idle = [f"{v}[{k}]" for k in range(n if isinstance(n, int) else 0) if (v, str(k)) not in lower.used]
+        if idle:
+            info.problems.append(f"{path}.parameters: no gate uses {', '.join(idle)}; a run gives a value to each "
+                                 f"element of '{v}', so every one has to be used")
     if spec.get("measure_all"):
         ops_lines.append("qc.measure_all()")
         info.has_measure = True

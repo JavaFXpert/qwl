@@ -74,7 +74,8 @@ cannot be sent, and each problem says what to type instead.
 
 | Tab | Settings |
 |---|---|
-| Tasks | shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
+| Circuit | the settings of each circuit (see "The settings of a circuit"): qubits and classical bits as one number or as named registers, the names of its parameters, `description`, `measure_all`, `transpile`, `boxing`; for a circuit that is not written as gates, its source and what the source takes |
+| Tasks | the circuit a task runs, or its list of circuits (see "What a task runs"); shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
 | Outputs | each output's name and the value it shows, picked from what the tasks produce or typed as a reference; add and remove outputs |
@@ -82,6 +83,45 @@ cannot be sent, and each problem says what to type instead.
 
 Choosing an IBM backend on the Target tab only writes its name into the
 workload. Nothing on the page submits a job.
+
+#### The settings of a circuit
+
+The Circuit tab draws each circuit that is written as gates, and under it has a
+card with the circuit's settings. The gates themselves are not edited on the
+page: ask Claude to change them.
+
+- **Qubits and classical bits.** One number, or named registers with a size
+  each. "Name the registers" turns a number into one register (`q` or `c`,
+  the names QWL gives them); "Use one number" turns registers back into their
+  total, and is offered only when the gates do not use the register names. A
+  register can be added, resized and removed. The page checks the gates
+  against the sizes as `qwl validate` does, so a size that leaves a gate
+  without its qubit is refused, with the gate and the size it needs. While a
+  circuit has such a problem it is not drawn.
+- **Parameters.** Each parameter has a box for its name. A new name is written
+  into the list, into every angle of the circuit's gates that uses the
+  parameter, and into the values that tasks give it (`bind`, also in a list of
+  circuits and in a task inside a `repeat`), which keep their order. A name is
+  refused when it is not a QWL name, is `pi`, is a word that Python keeps for
+  itself (`lambda`, `in`, `not`, ...), or is another parameter of the circuit.
+  Parameters are not added or removed on the page, because QWL refuses a
+  parameter that no gate uses, and the gates are not edited here. The one
+  exception: when a workload arrives with a parameter that no gate uses, the
+  page says so at its name and offers Remove, which also removes the values
+  tasks give it.
+- **`description`, `measure_all`, `transpile` and `boxing`**, added from "Add
+  a setting" and removed with Remove. `measure_all` is drawn. Removing the
+  boxing of a circuit that a task runs with `randomizations`, or learns the
+  noise of, is refused, with the task named.
+- **A circuit that is not written as gates** (OpenQASM text, an OpenQASM or
+  QPY file, the Qiskit circuit library, a Python function) shows its source
+  as text, with `args` for a Python function and `index` for a QPY file. It is
+  not drawn, and it has no qubits, classical bits or parameters to set, since
+  QWL takes those from the source.
+
+A circuit of more than 128 qubits is described, not drawn. In a drawing, a
+column is as wide as its widest gate, so a long angle does not run into the
+gate after it.
 
 Every sample, estimate, execute, learn_noise and minimize task has an
 **Options** section with the options of its primitive, in the groups the
@@ -150,16 +190,49 @@ remove entries. A value is read as a number, text, `true` or `false`, a
 reference, or JSON for a list or a mapping. The program of a `launch` task has
 one box for each argument; a new argument goes at the end.
 
-A task that runs a list of circuits shows each circuit with its own settings.
-A circuit written by its name alone becomes an entry (`circuit: name`) when it
-gets a setting. The parameter values and observables of such a list are shown
-but not edited here.
-
 A field a task cannot do without has no Remove button: what the task runs,
 `shots` for `execute`, `circuit` and `initial` for `minimize`, `max_iterations`
-for `repeat`, the function of `compute`. What a task runs is fixed for
-`sample`, `estimate`, `execute` and `repeat`; changing it belongs to circuit
-editing.
+for `repeat`, the function of `compute`.
+
+#### What a task runs
+
+A `sample`, `estimate` or `execute` task has a picker for its circuit. Another
+circuit keeps the values of the parameters it also has and drops the others;
+a parameter that is new to the task then asks for a value. The page says what
+else no longer fits (a circuit that measures nothing under `sample`, an
+observable of another width, a reference to a register the new circuit does
+not have).
+
+A task that runs a list of circuits shows each one in its place, with:
+
+- a picker for the circuit;
+- the values of its parameters, with the same editor as a task that runs one
+  circuit (one value, list, range, from an input, every combination);
+- for `estimate`, the observables it measures;
+- its other settings (`as`, `randomizations`, `chunk_size`, ...);
+- Remove, unless it is the only circuit, or something uses its results. The
+  page names what uses them (`output teleported`). Removing a circuit moves
+  the results of the circuits after it up one place, and the page rewrites the
+  references to them (`${tasks.run.counts[2]}` becomes `[1]`). While a
+  reference counts from the end (`[-1]`), no circuit can be removed.
+
+"Add a circuit" puts a circuit at the end of the list; in an `estimate` list
+it starts with the observables of the one before it. A circuit written by its
+name alone becomes an entry (`circuit: name`) when it gets a value or a
+setting.
+
+For a circuit that is not written as gates (OpenQASM, a file, the library, a
+Python function) the page cannot see the parameters. It shows the values the
+task gives, each with Remove, and a box to give a value to a parameter by
+name. A list of lists there is shown and left alone.
+
+A value for a parameter that the circuit does not have is refused, with
+Remove. A `bind` that is one reference is shown as that, with a button to set
+each parameter on the page instead.
+
+Not on the page: turning a task that runs one circuit into a list or back,
+reordering a list, adding and removing tasks or circuits, and the tasks inside
+a `repeat` (each has its own card, but the loop keeps the tasks it has).
 
 The page checks these fields as `qwl validate` does: a field of another verb,
 `randomizations` on a circuit that is not boxed, `randomizations` with `shape`,
@@ -182,8 +255,8 @@ minimize, options for learn_noise. (The schema also accepts, say,
 card says which tasks take each default, and a task says what defaults gives
 it.
 
-Shots are a whole number of at least 1 and a precision is above 0 and at most
-1, in a task and in defaults; the limits come from the schema. A setting you
+Shots are a whole number of at least 1 and a precision is above 0, in a task
+and in defaults; the limits come from the schema. A setting you
 add is written where the schema puts it, and one you remove leaves no empty
 section behind.
 
@@ -191,10 +264,11 @@ section behind.
 
 The page does not list QWL's fields or the primitives' options by hand. They
 are in a catalog inside `index.html`, which `catalog.js` builds from the
-schema and from the options snapshot:
+schema, from the options snapshot, and from the table of gates in
+`src/qwl/gates.py`:
 
 ```
-node tools/bench/catalog.js            # after changing the schema or the snapshot
+node tools/bench/catalog.js            # after changing the schema, the snapshot or the gates
 node tools/bench/catalog.js --check    # exit 1 if index.html is out of date
 ```
 
@@ -242,7 +316,12 @@ and checks these things:
   every kind of target, every option of every primitive and every field of
   every verb with values it takes and values it does not, counts and
   precisions at their limits and given by inputs that suit them and do not,
-  parameter values and ranges, and every form of observable, input and output. Whatever the page lets you send must validate,
+  parameter values and ranges (also in a list of circuits and for a circuit
+  from Python), every task given each circuit of its workload, every list
+  with a circuit added or removed, every parameter renamed, every form of
+  observable, input and output, and circuits: every setting, sizes and registers, and each kind of operation
+  (gates and their angles, measurements, branches, loops, boxes) written well
+  and badly. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
 - the catalog inside `index.html` matches the schema and the options snapshot.

@@ -523,8 +523,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 0,
-                  "maximum": 1
+                  "exclusiveMinimum": 0
                 },
                 {
                   "type": "string",
@@ -558,8 +557,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 0,
-                  "maximum": 1
+                  "exclusiveMinimum": 0
                 },
                 {
                   "type": "string",
@@ -593,8 +591,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 0,
-                  "maximum": 1
+                  "exclusiveMinimum": 0
                 },
                 {
                   "type": "string",
@@ -628,8 +625,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 0,
-                  "maximum": 1
+                  "exclusiveMinimum": 0
                 },
                 {
                   "type": "string",
@@ -663,8 +659,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 0,
-                  "maximum": 1
+                  "exclusiveMinimum": 0
                 },
                 {
                   "type": "string",
@@ -741,7 +736,8 @@
               {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",
@@ -768,7 +764,8 @@
               {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",
@@ -1443,8 +1440,7 @@
                 "anyOf": [
                   {
                     "type": "number",
-                    "exclusiveMinimum": 0,
-                    "maximum": 1
+                    "exclusiveMinimum": 0
                   },
                   {
                     "type": "string",
@@ -1862,8 +1858,7 @@
                 "anyOf": [
                   {
                     "type": "number",
-                    "exclusiveMinimum": 0,
-                    "maximum": 1
+                    "exclusiveMinimum": 0
                   },
                   {
                     "type": "string",

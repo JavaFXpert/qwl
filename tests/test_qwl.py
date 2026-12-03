@@ -787,13 +787,54 @@ EST = "tasks: {e: {estimate: c, observables: [zz], bind: {theta: 0.1}, precision
 
 def test_counts_and_precision_have_limits():
     assert "tasks.s.shots: 0 is not a whole number of at least 1" in errors(BASE, "tasks: {s: {shots: 0}}")
-    assert "tasks.e.precision: 5 is not a number above 0 and at most 1" in errors(BASE, EST % 5)
+    assert "tasks.e.precision: -0.1 is not a number above 0" in errors(BASE, EST % -0.1)
+    assert check(BASE, EST % 5).ok            # the Estimator has no upper limit, and neither has QWL
     assert "tasks.e.precision: 0 is not" in errors(BASE, EST % 0)
     assert "defaults.sample.shots: -1 is not" in errors(BASE, "defaults: {sample: {shots: -1}}")
     assert check(BASE, "tasks: {s: {shots: 1}}", EST % 1).ok
     loop = "tasks: {r: {repeat: {inner: {compute: {python: 'm:f'}}}, max_iterations: %s}}"
     assert "tasks.r.max_iterations: 0 is not a whole number of at least 1" in errors(BASE, loop % 0)
     assert check(BASE, loop % 3).ok
+
+
+def test_a_circuit_has_at_least_one_qubit():
+    assert "circuits.c.qubits: 0 is not a whole number of at least 1" in errors(BASE, "circuits: {c: {qubits: 0}}")
+    assert "circuits.c.clbits: -1 is not a whole number of at least 1" in errors(BASE, "circuits: {c: {clbits: -1}}")
+    assert "circuits.c.qubits: input 'n' is 0, and qubits takes a whole number of at least 1" in \
+        errors(BASE, "inputs: {n: 0}", "circuits: {c: {qubits: '${inputs.n}'}}")
+    assert check(BASE, "inputs: {n: 2}", "circuits: {c: {qubits: '${inputs.n}'}}").ok
+    assert check(BASE, "circuits: {c: {qubits: {a: 1, b: 1}}}").ok
+
+
+def test_every_parameter_of_a_circuit_is_used_by_a_gate():
+    idle = "circuits: {c: {parameters: [theta, extra], ops: [{'rz(theta)': 0}]}}"
+    assert "circuits.c.parameters: no gate uses 'extra'; remove it, since a run cannot give it a value" in errors(BASE, idle)
+    vec = "circuits: {c: {parameters: [{vector: v, length: 3}], ops: [{'rz(v[1])': 0}]}}"
+    assert ("circuits.c.parameters: no gate uses v[0], v[2]; a run gives a value to each element of 'v', "
+            "so every one has to be used") in errors(BASE, vec)
+    used = ("circuits: {c: {clbits: 1, parameters: [theta, {vector: v, length: 2}], "
+            "ops: [{'rz(theta + v[0])': 0}, {if: 'c[0] == 1', then: [{'rx(v[1])': 0}]}]}}")
+    assert "no gate uses" not in errors(BASE, used)
+
+
+def test_a_parameter_is_not_named_with_a_word_of_python():
+    named = BASE.replace("theta", "%s")
+    for word in ("lambda", "in", "not"):
+        assert (f"circuits.c.parameters: '{word}' is a word of Python, so an angle cannot use it; "
+                f"choose another name, such as '{word}_'") in errors(named % (word, word, word))
+    assert check(named % ("lambda_", "lambda_", "lambda_")).ok
+    assert check(named % ("match", "match", "match")).ok       # not a reserved word
+
+
+def test_the_inputs_a_gate_uses_exist_and_are_numbers():
+    gate = "circuits: {c: {ops: [{'ry(theta)': 0}, {'rz(${inputs.%s})': 0}, measure_all]}}"
+    assert "circuits.c.ops: ${inputs.nope} - no input 'nope'" in errors(BASE, gate % "nope")
+    assert "circuits.c.ops[1]: input 'word' is 'abc', and an angle takes a number" in errors(BASE, "inputs: {word: abc}", gate % "word")
+    assert check(BASE, "inputs: {angle: pi/3}", gate % "angle").ok
+    loop = "circuits: {c: {ops: [{for: '${inputs.%s}', do: [{'ry(theta)': 0}]}, measure_all]}}"
+    assert "circuits.c.ops[0]: input 'half' is 0.5, and 'for' takes a whole number of rounds" in errors(BASE, "inputs: {half: 0.5}", loop % "half")
+    assert "circuits.c.ops: ${inputs.nope} - no input 'nope'" in errors(BASE, loop % "nope")
+    assert check(BASE, "inputs: {rounds: 3}", loop % "rounds").ok
 
 
 def test_an_input_has_to_suit_the_place_that_uses_it():
@@ -803,8 +844,8 @@ def test_an_input_has_to_suit_the_place_that_uses_it():
         errors(BASE, "inputs: {n: 0, p: 0.02}", *use)
     assert "tasks.s.shots: input 'n' is 'many'" in errors(BASE, "inputs: {n: many, p: 0.02}", *use)
     assert "tasks.s.shots: input 'n' is 2.5" in errors(BASE, "inputs: {n: 10/4, p: 0.02}", *use)
-    assert "tasks.e.precision: input 'p' is 5, and precision takes a number above 0 and at most 1" in \
-        errors(BASE, "inputs: {n: 100, p: 5}", *use)
+    assert "tasks.e.precision: input 'p' is 0, and precision takes a number above 0" in \
+        errors(BASE, "inputs: {n: 100, p: 0}", *use)
     assert "defaults.sample.shots: input 'n' is 0" in \
         errors(BASE, "inputs: {n: 0}", "defaults: {sample: {shots: '${inputs.n}'}}")
     # an input that sweeps a parameter is still a list
@@ -874,6 +915,20 @@ def test_a_vector_takes_a_value_for_each_of_its_parameters():
         assert "tasks.s.bind.theta: 'theta' is a vector of 2 parameters" in said(bad), bad
     assert "input 'a': 'theta' is a vector of 2 parameters" in said("${inputs.a}", a=[0.1])
     assert "'theta' is a vector of 2 parameters" in said("${inputs.a}", a=3)
+
+
+def test_one_parameter_does_not_take_a_list_of_lists():
+    doc = yaml.safe_load(BASE)
+
+    def said(value, **inputs):
+        doc["tasks"]["s"]["bind"] = {"theta": value}
+        doc["inputs"] = inputs
+        return "\n".join(analyze(copy.deepcopy(doc)).errors)
+
+    assert said(0.1) == "" and said([0.1, "pi"]) == "" and said("${inputs.a}", a=[0.1, 0.2]) == ""
+    for bad in ([[0.1, 0.2], [0.3, 0.4]], [[0.1], 0.2]):
+        assert "tasks.s.bind.theta: 'theta' is one parameter; give a number, or a list of numbers for a sweep" in said(bad), bad
+    assert "input 'a': 'theta' is one parameter" in said("${inputs.a}", a=[[0.1, 0.2]])
 
 
 # ---------------------------------------------------------------------- CLI
