@@ -148,7 +148,8 @@ Bot" throughout; its requests are plain English and work the same way here.
 
 A session's machine is its own, and a new session starts on a fresh one,
 without QWL. Paste the message from step 2 again; it takes about a minute.
-"Keeping QWL between sessions", near the end, has the alternatives.
+Or see "Keeping QWL between sessions", near the end, which makes that
+unnecessary.
 
 ## Part B: a real quantum computer (optional)
 
@@ -313,19 +314,60 @@ limit on the IBM side, if your plan offers one.
 
 ## Keeping QWL between sessions
 
-Pasting the Part A message into each new session is the way that has been
-tried. Two others are in Anthropic's guides and have not been tried with QWL:
+Pasting the Part A message into each new session always works. To have QWL
+there from the start, give an environment a **setup script**. It runs on a new
+session's machine before Claude starts, and Anthropic keeps what it installed
+for the sessions that follow. This one installs the `qwl` command and saves
+the skill where Claude looks for skills:
 
-* An environment can have a **setup script**, which runs before Claude starts
-  and whose results are kept for later sessions. The install line from the
-  message is what would go there.
-* A repository can carry skills: a copy of
-  [`skill/quantum-workload/`](../skill/quantum-workload/SKILL.md) in its
-  `.claude/skills/` folder is loaded by every session that works in that
-  repository.
+```bash
+#!/bin/bash
+# QWL (github.com/JavaFXpert/qwl): the qwl command, and the skill that tells Claude how to use it.
+# Nothing here may stop a session from starting, so each step is allowed to fail.
+export HOME="${HOME:-/root}"
+export PATH="$HOME/.local/bin:$PATH"
+uv tool install --force "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl" || true
+mkdir -p "$HOME/.claude/skills/quantum-workload"
+curl -fsSL -o "$HOME/.claude/skills/quantum-workload/SKILL.md" \
+  https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md || true
+exit 0
+```
 
-A skill file written into a session's own `~/.claude/skills/` folder while the
-session is running is not picked up by that session; that was tried.
+There are two ways to put it in place:
+
+* **Ask Claude**, in a session of the environment you want it in: "Add this
+  as the environment's setup script", with the script. Claude proposes the
+  change and you approve it on a card that shows the script as it will be
+  saved. This is how it was tried.
+* **By hand**: open the environment's settings, choose **Setup script**, paste
+  it, and save.
+
+The Quantum environment of Part B is the natural place. For simulators only,
+make an environment without the IBM sites and variables and put it there.
+
+After that a new session in that environment needs no setup message. On
+3 December 2026, with the script on the Quantum environment, a new session
+there was sent nothing but "Make a Bell pair and measure it 1000 times on the
+simulator. Show me the document, a drawing of the circuit, and the histogram."
+Claude took up the skill by itself, read `qwl card`, and came back in 35
+seconds with the document, the drawing, and 490 `00` and 510 `11`. The script
+had taken about six seconds when the first such session started.
+
+Three things to know:
+
+* The script runs when a session's machine is built, not in sessions that are
+  already running.
+* What it installed is kept and reused, by Anthropic's guide for about a week,
+  and built again when the script or the allowed domains change. So new
+  sessions get the QWL that was current when it last ran, not this minute's.
+* The rules at the end of the Part A message are not in the script. The skill
+  carries the ones about hardware and your key. If you also want "do not
+  commit or push unless I ask", say so in the session.
+
+If your sessions work in a repository of your own, a copy of
+[`skill/quantum-workload/`](../skill/quantum-workload/SKILL.md) in its
+`.claude/skills/` folder is loaded by every session there, by Anthropic's
+guide; that has not been tried with QWL.
 
 ## Where next
 
