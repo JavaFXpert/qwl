@@ -931,6 +931,29 @@ def test_one_parameter_does_not_take_a_list_of_lists():
     assert "input 'a': 'theta' is one parameter" in said("${inputs.a}", a=[[0.1, 0.2]])
 
 
+def test_a_delay_lasts_a_time_qiskit_takes():
+    doc = yaml.safe_load(BASE)
+
+    def said(duration, unit=None, **inputs):
+        delay = {"duration": duration, "qubits": [0]}
+        if unit:
+            delay["unit"] = unit
+        doc["circuits"]["c"]["ops"] = [{"rx(theta)": 0}, {"delay": delay}, "measure_all"]
+        doc["inputs"] = inputs
+        return "\n".join(analyze(copy.deepcopy(doc)).errors)
+
+    assert said(16) == "" and said(0) == "" and said(1.5e-7, "s") == "" and said(2.5, "ns") == ""
+    assert said("${inputs.wait}", wait=32) == "" and said("${inputs.wait}", "us", wait=0.5) == ""
+    assert "a delay counted in dt lasts a whole number" in said(16.5)
+    assert "a delay counted in dt lasts a whole number" in said(16.5, "dt")
+    assert "a delay cannot last less than 0" in said(-1) and "a delay cannot last less than 0" in said(-0.5, "ns")
+    for bad in ("long", True, None, [16]):
+        assert "a delay lasts a number" in said(bad), bad
+    assert "input 'wait' is 16.5, and a delay counted in dt lasts a whole number" in said("${inputs.wait}", wait=16.5)
+    assert "input 'wait' is 'long', and a delay lasts a number" in said("${inputs.wait}", "ns", wait="long")
+    assert "no input 'wait'" in said("${inputs.wait}")
+
+
 # ---------------------------------------------------------------------- CLI
 def qwl(*args, cwd=None):
     env = dict(os.environ, PYTHONWARNINGS="ignore")

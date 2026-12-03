@@ -402,7 +402,7 @@ An **op** is one of:
 | `- measure_all` | Measure every qubit into a new register `meas`. |
 | `- reset: [0, 1]` | Reset. |
 | `- barrier` / `- barrier: [0, 1]` | Barrier on all or some qubits. |
-| `- delay: {duration: 16, unit: dt, qubits: [1]}` | Delay; units `dt`, `s`, `ms`, `us`, `ns`, `ps`. |
+| `- delay: {duration: 16, unit: dt, qubits: [1]}` | Delay; units `dt`, `s`, `ms`, `us`, `ns`, `ps`. The duration is a number of at least 0, a whole number when the unit is `dt`, or a reference to an input that holds one. |
 | `- if: "c[0] == 1"` with `then:` and optional `else:` | Feed-forward within the shot. |
 | `- for: 25` with `do:` | Run the body that many times, kept as a loop on hardware. The count may be a reference. |
 | `- while: "c == 3"` with `do:` | While loop. |

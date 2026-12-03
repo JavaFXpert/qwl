@@ -63,6 +63,18 @@ def _registers(value, default_name):
     return None, [(default_name, emit(value))]  # a reference
 
 
+def delay_duration_problem(value, unit):
+    """Why Qiskit would refuse this duration of a delay, or None. A delay lasts a number of at least 0, and a whole
+    number when it is counted in dt."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        return "a delay lasts a number, such as 16, or a reference to an input"
+    if value < 0:
+        return "a delay cannot last less than 0"
+    if unit == "dt" and not float(value).is_integer():
+        return "a delay counted in dt lasts a whole number; give a whole number, or a unit such as ns"
+    return None
+
+
 class _Lower:
     def __init__(self, info: CircuitInfo):
         self.i = info
@@ -221,6 +233,9 @@ class _Lower:
         unit = val.get("unit", "dt")
         if unit not in ("dt", "s", "ms", "us", "ns", "ps"):
             self.err(where, f"unknown delay unit '{unit}'")
+        problem = delay_duration_problem(val["duration"], unit)
+        if problem and not (isinstance(val["duration"], str) and whole_ref(val["duration"]) is not None):
+            self.err(where, f"delay duration {val['duration']!r}: {problem}")
         return [pad + f"qc.delay({emit(val['duration'])}, {q}, unit={unit!r})" for q in self.bits(val["qubits"], "q", where)]
 
     def _instruction(self, val, where, pad):

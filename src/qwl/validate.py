@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import jsonschema
 
-from .circuits import CircuitInfo, analyze_circuit
+from .circuits import CircuitInfo, analyze_circuit, delay_duration_problem
 from .loader import VERBS, all_tasks, normalize
 from .refs import REF_RE, TASK_OUTPUTS, RefError, emit, emit_number, find_refs, parse_ref, whole_ref
 from .schema import SCHEMA
@@ -324,7 +324,8 @@ _SUITS = {"count": lambda v: _is_number(v) and float(v).is_integer() and v >= 1,
 
 def _check_ops_inputs(where, ops, inputs, E):
     """The inputs the gates of a circuit use: each has to exist; one inside an angle has to be a number,
-    and one that counts the rounds of a 'for' a whole number."""
+    one that counts the rounds of a 'for' a whole number, and one that is the duration of a delay a
+    duration Qiskit takes."""
     def suits(ref, kind, at):
         if ref.root != "inputs" or len(ref.path) != 1 or ref.head not in inputs:
             return
@@ -346,6 +347,13 @@ def _check_ops_inputs(where, ops, inputs, E):
                     suits(ref, "angle", here)
             if "for" in op and whole_ref(op["for"]) is not None:
                 suits(whole_ref(op["for"]), "for", here)
+            delay = op.get("delay")
+            if isinstance(delay, dict) and isinstance(delay.get("duration"), str) and whole_ref(delay["duration"]) is not None:
+                ref = whole_ref(delay["duration"])
+                if ref.root == "inputs" and len(ref.path) == 1 and ref.head in inputs:
+                    problem = delay_duration_problem(inputs[ref.head]["default"], delay.get("unit", "dt"))
+                    if problem:
+                        E(f"{here}: input '{ref.head}' is {inputs[ref.head]['default']!r}, and {problem}")
             for body in ("then", "else", "do", "box"):
                 if body in op:
                     walk(op[body], f"{here}.{body}")
