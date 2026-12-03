@@ -732,6 +732,46 @@ def test_option_snapshot_matches_installed_runtime():
     from qiskit_ibm_runtime.options_models import EstimatorOptions
 
     assert set(snap["models"]["estimator"]) == set(EstimatorOptions.model_fields)
+    # the whole snapshot, with each option's type, limits and default, is what the tool would write today
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("snapshot_options", ROOT / "tools" / "snapshot_options.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool.build() == snap
+
+
+def test_option_snapshot_describes_every_option():
+    """Each option is a group of options or says what kind of value it takes; the bench builds its editors from this."""
+    snap = json.loads((ROOT / "src" / "qwl" / "data" / "options.json").read_text())
+    kinds = {"boolean", "integer", "number", "text", "choice", "list", "mapping", "object"}
+
+    def walk(node, path):
+        for key, spec in node.items():
+            if "fields" in spec:
+                walk(spec["fields"], f"{path}.{key}")
+                continue
+            assert spec.get("type") in kinds, f"{path}.{key}"
+            assert (spec["type"] == "choice") == ("choices" in spec), f"{path}.{key}"
+            if spec["type"] == "list":
+                assert spec["items"]["type"] in kinds - {"list", "object"}, f"{path}.{key}"
+
+    for model, tree in snap["models"].items():
+        walk(tree, model)
+    zne = snap["models"]["estimator"]["resilience"]["fields"]["zne"]["fields"]
+    assert zne["noise_factors"] == {"type": "list", "items": {"type": "number", "min": 1}, "min_items": 2,
+                                    "or": ["auto"], "default": "auto"}
+    assert zne["extrapolator"]["or_one"] and "linear" in zne["extrapolator"]["items"]["choices"]
+
+
+def test_defaults_that_no_task_uses_are_noted():
+    doc = yaml.safe_load(BASE)
+    doc["defaults"] = {"sample": {"shots": 100, "precision": 0.1}, "estimate": {"shots": 100, "precision": 0.1}}
+    a = analyze(doc)
+    assert a.ok
+    notes = [w for w in a.warnings if w.startswith("defaults.")]
+    assert notes == ["defaults.sample.precision: not used; a 'sample' task takes shots and options from 'defaults'",
+                     "defaults.estimate.shots: not used; an 'estimate' task takes precision and options from 'defaults'"]
 
 
 # ---------------------------------------------------------------------- CLI

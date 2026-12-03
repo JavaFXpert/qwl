@@ -24,7 +24,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
-button,input{font:inherit;color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
 code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 :focus-visible{outline:3px solid var(--px);outline-offset:2px}
 .band{background:var(--emerald);color:var(--on-emerald);padding:18px max(4vw,16px) 0}
@@ -38,7 +38,7 @@ code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:0;max-width:1240px;margin:0 auto}
 .panel{padding:clamp(16px,3vw,32px) max(3vw,16px);border-right:1px solid var(--line)}
 .label{background:var(--pink);color:var(--on-pink);padding:clamp(18px,3vw,32px) 22px;border-left:1px solid var(--pink-line)}
-.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:20px;overflow-x:auto}
+.tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:20px}
 .tabs button{flex:none;min-height:44px;padding:0 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--emerald)}
 .tabs .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--py);margin-left:6px;vertical-align:middle}
@@ -59,9 +59,10 @@ h3{font-size:17px;margin:0;font-weight:600}
 .verb{font-size:12px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:5px;padding:2px 8px}
 .field{margin-bottom:16px}
 .field>label,.field>.flabel{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
+.field>label.checkrow{display:flex;font-weight:400;margin-bottom:0}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input[type=number],input[type=text]{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px;width:150px;font-variant-numeric:tabular-nums}
-input[aria-invalid=true]{border-color:var(--err)}
+input[type=number],input[type=text]{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px;width:150px;max-width:100%;font-variant-numeric:tabular-nums}
+input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--err)}
 .chip-btn{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);cursor:pointer;font-variant-numeric:tabular-nums}
 .chip-btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .hint{font-size:13px;color:var(--muted);margin-top:4px}
@@ -69,7 +70,9 @@ input[aria-invalid=true]{border-color:var(--err)}
 .choices{display:grid;gap:6px}
 .choice{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-height:44px}
 .choice input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--emerald)}
-.choice b{font-weight:600}.choice span{display:block;font-size:13px;color:var(--muted)}
+.choice>div{flex:1}.choice b{font-weight:600}.choice span{display:block;font-size:13px;color:var(--muted)}
+.sub{margin:10px 0 4px 12px;padding:4px 0 4px 16px;border-left:3px solid var(--emerald)}
+.sub .field:last-child{margin-bottom:4px}
 .choice:has(input:checked){border-color:var(--emerald);background:var(--gate)}
 .ro{width:100%;border-collapse:collapse;font-size:14px;margin-top:4px}
 .ro td{padding:6px 0;border-bottom:1px solid var(--line);vertical-align:top}
@@ -118,7 +121,22 @@ pre .ln.chg::before{content:"+";position:absolute;left:14px;color:var(--emerald)
 .mini{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
 .mini input[type=text],.mini input[type=number]{width:104px}
 input.wide{width:min(100%,380px)}
-select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:15px ui-monospace,Menlo,monospace}
+select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:15px ui-monospace,Menlo,monospace;max-width:100%}
+.grp{border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+.grp>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;cursor:pointer;font-weight:600;list-style:none}
+.grp>summary::-webkit-details-marker{display:none}
+.grp>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);flex:none}
+.grp[open]>summary::before{transform:rotate(45deg)}
+.grp>summary .count{margin-left:auto;font-size:13px;font-weight:400;color:var(--muted)}
+.grp>summary .count.on{color:var(--ink);font-weight:600}
+.grp-body{padding:4px 14px 14px}
+.opt{padding:10px 0;border-top:1px solid var(--line)}
+.opt>label,.opt>.olabel{display:block;font-size:14px;font-weight:600;margin-bottom:6px;overflow-wrap:anywhere}
+.opt .what{font-family:"Schibsted Grotesk",system-ui,sans-serif;font-weight:400;color:var(--muted);margin-left:6px}
+.subhead{font-size:13px;font-weight:600;color:var(--muted);margin:12px 0 0}
+.addrow{padding-top:12px;border-top:1px solid var(--line)}
+.addrow select{width:min(100%,380px)}
+.seg2{display:flex;gap:4px;flex-wrap:wrap}
 .preview{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .preview svg{flex:none;max-width:100%}
 .circ .ro{max-width:560px;margin-top:6px}
@@ -140,7 +158,8 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
   <main class="panel">
     <div class="tabs" role="tablist" aria-label="Workload views" id="tabs">
       <button role="tab" id="tab-circuit" data-tab="circuit" aria-controls="view">Circuit</button>
-      <button role="tab" id="tab-settings" data-tab="settings" aria-controls="view">Settings</button>
+      <button role="tab" id="tab-tasks" data-tab="tasks" aria-controls="view">Tasks</button>
+      <button role="tab" id="tab-target" data-tab="target" aria-controls="view">Target</button>
       <button role="tab" id="tab-observables" data-tab="observables" aria-controls="view">Observables</button>
       <button role="tab" id="tab-yaml" data-tab="yaml" aria-controls="view">YAML</button>
     </div>
@@ -161,6 +180,7 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
   </aside>
 </div>
 
+<script type="application/json" id="catalog">{"qiskit_ibm_runtime":"0.52.1","options":{"calibrate":{"environment":{"fields":{"image":{"nullable":true,"pattern":"[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$","type":"text"},"job_tags":{"items":{"type":"text"},"type":"list"},"log_level":{"choices":["DEBUG","INFO","WARNING","ERROR","CRITICAL"],"default":"WARNING","type":"choice"},"max_execution_time":{"nullable":true,"type":"integer"},"private":{"default":false,"type":"boolean"}}},"experimental":{"type":"mapping"}},"estimator":{"default_precision":{"above":0,"default":0.015625,"type":"number"},"default_shots":{"min":0,"nullable":true,"type":"integer"},"dynamical_decoupling":{"fields":{"enable":{"default":false,"type":"boolean"},"extra_slack_distribution":{"choices":["middle","edges"],"default":"middle","type":"choice"},"scheduling_method":{"choices":["alap","asap"],"default":"alap","type":"choice"},"sequence_type":{"choices":["XX","XpXm","XY4"],"default":"XX","type":"choice"},"skip_reset_qubits":{"default":false,"type":"boolean"}}},"environment":{"fields":{"image":{"nullable":true,"pattern":"[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$","type":"text"},"job_tags":{"items":{"type":"text"},"type":"list"},"log_level":{"choices":["DEBUG","INFO","WARNING","ERROR","CRITICAL"],"default":"WARNING","type":"choice"},"max_execution_time":{"nullable":true,"type":"integer"},"private":{"default":false,"type":"boolean"}}},"execution":{"fields":{"init_qubits":{"default":true,"type":"boolean"},"rep_delay":{"nullable":true,"type":"number"},"scheduler_timing":{"default":false,"type":"boolean"},"stretch_values":{"default":false,"type":"boolean"}}},"experimental":{"type":"mapping"},"max_execution_time":{"nullable":true,"type":"integer"},"resilience":{"fields":{"layer_noise_model":{"nullable":true,"type":"object"},"measure_mitigation":{"nullable":true,"type":"boolean"},"measure_noise_learning":{"fields":{"num_randomizations":{"default":"auto","min":1,"or":["auto"],"type":"integer"}}},"pec":{"fields":{"max_overhead":{"above":0,"default":100,"nullable":true,"type":"number"},"noise_gain":{"default":"auto","min":0,"or":["auto"],"type":"number"}}},"pec_mitigation":{"default":false,"type":"boolean"},"zne":{"fields":{"amplifier":{"choices":["gate_folding","gate_folding_front","gate_folding_back","pea"],"default":"gate_folding","type":"choice"},"extrapolated_noise_factors":{"default":"auto","items":{"min":0,"type":"number"},"or":["auto"],"type":"list"},"extrapolator":{"default":["exponential","linear"],"items":{"choices":["linear","exponential","double_exponential","polynomial_degree_1","polynomial_degree_2","polynomial_degree_3","polynomial_degree_4","polynomial_degree_5","polynomial_degree_6","polynomial_degree_7","fallback"],"type":"choice"},"or_one":true,"type":"list"},"noise_factors":{"default":"auto","items":{"min":1,"type":"number"},"min_items":2,"or":["auto"],"type":"list"}}},"zne_mitigation":{"nullable":true,"type":"boolean"}}},"resilience_level":{"choices":[0,1,2],"default":1,"type":"choice"},"simulator":{"fields":{"angle_decimals":{"default":5,"type":"integer"},"layer_noise_model":{"nullable":true,"type":"object"},"seed_simulator":{"nullable":true,"type":"integer"},"warn_absent":{"default":true,"type":"boolean"}}},"twirling":{"fields":{"enable_gates":{"nullable":true,"type":"boolean"},"enable_measure":{"nullable":true,"type":"boolean"},"group":{"choices":["pauli","balanced_pauli","local_c1","local_pauli"],"default":"pauli","type":"choice"},"num_randomizations":{"default":"auto","min":1,"or":["auto"],"type":"integer"},"shots_per_randomization":{"default":"auto","min":1,"or":["auto"],"type":"integer"},"strategy":{"choices":["active","active-accum","active-circuit","all"],"default":"active-accum","type":"choice"}}}},"executor":{"environment":{"fields":{"image":{"nullable":true,"pattern":"[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$","type":"text"},"job_tags":{"items":{"type":"text"},"type":"list"},"log_level":{"choices":["DEBUG","INFO","WARNING","ERROR","CRITICAL"],"default":"WARNING","type":"choice"},"max_execution_time":{"nullable":true,"type":"integer"},"private":{"default":false,"type":"boolean"}}},"execution":{"fields":{"init_qubits":{"default":true,"type":"boolean"},"rep_delay":{"nullable":true,"type":"number"},"scheduler_timing":{"default":false,"type":"boolean"},"stretch_values":{"default":false,"type":"boolean"}}},"experimental":{"type":"mapping"},"max_execution_time":{"nullable":true,"type":"integer"},"simulator":{"fields":{"angle_decimals":{"default":5,"type":"integer"},"layer_noise_model":{"nullable":true,"type":"object"},"seed_simulator":{"nullable":true,"type":"integer"},"warn_absent":{"default":true,"type":"boolean"}}}},"noise_learner":{"bit_flip_checks":{"fields":{"post_circuit":{"fields":{"enable":{"default":false,"type":"boolean"},"strategy":{"choices":["node","edge"],"default":"node","type":"choice"},"x_pulse_type":{"choices":["xslow","rx"],"default":"xslow","type":"choice"}}},"pre_circuit":{"fields":{"enable":{"default":false,"type":"boolean"},"strategy":{"choices":["node","edge"],"default":"node","type":"choice"},"x_pulse_type":{"choices":["xslow","rx"],"default":"xslow","type":"choice"}}}}},"environment":{"fields":{"image":{"nullable":true,"pattern":"[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$","type":"text"},"job_tags":{"items":{"type":"text"},"type":"list"},"log_level":{"choices":["DEBUG","INFO","WARNING","ERROR","CRITICAL"],"default":"WARNING","type":"choice"},"max_execution_time":{"nullable":true,"type":"integer"},"private":{"default":false,"type":"boolean"}}},"execution":{"fields":{"init_qubits":{"default":true,"type":"boolean"},"rep_delay":{"nullable":true,"type":"number"},"scheduler_timing":{"default":false,"type":"boolean"},"stretch_values":{"default":false,"type":"boolean"}}},"experimental":{"type":"mapping"},"layer_pair_depths":{"default":[0,1,2,4,16,32],"items":{"min":0,"type":"integer"},"type":"list"},"max_execution_time":{"nullable":true,"type":"integer"},"num_randomizations":{"default":32,"min":1,"type":"integer"},"shots_per_randomization":{"default":128,"min":1,"type":"integer"},"simulator":{"fields":{"angle_decimals":{"default":5,"type":"integer"},"layer_noise_model":{"nullable":true,"type":"object"},"seed_simulator":{"nullable":true,"type":"integer"},"warn_absent":{"default":true,"type":"boolean"}}}},"sampler":{"default_shots":{"default":4096,"nullable":true,"type":"integer"},"dynamical_decoupling":{"fields":{"enable":{"default":false,"type":"boolean"},"extra_slack_distribution":{"choices":["middle","edges"],"default":"middle","type":"choice"},"scheduling_method":{"choices":["alap","asap"],"default":"alap","type":"choice"},"sequence_type":{"choices":["XX","XpXm","XY4"],"default":"XX","type":"choice"},"skip_reset_qubits":{"default":false,"type":"boolean"}}},"environment":{"fields":{"image":{"nullable":true,"pattern":"[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$","type":"text"},"job_tags":{"items":{"type":"text"},"type":"list"},"log_level":{"choices":["DEBUG","INFO","WARNING","ERROR","CRITICAL"],"default":"WARNING","type":"choice"},"max_execution_time":{"nullable":true,"type":"integer"},"private":{"default":false,"type":"boolean"}}},"execution":{"fields":{"init_qubits":{"default":true,"type":"boolean"},"meas_type":{"choices":["classified","kerneled","avg_kerneled"],"default":"classified","type":"choice"},"rep_delay":{"nullable":true,"type":"number"},"scheduler_timing":{"default":false,"type":"boolean"},"stretch_values":{"default":false,"type":"boolean"}}},"experimental":{"type":"mapping"},"max_execution_time":{"nullable":true,"type":"integer"},"simulator":{"fields":{"angle_decimals":{"default":5,"type":"integer"},"layer_noise_model":{"nullable":true,"type":"object"},"seed_simulator":{"nullable":true,"type":"integer"},"warn_absent":{"default":true,"type":"boolean"}}},"twirling":{"fields":{"enable_gates":{"nullable":true,"type":"boolean"},"enable_measure":{"nullable":true,"type":"boolean"},"group":{"choices":["pauli","balanced_pauli","local_c1","local_pauli"],"default":"pauli","type":"choice"},"num_randomizations":{"default":"auto","min":1,"or":["auto"],"type":"integer"},"shots_per_randomization":{"default":"auto","min":1,"or":["auto"],"type":"integer"},"strategy":{"choices":["active","active-accum","active-circuit","all"],"default":"active-accum","type":"choice"}}}}},"target":{"simulator":{"desc":"ideal: exact simulation with Qiskit alone (the default). aer or Fake\u003cName>: a device simulator driven by the IBM primitives, so options, the Executor and noise learning work.","type":"any"},"backend":{"desc":"IBM backend name, or 'least_busy'.","type":"text"},"min_qubits":{"type":"integer","min":1},"seed":{"desc":"Seeds transpilation, and sampling on a simulator.","type":"integer","min":0,"max":4294967295},"mode":{"type":"choice","choices":["job","batch","session"]},"max_time":{"desc":"Seconds, or a string such as '90s', '30m', '2h', '1d'.","type":"duration"},"max_execution_time":{"desc":"Per-job cap in seconds.","type":"integer","min":1},"dry_run":{"desc":"Price every quantum task instead of running it.","type":"boolean"},"use_fractional_gates":{"type":"boolean"},"calibration_id":{"type":"text"},"transpile":{"desc":"Keyword arguments for qiskit.transpiler.generate_preset_pass_manager.","fields":{"skip":{"desc":"Circuit is already ISA for the target; do not transpile.","type":"boolean"},"optimization_level":{"type":"choice","choices":[0,1,2,3]},"seed_transpiler":{"type":"integer"},"initial_layout":{"type":"list","items":{"type":"integer"}},"layout_method":{"type":"text"},"routing_method":{"type":"text"},"translation_method":{"type":"text"},"scheduling_method":{"type":"text"},"init_method":{"type":"text"},"optimization_method":{"type":"text"},"approximation_degree":{"type":"number","min":0,"max":1},"unitary_synthesis_method":{"type":"text"},"qubits_initially_zero":{"type":"boolean"}}},"account":{"desc":"How to authenticate. Secrets are never written in a workload.","fields":{"name":{"desc":"Saved account name.","type":"text"},"channel":{"type":"choice","choices":["ibm_quantum_platform","ibm_cloud"]},"instance":{"type":"text"},"region":{"type":"text"},"plans_preference":{"type":"list","items":{"type":"text"}},"tags":{"type":"list","items":{"type":"text"}},"token_env":{"desc":"Environment variable holding the API key.","type":"text"}}}},"defaults":{"sample":{"fields":{"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"shots":{"type":"integer","ref":true},"precision":{"type":"number","ref":true}}},"estimate":{"fields":{"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"shots":{"type":"integer","ref":true},"precision":{"type":"number","ref":true}}},"execute":{"fields":{"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"shots":{"type":"integer","ref":true},"precision":{"type":"number","ref":true}}},"learn_noise":{"fields":{"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"shots":{"type":"integer","ref":true},"precision":{"type":"number","ref":true}}},"minimize":{"fields":{"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"shots":{"type":"integer","ref":true},"precision":{"type":"number","ref":true}}}},"verbs":{"sample":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"sample":{"type":"any"},"bind":{"type":"mapping","desc":"Circuit parameter values: a mapping of parameter (or vector) name to a number, a list of numbers (a sweep), a range ({from, to, points} or {from, to, step}) or a reference. Numbers may be written as expressions with pi. Or one reference to a table of values.","ref":true},"sweep":{"desc":"How several swept parameters combine: point by point (default), or every combination.","type":"choice","choices":["together","grid"]},"shots":{"type":"integer","ref":true},"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"dry_run":{"type":"boolean"}},"estimate":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"estimate":{"type":"any"},"observables":{"type":"any"},"bind":{"type":"mapping","desc":"Circuit parameter values: a mapping of parameter (or vector) name to a number, a list of numbers (a sweep), a range ({from, to, points} or {from, to, step}) or a reference. Numbers may be written as expressions with pi. Or one reference to a table of values.","ref":true},"sweep":{"desc":"How several swept parameters combine: point by point (default), or every combination.","type":"choice","choices":["together","grid"]},"precision":{"type":"number","ref":true},"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"dry_run":{"type":"boolean"}},"execute":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"execute":{"type":"any"},"as":{"type":"choice","choices":["auto","circuit","samplex"]},"bind":{"type":"mapping","desc":"Circuit parameter values: a mapping of parameter (or vector) name to a number, a list of numbers (a sweep), a range ({from, to, points} or {from, to, step}) or a reference. Numbers may be written as expressions with pi. Or one reference to a table of values.","ref":true},"sweep":{"desc":"How several swept parameters combine: point by point (default), or every combination.","type":"choice","choices":["together","grid"]},"randomizations":{"type":"integer","ref":true},"shape":{"type":"list","items":{"type":"integer","min":1}},"samplex_arguments":{"type":"mapping"},"chunk_size":{"type":"integer","ref":true},"shots":{"type":"integer","ref":true},"meas_level":{"type":"choice","choices":["classified","kerneled","avg_kerneled","both"]},"noise_maps":{"type":"any"},"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"dry_run":{"type":"boolean"}},"learn_noise":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"learn_noise":{"type":"any"},"implementation":{"type":"choice","choices":["client","server"]},"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"},"dry_run":{"type":"boolean"}},"calibrate":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"calibrate":{"type":"choice","choices":["target"]},"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"}},"minimize":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"minimize":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"},"circuit":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"},"initial":{"type":"any"},"optimizer":{"fields":{"method":{"type":"text"},"tolerance":{"type":"number"},"max_iterations":{"type":"integer","min":1},"options":{"desc":"Passed to the optimiser unchanged.","type":"mapping"}}},"precision":{"type":"number","ref":true},"options":{"desc":"Primitive options, spelled exactly as in qiskit-ibm-runtime.","type":"mapping"}},"compute":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"compute":{"desc":"The function to call, under the name of its language.","fields":{"python":{"desc":"Python callable as 'package.module:attribute'.","type":"text","pattern":"^[A-Za-z_][\\w.]*:[A-Za-z_][\\w.]*$"}},"required":["python"]},"args":{"type":"mapping"},"resources":{"desc":"Classical compute a task asks for.","fields":{"cpus":{"desc":"CPU cores per process.","type":"integer","min":1},"memory":{"desc":"e.g. '120G'.","type":"text","pattern":"^\\d+\\s*[MG]$"},"gpus":{"type":"integer","min":0},"nodes":{"type":"integer","min":1},"mpi_tasks":{"desc":"Number of MPI ranks.","type":"integer","min":1},"walltime":{"desc":"Seconds, or a string such as '90s', '30m', '2h', '1d'.","type":"duration"}}}},"launch":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"launch":{"type":"list","items":{"type":"text"},"min_items":1},"files":{"desc":"Values written into ${task.dir} before launch; the extension picks the format.","type":"mapping","keys":"^[\\w.-]+\\.(npy|json|pkl|txt)$"},"stdin":{"desc":"A value sent to the program as JSON on standard input.","type":"any"},"env":{"type":"mapping","values":{"type":"text"}},"mpi":{"desc":"Start through the MPI launcher (srun under Slurm).","type":"boolean"},"capture":{"type":"choice","choices":["none","text","json"]},"timeout":{"desc":"Seconds, or a string such as '90s', '30m', '2h', '1d'.","type":"duration"},"resources":{"desc":"Classical compute a task asks for.","fields":{"cpus":{"desc":"CPU cores per process.","type":"integer","min":1},"memory":{"desc":"e.g. '120G'.","type":"text","pattern":"^\\d+\\s*[MG]$"},"gpus":{"type":"integer","min":0},"nodes":{"type":"integer","min":1},"mpi_tasks":{"desc":"Number of MPI ranks.","type":"integer","min":1},"walltime":{"desc":"Seconds, or a string such as '90s', '30m', '2h', '1d'.","type":"duration"}}}},"invoke":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"invoke":{"desc":"provider/title in the IBM Quantum Functions catalog, or the title of a managed workflow you uploaded.","type":"text","pattern":"^[\\w.-]+(/[\\w.-]+)?$"},"service":{"type":"choice","choices":["catalog","managed_workflow"]},"args":{"type":"mapping"}},"repeat":{"description":{"type":"text"},"needs":{"desc":"Extra ordering dependencies.","type":"list","items":{"type":"text","pattern":"^[a-z][a-z0-9_]*$"}},"repeat":{"type":"any"},"max_iterations":{"type":"integer","ref":true},"state":{"type":"mapping","keys":"^[a-z][a-z0-9_]*$"},"update":{"type":"mapping","keys":"^[a-z][a-z0-9_]*$"},"until":{"desc":"One comparison: {value: \u003cref>, below|at_most|above|at_least|equals: \u003cnumber>} or {change_in: \u003cref>, below: \u003cnumber>}.","fields":{"value":{"type":"ref"},"change_in":{"type":"ref"},"below":{"type":"number","ref":true},"at_most":{"type":"number","ref":true},"above":{"type":"number","ref":true},"at_least":{"type":"number","ref":true},"equals":{"type":"any"}},"ref":true}}},"required":{"sample":[],"estimate":[],"execute":["shots"],"learn_noise":[],"calibrate":[],"minimize":["circuit","initial"],"compute":[],"launch":[],"invoke":[],"repeat":["max_iterations"]}}</script>
 <script>
 {
 const $ = s => document.querySelector(s);
@@ -176,13 +196,15 @@ const store = {
 
 // ---------- state ----------
 const S = { db:null, comments:null, user:null, canWrite:null, loaded:false, unreachable:false,
-  workloads:{}, edits:{}, sel:null, tab: store.get('qwl-tab') || 'circuit', draft:null, undo:[], sending:false, msg:null };
+  workloads:{}, edits:{}, sel:null, tab: store.get('qwl-tab') || 'circuit', draft:null, undo:[], sending:false, msg:null, open:{} };
+if (S.tab === 'settings') S.tab = 'tasks';
 
 // ---------- YAML writer (QWL documents are plain maps, lists and scalars) ----------
 const isScalar = v => v === null || typeof v !== 'object';
 function scalar(v, flow){
   if (v === null) return 'null';
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (typeof v === 'boolean') return String(v);
+  if (typeof v === 'number') return String(v).replace(/^(-?\d+)(e[-+]\d+)$/, '$1.0$2');   // 1e-7 is text to a YAML 1.1 reader; 1.0e-7 is a number
   const s = String(v);
   if (!flow && /^\$\{[^{}]*\}$/.test(s)) return s;
   const numLike = s.trim() !== '' && !isNaN(Number(s));
@@ -368,6 +390,7 @@ function bindPoints(doc, v, len){
     const n = evalExpr(doc.inputs[r]);
     return Number.isFinite(n) ? {kind: 'input', input: r, points: [n], sweep: false} : {error: `input ${r} is not a number`};
   }
+  if (typeof v === 'string' && /^\s*\$\{[^{}]+\}\s*$/.test(v)) return {kind: 'ref', points: [], sweep: false};   // a task's result, known when it runs
   if (len){
     if (Array.isArray(v) && v.length === len && v.every(x => !Array.isArray(x))){
       const p = v.map(evalExpr); return p.every(Number.isFinite) ? {kind: 'vector', points: [p], sweep: false} : {error: 'each entry must be a number or an expression such as pi/2'};
@@ -383,7 +406,7 @@ function bindPoints(doc, v, len){
     const a = evalExpr(v.from), b = evalExpr(v.to);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return {error: 'from and to must be numbers or expressions such as pi'};
     if ('points' in v){
-      const n = v.points;
+      const n = inputNum(inputVal(doc, v.points));
       if (!Number.isInteger(n) || n < 2) return {error: 'points must be a whole number of at least 2'};
       if (n > 1000) return {error: 'use at most 1000 points'};
       return {kind: 'range', points: Array.from({length: n}, (_, k) => a + (b - a) * k / (n - 1)), sweep: true};
@@ -405,6 +428,7 @@ function describeBind(doc, v, len){
   const r = bindPoints(doc, v, len);
   if (r.error) return 'invalid: ' + r.error;
   const n = r.points.length;
+  if (r.kind === 'ref') return 'from ' + v.trim().slice(2, -1);
   if (r.kind === 'single') return fmtNum(r.points[0]);
   if (r.kind === 'input') return `input ${r.input} = ${fmtNum(r.points[0])}`;
   if (r.kind === 'vector') return '[' + r.points[0].map(fmtNum).join(', ') + ']';
@@ -426,8 +450,12 @@ function inputUses(doc){
   }
   return u;
 }
+// Problems that stop a draft from being sent. Each has a key (a task and field, or a path) and a message saying what to do.
 function checks(doc){
   const errs = [];
+  const E = (path, m) => errs.push({tn: '@path', f: JSON.stringify(path), m});
+  checkTarget(doc, E);
+  checkVerbs(doc, E);
   for (const [k, v] of Object.entries(doc.inputs || {})) if (v === '' || (typeof v === 'string' && !refName(v) && !Number.isFinite(evalExpr(v)))) errs.push({tn: '@inputs', f: k, m: `Input ${k}: enter a number.`});
   for (const [tn, t] of Object.entries(doc.tasks || {})){
     const v = verbOf(t);
@@ -444,7 +472,7 @@ function checks(doc){
         else if (nq && obsQubits(ob) !== nq) errs.push({tn, f: 'observables', m: `${o} acts on ${obsQubits(ob)} qubits; circuit ${t.estimate} has ${nq}.`}); });
     }
     const [, c] = taskCircuit(doc, t), sizes = [];
-    for (const p of paramList(c)){
+    for (const p of v === 'minimize' ? [] : paramList(c)){   // minimize chooses its circuit's parameters itself
       const b = (t.bind || {})[p.name];
       if (b === undefined){ errs.push({tn, f: 'bind:' + p.name, m: `${tn}: parameter ${p.name} needs a value.`}); continue; }
       const r = bindPoints(doc, b, p.len);
@@ -470,7 +498,7 @@ function strip(points){
 function bindEditor(d, tn, t, p, errFor){
   const v = (t.bind || {})[p.name], r = v === undefined ? {error: 'not set'} : bindPoints(d, v, p.len);
   const A = (act, extra = '') => `data-act="${act}" data-task="${esc(tn)}" data-param="${esc(p.name)}"${extra}`;
-  const mode = v === undefined ? 'none' : refName(v) ? 'input' : p.len ? 'vector' : Array.isArray(v) ? 'list' : (v && typeof v === 'object') ? 'range' : 'single';
+  const mode = v === undefined ? 'none' : refName(v) ? 'input' : r.kind === 'ref' ? 'ref' : p.len ? 'vector' : Array.isArray(v) ? 'list' : (v && typeof v === 'object') ? 'range' : 'single';
   let h = `<div class="bind"><div class="bind-head"><span class="pname">${esc(pretty(p.name))}</span>${pretty(p.name) !== p.name ? `<span class="mono pcode">${esc(p.name)}</span>` : ''}${p.len ? `<span class="pcode">vector of ${p.len}</span>` : ''}`;
   if (!p.len) h += `<div class="seg" role="group" aria-label="How ${esc(p.name)} is set">${[['single', 'One value'], ['list', 'List'], ['range', 'Range'], ['input', 'From input']].map(([m, l]) => `<button class="chip-btn" ${A('bind-mode', ` data-mode="${m}"`)} aria-pressed="${mode === m}">${l}</button>`).join('')}</div>`;
   h += '</div>';
@@ -487,17 +515,357 @@ function bindEditor(d, tn, t, p, errFor){
     const names = Object.keys(d.inputs || {});
     h += `<div class="row"><select ${A('bind-input')} aria-label="Input that sets ${esc(p.name)}">${names.map(n => `<option value="${esc(n)}"${refName(v) === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint" style="margin:0">Change its value under Run inputs.</span></div>`;
   }
+  else if (mode === 'ref') h += `<div class="row">${txt('bind-single', v, `Reference that sets ${p.name}`, 'wide')}</div><div class="hint">Set by a reference to another task’s result, so its value is known when the workload runs.</div>`;
   else if (mode === 'vector'){
     if (r.kind === 'vector') h += `<div class="row">${v.map((x, i) => `<label class="mini">[${i}] <input type="text" class="mono" ${A('bind-vec', ` data-i="${i}"`)} value="${esc(x)}" spellcheck="false"></label>`).join('')}</div>`;
     else h += `<p class="note" style="margin:0">${esc(describeBind(d, v, p.len))}. Ask Claude to change this one.</p>`;
   }
   else h += `<button class="chip-btn" ${A('bind-mode', ' data-mode="single"')}>Give it a value</button>`;
-  if (!r.error && r.kind !== 'vector' && r.kind !== 'vector-sweep'){
+  if (!r.error && r.kind !== 'vector' && r.kind !== 'vector-sweep' && r.kind !== 'ref'){
     const n = r.points.length;
     h += `<div class="preview">${n > 1 ? strip(r.points) : ''}<span>${n > 1 ? `${n} points: ${esc(r.points.slice(0, 3).map(fmtNum).join(', '))}${n > 4 ? ', … , ' : n === 4 ? ', ' : ''}${n > 3 ? esc(fmtNum(r.points[n - 1])) : ''}` : `= ${esc(fmtNum(r.points[0]))}${fmtNum(r.points[0]) !== String(+r.points[0].toFixed(3)) ? ` (${+r.points[0].toFixed(4)})` : ''}`}</span></div>`;
   }
   return h + errFor(tn, 'bind:' + p.name) + '</div>';
 }
+// ---------- the catalog: QWL's fields and the primitives' options (written into this page by tools/bench/catalog.js) ----------
+const CAT = JSON.parse($('#catalog').textContent);
+const MODEL = {sample: 'sampler', estimate: 'estimator', execute: 'executor', learn_noise: 'noise_learner', calibrate: 'calibrate', minimize: 'estimator'};
+// Fields the schema leaves open, where the page asks for more, and says what to type.
+const SPECIAL = {
+  'target.simulator': {type: 'text', pattern: '^Fake[A-Za-z0-9]+$', say: 'the name of a fake backend: Fake, then letters and digits, such as FakeManilaV2'},
+  'target.simulator.aer': {type: 'mapping'},
+  'target.backend': {type: 'text', pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$', say: 'the name of an IBM backend, such as ibm_kingston'},
+};
+// Plain names for fields, shown beside the name QWL uses.
+const NAMES = {
+  seed: 'Seed', mode: 'Mode', max_time: 'Time limit for the batch or session', max_execution_time: 'Time limit for each job, in seconds', dry_run: 'Dry run',
+  use_fractional_gates: 'Fractional gates', min_qubits: 'Smallest machine, in qubits', calibration_id: 'Calibration', backend: 'Backend', simulator: 'Simulator',
+  skip: 'already compiled: do not transpile', optimization_level: 'how hard to optimise, 0 to 3', seed_transpiler: 'seed for the transpiler', initial_layout: 'physical qubit for each circuit qubit',
+  approximation_degree: '1 is exact; lower allows approximation', qubits_initially_zero: 'qubits start in |0⟩',
+};
+const REFWHOLE = /^\s*\$\{[^{}]+\}\s*$/, NUMLIT = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+const isRefStr = v => typeof v === 'string' && REFWHOLE.test(v);
+const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// Paths into the document: ['target', 'seed'], ['tasks', 'scan', 'options', 'twirling', 'enable_gates'].
+const getAt = (o, p) => p.reduce((x, k) => (x === null || x === undefined ? undefined : x[k]), o);
+function setAt(o, p, v){
+  let x = o;
+  for (let i = 0; i < p.length - 1; i++){ if (!x[p[i]] || typeof x[p[i]] !== 'object') x[p[i]] = {}; x = x[p[i]]; }
+  x[p[p.length - 1]] = v;
+}
+// Remove a value, and then each mapping that this leaves empty, but never the first `keep` steps of the path.
+function delAt(o, p, keep = 0){
+  for (let n = p.length; n > keep; n--){
+    const parent = getAt(o, p.slice(0, n - 1)), k = p[n - 1];
+    if (!parent || typeof parent !== 'object') return;
+    if (n === p.length){ if (Array.isArray(parent)) parent.splice(k, 1); else delete parent[k]; }
+    else if (isMap(parent[k]) && !Object.keys(parent[k]).length) delete parent[k];
+    else return;
+  }
+}
+// Put the keys this draft added where a person would write them, leaving the keys the workload already had in place.
+// Keep a document's keys in a steady order: those the stored version has stay as it has them (so a
+// setting removed and put back returns to its place), and new ones go where `order` puts them.
+function orderNew(obj, base, order){
+  if (!isMap(obj)) return;
+  const had = isMap(base) ? Object.keys(base).filter(k => k in obj) : [];
+  const added = Object.keys(obj).filter(k => !had.includes(k)), rank = k => order.indexOf(k);
+  const keys = [...had, ...added.filter(k => rank(k) < 0)];
+  for (const k of added.filter(k => rank(k) >= 0).sort((x, y) => rank(x) - rank(y))){
+    const at = keys.findIndex(x => rank(x) > rank(k));
+    keys.splice(at < 0 ? keys.length : at, 0, k);
+  }
+  if (keys.every((k, i) => k === Object.keys(obj)[i])) return;
+  const copy = {}; for (const k of keys) copy[k] = obj[k];
+  for (const k of Object.keys(obj)) delete obj[k];
+  Object.assign(obj, copy);
+}
+// The same, through a group of catalog fields and the groups inside it.
+function orderFields(obj, base, fields){
+  if (!isMap(obj)) return;
+  orderNew(obj, base, Object.keys(fields));
+  for (const [k, sp] of Object.entries(fields)) if (sp.fields) orderFields(obj[k], isMap(base) ? base[k] : undefined, sp.fields);
+}
+const TOP = ['qwl', 'name', 'description', 'labels', 'inputs', 'target', 'circuits', 'observables', 'defaults', 'tasks', 'outputs', 'runtime', 'requires'];
+
+// The catalog's description of the field at a path, or null when the page has none.
+function walkSpec(spec, keys){
+  for (const k of keys){
+    if (!spec) return null;
+    if (spec.fields) spec = spec.fields[k];
+    else if (spec.type === 'list') spec = spec.items;
+    else if (spec.type === 'mapping') spec = spec.values || {type: 'any'};
+    else return null;
+  }
+  return spec || null;
+}
+function splitTaskPath(path){ let n = 2; while (path[n] === 'repeat' && path.length > n + 1) n += 2; return [path.slice(0, n), path.slice(n)]; }
+function specAt(doc, path){
+  const sp = SPECIAL[path.join('.')]; if (sp) return sp;
+  if (path[0] === 'target') return walkSpec({fields: CAT.target}, path.slice(1));
+  if (path[0] === 'defaults'){
+    const [, verb, key, ...rest] = path;
+    if (key === 'options') return MODEL[verb] ? walkSpec({fields: CAT.options[MODEL[verb]]}, rest) : null;
+    return walkSpec(CAT.defaults[verb], [key, ...rest]);
+  }
+  if (path[0] === 'tasks'){
+    const [tp, rest] = splitTaskPath(path), t = getAt(doc, tp); if (!isMap(t)) return null;
+    const verb = verbOf(t);
+    if (rest[0] === 'options') return MODEL[verb] ? walkSpec({fields: CAT.options[MODEL[verb]]}, rest.slice(1)) : null;
+    return walkSpec({fields: CAT.verbs[verb] || {}}, rest);
+  }
+  return null;
+}
+
+// What to type for a field, in words: "a whole number of at least 1, or auto".
+function say(spec){
+  if (spec.say) return spec.say;
+  const lim = s => [s.min !== undefined ? `of at least ${s.min}` : '', s.above !== undefined ? `above ${s.above}` : '', s.max !== undefined ? `at most ${s.max}` : '', s.below !== undefined ? `below ${s.below}` : ''].filter(Boolean).join(' and ');
+  const or = spec.or ? `, or ${spec.or.join(' or ')}` : '';
+  switch (spec.type){
+    case 'boolean': return 'on or off';
+    case 'choice': return 'one of ' + spec.choices.join(', ');
+    case 'integer': return `a whole number${lim(spec) ? ' ' + lim(spec) : ''}${or}`;
+    case 'number': return `a number${lim(spec) ? ' ' + lim(spec) : ''}${or}`;
+    case 'duration': return 'a number of seconds, or a time such as 90s, 30m, 2h or 1d';
+    case 'text': return 'some text';
+    case 'list': {
+      const one = spec.items.type === 'choice' ? 'any of ' + spec.items.choices.join(', ') : spec.items.type === 'integer' ? `whole numbers${lim(spec.items) ? ' ' + lim(spec.items) : ''}` : spec.items.type === 'number' ? `numbers${lim(spec.items) ? ' ' + lim(spec.items) : ''}` : 'entries';
+      return `${one}, separated by commas${spec.min_items ? ` (at least ${spec.min_items})` : ''}${or}`;
+    }
+    case 'mapping': return 'a JSON object, such as {"key": 1}';
+    case 'object': case 'ref': return 'a reference to a task result, such as ${tasks.learn.result}';
+    default: return 'a value';
+  }
+}
+// A value typed into a text box, read loosely: a number, true, false, null, JSON for a list or mapping, or else the text itself.
+function parseLoose(text){
+  const s = String(text).trim();
+  if (NUMLIT.test(s)) return Number(s);
+  if (s === 'true') return true; if (s === 'false') return false; if (s === 'null') return null;
+  if (/^[\[{"]/.test(s)){ try { return JSON.parse(s); } catch { return s; } }
+  return s;
+}
+const showLoose = v => (typeof v === 'string' ? (v === '' || typeof parseLoose(v) !== 'string' || parseLoose(v) !== v ? JSON.stringify(v) : v) : v === undefined ? '' : JSON.stringify(v));
+// Text typed for a field -> the value to store. Text that does not fit is kept as typed, so the checks can say what is wrong.
+function parseBy(spec, text){
+  const s = String(text).trim();
+  if (isRefStr(s)) return s;
+  if (spec.or){ const o = spec.or.find(x => String(x) === s); if (o !== undefined) return o; }
+  switch (spec.type){
+    case 'boolean': return s === 'true' || s === 'on' ? true : s === 'false' || s === 'off' ? false : s;
+    case 'choice': { const c = spec.choices.find(x => String(x) === s); return c === undefined ? s : c; }
+    case 'integer': return /^[-+]?\d+$/.test(s) ? Number(s) : s;
+    case 'number': return NUMLIT.test(s) ? Number(s) : s;
+    case 'duration': return /^\d+$/.test(s) ? Number(s) : s;
+    case 'list': {
+      const items = s.split(',').map(x => x.trim()).filter(x => x !== '').map(x => parseBy(spec.items, x));
+      return spec.or_one && items.length === 1 ? items[0] : items;
+    }
+    case 'mapping': { if (/^\{/.test(s)){ try { return JSON.parse(s); } catch { return s; } } return s; }
+    case 'any': return parseLoose(s);
+    default: return s;
+  }
+}
+function showBy(spec, v){
+  if (v === undefined || v === null) return '';
+  if (spec.type === 'any') return showLoose(v);
+  if (Array.isArray(v) && v.every(isScalar)) return v.join(', ');
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+}
+// null when the value fits the field, else what to type instead.
+function leafError(spec, v){
+  if (isRefStr(v)) return null;                       // references are checked as references
+  if (spec.or && spec.or.includes(v)) return null;
+  const type = () => `type ${say(spec)}`;
+  const inLimits = (s, x) => !((s.min !== undefined && x < s.min) || (s.above !== undefined && x <= s.above) || (s.max !== undefined && x > s.max) || (s.below !== undefined && x >= s.below));
+  switch (spec.type){
+    case 'boolean': return typeof v === 'boolean' ? null : 'choose on or off';
+    case 'choice': return spec.choices.includes(v) ? null : `choose ${say(spec)}`;
+    case 'integer': return Number.isInteger(v) && inLimits(spec, v) ? null : type();
+    case 'number': return typeof v === 'number' && Number.isFinite(v) && inLimits(spec, v) ? null : type();
+    case 'duration': return (Number.isInteger(v) && v >= 1) || (typeof v === 'string' && /^\d+\s*[smhd]$/.test(v)) ? null : type();
+    case 'text': return typeof v === 'string' && v !== '' && (!spec.pattern || new RegExp(spec.pattern).test(v)) ? null : type();
+    case 'list': {
+      const a = spec.or_one && !Array.isArray(v) ? [v] : v;
+      return Array.isArray(a) && a.length >= (spec.min_items || 0) && (!spec.or_one || a.length > 0) && a.every(x => !isRefStr(x) && !leafError(spec.items, x)) ? null : type();
+    }
+    case 'mapping': return isMap(v) ? null : type();
+    case 'object': case 'ref': return 'use ' + say(spec);
+    default: return null;
+  }
+}
+// The value a field starts with when it is added: the primitive's own default where the catalog has one.
+function initial(spec){
+  if (spec.default !== undefined) return clone(spec.default);
+  return spec.type === 'boolean' ? true : spec.type === 'mapping' ? {} : '';
+}
+
+// ---------- controls built from the catalog ----------
+const pid = p => 'f-' + p.join('-').replace(/[^A-Za-z0-9_-]/g, '_');
+const pattr = (p, keep) => `data-path="${esc(JSON.stringify(p))}"${keep === undefined ? '' : ` data-keep="${keep}"`}`;
+function control(spec, v, path, o = {}){
+  const common = `id="${o.id || pid(path)}" ${pattr(path, o.keep)}${o.optional ? ' data-opt="1"' : ''}${o.bad ? ' aria-invalid="true"' : ''}${o.label ? ` aria-label="${esc(o.label)}"` : ''}`;
+  const choices = spec.type === 'boolean' ? [true, false] : spec.type === 'choice' ? spec.choices : null;
+  if (choices){
+    const all = [...choices, ...(spec.or || [])], i = all.indexOf(v), unset = v === undefined || v === '';
+    if (i >= 0 || unset) return `<select data-act="set" ${common}>${unset ? `<option value="" selected>${o.unset || 'choose…'}</option>` : ''}${all.map((c, j) => `<option value="${j}"${j === i ? ' selected' : ''}>${esc(spec.type === 'boolean' ? (c ? 'on' : 'off') : c)}</option>`).join('')}</select>`;
+  }
+  if (spec.type === 'list' && spec.items.type === 'choice' && (v === undefined || v === '' || (Array.isArray(v) ? v : [v]).every(x => spec.items.choices.includes(x)))){
+    const cur = v === undefined || v === '' ? [] : Array.isArray(v) ? v : [v];
+    return `<div class="seg2" role="group" id="${o.id || pid(path)}" aria-label="${esc(o.label || path[path.length - 1])}">${spec.items.choices.map((c, j) => { const n = cur.indexOf(c);
+      return `<button class="chip-btn" data-act="item" ${pattr(path, o.keep)} data-v="${j}" aria-pressed="${n >= 0}">${n >= 0 && cur.length > 1 ? `<b>${n + 1}</b> ` : ''}${esc(c)}</button>`; }).join('')}</div>`;
+  }
+  const wide = ['list', 'mapping', 'object', 'ref', 'any', 'text'].includes(spec.type) || isRefStr(v);
+  return `<input type="text" class="mono${wide ? ' wide' : ''}" data-act="set" ${common} value="${esc(showBy(spec, v))}" spellcheck="false" autocomplete="off" autocapitalize="off"${spec.type === 'integer' && !spec.or ? ' inputmode="numeric"' : ''}${o.list ? ` list="${o.list}"` : ''}>`;
+}
+const needsTyping = (spec, v) => !(spec.type === 'boolean' || spec.type === 'choice' || (spec.type === 'list' && spec.items.type === 'choice')) || isRefStr(v);
+// Every field under a group, as [[keys], spec]; and what the workload sets there, in its own order, as [[keys], spec or null, value].
+function leaves(fields, prefix = []){
+  const out = [];
+  for (const [k, s] of Object.entries(fields)){ if (s.fields) out.push(...leaves(s.fields, [...prefix, k])); else out.push([[...prefix, k], s]); }
+  return out;
+}
+function setLeaves(fields, obj, prefix = []){
+  const out = []; if (!isMap(obj)) return out;
+  for (const [k, v] of Object.entries(obj)){
+    const s = fields[k];
+    if (s && s.fields && isMap(v)) out.push(...setLeaves(s.fields, v, [...prefix, k]));
+    else out.push([[...prefix, k], s ? (s.fields ? (isRefStr(v) ? {type: 'ref'} : null) : s) : null, v]);
+  }
+  return out;
+}
+// "Show what the workload sets, and make anything else addable": the rows for one group of fields.
+function fieldRows(fields, obj, path, keep, errAt, title){
+  const set = setLeaves(fields, obj);
+  const rows = set.map(([keys, spec, v]) => {
+    const p = [...path, ...keys], name = keys.join('.'), e = errAt(p), sp = spec || {type: 'any'}, what = NAMES[keys[keys.length - 1]];
+    return `<div class="opt"><label for="${pid(p)}"><span class="mono">${esc(name)}</span>${what ? `<span class="what">${esc(what)}</span>` : ''}</label>
+      <div class="row">${control(sp, v, p, {bad: !!e, keep})}<button class="icon-btn" data-act="unset" ${pattr(p, keep)} aria-label="Remove ${esc(name)}">Remove</button></div>
+      ${e || (spec && needsTyping(spec, v) ? `<div class="hint">${isRefStr(v) ? 'Set by a reference.' : 'Type ' + esc(say(spec)) + '.'}</div>` : '')}</div>`;
+  });
+  const free = leaves(fields).filter(([keys]) => getAt(obj || {}, keys) === undefined);
+  const add = free.length ? `<div class="addrow"><select data-act="add" ${pattr(path, keep)} aria-label="Add a setting to ${esc(title)}"><option value="">Add a setting…</option>${free.map(([keys]) => `<option value="${esc(JSON.stringify(keys))}">${esc(keys.join('.'))}${NAMES[keys[keys.length - 1]] ? ' · ' + esc(NAMES[keys[keys.length - 1]]) : ''}</option>`).join('')}</select></div>` : '';
+  return {html: rows.join('') + add, count: set.length};
+}
+// Check every value under a group of fields; `name` starts each message.
+function checkFields(fields, obj, path, E, name){
+  if (isRefStr(obj)) return;
+  if (!isMap(obj)){ E(path, `${name}: expected a group of settings.`); return; }
+  for (const [keys, spec, v] of setLeaves(fields, obj)){
+    const p = [...path, ...keys], label = `${name} ${keys.join('.')}`;
+    if (!spec){ E(p, `${label} is not a setting QWL has here: remove it.`); continue; }
+    const m = leafError(spec, v); if (m) E(p, `${label}: ${m}.`);
+  }
+}
+
+// ---------- where the workload runs ----------
+const simKind = sim => (sim === undefined || sim === null || sim === 'ideal' ? 'ideal' : sim === 'aer' || isMap(sim) ? 'aer' : 'fake');
+// How QWL reaches the quantum side: ideal | device | cloud | qrmi (the same rule as qwl.validate).
+function accessOf(doc){
+  const t = isMap(doc.target) ? doc.target : {}, rt = isMap(doc.runtime) ? doc.runtime : {};
+  if (rt.type === 'slurm' && (rt.qpu_access || 'qrmi') === 'qrmi' && ((rt.qpu && rt.qpu.length) || t.backend) && !('simulator' in t)) return {access: 'qrmi', fake: false};
+  if ('backend' in t) return {access: 'cloud', fake: false};
+  const k = simKind(t.simulator);
+  return {access: k === 'ideal' ? 'ideal' : 'device', fake: k === 'fake'};
+}
+function allTasks(doc){
+  const out = [];
+  const walk = (tasks, path) => { for (const [n, t] of Object.entries(isMap(tasks) ? tasks : {})){ if (!isMap(t)) continue; out.push([n, t, [...path, n]]); if (isMap(t.repeat)) walk(t.repeat, [...path, n, 'repeat']); } };
+  walk(doc.tasks, ['tasks']);
+  return out;
+}
+function checkTarget(doc, E){
+  const t = doc.target; if (t === undefined) return;
+  if (!isMap(t)){ E(['target'], 'Target: expected a group of settings.'); return; }
+  for (const [k, v] of Object.entries(t)){
+    const p = ['target', k], name = NAMES[k] || k;
+    if (k === 'simulator'){
+      if (v === 'ideal' || v === 'aer') continue;
+      if (isMap(v)){ if (Object.keys(v).length !== 1 || !isMap(v.aer)) E(['target', 'simulator', 'aer'], `Simulator arguments: type ${say(SPECIAL['target.simulator.aer'])}.`); continue; }
+      const m = leafError(SPECIAL['target.simulator'], v); if (m) E(p, `Simulator: ${m}.`);
+      continue;
+    }
+    const spec = specAt(doc, p);
+    if (!spec){ E(p, `target.${k} is not a field QWL has: remove it.`); continue; }
+    if (spec.fields){ checkFields(spec.fields, v, p, E, k); continue; }
+    if (isRefStr(v)){ E(p, `${name}: type ${say(spec)}.`); continue; }
+    const m = leafError(spec, v); if (m) E(p, `${name}: ${m}.`);
+  }
+  if ('simulator' in t && 'backend' in t) E(['target', 'where'], 'The workload names a simulator and a backend: choose one.');
+  const {access} = accessOf(doc), dry = t.dry_run === true || allTasks(doc).some(([, x]) => x.dry_run === true);
+  if (dry && (t.mode || 'job') === 'session') E(['target', 'dry_run'], 'IBM runs dry runs in job and batch modes only: change the mode, or turn the dry run off.');
+  if (dry && access === 'ideal') E(['target', 'dry_run'], 'A dry run prices a job on an IBM backend, and the ideal simulator has nothing to price: choose a device simulator or a backend, or turn the dry run off.');
+  if (dry && access === 'qrmi') E(['target', 'dry_run'], 'Dry runs are not available through QRMI: turn the dry run off.');
+  if (t.calibration_id && t.backend === 'least_busy') E(['target', 'calibration_id'], 'A calibration belongs to one machine: name the backend, or remove the calibration.');
+}
+
+// What qwl.circuits works out about a circuit, as far as the checks here need it.
+function circuitFacts(c){
+  const f = {known: false, n: null, measure: null, dynamic: false, loops: false, boxes: false, boxing: false, source: 'ops'};
+  if (!isMap(c)) return f;
+  f.boxing = isMap(c.boxing) ? Object.keys(c.boxing).length > 0 : !!c.boxing;
+  f.source = ['ops', 'qasm3', 'qasm_file', 'qpy_file', 'library', 'python'].find(k => k in c) || 'ops';
+  if (f.source !== 'ops'){
+    if (typeof c.qasm3 === 'string'){ f.dynamic = ['if ', 'if(', 'while', 'for '].some(x => c.qasm3.includes(x)); f.measure = c.qasm3.includes('measure'); f.boxes = /\bbox\b/.test(c.qasm3); }
+    if (c.measure_all) f.measure = true;
+  } else {
+    f.known = true; f.measure = !!c.measure_all;
+    f.n = typeof c.qubits === 'number' ? c.qubits : isMap(c.qubits) ? Object.values(c.qubits).reduce((a, b) => a + b, 0) : null;
+    const walk = ops => { for (const op of Array.isArray(ops) ? ops : []){
+      if (op === 'measure_all'){ f.measure = true; continue; }
+      if (!isMap(op)) continue;
+      if ('if' in op){ f.dynamic = true; walk(op.then); walk(op.else); continue; }
+      if ('for' in op || 'while' in op){ f.dynamic = f.loops = true; walk(op.do); continue; }
+      if ('box' in op){ f.boxes = true; walk(op.box); continue; }
+      const k = Object.keys(op)[0], name = String(k).split('(')[0].trim();
+      if (name === 'measure') f.measure = true;
+      if (name === 'instruction' && isMap(op[k]) && Array.isArray(op[k].clbits) && op[k].clbits.length) f.measure = true;
+    } };
+    walk(c.ops);
+  }
+  f.boxed = f.boxes || f.boxing;
+  return f;
+}
+// Options as QWL applies them to a task: the verb's defaults, with the task's own on top.
+function mergeOptions(base, over){
+  if (!isMap(base) || !isMap(over)) return over;
+  const out = {...base};
+  for (const [k, v] of Object.entries(over)){ if (v === null) delete out[k]; else out[k] = k in out ? mergeOptions(out[k], v) : v; }
+  return out;
+}
+const effOptions = (doc, t) => { const d = ((doc.defaults || {})[verbOf(t)] || {}).options; return d === undefined ? t.options : mergeOptions(d, t.options === undefined ? {} : t.options); };
+// What a task needs from the target: the rules of qwl.validate that a change of target or of options can break.
+function checkVerbs(doc, E){
+  const {access, fake} = accessOf(doc), local = access === 'ideal' || access === 'device', mode = (isMap(doc.target) ? doc.target.mode : 0) || 'job';
+  const at = ['target', 'where'], device = 'choose a device simulator or a backend on the Target tab';
+  for (const [name, t, tp] of allTasks(doc)){
+    const verb = verbOf(t), opts = effOptions(doc, t);
+    if (isMap(opts)){
+      if (isMap(opts.dynamical_decoupling) && opts.dynamical_decoupling.enable === true && access === 'device' && !fake)
+        E([...tp, 'options', 'dynamical_decoupling', 'enable'], `${name}: dynamical decoupling needs gate durations, which the plain Aer simulator does not have: choose a fake backend or an IBM backend on the Target tab, or turn it off.`);
+      if (verb === 'execute') for (const [k, v] of [[['max_execution_time'], opts.max_execution_time], [['environment', 'max_execution_time'], (isMap(opts.environment) ? opts.environment : {}).max_execution_time]])
+        if (Number.isInteger(v) && !(v >= 1 && v <= 10800)) E([...tp, 'options', ...k], `${name}: for the Executor, max_execution_time must be from 1 to 10800 seconds.`);
+    }
+    if (verb === 'execute' && access === 'ideal') E(at, `${name}: execute drives the IBM Executor, which the ideal simulator does not model: ${device}.`);
+    if (verb === 'learn_noise'){
+      if (local && !fake) E(at, `${name}: noise learning needs a device with fixed qubits: choose a fake backend or an IBM backend on the Target tab.`);
+      if (t.implementation === 'server' && local) E([...tp, 'implementation'], `${name}: the server-side noise learner does not run on a simulator: choose client, or an IBM backend on the Target tab.`);
+      if (access === 'qrmi') E(at, `${name}: noise learning is not supported through QRMI.`);
+    }
+    if (verb === 'calibrate'){
+      if (mode !== 'session') E(['target', 'mode'], `${name}: a calibration can only be requested inside a session: choose session mode.`);
+      if (access !== 'cloud') E(at, `${name}: a calibration needs an IBM backend: choose one on the Target tab.`);
+    }
+    if (verb === 'estimate' || verb === 'minimize'){
+      const names = verb === 'minimize' ? [t.circuit] : Array.isArray(t.estimate) ? t.estimate.map(x => (isMap(x) ? x.circuit : x)) : [t.estimate];
+      for (const c of names){ const f = circuitFacts((doc.circuits || {})[c]);
+        if (f.dynamic && !f.loops && access === 'ideal') E(at, `${name}: the ideal simulator estimates from the statevector, so circuit ${c} cannot branch on measurements there: ${device}.`); }
+    }
+  }
+}
+
 function lineDiff(a, b){
   const A = a.split('\n'), B = b.split('\n'), n = A.length, m = B.length;
   const L = Array.from({length:n + 1}, () => new Uint16Array(m + 1));
@@ -521,11 +889,17 @@ function change(fn){
     const swept = paramList(c).filter(p => { const b = (t.bind || {})[p.name]; if (b === undefined) return false; const r = bindPoints(S.draft, b, p.len); return !r.error && r.sweep; });
     if (swept.length < 2) delete t.sweep;
   }
+  const base = W().doc;
+  orderNew(S.draft, base, TOP);
+  orderFields(S.draft.target, base.target, CAT.target);
   S.msg = null;
-  store.set(draftKey(), {base_version: W().version, doc: S.draft});
+  if (same(S.draft, base)) store.del(draftKey()); else store.set(draftKey(), {base_version: W().version, doc: S.draft});
   render();
 }
-function taskOf(name){ return S.draft.tasks[name]; }
+// Write a value, or leave the field out when the value is its default and the workload did not write it either.
+function setOrDefault(d, path, value, dflt, keep = 0){
+  if (value === dflt && getAt(W().doc, path) === undefined) delAt(d, path, keep); else setAt(d, path, value);
+}
 
 // ---------- rendering ----------
 function renderPicker(){
@@ -615,7 +989,65 @@ function renderSettings(){
       ${rows.length > 1 ? '<div class="hint">Ask Claude to change the fields in this table.</div>' : ''}</div>`);
   }
   const t = d.target;
-  out.push(`<p class="note">Where it runs: ${t && (t.backend || t.simulator) ? esc(t.backend || t.simulator) + ' (written in the workload)' : 'chosen at run time; the ideal simulator unless Claude is asked for another'}${t && t.seed !== undefined ? ` · simulator seed ${esc(t.seed)}` : ''}.</p>`);
+  out.push(`<p class="note">Where it runs: ${t && (t.backend || t.simulator) ? esc(typeof (t.backend || t.simulator) === 'object' ? 'aer' : t.backend || t.simulator) + ' (written in the workload)' : 'chosen at run time; the ideal simulator unless Claude is asked for another'}${t && t.seed !== undefined ? ` · seed ${esc(t.seed)}` : ''}. Change it on the Target tab.</p>`);
+  return out.join('');
+}
+const FAKES = ['FakeManilaV2', 'FakeSherbrooke', 'FakeTorino', 'FakeBrisbane', 'FakeKyiv'];
+function renderTarget(){
+  const d = S.draft, t = isMap(d.target) ? d.target : {}, errs = checks(d);
+  const errAt = p => errs.filter(e => e.tn === '@path' && e.f === JSON.stringify(p)).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const where = 'backend' in t ? 'backend' : simKind(t.simulator) === 'ideal' ? 'ideal' : 'sim';
+  const {access} = accessOf(d), verbs = new Set(allTasks(d).map(([, x]) => verbOf(x)));
+  const field = (key, label, hint, o = {}) => { const p = ['target', key], e = errAt(p);
+    return `<div class="field"><label for="${pid(p)}">${esc(label)} <span class="mono pcode">${esc(key)}</span></label><div class="row">${control(CAT.target[key], t[key], p, {optional: true, bad: !!e, ...o})}</div>${e}<div class="hint">${hint}</div></div>`; };
+  const flag = (key, label, hint) => { const p = ['target', key];
+    return `<div class="field"><label class="checkrow"><input type="checkbox" data-act="flag" ${pattr(p)}${t[key] === true ? ' checked' : ''}><span><b style="font-weight:600">${esc(label)}</b> <span class="mono pcode">${esc(key)}</span></span></label>${errAt(p)}<div class="hint">${hint}</div></div>`; };
+  const choice = (v, title, text) => `<label class="choice"><input type="radio" name="where" data-act="where" value="${v}"${where === v ? ' checked' : ''}><div><b>${title}</b><span>${text}</span></div></label>`;
+  let sub = '';
+  if (where === 'sim'){
+    const sim = t.simulator, kind = isMap(sim) ? 'aerargs' : sim === 'aer' ? 'aer' : 'fake', ps = ['target', 'simulator'], pa = ['target', 'simulator', 'aer'];
+    sub = `<div class="sub"><div class="field"><label for="simkind">Kind of device simulator</label><div class="row"><select id="simkind" data-act="simkind">
+        <option value="fake"${kind === 'fake' ? ' selected' : ''}>A fake backend: the layout and noise of a real device</option>
+        <option value="aer"${kind === 'aer' ? ' selected' : ''}>Aer with the gates of IBM processors, no noise</option>
+        <option value="aerargs"${kind === 'aerargs' ? ' selected' : ''}>Aer, with arguments of your own</option></select></div></div>
+      ${kind === 'fake' ? `<div class="field"><label for="${pid(ps)}">Fake backend <span class="mono pcode">simulator</span></label><div class="row">${control(SPECIAL['target.simulator'], sim, ps, {bad: !!errAt(ps), list: 'fakes'})}<datalist id="fakes">${FAKES.map(f => `<option value="${f}">`).join('')}</datalist></div>${errAt(ps)}
+        <div class="hint">A class in qiskit_ibm_runtime.fake_provider, for example FakeManilaV2 (5 qubits) or FakeSherbrooke (127 qubits). It carries a real coupling map, gate durations and a noise model.</div></div>` : ''}
+      ${kind === 'aerargs' ? `<div class="field"><label for="${pid(pa)}">AerSimulator arguments <span class="mono pcode">simulator.aer</span></label><div class="row">${control(SPECIAL['target.simulator.aer'], sim.aer, pa, {bad: !!errAt(pa)})}</div>${errAt(pa)}
+        <div class="hint">A JSON object, such as {"method": "matrix_product_state"}.</div></div>` : ''}</div>`;
+  } else if (where === 'backend'){
+    const lb = t.backend === 'least_busy', pb = ['target', 'backend'];
+    sub = `<div class="sub"><div class="field"><label for="backendkind">Which machine</label><div class="row"><select id="backendkind" data-act="backendkind">
+        <option value="least_busy"${lb ? ' selected' : ''}>The least busy machine the account can use</option>
+        <option value="named"${lb ? '' : ' selected'}>One machine, by name</option></select></div></div>
+      ${lb ? field('min_qubits', NAMES.min_qubits, 'Only machines with at least this many qubits are considered. Leave it empty for any size.')
+        : `<div class="field"><label for="${pid(pb)}">Backend <span class="mono pcode">backend</span></label><div class="row">${control(SPECIAL['target.backend'], t.backend, pb, {bad: !!errAt(pb)})}</div>${errAt(pb)}
+          <div class="hint">${/^mock_/.test(String(t.backend)) ? 'A mock device returns random data, so every quantum task against it runs as a dry run.' : 'For example ibm_kingston. Claude can list the machines the account can use.'}</div></div>`
+          + ('calibration_id' in t ? field('calibration_id', NAMES.calibration_id, 'A named calibration of this machine. Leave it empty for the standard one.') : '')}
+      <p class="note" style="margin:0 0 8px">This only writes the backend into the workload. Nothing on this page submits a job: a run on a quantum computer still needs its plan, the plan’s approval code and your yes.</p></div>`;
+  }
+  const mode = t.mode || 'job', pm = ['target', 'mode'];
+  const out = [`<div class="task"><div class="task-head"><span class="verb">target</span><h3>Where it runs</h3></div>
+    <div class="field"><div class="choices" role="radiogroup" aria-label="Where the workload runs">
+      ${choice('ideal', 'Ideal simulator', 'Exact, with no noise, and needs no account. This is what QWL uses when the workload names nothing' + (t.simulator === 'ideal' ? '.' : ', so nothing is written.'))}
+      ${choice('sim', 'Device simulator', 'A simulated device driven by the IBM primitives, so options, twirling, mitigation, the Executor and noise learning work as on hardware.')}
+      ${choice('backend', 'IBM backend', 'A quantum computer. Usually left out of the workload and chosen when it is run.')}</div>
+      ${errAt(['target', 'where'])}</div>${sub}
+    ${where === 'ideal' && (verbs.has('estimate') || verbs.has('minimize') || allTasks(d).some(([, x]) => 'options' in x)) ? '<div class="hint">On the ideal simulator expectation values are exact, so options and precision are kept in the workload but not applied.</div>' : ''}</div>`];
+  out.push(`<div class="task"><div class="task-head"><span class="verb">target</span><h3>How it runs</h3></div>
+    ${field('seed', NAMES.seed, 'Seeds compilation everywhere and sampling on a simulator, so a local run repeats exactly. A whole number from 0 to 4294967295; leave it empty for no seed.')}
+    <div class="field"><div class="flabel" id="lab-mode">Mode <span class="mono pcode">mode</span></div><div class="seg2" role="group" aria-labelledby="lab-mode">${CAT.target.mode.choices.map((m, i) => `<button class="chip-btn" data-act="pick" ${pattr(pm)} data-v="${i}" data-default="0" aria-pressed="${mode === m}">${esc(m)}</button>`).join('')}</div>${errAt(pm)}
+      <div class="hint">${mode === 'job' ? 'Each task submits one job and waits for it.' : mode === 'batch' ? 'Tasks that do not depend on each other submit their jobs together, so they queue side by side.' : 'One session holds the quantum computer between jobs: for minimize, repeat loops and calibrate.'}${access === 'ideal' ? ' The mode has no effect on the ideal simulator.' : ''}</div></div>
+    ${mode !== 'job' || 'max_time' in t ? field('max_time', NAMES.max_time, `Seconds, or a time such as 90s, 30m, 2h or 1d. Leave it empty for no limit.${mode === 'job' ? ' It only applies to batch and session modes.' : ''}`) : ''}
+    ${field('max_execution_time', NAMES.max_execution_time, 'The most each quantum job may run. Leave it empty for no limit.')}
+    ${flag('dry_run', NAMES.dry_run, 'Asks IBM to check and price every quantum task without using QPU time. The results of a dry run are cost estimates, not measurements. Job and batch modes only, and not on the ideal simulator.')}
+    ${flag('use_fractional_gates', NAMES.use_fractional_gates, `Asks for the backend with fractional gates (rzz and rx at any angle).${where !== 'backend' ? ' It applies to IBM backends, not to a simulator.' : ''}`)}</div>`);
+  const tr = fieldRows(CAT.target.transpile.fields, t.transpile, ['target', 'transpile'], 0, errAt, 'compilation');
+  out.push(`<div class="task"><div class="task-head"><span class="verb">target</span><h3>Compilation <span class="mono pcode">transpile</span></h3></div>
+    <p class="note" style="margin:0 0 6px">Defaults for compiling every circuit for the target: the arguments of Qiskit’s generate_preset_pass_manager. ${tr.count ? '' : 'The workload sets none, so Qiskit’s own defaults apply.'}</p>${tr.html}</div>`);
+  const ro = (title, obj) => `<div class="task"><div class="task-head"><span class="verb">${title}</span><h3>${title === 'account' ? 'Account' : 'Classical side'}</h3></div><table class="ro">${Object.entries(obj).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td></tr>`).join('')}</table>
+    <div class="hint">${title === 'account' ? 'Which saved IBM account to use. It names an account or an environment variable and never holds a key.' : 'Where the classical side runs.'} Ask Claude to change these.</div></div>`;
+  if (isMap(t.account)) out.push(ro('account', t.account));
+  if (isMap(d.runtime)) out.push(ro('runtime', d.runtime));
   return out.join('');
 }
 function renderObservables(){
@@ -690,8 +1122,18 @@ function render(){
   state.textContent = S.unreachable ? 'Can\'t reach the workload store; showing what was last loaded.' : `${names.length} workload${names.length === 1 ? '' : 's'}`;
   document.querySelectorAll('#tabs [role=tab]').forEach(b => { const on = b.dataset.tab === S.tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
   $('#view').setAttribute('aria-labelledby', 'tab-' + S.tab);
-  $('#view').innerHTML = S.tab === 'circuit' ? renderCircuit() : S.tab === 'settings' ? renderSettings() : S.tab === 'observables' ? renderObservables() : renderYAML();
+  if (!VIEWS[S.tab]) S.tab = 'circuit';
+  const keep = focusKey(document.activeElement);
+  $('#view').innerHTML = VIEWS[S.tab]();
+  if (keep){ const el = [...document.querySelectorAll('#view ' + keep.tag)].find(x => focusKey(x).key === keep.key); if (el) el.focus({preventScroll: true}); }
   renderLabel();
+}
+const VIEWS = {circuit: renderCircuit, tasks: renderSettings, target: renderTarget, observables: renderObservables, yaml: renderYAML};
+// What identifies a control across a re-render, so the keyboard focus can be put back on it.
+function focusKey(el){
+  if (!el || !el.closest || !el.closest('#view')) return null;
+  const d = el.dataset || {};
+  return {tag: el.tagName.toLowerCase(), key: [el.id, d.act, d.path, d.task, d.param, d.field, d.input, d.mode, d.i, d.v, el.type === 'radio' || el.type === 'checkbox' || el.tagName === 'BUTTON' ? el.value : ''].join('|')};
 }
 function showEmpty(title, text){
   $('#app').hidden = true; const e = $('#empty'); e.hidden = false;
@@ -779,6 +1221,16 @@ $('#view').addEventListener('click', e => {
   else if (act === 'obs-remove') change(d => { const n = b.value; delete d.observables[n];
     for (const t of Object.values(d.tasks || {})) if (t.observables !== undefined){ const l = [].concat(t.observables).filter(x => x !== n); t.observables = l; }
     if (!Object.keys(d.observables).length) delete d.observables; });
+  else if (act === 'unset') change(d => delAt(d, JSON.parse(b.dataset.path), Number(b.dataset.keep || 0)));
+  else if (act === 'pick'){
+    const path = JSON.parse(b.dataset.path), spec = specAt(S.draft, path), v = spec.choices[Number(b.dataset.v)];
+    change(d => { if (b.dataset.default !== undefined) setOrDefault(d, path, v, spec.choices[Number(b.dataset.default)]); else setAt(d, path, v); });
+  }
+  else if (act === 'item'){
+    const path = JSON.parse(b.dataset.path), spec = specAt(S.draft, path), c = spec.items.choices[Number(b.dataset.v)];
+    change(d => { const cur = getAt(d, path), a = cur === undefined || cur === '' ? [] : Array.isArray(cur) ? cur : [cur];
+      setAt(d, path, a.includes(c) ? a.filter(x => x !== c) : [...a, c]); });
+  }
   else if (act === 'copy'){
     const text = toYAML(S.draft);
     Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy YAML'; }, 1500); })
@@ -787,7 +1239,34 @@ $('#view').addEventListener('click', e => {
 });
 $('#view').addEventListener('change', e => {
   const el = e.target, act = el.dataset.act, tn = el.dataset.task, p = el.dataset.param; if (!act) return;
-  if (act === 'shots'){ const v = el.value === '' ? NaN : Number(el.value); change(d => { d.tasks[tn].shots = Number.isFinite(v) ? v : el.value; }); }
+  if (act === 'set'){
+    const path = JSON.parse(el.dataset.path), spec = specAt(S.draft, path) || {type: 'any'}, keep = Number(el.dataset.keep || 0);
+    if (el.tagName === 'SELECT'){ if (el.value === '') return;
+      const all = [...(spec.type === 'boolean' ? [true, false] : spec.choices), ...(spec.or || [])]; change(d => setAt(d, path, all[Number(el.value)])); }
+    else if (el.value.trim() === '' && el.dataset.opt) change(d => delAt(d, path, keep));
+    else change(d => setAt(d, path, parseBy(spec, el.value)));
+  }
+  else if (act === 'add'){ if (el.value === '') return;
+    const path = [...JSON.parse(el.dataset.path), ...JSON.parse(el.value)], spec = specAt(S.draft, path) || {type: 'any'};
+    change(d => setAt(d, path, initial(spec)));
+    const made = document.getElementById(pid(path)); if (made) (made.matches('input,select') ? made : made.querySelector('button') || made).focus();
+  }
+  else if (act === 'flag'){ const path = JSON.parse(el.dataset.path); change(d => setOrDefault(d, path, el.checked, false)); }
+  else if (act === 'where') change(d => {
+    const base = isMap(W().doc.target) ? W().doc.target : {}; if (!isMap(d.target)) d.target = {};
+    const t = d.target; for (const k of ['simulator', 'backend', 'min_qubits', 'calibration_id']) delete t[k];
+    if (el.value === 'ideal'){ if (base.simulator === 'ideal') t.simulator = 'ideal'; }
+    else if (el.value === 'sim') t.simulator = !('backend' in base) && simKind(base.simulator) !== 'ideal' ? clone(base.simulator) : 'FakeManilaV2';
+    else if (typeof base.backend === 'string'){ for (const k of ['backend', 'min_qubits', 'calibration_id']) if (k in base) t[k] = clone(base[k]); }
+    else t.backend = 'least_busy';
+    if (!Object.keys(t).length) delete d.target;
+  });
+  else if (act === 'simkind') change(d => { const base = (W().doc.target || {}).simulator, t = d.target;
+    t.simulator = el.value === 'aer' ? 'aer' : el.value === 'aerargs' ? {aer: isMap(base) && isMap(base.aer) ? clone(base.aer) : {}} : typeof base === 'string' && simKind(base) === 'fake' ? base : 'FakeManilaV2'; });
+  else if (act === 'backendkind') change(d => { const base = (W().doc.target || {}).backend, t = d.target;
+    if (el.value === 'least_busy'){ t.backend = 'least_busy'; delete t.calibration_id; }
+    else { t.backend = typeof base === 'string' && base !== 'least_busy' ? base : ''; delete t.min_qubits; } });
+  else if (act === 'shots'){ const v = el.value === '' ? NaN : Number(el.value); change(d => { d.tasks[tn].shots = Number.isFinite(v) ? v : el.value; }); }
   else if (act === 'precision'){ if (el.value === '') change(d => { delete d.tasks[tn].precision; }); else change(d => { d.tasks[tn].precision = Number(el.value); }); }
   else if (act === 'mitigation') change(d => { const t = d.tasks[tn]; t.options = t.options || {}; t.options.resilience_level = Number(el.value); });
   else if (act === 'obs-toggle') change(d => { const t = d.tasks[tn], set = new Set([].concat(t.observables || []));
@@ -848,6 +1327,7 @@ $('#send').addEventListener('click', async () => {
 
 render();
 connect();
+window.qwlBench = {checks, toYAML};   // for the bench test: the page's own checks and YAML writer
 }
 </script>
 </body>

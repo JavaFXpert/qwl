@@ -41,4 +41,25 @@ function validate(file) {
   }
 }
 
-module.exports = { findPython, loadYAML, validate };
+// `qwl validate` for many files in one Python process: {file: {valid, errors}}. Falls back to one
+// `qwl validate` per file when that Python cannot import qwl.
+function validateMany(py, files) {
+  const code = [
+    'import sys, json, warnings', 'warnings.filterwarnings("ignore")',
+    'from qwl.loader import load, QwlError', 'from qwl.validate import analyze', 'from qwl import report',
+    'out = {}',
+    'for f in json.load(sys.stdin):',
+    '    try:',
+    '        r = report.describe(analyze(load(f)))',
+    '    except QwlError as e:',
+    '        r = report.from_error(e)',
+    '    out[f] = {"valid": r["valid"], "errors": r["errors"]}',
+    'print(json.dumps(out, default=str))'].join('\n');
+  try {
+    return JSON.parse(execFileSync(py, ['-I', '-c', code], { input: JSON.stringify(files), maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'ignore'] }).toString());
+  } catch {
+    return Object.fromEntries(files.map(f => [f, validate(f)]));
+  }
+}
+
+module.exports = { findPython, loadYAML, validate, validateMany };

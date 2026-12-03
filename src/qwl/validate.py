@@ -24,6 +24,9 @@ OPTION_MODEL = {"sample": "sampler", "estimate": "estimator", "execute": "execut
                 "learn_noise": "noise_learner", "calibrate": "calibrate", "minimize": "estimator"}
 _MODEL_NAMES = {"sampler": "SamplerOptions", "estimator": "EstimatorOptions", "executor": "ExecutorOptions",
                 "noise_learner": "NoiseLearnerV3Options", "calibrate": "CalibratorOptions"}
+# What 'defaults' gives the tasks of each verb. The schema lets shots and precision be written for all five.
+DEFAULTS_USED = {"sample": ("shots", "options"), "estimate": ("precision", "options"), "execute": ("shots", "options"),
+                 "learn_noise": ("options",), "minimize": ("precision", "options")}
 RESERVED = {"inputs", "tasks", "circuits", "observables", "target", "loop", "task", "env"}
 
 # pip distributions inferred from what a workload uses: module root -> requirement
@@ -438,6 +441,12 @@ def analyze(surface) -> Analysis:
                                    for t in a.tasks.values()):
         W("target: the ideal simulator is noiseless and returns exact expectation values, so 'options' and "
           "'precision' are not applied; they take effect on a device simulator or a backend")
+
+    for verb, d in (surface.get("defaults") or {}).items():
+        for key in d:
+            if key not in DEFAULTS_USED[verb]:
+                W(f"defaults.{verb}.{key}: not used; {'an' if verb[0] in 'aeiou' else 'a'} '{verb}' task takes "
+                  f"{' and '.join(DEFAULTS_USED[verb])} from 'defaults'")
 
     # --- tasks: verbs -----------------------------------------------------------
     def need_circuit(cname, where):

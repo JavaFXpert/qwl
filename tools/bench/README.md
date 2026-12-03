@@ -4,10 +4,12 @@ Two ways to look at a QWL workload without reading its YAML.
 
 | File | What it is |
 |---|---|
-| `index.html` | The **workload bench**: a page that shows each workload's circuit, tasks and settings, observables and YAML, and lets you change values with controls (shots, precision, mitigation level, parameter sweeps, run inputs, observables). It runs as a Claude artifact. |
+| `index.html` | The **workload bench**: a page that shows each workload's circuit, tasks, target, observables and YAML, and lets you change its settings with controls instead of editing YAML. It runs as a Claude artifact. |
 | `preview.js` | The **workload preview**: draws one workload as a single PNG (circuit, tasks and settings, observables, inputs, outputs). Runs anywhere, with no artifact needed. |
 | `qwlpy.js` | Helpers both use: find a Python that can read YAML, and run `qwl validate`. |
+| `catalog.js` | Writes the bench's **catalog** into `index.html`: the fields of QWL and the options of the primitives, taken from `schema/qwl-0.3.schema.json` and `src/qwl/data/options.json`. |
 | `test/run.js` | A test of the bench page, with every example in `examples/` and the workloads in `test/fixtures/`. |
+| `test/mutants.js` | Breaks the page on purpose, one editor at a time, and makes sure `test/run.js` notices. |
 
 The preview is a picture of a workload. It is not `qwl card`, which prints the
 language reference card.
@@ -58,9 +60,39 @@ Two collections, one document per workload, keyed by the workload's `name`:
   | `message` | Claude's note on the result |
 
 The page never runs anything. It changes values in a draft, keeps the draft in
-the browser until you send it, and checks it as you go: shots, precision,
-bindings, sweep lengths, observable sizes and references to inputs. A draft
-with problems cannot be sent.
+the browser until you send it, and checks it as you go. A draft with problems
+cannot be sent, and each problem says what to type instead.
+
+### What you can change
+
+| Tab | Settings |
+|---|---|
+| Tasks | shots, precision, mitigation level, parameter values and sweeps, run inputs |
+| Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
+| Observables | add and remove Pauli observables |
+
+Choosing an IBM backend on the Target tab only writes its name into the
+workload. Nothing on the page submits a job.
+
+The page shows what the workload sets and offers everything else under **Add a
+setting**. A setting you add is written where the schema puts it, and one you
+remove leaves no empty section behind.
+
+### The catalog
+
+The page does not list QWL's fields or the primitives' options by hand. They
+are in a catalog inside `index.html`, which `catalog.js` builds from the
+schema and from the options snapshot:
+
+```
+node tools/bench/catalog.js            # after changing the schema or the snapshot
+node tools/bench/catalog.js --check    # exit 1 if index.html is out of date
+```
+
+The snapshot records each option's type, choices, limits and default, so the
+page can offer the right control for it and refuse a bad value. After upgrading
+qiskit-ibm-runtime, run `python tools/snapshot_options.py` and then
+`node tools/bench/catalog.js`.
 
 ### The round trip
 
@@ -86,15 +118,29 @@ node tools/bench/test/run.js --keep /tmp/bench    # also keep the edited YAML an
 ```
 
 The test loads the page in Chromium with a stand-in for the artifact runtime
-and checks four things:
+and checks these things:
 
 - every workload reads back from the YAML tab as the same document;
 - edits made with the controls produce YAML that `qwl validate` accepts, and
   bad values are refused;
 - Send saves the edit, and sends a comment only when a conversation is
   available;
-- the page has no script errors, and nothing on a phone-width screen scrolls
-  sideways.
+- the page has no script errors; on a phone-width screen nothing scrolls
+  sideways, and every control is labelled and at least 44 px tall;
+- the page's own checks agree with `qwl validate`: every workload is tried on
+  every kind of target, and whatever the page lets you send must validate
+  (and whatever validates, the page must let you send);
+- the catalog inside `index.html` matches the schema and the options snapshot.
+
+```
+node tools/bench/test/mutants.js            # a few minutes
+node tools/bench/test/mutants.js target     # only the mutants named "target…"
+```
+
+`mutants.js` holds one small break of the page for each check in `run.js`:
+for example, "a dry run in session mode is accepted". It runs `run.js` against
+each broken copy and fails if `run.js` passes, or fails for another reason.
+When you add a check to `run.js`, add the break that it should catch.
 
 It needs the same things as the preview. The fixtures are two demo workloads.
 `ghz-fidelity` estimates 15 stabilizers of a 4-qubit GHZ state. `ghz-phase`
