@@ -159,6 +159,11 @@ async function newPage(browser, viewport, errs, label) {
   check((await p.$$eval('.bind .preview span', els => els.map(e => e.textContent))).some(t => /^7 points:/.test(t)), 'a 7-point sweep should preview its points');
   await p.fill('#in-readout_phase', 'pi/3');
   await p.press('#in-readout_phase', 'Enter');
+  check((await p.inputValue('#in-readout_phase')) === 'pi/3', 'an input typed as pi/3 should still read pi/3', await p.inputValue('#in-readout_phase'));
+  await p.click(sel('bind-rangekind', 'phi', 'scan'));
+  check((await p.inputValue(sel('bind-step', 'phi', 'scan'))) === 'pi/6', 'switching 7 points from 0 to pi to a step should give pi/6', await p.inputValue(sel('bind-step', 'phi', 'scan')));
+  await p.click(sel('bind-rangekind', 'phi', 'scan'));
+  check((await p.inputValue(sel('bind-points', 'phi', 'scan'))) === '7', 'switching back to points should give 7 again');
   await p.click(sel('bind-mode', 'theta', 'scan') + '[data-mode="range"]');
   check(/theta|θ/.test(await errText(p)) || (await errText(p)).trim() !== '', 'two sweeps of different lengths should be flagged');
   check(await p.$eval('#send', b => b.disabled), 'mismatched sweeps should disable Send');
@@ -176,7 +181,7 @@ async function newPage(browser, viewport, errs, label) {
   await p.click('#undo');
   await p.click('#tab-yaml');
   const phase = await yamlOf(p);
-  check(/points: 7/.test(phase) && !/sweep: grid/.test(phase) && /\$\{inputs\.shots\}/.test(phase), 'ghz-phase edits should show in the YAML, with grid dropped once only one parameter sweeps', phase);
+  check(/points: 7/.test(phase) && /readout_phase: 1\.0471975511965976\b/.test(phase) && !/sweep: grid/.test(phase) && /\$\{inputs\.shots\}/.test(phase), 'ghz-phase edits should show in the YAML, with grid dropped once only one parameter sweeps', phase);
   validFile('edited-ghz-phase.qwl.yaml', phase);
 
   // 5. phone width, light and dark

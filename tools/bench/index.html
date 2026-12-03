@@ -341,6 +341,17 @@ function fmtNum(x){
   }
   return String(+x.toFixed(3)).replace('-', '−');
 }
+// 'pi/3' when x is a multiple of π/12 to within rounding, else null. Used to show an input's exact
+// value as the expression that makes it, since QWL inputs must be numbers.
+function exprOf(x){
+  if (typeof x !== 'number' || !Number.isFinite(x) || x === 0) return null;
+  const k = x * 12 / Math.PI, n0 = Math.round(k);
+  if (n0 === 0 || Math.abs(k - n0) > 1e-9 * Math.max(1, Math.abs(k))) return null;
+  const g = (a, b) => b ? g(b, a % b) : a; const c = g(Math.abs(n0), 12), n = n0 / c, d = 12 / c;
+  const top = n === 1 ? 'pi' : n === -1 ? '-pi' : `${n}*pi`;
+  return d === 1 ? top : `${top}/${d}`;
+}
+const showVal = v => (exprOf(v) ? fmtNum(v) : v);
 const parseVal = s => { s = String(s).trim(); return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s) ? Number(s) : s; };
 const paramList = c => (c && c.parameters || []).map(p => typeof p === 'string' ? {name: p, len: null} : {name: p.vector, len: p.length});
 function taskCircuit(doc, t){
@@ -544,13 +555,13 @@ function renderSettings(){
     const uses = inputUses(d);
     out.push(`<div class="task"><div class="task-head"><span class="verb">inputs</span><h3>Run inputs</h3></div>` +
       Object.entries(d.inputs).map(([k, val]) => `<div class="field"><label for="in-${esc(k)}" class="mono">${esc(k)}</label><div class="row">
-        <input type="text" class="mono" id="in-${esc(k)}" data-act="input" data-input="${esc(k)}" value="${esc(val)}" spellcheck="false" autocomplete="off"${errFor('@inputs', k) ? ' aria-invalid="true"' : ''}>
-        ${typeof val === 'number' && fmtNum(val) !== String(val) ? `<span class="hint" style="margin:0">= ${esc(fmtNum(val))}</span>` : ''}</div>
+        <input type="text" class="mono" id="in-${esc(k)}" data-act="input" data-input="${esc(k)}" value="${esc(exprOf(val) ?? val)}" spellcheck="false" autocomplete="off"${errFor('@inputs', k) ? ' aria-invalid="true"' : ''}>
+        ${typeof val === 'number' && !exprOf(val) && /π/.test(fmtNum(val)) ? `<span class="hint" style="margin:0">≈ ${esc(fmtNum(val))}: type ${esc(fmtNum(val).replace('π', 'pi').replace('−', '-'))} for the exact value</span>` : ''}</div>
         ${errFor('@inputs', k)}<div class="hint">${uses[k].length ? 'Sets ' + esc(uses[k].join(' and ')) : 'Not used by any task.'}</div></div>`).join('') +
-      `<div class="hint">Inputs hold the values meant to change from run to run. You can type an expression such as pi/3; it is stored as a number.</div></div>`);
+      `<div class="hint">Inputs hold the values meant to change from run to run. You can type an expression such as pi/3. QWL inputs must be numbers, so it is saved as the number it makes, in full.</div></div>`);
   }
   const refField = (tn, f, label) => { const r = refName(d.tasks[tn][f]);
-    return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(inputVal(d, d.tasks[tn][f]) ?? '—')}</b></span>
+    return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(showVal(inputVal(d, d.tasks[tn][f])) ?? '—')}</b></span>
       <button class="chip-btn" data-act="ref-fix" data-task="${esc(tn)}" data-field="${f}">Use a fixed value here</button></div>${errFor(tn, f)}</div>`; };
   for (const [tn, t] of Object.entries(d.tasks || {})){
     const v = verbOf(t), rows = [];
@@ -755,13 +766,13 @@ $('#view').addEventListener('click', e => {
     else if (m === 'input'){
       d.inputs = d.inputs || {};
       const name = refName(cur) || (p in d.inputs ? p : p);
-      if (!(name in d.inputs)){ const n = evalExpr(raw); d.inputs[name] = Number.isFinite(n) ? +n.toFixed(6) : 0; }
+      if (!(name in d.inputs)){ const n = evalExpr(raw); d.inputs[name] = Number.isFinite(n) ? n : 0; }
       t.bind[p] = '${inputs.' + name + '}';
     }
   });
   else if (act === 'bind-rangekind') change(d => { const r = d.tasks[tn].bind[p], a = evalExpr(r.from), z = evalExpr(r.to);
     if ('step' in r){ const st = evalExpr(r.step); r.points = Math.max(2, Math.round((z - a) / st) + 1); delete r.step; }
-    else { r.step = +((z - a) / Math.max(1, r.points - 1)).toFixed(6); delete r.points; } });
+    else { const st = (z - a) / Math.max(1, r.points - 1); r.step = exprOf(st) ?? +st.toPrecision(12); delete r.points; } });
   else if (act === 'obs-remove') change(d => { const n = b.value; delete d.observables[n];
     for (const t of Object.values(d.tasks || {})) if (t.observables !== undefined){ const l = [].concat(t.observables).filter(x => x !== n); t.observables = l; }
     if (!Object.keys(d.observables).length) delete d.observables; });
@@ -780,7 +791,7 @@ $('#view').addEventListener('change', e => {
     el.checked ? set.add(el.value) : set.delete(el.value);
     t.observables = Object.keys(d.observables || {}).filter(n => set.has(n)); });
   else if (act === 'input') change(d => { const raw = parseVal(el.value), n = evalExpr(raw);
-    d.inputs[el.dataset.input] = typeof raw === 'number' ? raw : Number.isFinite(n) ? +n.toFixed(6) : raw; });
+    d.inputs[el.dataset.input] = typeof raw === 'number' ? raw : Number.isFinite(n) ? n : raw; });
   else if (act === 'bind-single') change(d => { d.tasks[tn].bind[p] = parseVal(el.value); });
   else if (act === 'bind-list') change(d => { d.tasks[tn].bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
   else if (act === 'bind-from' || act === 'bind-to' || act === 'bind-step') change(d => { d.tasks[tn].bind[p][act.slice(5)] = parseVal(el.value); });
