@@ -26,7 +26,7 @@ const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync
 fs.mkdirSync(out, { recursive: true });
 
 // BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
-// first, target, options, defaults, observables, inputs, outputs, verbs, circuits, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+// first, target, options, defaults, observables, inputs, outputs, verbs, circuits, runs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
 const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
 const want = name => !parts || parts.includes(name);
 const failures = [];
@@ -1343,6 +1343,187 @@ async function newPage(browser, viewport, errs, label) {
   check(/lambda is a word of Python.*rename it, for example to lambda_/.test(await says('sweep', "doc.circuits.rotate.parameters = ['lambda']; doc.circuits.rotate.ops[0] = {'ry(lambda)': 0}; doc.tasks.scan.bind = {lambda: 1};")), 'a parameter named with a word of Python should be refused, with a name to use instead');
   }
 
+  if (want('runs')) {
+  // What a task runs: its circuit, and for a list of circuits each one with its parameter values and observables
+  const has = selector => p.evaluate(s => !!document.querySelector(s), selector);
+  const cardText = tn => p.$eval(`[data-task-card="${tn}"]`, el => el.textContent);
+  const pickOf = (tn, i) => (i === undefined ? `#circ-${tn}` : `select[data-act="task-circuit"][data-task="${tn}"][data-entry="${i}"]`);
+  const E = (act, tn, i, param) => `[data-act="${act}"][data-task="${tn}"][data-entry="${i}"]${param ? `[data-param="${param}"]` : ''}`;
+  const entryText = (tn, i) => p.$eval(`[data-task-card="${tn}"] [data-entry-card="${i}"]`, el => el.textContent);
+  const removeAt = (tn, i) => `button[data-act="entry-remove"][data-task="${tn}"][data-entry="${i}"]`;
+  const arrives = async (name, tab, change) => { await fresh(p, name, tab); const doc = JSON.parse(JSON.stringify(seed[name].doc)); change(doc);
+    await p.evaluate(({ name, doc }) => localStorage.setItem('qwl-draft:' + name, JSON.stringify({ base_version: 1, doc })), { name, doc });
+    await show(p, Object.keys(seed).find(n => n !== name)); await show(p, name); await p.click('#tab-' + tab); };
+  const onPage = (doc, change) => p.evaluate(({ doc, change }) => { const out = new Function('doc', 'B', change)(doc, window.qwlBench); return { out, doc, y: window.qwlBench.toYAML(doc), errs: window.qwlBench.checks(doc).map(e => e.m) }; }, { doc: JSON.parse(JSON.stringify(doc)), change });
+
+  // every task that runs circuits has a control for each
+  for (const name of Object.keys(seed)) {
+    await fresh(p, name, 'tasks');
+    const missing = await p.evaluate(doc => { const out = [];
+      const walk = tasks => { for (const [tn, t] of Object.entries(tasks)) { const v = ['sample', 'estimate', 'execute'].find(k => k in t);
+        if (v && Array.isArray(t[v])) t[v].forEach((e, i) => { const s = document.querySelector(`select[data-act="task-circuit"][data-task="${tn}"][data-entry="${i}"]`); if (!s || s.value !== (typeof e === 'string' ? e : e.circuit)) out.push(`${tn} ${i + 1}`); });
+        else if (v) { const s = document.getElementById('circ-' + tn); if (!s || s.value !== t[v]) out.push(tn); }
+        if (t.repeat) walk(t.repeat); } };
+      walk(doc.tasks); return out; }, seed[name].doc);
+    check(missing.length === 0, `${name}: every circuit a task runs should have a control that shows it`, missing);
+  }
+
+  // a task that runs one circuit: choosing another keeps the values of the parameters both have
+  await fresh(p, 'ghz-phase', 'tasks');
+  check(JSON.stringify(await p.$$eval(pickOf('scan') + ' option', os => os.map(o => o.value))) === '["ghz_phase","ghz_phase_xbasis"]', 'the circuits of the workload should be offered to a task');
+  await p.selectOption(pickOf('scan'), 'ghz_phase_xbasis');
+  let ry = await yamlNow(p, 'tasks');
+  check(/scan:\n    estimate: ghz_phase_xbasis\n    observables: \[xxx, yyy, zz_pairs\]\n    bind: \{phi: \{from: 0, to: pi, points: 13\}\}/.test(ry.y) && !(await sendOff(p)) && !(await has(sel('bind-single', 'theta', 'scan'))),
+    'another circuit should keep the value of the parameter it also has, and drop the value of the one it has not', ry.y);
+  validFile('runs-switch.qwl.yaml', ry.y);
+  await p.selectOption(pickOf('readout'), 'ghz_phase');
+  check(await sendOff(p) && /readout: parameter theta needs a value/.test(await cardText('readout')) && /measures nothing, so sampling it returns nothing/.test(await cardText('readout')), 'a circuit that needs more than the task gives should be refused, with what is missing', await cardText('readout'));
+  await p.click(sel('bind-mode', 'theta', 'readout') + '[data-mode="single"]');
+  check(/theta: 0/.test((await yamlNow(p, 'tasks')).y) && !/parameter theta needs a value/.test(await cardText('readout')), 'a parameter of the new circuit should be given a value on the card');
+  // values the circuit has no parameter for, and a bind that is one reference
+  await arrives('sweep', 'tasks', doc => { doc.tasks.scan.bind.extra = 1; });
+  check(await sendOff(p) && /circuit rotate has no parameter extra: remove this value/.test(await cardText('scan')), 'a value for a parameter the circuit does not have should be refused', await cardText('scan'));
+  await p.click('button[data-act="bind-drop"][data-task="scan"][data-param="extra"]');
+  check(await p.$eval('#reset', b => b.disabled), 'removing the value the circuit has no parameter for should leave the workload as it was');
+  await arrives('vqe', 'tasks', doc => { doc.tasks.confirm.bind = '${tasks.search.parameters}'; });
+  check(!(await sendOff(p)) && /All set together by a reference: \$\{tasks\.search\.parameters\}/.test(await cardText('confirm')), 'a bind that is one reference should be accepted and shown', await cardText('confirm'));
+  await p.click('button[data-act="bind-clear"][data-task="confirm"]');
+  check(await sendOff(p) && /confirm: parameter t needs a value/.test(await cardText('confirm')), 'setting each parameter instead of one reference should ask for the values');
+  await fresh(p, 'vqe', 'tasks');
+
+  // a list of circuits: the values of each
+  await fresh(p, 'feedforward', 'tasks');
+  await type(p, E('bind-list', 'run', 0, 'alpha'), '0, pi');
+  ry = await yamlNow(p, 'tasks');
+  check(/- circuit: teleport\n        bind: \{alpha: \[0, pi\]\}\n      - ghz\n/.test(ry.y) && !(await sendOff(p)), 'the values of a circuit in a list should be written into its entry', ry.y);
+  validFile('runs-entry-values.qwl.yaml', ry.y);
+  await p.click(E('bind-mode', 'run', 0, 'alpha') + '[data-mode="range"]');
+  await p.fill(E('bind-points', 'run', 0, 'alpha'), '5'); await p.press(E('bind-points', 'run', 0, 'alpha'), 'Enter');
+  ry = await yamlNow(p, 'tasks');
+  check(/bind: \{alpha: \{from: 0, to: pi, points: 5\}\}/.test(ry.y) && /It runs at 5 parameter points/.test(await entryText('run', 0)), 'a range in a list of circuits should be written, and its points counted', ry.y);
+  validFile('runs-entry-range.qwl.yaml', ry.y);
+  await p.click(E('bind-mode', 'run', 0, 'alpha') + '[data-mode="single"]');
+  await type(p, E('bind-single', 'run', 0, 'alpha'), 'abc');
+  check(await sendOff(p) && /run, circuit 1, alpha: enter a number or an expression such as pi\/2/.test(await entryText('run', 0)), 'a bad value in a list of circuits should be refused where it is', await entryText('run', 0));
+  await type(p, E('bind-single', 'run', 0, 'alpha'), 'pi/3');
+  check(!(await sendOff(p)) && /bind: \{alpha: pi\/3\}/.test((await yamlNow(p, 'tasks')).y), 'an expression should be kept as typed in a list of circuits');
+  await p.click(E('bind-mode', 'run', 0, 'alpha') + '[data-mode="input"]');
+  ry = await yamlNow(p, 'tasks');
+  check(/inputs: \{alpha: pi\/3\}/.test(ry.y) && /bind: \{alpha: "\$\{inputs\.alpha\}"\}/.test(ry.y) && !(await sendOff(p)), 'a parameter of a circuit in a list should be set from an input', ry.y);
+  validFile('runs-entry-input.qwl.yaml', ry.y);
+  // removing a circuit: not while its results are used
+  await fresh(p, 'feedforward', 'tasks');
+  check(!(await has(removeAt('run', 0))) && !(await has(removeAt('run', 1))) && /used by output teleported/.test(await entryText('run', 0)) && /used by output ghz/.test(await entryText('run', 1)), 'a circuit whose results an output shows should not be offered for removal, with the output named', await entryText('run', 0));
+  await arrives('feedforward', 'tasks', doc => { doc.tasks.run.sample.push('ghz'); doc.outputs = { last: '${tasks.run.counts[2]}', bits: '${tasks.run.registers[0].out}' }; });
+  check(!(await has(removeAt('run', 0))) && (await has(removeAt('run', 1))) && !(await has(removeAt('run', 2))), 'only a circuit whose results nothing uses should be offered for removal');
+  await p.click(removeAt('run', 1));
+  ry = await yamlNow(p, 'tasks');
+  check(/sample:\n      - circuit: teleport\n        bind: \{alpha: \[0, pi\/2, pi\]\}\n      - ghz\n    shots/.test(ry.y) && /last: \$\{tasks\.run\.counts\[1\]\}/.test(ry.y) && /bits: \$\{tasks\.run\.registers\[0\]\.out\}/.test(ry.y) && !(await sendOff(p)),
+    'removing a circuit should move the references to the circuits after it up one place, and leave the others', ry.y);
+  validFile('runs-entry-removed.qwl.yaml', ry.y);
+  await arrives('feedforward', 'tasks', doc => { doc.outputs = { last: '${tasks.run.counts[-1]}' }; });
+  check(!(await has(removeAt('run', 0))) && !(await has(removeAt('run', 1))) && /output last counts the circuits of this task from the end/.test(await entryText('run', 0)), 'no circuit should be removed while a reference counts them from the end', await entryText('run', 0));
+  await arrives('feedforward', 'tasks', doc => { delete doc.outputs; });
+  await p.click(removeAt('run', 0));
+  ry = await yamlNow(p, 'tasks');
+  check(/sample: \[ghz\]/.test(ry.y) && !(await has(removeAt('run', 0))) && !(await sendOff(p)), 'the last circuit of a list should stay', ry.y);
+  validFile('runs-entry-last.qwl.yaml', ry.y);
+  // adding a circuit, and choosing another in a place
+  await fresh(p, 'feedforward', 'tasks');
+  await p.selectOption('select[data-act="entry-add"][data-task="run"]', 'teleport');
+  check(await sendOff(p) && /run, circuit 3: parameter alpha needs a value/.test(await entryText('run', 2)), 'a new circuit with a parameter should ask for its value', await entryText('run', 2));
+  await p.click(E('bind-mode', 'run', 2, 'alpha') + '[data-mode="single"]');
+  ry = await yamlNow(p, 'tasks');
+  check(/      - ghz\n      - circuit: teleport\n        bind: \{alpha: 0\}\n/.test(ry.y) && !(await sendOff(p)), 'a new circuit should go at the end of the list, with the value it is given', ry.y);
+  validFile('runs-entry-added.qwl.yaml', ry.y);
+  await p.selectOption(pickOf('run', 1), 'teleport');
+  check(await sendOff(p) && /run, circuit 2: parameter alpha needs a value/.test(await entryText('run', 1)), 'another circuit in a place should ask for the values it needs');
+  await p.click('#undo');
+  await p.selectOption(pickOf('run', 2), 'ghz');
+  ry = await yamlNow(p, 'tasks');
+  check(/      - ghz\n      - circuit: ghz\n        bind: \{alpha: 0\}\n/.test(ry.y) && (await has(E('bind-drop', 'run', 2, 'alpha'))), 'a circuit that is not written as gates should keep the values, since the page cannot see its parameters', ry.y);
+  await p.click(E('bind-drop', 'run', 2, 'alpha'));
+  ry = await yamlNow(p, 'tasks');
+  check(/      - ghz\n      - circuit: ghz\n    shots/.test(ry.y) && !(await sendOff(p)), 'removing the only value should remove the bind', ry.y);
+  validFile('runs-entry-switched.qwl.yaml', ry.y);
+
+  // a circuit that is not written as gates: values by the name of the parameter
+  await fresh(p, 'diagonalization', 'tasks');
+  const addForm = 'form[data-act="bind-add"][data-task="sample"]';
+  const addSays = () => p.$eval(addForm, f => f.nextElementSibling.textContent);
+  check((await has(sel('bind-single', 'k', 'sample'))) && (await p.inputValue(sel('bind-single', 'k', 'sample'))) === '${loop.index}' && /evolve is built by a Python function, so the page cannot see its parameters/.test(await cardText('sample')), 'the values of a circuit from Python should be shown', await cardText('sample'));
+  for (const [bad, why] of [['Kk', /starts with a small letter/], ['', /starts with a small letter/], ['k', /k already has a value/]]) {
+    await p.fill(addForm + ' input', bad); await p.click(addForm + ' button[type=submit]');
+    check(why.test(await addSays()), `a value should not be added for the name ${JSON.stringify(bad)}`, await addSays());
+  }
+  await p.fill(addForm + ' input', 'steps'); await p.click(addForm + ' button[type=submit]');
+  await type(p, sel('bind-single', 'steps', 'sample'), '3');
+  ry = await yamlNow(p, 'tasks');
+  check(/bind: \{k: "\$\{loop\.index\}", steps: 3\}/.test(ry.y) && !(await sendOff(p)), 'a value for a parameter of a circuit from Python should be added by its name', ry.y);
+  validFile('runs-python-values.qwl.yaml', ry.y);
+  await p.click(sel('bind-drop', 'steps', 'sample'));
+  check(await p.$eval('#reset', b => b.disabled), 'removing the added value should leave the workload as it was');
+  await p.click(sel('bind-drop', 'k', 'sample'));
+  ry = await yamlNow(p, 'tasks');
+  check(!/bind/.test(ry.y) && !(await sendOff(p)), 'removing the last value should remove the bind', ry.y);
+  validFile('runs-python-no-values.qwl.yaml', ry.y);
+  await arrives('diagonalization', 'tasks', doc => { doc.tasks.refine.repeat.sample.bind = { k: [[0, 1], [2, 3]] }; });
+  check(!(await sendOff(p)) && /\[\[0,1\],\[2,3\]\]\. Ask Claude to change this one/.test((await cardText('sample')).replace(/\s+/g, ' ').replace(/, /g, ',')) && !(await has(sel('bind-list', 'k', 'sample'))), 'a list of lists for a circuit from Python should be shown and left alone', await cardText('sample'));
+  await fresh(p, 'diagonalization', 'tasks');
+
+  // estimating a list of circuits: the observables of each
+  const listed = doc => { const t = doc.tasks.energy; t.estimate = [{ circuit: 'ansatz', observables: t.observables, bind: t.bind }]; delete t.observables; delete t.bind;
+    doc.outputs = { zz: '${tasks.energy.values[0].zz_chain}' }; };
+  await arrives('estimate', 'tasks', listed);
+  const obsBox = (i, name) => `input[data-act="obs-toggle"][data-task="energy"][data-entry="${i}"][value="${name}"]`;
+  check(!(await sendOff(p)) && (await p.isChecked(obsBox(0, 'zz_chain'))) && (await p.isChecked(obsBox(0, 'x_field'))) && !(await has('input[data-act="obs-toggle"][data-task="energy"]:not([data-entry])')),
+    'each circuit of an estimated list should have its own observables to tick, and the task none');
+  await p.click(obsBox(0, 'x_field'));
+  ry = await yamlNow(p, 'tasks');
+  check(/- circuit: ansatz\n        observables: \[zz_chain\]\n/.test(ry.y) && !(await sendOff(p)), 'an observable unticked in a list of circuits should be taken out of that entry', ry.y);
+  validFile('runs-entry-observables.qwl.yaml', ry.y);
+  await p.selectOption('select[data-act="entry-add"][data-task="energy"]', 'ansatz');
+  ry = await yamlNow(p, 'tasks');
+  check(/      - circuit: ansatz\n        observables: \[zz_chain\]\n    precision/.test(ry.y) && /energy, circuit 2: parameter theta needs a value/.test(await entryText('energy', 1)), 'a circuit added to an estimated list should start with the observables of the one before it', ry.y);
+  await p.click(E('bind-mode', 'energy', 1, 'theta') + '[data-mode="single"]');
+  check(await sendOff(p) && /energy, circuit 2: parameter phi needs a value/.test(await entryText('energy', 1)), 'each parameter of a circuit in a list should need its own value', await entryText('energy', 1));
+  await p.uncheck(obsBox(1, 'zz_chain'));
+  check(await sendOff(p) && /energy, circuit 2: choose at least one observable/.test(await entryText('energy', 1)) && !/choose at least one observable/.test(await entryText('energy', 0)), 'a circuit of an estimated list with no observable should be refused at its own place', await entryText('energy', 1));
+  await p.check(obsBox(1, 'x_field'));
+  await p.click(removeAt('energy', 1));
+  check(/- circuit: ansatz\n        observables: \[zz_chain\]\n        bind:/.test((await yamlNow(p, 'tasks')).y) && !(await sendOff(p)), 'a circuit added to an estimated list should be removable again');
+  // two sweeps of different lengths in one circuit of a list: refused there, until every combination is chosen there
+  await arrives('estimate', 'tasks', doc => { listed(doc); doc.tasks.energy.estimate[0].bind.phi = [[0.1, 0.2], [0.3, 0.4]]; });
+  check(await sendOff(p) && /energy, circuit 1: swept parameters advance together/.test(await entryText('energy', 0)), 'sweeps of different lengths in a list of circuits should be refused where they are', await entryText('energy', 0));
+  await p.click('input[data-act="sweep-grid"][data-task="energy"][data-entry="0"]');
+  ry = await yamlNow(p, 'tasks');
+  check(/        sweep: grid\n    precision/.test(ry.y) && !(await sendOff(p)) && /It runs at 10 parameter points: 10 × 2 observables = 20 values/.test(await entryText('energy', 0)), 'every combination should be chosen for one circuit of a list, in its entry', ry.y);
+  validFile('runs-entry-grid.qwl.yaml', ry.y);
+  await fresh(p, 'estimate', 'tasks');
+
+  // a list the Executor runs: the other settings of each circuit stay with it
+  await fresh(p, 'directed-execution', 'tasks');
+  await p.selectOption(pickOf('run', 1), 'ghz');
+  await p.selectOption(pickOf('run', 0), 'plain');
+  check(await sendOff(p) && /run, circuit 1: randomizations only applies to a boxed circuit/.test(await entryText('run', 0)), 'a setting the new circuit cannot take should be refused, with what to do', await entryText('run', 0));
+  await p.click(`button[data-act="unset"][data-path='${JSON.stringify(['tasks', 'run', 'execute', 0, 'randomizations'])}']`);
+  ry = await yamlNow(p, 'tasks');
+  check(/execute:\n      - circuit: plain\n      - ghz\n/.test(ry.y) && !(await sendOff(p)), 'the circuits of an executed list should be exchanged', ry.y);
+  validFile('runs-execute.qwl.yaml', ry.y);
+  await fresh(p, 'directed-execution', 'tasks');
+
+  // the rules behind the controls
+  const sw = await onPage(seed['ghz-phase'].doc, "B.setCircuit(doc, 'scan', null, 'ghz_phase_xbasis'); B.setCircuit(doc, 'readout', null, 'ghz_phase'); return [doc.tasks.scan.bind, doc.tasks.readout.bind];");
+  check(JSON.stringify(sw.out) === '[{"phi":{"from":0,"to":"pi","points":13}},{"phi":"${inputs.readout_phase}"}]', 'choosing another circuit should keep exactly the values of the parameters both have', sw.out);
+  const gone = await onPage(seed['ghz-phase'].doc, "doc.circuits.none = {qubits: 3, ops: [{h: 0}, 'measure_all']}; doc.tasks.readout.sweep = 'grid'; B.setCircuit(doc, 'readout', null, 'none'); return doc.tasks.readout;");
+  check(!('bind' in gone.out) && !('sweep' in gone.out) && gone.errs.length === 0, 'a circuit with no parameters should leave the task without values and without a sweep', [gone.out, gone.errs]);
+  validFile('runs-no-parameters.qwl.yaml', gone.y);
+  const uses = await onPage(seed['directed-execution'].doc, "return B.entryUses(doc, 'run');");
+  check(JSON.stringify(uses.out) === '{"uses":{"0":["output first_randomization"],"1":["output plain"]},"fromEnd":[]}', 'the uses of each circuit of a list should be found', uses.out);
+  const shifted = await onPage(seed['directed-execution'].doc, "doc.tasks.run.execute.push('plain', 'plain'); doc.outputs = {a: '${tasks.run.counts[0][0]}', b: '${tasks.run.counts[1]}', c: '${tasks.run.counts[3]}', d: '${tasks.run.job_id}', e: '${tasks.other.counts[3]}'}; B.removeEntry(doc, 'run', 2); return doc.outputs;");
+  check(JSON.stringify(shifted.out) === '{"a":"${tasks.run.counts[0][0]}","b":"${tasks.run.counts[1]}","c":"${tasks.run.counts[2]}","d":"${tasks.run.job_id}","e":"${tasks.other.counts[3]}"}', 'removing a circuit should renumber only the references to the circuits after it, in that task', shifted.out);
+  }
+
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
@@ -1657,6 +1838,44 @@ async function newPage(browser, viewport, errs, label) {
         ['a shorter vector', c => { c.parameters = (c.parameters || []).map(p => (typeof p === 'string' ? p : { ...p, length: p.length - 1 })); }], ['its scalar parameters as vectors', c => { c.parameters = (c.parameters || []).map(p => (typeof p === 'string' ? { vector: p, length: 1 } : p)); }]]
         .map(([what, f]) => [`${cn} with ${what}`, doc => f(doc.circuits[cn])]));
     }
+    // the values a task gives to the parameters of a circuit: in a list of circuits, for a circuit from Python, and as one reference
+    let bindN = 0;
+    const binds = (name, cases) => cases.forEach(([what, change]) => withDoc(name, `bindc-${bindN++}`, `${name}: ${what}`, change));
+    const values = [0.5, 'pi/2', 'abc', [], [0, 1], [0, 'pi'], [0, 'abc'], [[0, 1], [2, 3]], [[0, 1], 2], { from: 0, to: 1, points: 3 }, { from: 0, to: 1 }, { from: 0, to: 1, step: 0 }, { from: 0, to: 'abc', points: 2 }, {}, { nope: 1 }, '${inputs.spare_n}', '${inputs.spare_list}', '${inputs.spare_text}', '${inputs.nope}', '${tasks.nope.result}', null, true];
+    const wholes = [{}, null, 5, 'abc', [1], '${inputs.spare_n}', '${tasks.nope.result}'];
+    binds('feedforward', values.map(v => [`alpha of circuit 1 = ${JSON.stringify(v)}`, doc => { doc.tasks.run.sample[0].bind.alpha = v; }]));
+    binds('feedforward', [...wholes, { alpha: 1, extra: 2 }, { extra: 2 }].map(v => [`the bind of circuit 1 = ${JSON.stringify(v)}`, doc => { doc.tasks.run.sample[0].bind = v; }]));
+    binds('feedforward', [['circuit 1 without bind', doc => { delete doc.tasks.run.sample[0].bind; }], ['circuit 1 by its name alone', doc => { doc.tasks.run.sample[0] = 'teleport'; }], ['circuit 1 with a grid of one sweep', doc => { doc.tasks.run.sample[0].sweep = 'grid'; }],
+      ['circuit 1 with a sweep and no bind', doc => { doc.tasks.run.sample[0] = { circuit: 'teleport', sweep: 'grid' }; }], ['circuit 2 with values it has no parameters for', doc => { doc.tasks.run.sample[1] = { circuit: 'ghz', bind: { a: 1 } }; }],
+      ['circuit 2 with an empty bind', doc => { doc.tasks.run.sample[1] = { circuit: 'ghz', bind: {} }; }], ['circuit 2 with two ranges of different lengths', doc => { doc.tasks.run.sample[1] = { circuit: 'ghz', bind: { a: { from: 0, to: 1, points: 2 }, b: { from: 0, to: 1, points: 3 } } }; }],
+      ['circuit 2 with two ranges of different lengths, as a grid', doc => { doc.tasks.run.sample[1] = { circuit: 'ghz', bind: { a: { from: 0, to: 1, points: 2 }, b: { from: 0, to: 1, points: 3 } }, sweep: 'grid' }; }]]);
+    binds('diagonalization', values.map(v => [`k of a circuit from Python = ${JSON.stringify(v)}`, doc => { doc.tasks.refine.repeat.sample.bind.k = v; }]));
+    binds('diagonalization', [...wholes, { k: 1, other: 2 }].map(v => [`the bind of a circuit from Python = ${JSON.stringify(v)}`, doc => { doc.tasks.refine.repeat.sample.bind = v; }]));
+    binds('diagonalization', [['a circuit from Python without bind', doc => { delete doc.tasks.refine.repeat.sample.bind; }]]);
+    binds('sweep', [...wholes, { theta: 1, extra: 2 }, { extra: 2 }].map(v => [`the bind of scan = ${JSON.stringify(v)}`, doc => { doc.tasks.scan.bind = v; delete doc.outputs.halfway; }]));
+    binds('vqe', [['the whole bind of confirm as one reference', doc => { doc.tasks.confirm.bind = '${tasks.search.parameters}'; }], ['confirm with a value more', doc => { doc.tasks.confirm.bind.extra = 1; }]]);
+    const listed = doc => { const t = doc.tasks.energy; t.estimate = [{ circuit: 'ansatz', observables: t.observables, bind: t.bind }]; delete t.observables; delete t.bind; return t.estimate[0]; };
+    binds('estimate', [['energy as a list of one circuit', doc => { listed(doc); }], ['energy as a list, with a value missing', doc => { delete listed(doc).bind.phi; }], ['energy as a list, with a value more', doc => { listed(doc).bind.extra = 1; }],
+      ['energy as a list, with a vector too short', doc => { listed(doc).bind.phi = [0.4]; }], ['energy as a list, with sweeps of different lengths', doc => { listed(doc).bind.phi = [[0.1, 0.2], [0.3, 0.4]]; }],
+      ['energy as a list, with sweeps of different lengths as a grid', doc => { const e = listed(doc); e.bind.phi = [[0.1, 0.2], [0.3, 0.4]]; e.sweep = 'grid'; }], ['energy as a list, with the bind left on the task', doc => { const b = listed(doc).bind; doc.tasks.energy.bind = b; }]]);
+    binds('directed-execution', [['circuit 2 with an empty bind', doc => { doc.tasks.run.execute[1] = { circuit: 'plain', bind: {} }; }], ['circuit 2 with a value it has no parameter for', doc => { doc.tasks.run.execute[1] = { circuit: 'plain', bind: { a: 1 } }; }]]);
+    // every task given each circuit of its workload in turn, and every list with one circuit taken out or one added
+    const { setCircuit, removeEntry } = window.qwlBench;
+    let runN = 0;
+    for (const name of Object.keys(seed)){
+      const walk = tasks => { for (const [tn, t] of Object.entries(tasks)){
+        const v = ['sample', 'estimate', 'execute'].find(k => k in t);
+        if (v) for (const cn of Object.keys(seed[name].doc.circuits)){
+          if (!Array.isArray(t[v])) withDoc(name, `runc-${runN++}`, `${name}: ${tn} given the circuit ${cn}`, doc => setCircuit(doc, tn, null, cn));
+          else t[v].forEach((e, i) => {
+            withDoc(name, `runc-${runN++}`, `${name}: circuit ${i + 1} of ${tn} exchanged for ${cn}`, doc => setCircuit(doc, tn, i, cn));
+            if (!i) withDoc(name, `runc-${runN++}`, `${name}: ${cn} added to ${tn}`, doc => { const l = doc.tasks[tn][v]; l.push(v === 'estimate' ? { circuit: cn, observables: l[l.length - 1].observables } : cn); });
+          });
+        }
+        if (v && Array.isArray(t[v])) t[v].forEach((e, i) => withDoc(name, `runc-${runN++}`, `${name}: circuit ${i + 1} of ${tn} removed`, doc => removeEntry(doc, tn, i)));
+        if (t.repeat) walk(t.repeat); } };
+      walk(seed[name].doc.tasks);
+    }
     // a parameter renamed by the page, in every circuit that has one, and removed while a gate uses it
     const { renameParam, removeParam } = window.qwlBench;
     let parN = 0;
@@ -1693,6 +1912,10 @@ async function newPage(browser, viewport, errs, label) {
   const fine = ['match', 'case', 'lambda_', 'pi_2', 'print', 'none', 'true'];
   check(worded.length === PY_WORDS.length + 9 && worded.every(v => !v.errors.length === fine.includes(v.id.slice(9)) && qwlSays(v) === fine.includes(v.id.slice(9))), 'a word of Python, pi and a name with a capital should be refused as the name of a parameter, and nothing else',
     worded.filter(v => !v.errors.length !== fine.includes(v.id.slice(9)) || qwlSays(v) !== fine.includes(v.id.slice(9))).map(v => v.what));
+  const ofRuns = tried.filter(v => /^runc-/.test(v.id));
+  check(ofRuns.filter(v => v.errors.length).length >= 5 && ofRuns.filter(v => !v.errors.length).length >= 15, 'the circuits given to tasks should include some that fit and some that do not', [ofRuns.filter(v => !v.errors.length).length, ofRuns.filter(v => v.errors.length).length]);
+  const ofBinds = tried.filter(v => /^bindc-/.test(v.id));
+  check(ofBinds.filter(v => v.errors.length).length > 40 && ofBinds.filter(v => !v.errors.length).length > 20, 'the parameter values tried in lists of circuits should include many good and many bad ones', [ofBinds.filter(v => !v.errors.length).length, ofBinds.filter(v => v.errors.length).length]);
   const ofTasks = tried.filter(v => /^(task|entry|hand)-/.test(v.id));
   check(ofTasks.filter(v => v.errors.length).length > 150 && ofTasks.filter(v => !v.errors.length).length > 150, 'the task fields tried should include many good and many bad values', [ofTasks.filter(v => !v.errors.length).length, ofTasks.filter(v => v.errors.length).length]);
   }
@@ -1729,7 +1952,7 @@ async function newPage(browser, viewport, errs, label) {
   check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: an open group of options should not scroll sideways');
   if (keepAt > 0) await (await m.$('.task:has(#shots-readout), .task:has([data-open="tasks/readout/options/twirling"])')).screenshot({ path: path.join(out, 'options-phone.png') });
   // the cards of the other verbs: a loop, a program, a list of circuits, an optimization
-  for (const name of ['feedback-search', 'native-solver', 'directed-execution', 'vqe']) {
+  for (const name of ['feedback-search', 'native-solver', 'directed-execution', 'vqe', 'feedforward', 'diagonalization']) {
     await m.goto(page + '#' + name);
     await m.waitForFunction(n => document.querySelector('#wname').textContent === n, name);
     await m.click('#tab-tasks');

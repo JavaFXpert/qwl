@@ -59,6 +59,7 @@ textarea[aria-invalid=true]{border-color:var(--err)}
 .circ .task{margin-top:12px}
 .regform{margin-top:8px}
 .prow{margin-top:8px}
+.entry>.row{margin-bottom:4px}.entry .sub{margin-top:10px}.entry .sub>.flabel{font-size:14px;font-weight:600;margin-bottom:4px}
 .task{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
 .task-head{display:flex;gap:10px;align-items:center;margin-bottom:14px}
 .verb{font-size:12px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:5px;padding:2px 8px}
@@ -530,9 +531,11 @@ function describeBind(doc, v, len){
   if (r.kind === 'list') return `sweep of ${n} values: ${r.points.slice(0, 4).map(fmtNum).join(', ')}${n > 4 ? ', …' : ''}`;
   return `sweep ${fmtNum(r.points[0])} → ${fmtNum(r.points[n - 1])}, ${n} points`;
 }
-function sweepSize(doc, t){
-  const [, c] = taskCircuit(doc, t), sizes = [];
-  for (const p of paramList(c)){ const v = (t.bind || {})[p.name]; if (v === undefined) continue; const r = bindPoints(doc, v, p.len); if (!r.error && r.sweep) sizes.push(r.points.length); }
+const sweepSize = (doc, t) => sweepSizeOf(doc, t, taskCircuit(doc, t)[1]);
+// How many parameter points a circuit runs at, with the values that `t` (a task, or a circuit of its list) gives it.
+function sweepSizeOf(doc, t, c){
+  const sizes = [];
+  for (const p of paramList(c)){ const v = (isMap(t.bind) ? t.bind : {})[p.name]; if (v === undefined) continue; const r = bindPoints(doc, v, p.len); if (!r.error && r.sweep) sizes.push(r.points.length); }
   if (!sizes.length) return 1;
   return t.sweep === 'grid' ? sizes.reduce((a, b) => a * b, 1) : Math.max(...sizes);
 }
@@ -637,18 +640,47 @@ function checks(doc){
     const elsewhere = x => isRefStr(x) && !refName(x);      // set by a task's result: checked as a reference
     if ('shots' in t && !elsewhere(t.shots) && !(Number.isInteger(shots) && shots >= 1)) errs.push({tn, f: 'shots', m: `${tn}: shots must be a whole number of at least 1.`});
     if ('precision' in t && !elsewhere(t.precision) && (v !== 'minimize' || refName(t.precision)) && !(typeof prec === 'number' && prec > 0)) errs.push({tn, f: 'precision', m: `${tn}: precision must be above 0.`});
-    const [, c] = taskCircuit(doc, t), sizes = [];
-    for (const p of v === 'minimize' ? [] : paramList(c)){   // minimize chooses its circuit's parameters itself
-      const b = (t.bind || {})[p.name];
-      if (b === undefined){ errs.push({tn, f: 'bind:' + p.name, m: `${tn}: parameter ${p.name} needs a value.`}); continue; }
-      const r = bindPoints(doc, b, p.len);
-      if (r.error) errs.push({tn, f: 'bind:' + p.name, m: `${tn}, ${p.name}: ${r.error}.`});
-      else if (r.sweep) sizes.push([p.name, r.points.length]);
-    }
-    if (sizes.length > 1 && t.sweep !== 'grid' && new Set(sizes.map(s => s[1])).size > 1)
-      errs.push({tn, f: 'sweep', m: `${tn}: swept parameters advance together, so they need the same number of points (${sizes.map(s => s.join(' ')).join(', ')}), unless you choose every combination.`});
   }
+  checkBinds(doc, E, (tn, f, m) => errs.push({tn, f, m}));
   return errs;
+}
+// The circuits a task runs, each with the place that holds what it takes: the task itself when it runs one circuit,
+// else its entry in the list. [{i, e, circuit, path, who}, …]; i is null for a task that runs one circuit.
+function runsOf(tn, t, tp){
+  const v = verbOf(t); if (!ENTRY_KEYS[v]) return [];
+  if (!Array.isArray(t[v])) return [{i: null, e: t, circuit: t[v], path: tp, who: tn}];
+  return t[v].map((e, i) => ({i, e: isMap(e) ? e : {}, circuit: isMap(e) ? e.circuit : e, path: [...tp, v, i], who: `${tn}, circuit ${i + 1}`}));
+}
+// A value given to a parameter of a circuit that is not written as gates, so that QWL cannot tell a single parameter from a vector.
+function looseBindError(doc, v){
+  if (isMap(v) || !Array.isArray(v)) return bindPoints(doc, v, null).error || null;
+  if (!v.length) return 'the list is empty';
+  return v.flat(Infinity).every(x => !isMap(x) && (isRefStr(x) || Number.isFinite(evalIn(doc, x)))) ? null : 'every entry must be a number or an expression such as pi/2';
+}
+// The values a task gives to the parameters of each circuit it runs: the rules of qwl.validate for bind and sweep.
+// A task that runs one circuit reports by task and field (T), a circuit in a list by its path (E).
+function checkBinds(doc, E, T){
+  for (const [tn, t, tp] of allTasks(doc)) for (const r of runsOf(tn, t, tp)){
+    const c = isMap(doc.circuits) && typeof r.circuit === 'string' ? doc.circuits[r.circuit] : undefined; if (!isMap(c)) continue;
+    const err = (key, m) => (r.i === null ? T(tn, key === 'sweep' ? 'sweep' : 'bind:' + key, m) : E([...r.path, ...(key === 'sweep' ? ['sweep'] : ['bind', key])], m));
+    const all = m => (r.i === null ? E([...tp, 'bind'], m) : E([...r.path, 'bind'], m));
+    const known = sourceOf(c) === 'ops', params = known ? paramList(c) : [], bind = r.e.bind, sizes = [];
+    if (bind !== undefined && !isMap(bind)){ if (!isRefStr(bind)) all(`${r.who}: bind holds a value for each parameter of the circuit: ask Claude to fix it.`); continue; }
+    const b = isMap(bind) ? bind : {};
+    for (const p of params){
+      if (!own(b, p.name)){ err(p.name, `${r.who}: parameter ${p.name} needs a value.`); continue; }
+      const got = bindPoints(doc, b[p.name], p.len);
+      if (got.error) err(p.name, `${r.who}, ${p.name}: ${got.error}.`); else if (got.sweep) sizes.push([p.name, got.points.length]);
+    }
+    for (const [k, x] of Object.entries(b)){
+      if (known){ if (!params.some(p => p.name === k)) err(k, `${r.who}: circuit ${r.circuit} has no parameter ${k}: remove this value.`); continue; }
+      const m = looseBindError(doc, x);
+      if (m) err(k, `${r.who}, ${k}: ${m}.`); else if (isMap(x)){ const got = bindPoints(doc, x, null); if (got.sweep) sizes.push([k, got.points.length]); }
+    }
+    if (!known && isMap(bind) && !Object.keys(bind).length) all(`${r.who}: bind is empty: give a parameter a value, or remove bind.`);
+    if (sizes.length > 1 && r.e.sweep !== 'grid' && new Set(sizes.map(s => s[1])).size > 1)
+      err('sweep', `${r.who}: swept parameters advance together, so they need the same number of points (${sizes.map(s => s.join(' ')).join(', ')}), unless you choose every combination.`);
+  }
 }
 function strip(points){
   const W = 300, H = 34, pad = 8, lo = Math.min(...points), hi = Math.max(...points);
@@ -657,14 +689,19 @@ function strip(points){
     points.slice(0, 400).map(p => `<circle cx="${x(p).toFixed(1)}" cy="11" r="4" fill="var(--emerald)" stroke="var(--bg)" stroke-width="1.5"/>`).join('') +
     (hi !== lo ? `<text x="${pad}" y="31" class="glabel">${esc(fmtNum(lo))}</text><text x="${W - pad}" y="31" text-anchor="end" class="glabel">${esc(fmtNum(hi))}</text>` : '') + '</svg>';
 }
-function bindEditor(d, tn, t, p, errFor){
-  const v = (t.bind || {})[p.name], r = v === undefined ? {error: 'not set'} : bindPoints(d, v, p.len);
-  const A = (act, extra = '') => `data-act="${act}" data-task="${esc(tn)}" data-param="${esc(p.name)}"${extra}`;
-  const mode = v === undefined ? 'none' : refName(v) ? 'input' : r.kind === 'ref' ? 'ref' : p.len ? 'vector' : Array.isArray(v) ? 'list' : (v && typeof v === 'object') ? 'range' : 'single';
+// The editor of the value one parameter takes. `t` holds the bind: a task, or a circuit of a task's list (then `ei` is its place there).
+// `err(name)` gives the problems of one parameter. A parameter marked `loose` belongs to a circuit that is not written as gates.
+function bindEditor(d, tn, t, p, err, ei = null){
+  const v = (isMap(t.bind) ? t.bind : {})[p.name], r = v === undefined ? {error: 'not set'} : bindPoints(d, v, p.len);
+  const of = ei === null ? '' : ` in circuit ${ei + 1}`;
+  const A = (act, extra = '') => `data-act="${act}" data-task="${esc(tn)}" data-param="${esc(p.name)}"${ei === null ? '' : ` data-entry="${ei}"`}${extra}`;
+  const nested = p.loose && Array.isArray(v) && v.some(x => Array.isArray(x) || isMap(x));
+  const mode = v === undefined ? 'none' : nested ? 'vector' : refName(v) ? 'input' : r.kind === 'ref' ? 'ref' : p.len ? 'vector' : Array.isArray(v) ? 'list' : (v && typeof v === 'object') ? 'range' : 'single';
   let h = `<div class="bind"><div class="bind-head"><span class="pname">${esc(pretty(p.name))}</span>${pretty(p.name) !== p.name ? `<span class="mono pcode">${esc(p.name)}</span>` : ''}${p.len ? `<span class="pcode">vector of ${p.len}</span>` : ''}`;
-  if (!p.len) h += `<div class="seg" role="group" aria-label="How ${esc(p.name)} is set">${[['single', 'One value'], ['list', 'List'], ['range', 'Range'], ['input', 'From input']].map(([m, l]) => `<button class="chip-btn" ${A('bind-mode', ` data-mode="${m}"`)} aria-pressed="${mode === m}">${l}</button>`).join('')}</div>`;
+  if (!p.len && !nested) h += `<div class="seg" role="group" aria-label="How ${esc(p.name)}${of} is set">${[['single', 'One value'], ['list', 'List'], ['range', 'Range'], ['input', 'From input']].map(([m, l]) => `<button class="chip-btn" ${A('bind-mode', ` data-mode="${m}"`)} aria-pressed="${mode === m}">${l}</button>`).join('')}</div>`;
+  if (p.loose) h += `<button class="icon-btn" ${A('bind-drop')} aria-label="Remove the value of ${esc(p.name)}${of}">Remove</button>`;
   h += '</div>';
-  const txt = (act, val, label, cls = '') => `<input type="text" class="mono ${cls}" ${A(act)} value="${esc(val)}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off">`;
+  const txt = (act, val, label, cls = '') => `<input type="text" class="mono ${cls}" ${A(act)} value="${esc(val)}" aria-label="${esc(label + of)}" spellcheck="false" autocomplete="off">`;
   if (mode === 'single') h += `<div class="row">${txt('bind-single', v, `Value of ${p.name}`)}</div>`;
   else if (mode === 'list') h += `<div class="row">${txt('bind-list', v.join(', '), `Values of ${p.name}, separated by commas`, 'wide')}</div><div class="hint">Values separated by commas; each can be an expression such as pi/4.</div>`;
   else if (mode === 'range'){
@@ -675,19 +712,19 @@ function bindEditor(d, tn, t, p, errFor){
   }
   else if (mode === 'input'){
     const names = Object.keys(isMap(d.inputs) ? d.inputs : {});
-    h += `<div class="row"><select ${A('bind-input')} aria-label="Input that sets ${esc(p.name)}">${names.map(n => `<option value="${esc(n)}"${refName(v) === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint" style="margin:0">= ${esc(inputShow(d, refName(v)))}</span><button class="chip-btn" data-act="goto-input" data-input="${esc(refName(v))}">Change the input</button></div>`;
+    h += `<div class="row"><select ${A('bind-input')} aria-label="Input that sets ${esc(p.name)}${of}">${names.map(n => `<option value="${esc(n)}"${refName(v) === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint" style="margin:0">= ${esc(inputShow(d, refName(v)))}</span><button class="chip-btn" data-act="goto-input" data-input="${esc(refName(v))}">Change the input</button></div>`;
   }
   else if (mode === 'ref') h += `<div class="row">${txt('bind-single', v, `Reference that sets ${p.name}`, 'wide')}</div><div class="hint">Set by a reference to another task’s result, so its value is known when the workload runs.</div>`;
   else if (mode === 'vector'){
-    if (r.kind === 'vector') h += `<div class="row">${v.map((x, i) => `<label class="mini">[${i}] <input type="text" class="mono" ${A('bind-vec', ` data-i="${i}"`)} value="${esc(x)}" spellcheck="false"></label>`).join('')}</div>`;
-    else h += `<p class="note" style="margin:0">${esc(describeBind(d, v, p.len))}. Ask Claude to change this one.</p>`;
+    if (!nested && r.kind === 'vector') h += `<div class="row">${v.map((x, i) => `<label class="mini">[${i}] <input type="text" class="mono" ${A('bind-vec', ` data-i="${i}"`)} value="${esc(x)}" spellcheck="false"></label>`).join('')}</div>`;
+    else h += `<p class="note" style="margin:0">${esc(nested ? showLoose(v) : describeBind(d, v, p.len))}. Ask Claude to change this one.</p>`;
   }
   else h += `<button class="chip-btn" ${A('bind-mode', ' data-mode="single"')}>Give it a value</button>`;
-  if (!r.error && r.kind !== 'vector' && r.kind !== 'vector-sweep' && r.kind !== 'ref'){
+  if (!nested && !r.error && r.kind !== 'vector' && r.kind !== 'vector-sweep' && r.kind !== 'ref'){
     const n = r.points.length;
     h += `<div class="preview">${n > 1 ? strip(r.points) : ''}<span>${n > 1 ? `${n} points: ${esc(r.points.slice(0, 3).map(fmtNum).join(', '))}${n > 4 ? ', … , ' : n === 4 ? ', ' : ''}${n > 3 ? esc(fmtNum(r.points[n - 1])) : ''}` : `= ${esc(fmtNum(r.points[0]))}${fmtNum(r.points[0]) !== String(+r.points[0].toFixed(3)) ? ` (${+r.points[0].toFixed(4)})` : ''}`}</span></div>`;
   }
-  return h + errFor(tn, 'bind:' + p.name) + '</div>';
+  return h + err(p.name) + '</div>';
 }
 // ---------- the catalog: QWL's fields and the primitives' options (written into this page by tools/bench/catalog.js) ----------
 const CAT = JSON.parse($('#catalog').textContent);
@@ -1799,14 +1836,15 @@ function checkObservables(doc, E, T){
   // the tasks that measure them
   for (const u of observableUses(doc)){
     const where = u.n === undefined ? u.task : `${u.task}, circuit ${u.n + 1}`, nq = typeof u.circuit === 'string' ? qubitsOf(doc, u.circuit) : null;
-    if (u.names === null){ T(u.task, `${where}: choose at least one observable.`); continue; }
-    if (!u.names.length) T(u.task, `${where}: choose at least one observable.`);
-    if (new Set(u.names).size !== u.names.length) T(u.task, `${where}: an observable is listed twice.`);
+    const say = m => (u.n === undefined ? T(u.task, m) : E(u.path, m));     // a circuit of a list: at its own place
+    if (u.names === null){ say(`${where}: choose at least one observable.`); continue; }
+    if (!u.names.length) say(`${where}: choose at least one observable.`);
+    if (new Set(u.names).size !== u.names.length) say(`${where}: an observable is listed twice.`);
     for (const n of new Set(u.names)){
       const o = isMap(obs) ? obs[n] : undefined;
-      if (!isMap(o)){ T(u.task, `${where}: observable ${n} does not exist.`); continue; }
+      if (!isMap(o)){ say(`${where}: observable ${n} does not exist.`); continue; }
       const w = isMap(o.paulis) && Object.keys(o.paulis).length ? Object.keys(o.paulis)[0].length : 'file' in o ? null : Number.isInteger(o.num_qubits) ? o.num_qubits : null;
-      if (nq && w !== null && w !== nq) T(u.task, `${n} acts on ${w} qubit${w === 1 ? '' : 's'}; circuit ${u.circuit} has ${nq}.`);
+      if (nq && w !== null && w !== nq) say(`${n} acts on ${w} qubit${w === 1 ? '' : 's'}; circuit ${u.circuit} has ${nq}.`);
     }
   }
 }
@@ -1839,6 +1877,41 @@ function renameObservable(d, from, to){
     if ('observables' in t) t.observables = swap(t.observables);
     if (Array.isArray(t.estimate)) for (const e of t.estimate) if (isMap(e) && 'observables' in e) e.observables = swap(e.observables);
   }
+}
+// What one circuit of a task takes, for writing: the task itself, or its entry in the list (made a mapping when it was a name alone).
+function holderOf(d, tn, ei){
+  const t = taskOf(d, tn); if (ei === null) return t;
+  const v = verbOf(t); if (!isMap(t[v][ei])) t[v][ei] = {circuit: t[v][ei]};
+  return t[v][ei];
+}
+// Where the results of each circuit of a task that runs a list are used: {uses: {place in the list: [where, …]}, fromEnd: [where, …]}.
+const PER_CIRCUIT = ['counts', 'samples', 'registers', 'values', 'std_errors'];
+const entryStep = (r, tn) => !r.error && r.root === 'tasks' && r.head === tn && r.path.length >= 3 && PER_CIRCUIT.includes(r.path[1][1]) && r.path[2][0] === 'idx';
+function entryUses(doc, tn){
+  const uses = {}, fromEnd = [];
+  for (const [r, path] of findRefs(doc)){
+    if (!entryStep(r, tn)) continue;
+    const place = `${{outputs: 'output', tasks: 'task', observables: 'observable', circuits: 'circuit'}[path[0]] || path[0]} ${path[1]}`, i = r.path[2][1];
+    if (i < 0){ if (!fromEnd.includes(place)) fromEnd.push(place); } else if (!(uses[i] = uses[i] || []).includes(place)) uses[i].push(place);
+  }
+  return {uses, fromEnd};
+}
+// Take a circuit out of a task's list. The results of the circuits after it move up one place, and so do the references to them.
+function removeEntry(d, tn, i){
+  const t = taskOf(d, tn), v = verbOf(t);
+  t[v].splice(i, 1);
+  const fix = r => (entryStep(r, tn) && r.path[2][1] > i ? r.path.map((s, j) => (j === 2 ? [s[0], s[1] - 1] : s)) : null);
+  for (const k of Object.keys(d)) d[k] = rewriteRefs(d[k], fix);
+}
+// Give a task, or a place in its list, another circuit. The values of parameters that the new circuit also has are kept.
+function setCircuit(d, tn, ei, cn){
+  const t = taskOf(d, tn), v = verbOf(t);
+  if (ei === null) t[v] = cn; else if (isMap(t[v][ei])) t[v][ei].circuit = cn; else t[v][ei] = cn;
+  const h = ei === null ? t : t[v][ei], c = isMap(d.circuits) ? d.circuits[cn] : undefined;
+  if (!isMap(h) || !isMap(h.bind) || !isMap(c) || sourceOf(c) !== 'ops') return;
+  const names = paramList(c).map(p => p.name);
+  for (const k of Object.keys(h.bind)) if (!names.includes(k)) delete h.bind[k];
+  if (!Object.keys(h.bind).length){ delete h.bind; delete h.sweep; }
 }
 // Every place that gives values to the parameters of a circuit: a task that runs it alone, and its entries in the lists of tasks.
 function bindHolders(d, cn){
@@ -2073,21 +2146,52 @@ function renderSettings(){
     // what the task runs: one circuit, a list of circuits, or the tasks of a loop
     let body = '';
     if (v === 'repeat') body += `<div class="field"><div class="flabel">Tasks repeated each round</div><div class="mono">${esc(Object.keys(isMap(t.repeat) ? t.repeat : {}).join(', '))}</div>${errAt(tp)}<div class="hint">Each has its own card below.</div></div>`;
-    else if (listed) body += `<div class="field"><div class="flabel">Circuits, in the order they run</div>${errAt([...tp, v])}${t[v].map((e, i) => {
-      const at = [...tp, v, i], cn = isMap(e) ? e.circuit : e, fixed = ['bind', 'sweep', 'observables'].filter(k => isMap(e) && k in e);
-      const r = fieldRows(fields[v].items.fields, isMap(e) ? e : {}, at, at.length, errAt, `${tn}, circuit ${i + 1}`, k => !['circuit', 'bind', 'sweep', 'observables'].includes(k));
-      return `<div class="entry"><div class="olabel"><span class="pcode">${i + 1}</span> <span class="mono">${esc(showLoose(cn))}</span></div>${errAt(at)}${errAt([...at, 'circuit'])}
-        ${fixed.length ? `<table class="ro">${fixed.map(k => `<tr><td>${esc(k)}</td><td>${esc(typeof e[k] === 'object' ? JSON.stringify(e[k]) : e[k])}</td></tr>`).join('')}</table>${fixed.map(k => errAt([...at, k])).join('')}` : ''}${r.html}</div>`; }).join('')}
-      ${t[v].some(e => isMap(e) && ('bind' in e || 'observables' in e)) ? '<div class="hint">Ask Claude to change the parameter values or observables of a task that runs several circuits.</div>' : ''}</div>`;
-    else if (ENTRY_KEYS[v]) body += `<div class="field"><div class="flabel">Circuit</div><div class="mono">${esc(showLoose(t[v]))}</div>${errAt([...tp, v])}</div>`;
-    const [cname, circ] = taskCircuit(d, t), params = v === 'minimize' ? [] : paramList(circ);
-    if (params.length){
-      const n = sweepSize(d, t), swept = params.filter(p => { const b = (t.bind || {})[p.name]; if (b === undefined) return false; const r = bindPoints(d, b, p.len); return !r.error && r.sweep; });
-      const nObs = v === 'estimate' ? [].concat(t.observables || []).length : 0;
-      body += `<div class="field"><div class="flabel">Parameters of <span class="mono">${esc(cname)}</span></div>${params.map(p => bindEditor(d, tn, t, p, errFor)).join('')}
-        ${swept.length > 1 ? `<label class="checkrow"><input type="checkbox" data-act="sweep-grid" data-task="${esc(tn)}"${t.sweep === 'grid' ? ' checked' : ''}><span>Run every combination of the swept values (grid), instead of stepping them together</span></label>` : ''}
-        ${errFor(tn, 'sweep')}
-        <div class="hint">${n > 1 ? `This task runs the circuit at ${n} parameter points${nObs ? `: ${n} × ${nObs} observables = ${n * nObs} values` : ', one histogram each'}.` : 'One parameter point.'}</div></div>`;
+    else if (ENTRY_KEYS[v]){
+      const runs = runsOf(tn, t, tp), names = Object.keys(isMap(d.circuits) ? d.circuits : {}), used = listed ? entryUses(d, tn) : null;
+      const pick = (r, label) => `<select ${r.i === null ? `id="circ-${esc(tn)}" ` : ''}data-act="task-circuit" data-task="${esc(tn)}"${r.i === null ? '' : ` data-entry="${r.i}" aria-label="${esc(label)}"`}${errAt(r.i === null ? [...tp, v] : r.path) || errAt([...r.path, 'circuit']) ? ' aria-invalid="true"' : ''}>
+        ${names.includes(r.circuit) ? '' : `<option value="" selected disabled>${esc(showLoose(r.circuit))}</option>`}${names.map(n => `<option value="${esc(n)}"${n === r.circuit ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+      // the values one circuit takes for its parameters
+      const valuesOf = r => {
+        const c = isMap(d.circuits) && typeof r.circuit === 'string' ? d.circuits[r.circuit] : undefined; if (!isMap(c)) return '';
+        const e = r.e, ei = r.i, X = ei === null ? '' : ` data-entry="${ei}"`, of = ei === null ? '' : ` in circuit ${ei + 1}`, known = sourceOf(c) === 'ops', bind = e.bind;
+        const err = k => (ei === null ? errFor(tn, 'bind:' + k) : errAt([...r.path, 'bind', k])), whole = errAt([...r.path, 'bind']), sweepErr = ei === null ? errFor(tn, 'sweep') : errAt([...r.path, 'sweep']);
+        const head = `<div class="flabel">Parameters of <span class="mono">${esc(r.circuit)}</span></div>`;
+        if (bind !== undefined && !isMap(bind)) return `${head}<p class="note" style="margin:0 0 8px">${isRefStr(bind) ? `All set together by a reference: <span class="mono">${esc(bind)}</span>.` : `Written as ${esc(showLoose(bind))}.`}</p>
+          <button class="chip-btn" data-act="bind-clear" data-task="${esc(tn)}"${X}>Set each parameter here instead</button>${whole}${sweepErr}`;
+        const b = isMap(bind) ? bind : {};
+        const params = known ? paramList(c) : Object.keys(b).map(k => ({name: k, len: null, loose: true}));
+        const extra = known ? Object.keys(b).filter(k => !params.some(p => p.name === k)) : [];
+        if (known && !params.length && !extra.length && !('sweep' in e) && !whole) return '';
+        const swept = params.filter(p => { if (!Object.keys(b).includes(p.name) || (p.loose && !isMap(b[p.name]))) return false; const g = bindPoints(d, b[p.name], p.len); return !g.error && g.sweep; });
+        const n = known ? sweepSizeOf(d, e, c) : 1, nObs = v === 'estimate' ? [].concat(e.observables || []).length : 0;
+        return `${head}${params.map(p => bindEditor(d, tn, e, p, err, ei)).join('')}
+          ${extra.map(k => `<div class="bind"><div class="bind-head"><span class="mono pcode">${esc(k)}</span><span class="mono">${esc(showLoose(b[k]))}</span><button class="icon-btn" data-act="bind-drop" data-task="${esc(tn)}" data-param="${esc(k)}"${X} aria-label="Remove the value of ${esc(k)}${of}">Remove</button></div>${err(k)}</div>`).join('')}
+          ${known ? '' : `<form class="addrow" data-act="bind-add" data-task="${esc(tn)}"${X}><div class="row"><input type="text" class="mono" aria-label="Name of a parameter of ${esc(r.circuit)}${of}" placeholder="parameter" spellcheck="false" autocomplete="off" autocapitalize="off"><button class="chip-btn" type="submit">Give it a value</button></div></form><div class="fielderr live"></div>
+            <div class="hint">${esc(r.circuit)} is ${SOURCE_WORDS[sourceOf(c)]}, so the page cannot see its parameters: type the name of one to give it a value.</div>`}
+          ${swept.length > 1 || 'sweep' in e ? `<label class="checkrow"><input type="checkbox" data-act="sweep-grid" data-task="${esc(tn)}"${X}${e.sweep === 'grid' ? ' checked' : ''}><span>Run every combination of the swept values (grid), instead of stepping them together</span></label>` : ''}
+          ${sweepErr}${whole}
+          ${known && params.length ? `<div class="hint">${n > 1 ? `${ei === null ? 'This task runs the circuit' : 'It runs'} at ${n} parameter points${nObs ? `: ${n} × ${nObs} observables = ${n * nObs} values` : ', one histogram each'}.` : 'One parameter point.'}</div>` : ''}`;
+      };
+      if (!listed){
+        body += `<div class="field"><label for="circ-${esc(tn)}">Circuit</label><div class="row">${pick(runs[0])}</div>${errAt([...tp, v])}
+          <div class="hint">Another circuit keeps the values of the parameters it also has, and drops the others.</div></div>`;
+        const vals = valuesOf(runs[0]); if (vals) body += `<div class="field">${vals}</div>`;
+      } else {
+        body += `<div class="field"><div class="flabel">Circuits, in the order they run</div>${errAt([...tp, v])}${runs.map(r => {
+          const i = r.i, at = r.path, where = used.uses[i] || [];
+          const rest = fieldRows(fields[v].items.fields, r.e, at, at.length, errAt, `${tn}, circuit ${i + 1}`, k => !['circuit', 'bind', 'sweep', 'observables'].includes(k));
+          const vals = valuesOf(r), on = new Set([].concat(r.e.observables || []));
+          const obs = v !== 'estimate' ? '' : `<div class="sub"><div class="flabel">Observables measured</div>
+            ${Object.entries(d.observables || {}).map(([on_, o]) => `<label class="checkrow"><input type="checkbox" data-act="obs-toggle" data-task="${esc(tn)}" data-entry="${i}" value="${esc(on_)}"${on.has(on_) ? ' checked' : ''}><span class="mono oname">${esc(on_)}</span>${chips(obsLabel(o))}</label>`).join('')}
+            ${errAt([...at, 'observables'])}</div>`;
+          const remove = runs.length < 2 ? '' : where.length || used.fromEnd.length ? '' : `<button class="icon-btn" data-act="entry-remove" data-task="${esc(tn)}" data-entry="${i}" aria-label="Remove circuit ${i + 1} from ${esc(tn)}">Remove</button>`;
+          const kept = runs.length < 2 ? '' : where.length ? `<div class="hint">Its results are used by ${esc(where.join(', '))}, so it cannot be removed until they are changed.</div>`
+            : used.fromEnd.length ? `<div class="hint">${esc(used.fromEnd.join(', '))} counts the circuits of this task from the end, so none can be removed until that is changed.</div>` : '';
+          return `<div class="entry" data-entry-card="${i}"><div class="row"><span class="pcode">${i + 1}</span>${pick(r, `Circuit ${i + 1} of ${tn}`)}${remove}</div>${errAt(at)}${errAt([...at, 'circuit'])}${kept}
+            ${vals ? `<div class="sub">${vals}</div>` : ''}${obs}${rest.html}</div>`; }).join('')}
+          <div class="addrow"><select data-act="entry-add" data-task="${esc(tn)}" aria-label="Add a circuit to ${esc(tn)}"><option value="">Add a circuit…</option>${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></div>
+          <div class="hint">A new circuit goes at the end${v === 'estimate' ? ', with the observables of the one before it' : ''}. Another circuit in a place keeps the values of the parameters it also has, and drops the others.</div></div>`;
+      }
     }
     if (refName(t.shots)) body += refField(tn, 'shots', 'Shots');
     else if (isRefStr(t.shots)) body += elseField(tn, 'shots', 'Shots');
@@ -2115,7 +2219,7 @@ function renderSettings(){
         ${L.map(([n, a, b]) => `<label class="choice"><input type="radio" name="mit-${esc(tn)}" data-act="mitigation" data-task="${esc(tn)}" value="${n}"${lvl === n ? ' checked' : ''}><div><b>${esc(a)}</b><span>${esc(b)} <span class="mono" style="display:inline">resilience_level: ${n}</span></span></div></label>`).join('')}</div>
         ${errAt([...tp, 'options', 'resilience_level'])}${lvl === undefined ? `<div class="hint">Not set here${dl !== undefined ? `: defaults gives level ${esc(dl)}` : ': the Estimator’s own default is level 1'}.</div>` : `<div class="row" style="margin-top:6px"><button class="chip-btn" data-act="unset" ${pattr([...tp, 'options', 'resilience_level'], tp.length)}>Leave the level unset</button></div>`}</div>`;
       const on = new Set([].concat(t.observables || []));
-      body += `<div class="field"><div class="flabel">Observables measured</div>
+      if (!listed) body += `<div class="field"><div class="flabel">Observables measured</div>
         ${Object.entries(d.observables || {}).map(([on_, o]) => `<label class="checkrow"><input type="checkbox" data-act="obs-toggle" data-task="${esc(tn)}" value="${esc(on_)}"${on.has(on_) ? ' checked' : ''}><span class="mono oname">${esc(on_)}</span>${chips(obsLabel(o))}</label>`).join('')}
         ${errFor(tn, 'observables')}<div class="hint">Add or remove observables on the Observables tab.</div></div>`;
     }
@@ -2482,7 +2586,7 @@ $('#tabs').addEventListener('keydown', e => {
 });
 $('#view').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
-  const tn = b.dataset.task, act = b.dataset.act, p = b.dataset.param;
+  const tn = b.dataset.task, act = b.dataset.act, p = b.dataset.param, ei = b.dataset.entry === undefined ? null : Number(b.dataset.entry);
   if (act === 'shots-preset') change(d => { taskOf(d, tn).shots = Number(b.dataset.v); });
   else if (act === 'prec-preset') change(d => { taskOf(d, tn).precision = Number(b.dataset.v); });
   else if (act === 'prec-clear') change(d => { delete taskOf(d, tn).precision; });
@@ -2491,7 +2595,7 @@ $('#view').addEventListener('click', e => {
   else if (act === 'out-remove') change(d => { delete d.outputs[b.value]; if (!Object.keys(d.outputs).length) delete d.outputs; });
   else if (act === 'inp-remove') change(d => { delete d.inputs[b.value]; if (!Object.keys(d.inputs).length) delete d.inputs; });
   else if (act === 'bind-mode') change(d => {
-    const t = taskOf(d, tn); t.bind = t.bind || {}; const m = b.dataset.mode, cur = t.bind[p];
+    const t = holderOf(d, tn, ei); t.bind = t.bind || {}; const m = b.dataset.mode, cur = t.bind[p];
     const isRange = cur && typeof cur === 'object' && !Array.isArray(cur);
     const held = refName(cur) && isMap(d.inputs) && refName(cur) in d.inputs ? inputOf(d.inputs[refName(cur)]).raw : undefined;
     const raw = cur === undefined ? 0 : refName(cur) ? (Array.isArray(held) ? held[0] : held) : Array.isArray(cur) ? cur[0] : isRange ? cur.from : cur;
@@ -2505,7 +2609,10 @@ $('#view').addEventListener('click', e => {
       t.bind[p] = '${inputs.' + name + '}';
     }
   });
-  else if (act === 'bind-rangekind') change(d => { const r = taskOf(d, tn).bind[p], a = evalExpr(r.from), z = evalExpr(r.to);
+  else if (act === 'bind-drop') change(d => { const h = holderOf(d, tn, ei); delete h.bind[p]; if (!Object.keys(h.bind).length){ delete h.bind; delete h.sweep; } });
+  else if (act === 'bind-clear') change(d => { delete holderOf(d, tn, ei).bind; });
+  else if (act === 'entry-remove') change(d => removeEntry(d, tn, ei));
+  else if (act === 'bind-rangekind') change(d => { const r = holderOf(d, tn, ei).bind[p], a = evalExpr(r.from), z = evalExpr(r.to);
     if ('step' in r){ const st = evalExpr(r.step); r.points = Math.max(2, Math.round((z - a) / st) + 1); delete r.step; }
     else { const st = (z - a) / Math.max(1, r.points - 1); r.step = exprOf(st) ?? +st.toPrecision(12); delete r.points; } });
   else if (act === 'obs-remove') change(d => removeObservable(d, b.value));
@@ -2559,7 +2666,7 @@ $('#view').addEventListener('click', e => {
 // remember which groups of options are open, so a re-render leaves them as they are
 $('#view').addEventListener('toggle', e => { const el = e.target; if (el.dataset && el.dataset.open) S.open[el.dataset.open] = el.open; }, true);
 $('#view').addEventListener('change', e => {
-  const el = e.target, act = el.dataset.act, tn = el.dataset.task, p = el.dataset.param; if (!act) return;
+  const el = e.target, act = el.dataset.act, tn = el.dataset.task, p = el.dataset.param, ei = el.dataset.entry === undefined ? null : Number(el.dataset.entry); if (!act) return;
   if (act === 'set'){
     const path = JSON.parse(el.dataset.path), spec = specAt(S.draft, path) || {type: 'any'}, keep = Number(el.dataset.keep || 0);
     if (el.tagName === 'SELECT'){ if (el.value === '') return;
@@ -2616,7 +2723,10 @@ $('#view').addEventListener('change', e => {
   else if (act === 'shots'){ const v = el.value === '' ? NaN : Number(el.value); change(d => { taskOf(d, tn).shots = Number.isFinite(v) ? v : el.value; }); }
   else if (act === 'precision'){ if (el.value === '') change(d => { delete taskOf(d, tn).precision; }); else change(d => { taskOf(d, tn).precision = Number(el.value); }); }
   else if (act === 'mitigation') change(d => { const t = taskOf(d, tn); if (!isMap(t.options)) t.options = {}; t.options.resilience_level = Number(el.value); });
-  else if (act === 'obs-toggle') change(d => { const t = taskOf(d, tn), set = new Set([].concat(t.observables || []));
+  else if (act === 'task-circuit'){ if (el.value !== '') change(d => setCircuit(d, tn, ei, el.value)); }
+  else if (act === 'entry-add'){ if (el.value !== '') change(d => { const t = taskOf(d, tn), v = verbOf(t), last = t[v][t[v].length - 1];
+    t[v].push(v === 'estimate' ? {circuit: el.value, observables: [].concat(isMap(last) && last.observables !== undefined ? last.observables : [])} : el.value); }); }
+  else if (act === 'obs-toggle') change(d => { const t = holderOf(d, tn, ei), set = new Set([].concat(t.observables || []));
     el.checked ? set.add(el.value) : set.delete(el.value);
     t.observables = Object.keys(d.observables || {}).filter(n => set.has(n)); });
   else if (act === 'input') change(d => { const k = el.dataset.input, cur = d.inputs[k];
@@ -2659,16 +2769,25 @@ $('#view').addEventListener('change', e => {
     change(d => { d.outputs[el.dataset.output] = text.includes('${') && !/^[\[{"]/.test(text) ? text : parseLoose(text); });
   }
   else if (act === 'ref-use'){ if (el.value !== '') change(d => { taskOf(d, tn)[el.dataset.field] = '${inputs.' + el.value + '}'; }); }
-  else if (act === 'bind-single') change(d => { taskOf(d, tn).bind[p] = parseVal(el.value); });
-  else if (act === 'bind-list') change(d => { taskOf(d, tn).bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
-  else if (act === 'bind-from' || act === 'bind-to' || act === 'bind-step') change(d => { taskOf(d, tn).bind[p][act.slice(5)] = parseVal(el.value); });
-  else if (act === 'bind-points') change(d => { taskOf(d, tn).bind[p].points = el.value === '' ? el.value : Number(el.value); });
-  else if (act === 'bind-input') change(d => { taskOf(d, tn).bind[p] = '${inputs.' + el.value + '}'; });
-  else if (act === 'bind-vec') change(d => { taskOf(d, tn).bind[p][Number(el.dataset.i)] = parseVal(el.value); });
-  else if (act === 'sweep-grid') change(d => { if (el.checked) taskOf(d, tn).sweep = 'grid'; else delete taskOf(d, tn).sweep; });
+  else if (act === 'bind-single') change(d => { holderOf(d, tn, ei).bind[p] = parseVal(el.value); });
+  else if (act === 'bind-list') change(d => { holderOf(d, tn, ei).bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
+  else if (act === 'bind-from' || act === 'bind-to' || act === 'bind-step') change(d => { holderOf(d, tn, ei).bind[p][act.slice(5)] = parseVal(el.value); });
+  else if (act === 'bind-points') change(d => { holderOf(d, tn, ei).bind[p].points = el.value === '' ? el.value : Number(el.value); });
+  else if (act === 'bind-input') change(d => { holderOf(d, tn, ei).bind[p] = '${inputs.' + el.value + '}'; });
+  else if (act === 'bind-vec') change(d => { holderOf(d, tn, ei).bind[p][Number(el.dataset.i)] = parseVal(el.value); });
+  else if (act === 'sweep-grid') change(d => { if (el.checked) holderOf(d, tn, ei).sweep = 'grid'; else delete holderOf(d, tn, ei).sweep; });
 });
 $('#view').addEventListener('submit', e => {
   e.preventDefault();
+  if (e.target.dataset.act === 'bind-add'){
+    const f = e.target, inp = f.querySelector('input'), name = inp.value.trim(), tn = f.dataset.task, ei = f.dataset.entry === undefined ? null : Number(f.dataset.entry);
+    const say = m => { f.nextElementSibling.textContent = m; inp.setAttribute('aria-invalid', 'true'); };
+    const t = taskOf(S.draft, tn), cur = ei === null ? t : t[verbOf(t)][ei];
+    if (!IDENT.test(name)) return say('A name starts with a small letter and has only small letters, digits and _, such as theta.');
+    if (isMap(cur) && isMap(cur.bind) && own(cur.bind, name)) return say(`${name} already has a value.`);
+    change(d => { const h = holderOf(d, tn, ei); h.bind = isMap(h.bind) ? h.bind : {}; h.bind[name] = 0; });
+    return;
+  }
   if (e.target.dataset.act === 'row-add'){
     const path = JSON.parse(e.target.dataset.path), spec = specAt(S.draft, path) || {type: 'mapping'}, inp = e.target.querySelector('input'), text = inp.value.trim();
     const say = m => { e.target.nextElementSibling.textContent = m; inp.setAttribute('aria-invalid', 'true'); };
@@ -2750,7 +2869,7 @@ $('#send').addEventListener('click', async () => {
 
 render();
 connect();
-window.qwlBench = {checks, toYAML, storedDoc, CAT, MODEL, leaves, renameInput, inputUses, taskFields, mustHave, OWN, circuitFields, opsCheck, renameParam, removeParam};   // for the bench test: the page's own checks and YAML writer
+window.qwlBench = {setCircuit, removeEntry, entryUses, checks, toYAML, storedDoc, CAT, MODEL, leaves, renameInput, inputUses, taskFields, mustHave, OWN, circuitFields, opsCheck, renameParam, removeParam};   // for the bench test: the page's own checks and YAML writer
 }
 </script>
 </body>

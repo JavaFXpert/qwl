@@ -513,7 +513,8 @@ A **number** here may be an expression: `pi`, `pi/2`, `2*pi`, `-pi/4`, with
 list has at least one value.
 
 For a parameter vector of length *n*, one value is a list of *n* numbers
-(`phi: [0.4, 0.8]`), and a sweep is a list of such lists.
+(`phi: [0.4, 0.8]`), and a sweep is a list of such lists. A single parameter
+takes a number or a list of numbers, never a list of lists.
 
 **Several swept parameters.** By default they advance **together**: they must
 have the same number of points, and point *i* takes the *i*-th value of each.

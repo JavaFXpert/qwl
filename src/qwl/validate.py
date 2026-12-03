@@ -441,6 +441,9 @@ def _check_bind(entry, info: CircuitInfo, where, errors, inputs=None):
                 errors.append(f"{at}: '{k}' is a vector of {n} parameters; give a list of {n} numbers, or a list of "
                               "such lists for a sweep")
                 continue
+        if info.params_known and k in info.scalars and isinstance(given, list) and any(isinstance(x, list) for x in given):
+            errors.append(f"{at}: '{k}' is one parameter; give a number, or a list of numbers for a sweep")
+            continue
         if isinstance(v, dict):
             _check_range(v, at, errors, inputs)
         elif v == []:

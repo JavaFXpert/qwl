@@ -917,6 +917,20 @@ def test_a_vector_takes_a_value_for_each_of_its_parameters():
     assert "'theta' is a vector of 2 parameters" in said("${inputs.a}", a=3)
 
 
+def test_one_parameter_does_not_take_a_list_of_lists():
+    doc = yaml.safe_load(BASE)
+
+    def said(value, **inputs):
+        doc["tasks"]["s"]["bind"] = {"theta": value}
+        doc["inputs"] = inputs
+        return "\n".join(analyze(copy.deepcopy(doc)).errors)
+
+    assert said(0.1) == "" and said([0.1, "pi"]) == "" and said("${inputs.a}", a=[0.1, 0.2]) == ""
+    for bad in ([[0.1, 0.2], [0.3, 0.4]], [[0.1], 0.2]):
+        assert "tasks.s.bind.theta: 'theta' is one parameter; give a number, or a list of numbers for a sweep" in said(bad), bad
+    assert "input 'a': 'theta' is one parameter" in said("${inputs.a}", a=[[0.1, 0.2]])
+
+
 # ---------------------------------------------------------------------- CLI
 def qwl(*args, cwd=None):
     env = dict(os.environ, PYTHONWARNINGS="ignore")

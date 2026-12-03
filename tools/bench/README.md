@@ -75,7 +75,7 @@ cannot be sent, and each problem says what to type instead.
 | Tab | Settings |
 |---|---|
 | Circuit | the settings of each circuit (see "The settings of a circuit"): qubits and classical bits as one number or as named registers, the names of its parameters, `description`, `measure_all`, `transpile`, `boxing`; for a circuit that is not written as gates, its source and what the source takes |
-| Tasks | shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
+| Tasks | the circuit a task runs, or its list of circuits (see "What a task runs"); shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
 | Outputs | each output's name and the value it shows, picked from what the tasks produce or typed as a reference; add and remove outputs |
@@ -190,16 +190,49 @@ remove entries. A value is read as a number, text, `true` or `false`, a
 reference, or JSON for a list or a mapping. The program of a `launch` task has
 one box for each argument; a new argument goes at the end.
 
-A task that runs a list of circuits shows each circuit with its own settings.
-A circuit written by its name alone becomes an entry (`circuit: name`) when it
-gets a setting. The parameter values and observables of such a list are shown
-but not edited here.
-
 A field a task cannot do without has no Remove button: what the task runs,
 `shots` for `execute`, `circuit` and `initial` for `minimize`, `max_iterations`
-for `repeat`, the function of `compute`. What a task runs is fixed for
-`sample`, `estimate`, `execute` and `repeat`; changing it belongs to circuit
-editing.
+for `repeat`, the function of `compute`.
+
+#### What a task runs
+
+A `sample`, `estimate` or `execute` task has a picker for its circuit. Another
+circuit keeps the values of the parameters it also has and drops the others;
+a parameter that is new to the task then asks for a value. The page says what
+else no longer fits (a circuit that measures nothing under `sample`, an
+observable of another width, a reference to a register the new circuit does
+not have).
+
+A task that runs a list of circuits shows each one in its place, with:
+
+- a picker for the circuit;
+- the values of its parameters, with the same editor as a task that runs one
+  circuit (one value, list, range, from an input, every combination);
+- for `estimate`, the observables it measures;
+- its other settings (`as`, `randomizations`, `chunk_size`, ...);
+- Remove, unless it is the only circuit, or something uses its results. The
+  page names what uses them (`output teleported`). Removing a circuit moves
+  the results of the circuits after it up one place, and the page rewrites the
+  references to them (`${tasks.run.counts[2]}` becomes `[1]`). While a
+  reference counts from the end (`[-1]`), no circuit can be removed.
+
+"Add a circuit" puts a circuit at the end of the list; in an `estimate` list
+it starts with the observables of the one before it. A circuit written by its
+name alone becomes an entry (`circuit: name`) when it gets a value or a
+setting.
+
+For a circuit that is not written as gates (OpenQASM, a file, the library, a
+Python function) the page cannot see the parameters. It shows the values the
+task gives, each with Remove, and a box to give a value to a parameter by
+name. A list of lists there is shown and left alone.
+
+A value for a parameter that the circuit does not have is refused, with
+Remove. A `bind` that is one reference is shown as that, with a button to set
+each parameter on the page instead.
+
+Not on the page: turning a task that runs one circuit into a list or back,
+reordering a list, adding and removing tasks or circuits, and the tasks inside
+a `repeat` (each has its own card, but the loop keeps the tasks it has).
 
 The page checks these fields as `qwl validate` does: a field of another verb,
 `randomizations` on a circuit that is not boxed, `randomizations` with `shape`,
@@ -283,8 +316,10 @@ and checks these things:
   every kind of target, every option of every primitive and every field of
   every verb with values it takes and values it does not, counts and
   precisions at their limits and given by inputs that suit them and do not,
-  parameter values and ranges, every form of observable, input and output,
-  and circuits: every setting, sizes and registers, and each kind of operation
+  parameter values and ranges (also in a list of circuits and for a circuit
+  from Python), every task given each circuit of its workload, every list
+  with a circuit added or removed, every parameter renamed, every form of
+  observable, input and output, and circuits: every setting, sizes and registers, and each kind of operation
   (gates and their angles, measurements, branches, loops, boxes) written well
   and badly. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
