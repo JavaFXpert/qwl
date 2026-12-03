@@ -69,7 +69,7 @@ cannot be sent, and each problem says what to type instead.
 |---|---|
 | Tasks | shots, precision, parameter values and sweeps, run inputs, and every option of the task's primitive (see below); `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
-| Observables | add and remove Pauli observables |
+| Observables | each observable's name, its terms (Pauli labels with coefficients, or the `sparse` form: letters, qubits, coefficient, with `num_qubits`), its description; add and remove terms and observables; switch between full labels and sparse terms |
 
 Choosing an IBM backend on the Target tab only writes its name into the
 workload. Nothing on the page submits a job.
@@ -89,6 +89,13 @@ layer-noise-learning options on the Estimator.
 
 The page shows what the workload sets and offers everything else under **Add a
 setting**. An option you add starts at the primitive's own default.
+
+Renaming an observable renames it in the tasks that measure or minimize it and
+in every reference to it or to its values (`${tasks.scan.values.xxx}`).
+Removing one takes it out of the tasks that measure it and removes the outputs
+that show it; the card says so beforehand. An observable that a minimize task
+minimizes cannot be removed. Observables given by `file` or `python` are shown
+as text fields; the page never opens the file or runs the function.
 
 **Defaults for tasks**, at the top of the Tasks tab, holds what every task of
 one verb takes unless it sets its own. It offers only what QWL uses: shots and

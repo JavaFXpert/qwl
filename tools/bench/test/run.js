@@ -26,7 +26,7 @@ const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync
 fs.mkdirSync(out, { recursive: true });
 
 // BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
-// first, target, options, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+// first, target, options, defaults, observables, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
 const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
 const want = name => !parts || parts.includes(name);
 const failures = [];
@@ -86,7 +86,7 @@ const F = (...keys) => '#f-' + keys.join('-').replace(/[^A-Za-z0-9_-]/g, '_');
 const type = async (p, selector, value) => { await p.fill(selector, value); await p.press(selector, 'Enter'); };
 const sendOff = p => p.$eval('#send', b => b.disabled);
 // The message shown under one control.
-const errAt = (p, selector) => p.$eval(selector, el => { const box = el.closest('.field, .opt'); const e = box && box.querySelector('.fielderr'); return e ? e.textContent : ''; });
+const errAt = (p, selector) => p.$eval(selector, el => { const box = el.closest('.orow, .field, .opt'); return box ? [...box.querySelectorAll('.fielderr:not(.live)')].map(e => e.textContent).join(' ') : ''; });
 const yamlNow = async (p, back) => { await p.click('#tab-yaml'); const y = await yamlOf(p); const marked = await p.$$eval('pre .ln.chg', els => els.length); await p.click('#tab-' + back); return { y, marked }; };
 // A value the page must refuse: Send is off and the control says what to type; then a value it must take.
 async function refuses(p, selector, bad, says, what) {
@@ -101,6 +101,15 @@ const O = (task, ...keys) => F('tasks', task, 'options', ...keys);
 const openGroup = (p, task, group) => p.$eval(`details[data-open="tasks/${task}/options/${group}"]`, el => { if (!el.open) el.querySelector('summary').click(); });
 const addSetting = (p, title, keys) => p.selectOption(`select[aria-label="Add a setting to ${title}"]`, JSON.stringify(keys));
 const removeSetting = (p, path) => p.click(`button[data-act="unset"][data-path='${JSON.stringify(path)}']`);
+
+// A value the page will not take at all (it never enters the draft): the message appears beside the control.
+async function declines(p, selector, bad, says, what) {
+  await type(p, selector, bad);
+  const m = (await p.$(selector)) === null ? 'the control is gone: the value was taken'
+    : await p.$eval(selector, el => { const box = el.closest('.orow, .field'); const e = box && box.querySelector('.fielderr.live'); return e ? e.textContent : ''; });
+  check(says.test(m), `${what}: ${JSON.stringify(bad)} should be turned down with what to type instead`, m);
+}
+const fresh = async (p, name, tab) => { await show(p, name); if (!(await p.$eval('#reset', b => b.disabled))) await p.click('#reset'); await p.click('#tab-' + tab); };
 
 async function newPage(browser, viewport, errs, label) {
   const p = await browser.newPage({ viewport });
@@ -472,6 +481,81 @@ async function newPage(browser, viewport, errs, label) {
   check(!/defaults/.test(dv.y), 'emptying every default should remove the defaults section', dv.y);
   }
 
+  if (want('observables')) {
+  // Observables: names, terms and coefficients, the sparse form, and what uses them
+  await fresh(p, 'ghz-phase', 'observables');
+  check(/measured by scan/.test(await p.textContent('[data-observable="xxx"] .uses')) && /in output xxx/.test(await p.textContent('[data-observable="xxx"] .uses')), 'an observable should say which tasks and outputs use it', await p.textContent('[data-observable="xxx"] .uses'));
+  await declines(p, '#obs-xxx-name', 'XX bad', /small letter/, 'an observable name');
+  await declines(p, '#obs-xxx-name', 'yyy', /already exists/, 'an observable name');
+  await type(p, '#obs-xxx-name', 'x_all');
+  let ob = await yamlNow(p, 'observables');
+  check(/^  x_all: \{paulis: \{XXX: 1\}\}$/m.test(ob.y) && /^    observables: \[x_all, yyy, zz_pairs\]$/m.test(ob.y) && /^  xxx: \$\{tasks\.scan\.values\.x_all\}$/m.test(ob.y) && !/\bxxx: \{paulis/.test(ob.y) && !(await sendOff(p)),
+    'renaming an observable should rename it in the tasks that measure it and the outputs that show it', ob.y);
+  validFile('observables-renamed.qwl.yaml', ob.y);
+  // terms and coefficients
+  const addTerm = async (name, label) => { await p.fill(`#obs-${name}-new`, label); await p.click(`button[data-act="obs-term-add"][data-obs="${name}"]`); };
+  const live = sel => p.$eval(sel, el => el.closest('.orow, .field').querySelector('.fielderr.live').textContent);
+  await addTerm('x_all', 'XX');
+  check(/exactly 3 letters/.test(await live('#obs-x_all-new')), 'a new term of the wrong length should be turned down', await live('#obs-x_all-new'));
+  await addTerm('x_all', 'XQZ');
+  check(/I, X, Y and Z/.test(await live('#obs-x_all-new')), 'a new term with other letters should be turned down', await live('#obs-x_all-new'));
+  await addTerm('x_all', 'xxx');
+  check(/already a term/.test(await live('#obs-x_all-new')), 'a term the observable already has should be turned down', await live('#obs-x_all-new'));
+  await addTerm('x_all', 'zzi');
+  await refuses(p, '#obs-x_all-coef-1', 'half', /a number such as 0\.5/, 'a coefficient');
+  await type(p, '#obs-x_all-coef-1', '-0.5');
+  await declines(p, '#obs-x_all-label-1', 'XXX', /already a term/, 'a label');
+  await p.click('#tab-yaml'); await p.click('#tab-observables');
+  await type(p, '#obs-x_all-label-1', 'ZZZZ');
+  check(await sendOff(p) && /different lengths/.test(await errText(p)), 'labels of different lengths should be refused', await errText(p));
+  await type(p, '#obs-x_all-label-1', 'izz');
+  ob = await yamlNow(p, 'observables');
+  check(/^  x_all: \{paulis: \{XXX: 1, IZZ: -0\.5\}\}$/m.test(ob.y) && !(await sendOff(p)), 'terms should be written with their coefficients, in the order shown', ob.y);
+  await type(p, '#obs-x_all-label-0', 'XX');
+  await type(p, '#obs-x_all-label-1', 'ZZ');
+  check(await sendOff(p) && /x_all acts on 2 qubits; circuit ghz_phase has 3/.test(await errText(p)), 'an observable narrower than the circuit it is measured on should be refused', await errText(p));
+  await p.click('#undo'); await p.click('#undo');
+  // the sparse form
+  await refuses(p, '#obs-zz_pairs-qubits-0', '0', /needs 2 qubits/, 'sparse qubits');
+  await refuses(p, '#obs-zz_pairs-qubits-0', '0, 5', /numbered 0 to 2/, 'sparse qubits');
+  await refuses(p, '#obs-zz_pairs-qubits-0', '1, 1', /once/, 'sparse qubits');
+  await refuses(p, '#obs-zz_pairs-qubits-0', 'a, b', /whole numbers/, 'sparse qubits');
+  await type(p, '#obs-zz_pairs-qubits-0', '0, 2');
+  await refuses(p, F('observables', 'zz_pairs', 'num_qubits'), 'three', /whole number/, 'num_qubits');
+  await type(p, F('observables', 'zz_pairs', 'num_qubits'), '3');
+  await addTerm('zz_pairs', 'ZIZ');
+  check(/only the X, Y and Z/.test(await live('#obs-zz_pairs-new')), 'a sparse term with I in it should be turned down', await live('#obs-zz_pairs-new'));
+  await addTerm('zz_pairs', 'xx');
+  ob = await yamlNow(p, 'observables');
+  check(/^    sparse: \[\[ZZ, \[0, 2\], 0\.5\], \[ZZ, \[1, 2\], 0\.5\], \[XX, \[0, 1\], 1\]\]$/m.test(ob.y) && !(await sendOff(p)), 'sparse terms should be written as [letters, [qubits], coefficient]', ob.y);
+  validFile('observables-sparse.qwl.yaml', ob.y);
+  if (keepAt > 0) await p.screenshot({ path: path.join(out, 'observables.png'), fullPage: true });
+  await p.click('button[data-act="obs-form"][data-obs="zz_pairs"]');
+  ob = await yamlNow(p, 'observables');
+  check(/^  zz_pairs: \{paulis: \{ZIZ: 0\.5, ZZI: 0\.5, IXX: 1\}\}$/m.test(ob.y) && !(await sendOff(p)), 'sparse terms should convert to full labels, highest qubit on the left', ob.y);
+  validFile('observables-dense.qwl.yaml', ob.y);
+  await p.click('button[data-act="obs-form"][data-obs="zz_pairs"]');
+  ob = await yamlNow(p, 'observables');
+  check(/^  zz_pairs:\n    num_qubits: 3\n    sparse: \[\[ZZ, \[0, 2\], 0\.5\], \[ZZ, \[1, 2\], 0\.5\], \[XX, \[0, 1\], 1\]\]$/m.test(ob.y), 'full labels should convert back to the same sparse terms', ob.y);
+  await p.click('button[data-act="obs-term-remove"][data-obs="zz_pairs"][data-i="2"]');
+  await type(p, F('observables', 'zz_pairs', 'description'), 'pair correlations');
+  check(await p.$eval('button[data-act="obs-term-remove"][data-obs="yyy"]', b => b.disabled), 'the only term of an observable should not be removable');
+  // removing one takes it out of the tasks and outputs that use it
+  check(/takes it out of scan and removes the output yyy/.test(await p.textContent('[data-observable="yyy"]')), 'an observable should say what removing it takes with it', await p.textContent('[data-observable="yyy"]'));
+  await p.click('button[data-act="obs-remove"][value="yyy"]');
+  ob = await yamlNow(p, 'observables');
+  check(!/yyy/i.test(ob.y) && /^    observables: \[x_all, zz_pairs\]$/m.test(ob.y) && /^    sparse: \[\[ZZ, \[0, 2\], 0\.5\], \[ZZ, \[1, 2\], 0\.5\]\]\n    description: pair correlations$/m.test(ob.y) && !(await sendOff(p)),
+    'removing an observable should remove it from the tasks that measure it and remove the outputs that show it', ob.y);
+  validFile('observables-removed.qwl.yaml', ob.y);
+  // an observable a task minimizes
+  await fresh(p, 'vqe', 'observables');
+  check(await p.$eval('button[data-act="obs-remove"][value="hamiltonian"]', b => b.disabled) && /search minimizes it/.test(await p.textContent('[data-observable="hamiltonian"]')), 'an observable that a task minimizes should not be removable');
+  await type(p, '#obs-hamiltonian-name', 'h');
+  ob = await yamlNow(p, 'observables');
+  check(/^    minimize: h$/m.test(ob.y) && /^    observables: h$/m.test(ob.y) && /^  energy: \$\{tasks\.confirm\.values\.h\}/m.test(ob.y) && !(await sendOff(p)), 'renaming should reach a minimize task, a task that names one observable, and the outputs', ob.y);
+  validFile('observables-vqe.qwl.yaml', ob.y);
+  }
+
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
@@ -565,6 +649,22 @@ async function newPage(browser, viewport, errs, label) {
       const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { compute: { shots: 1 } };
       out.push({ id: `${verb}-dflt-verb`, what: 'defaults compute', errors: checks(doc).map(e => e.m), yaml: toYAML(doc) });
     }
+    // observables: forms the language has and forms it does not
+    const O3 = [[{ paulis: { XXX: 1 } }, true], [{ paulis: { XXX: 0.5, ZZI: -1 } }, true], [{ paulis: { XXX: '${inputs.shots}' } }, true], [{ num_qubits: 3, sparse: [['ZZ', [0, 1], 1]] }, true],
+      [{ paulis: { XXX: 1 }, description: 'd' }, true], [{ paulis: { XXX: 1 }, num_qubits: 3 }, true], [{ file: 'h.json' }, true], [{ python: 'lib.mod:fn', args: { a: 1 } }, true],
+      [{ paulis: {} }, false], [{ paulis: { XX: 1 } }, false], [{ paulis: { XXX: 1, ZZ: 1 } }, false], [{ paulis: { XAX: 1 } }, false], [{ paulis: { XXX: 'half' } }, false],
+      [{ sparse: [['ZZ', [0, 1], 1]] }, false], [{ num_qubits: 3, sparse: [['ZZ', [0], 1]] }, false], [{ num_qubits: 3, sparse: [] }, false], [{ num_qubits: 3, sparse: [['ZZ', [0, 1]]] }, false],
+      [{ num_qubits: 3, sparse: [['ZZ', [0, -1], 1]] }, false], [{ num_qubits: 3, sparse: [['ZQ', [0, 1], 1]] }, false], [{ num_qubits: 3, sparse: [['ZZ', [0, 1], 'x']] }, false],
+      [{ paulis: { XXX: 1 }, sparse: [['ZZ', [0, 1], 1]], num_qubits: 3 }, false], [{}, false], [{ paulis: { XXX: 1 }, foo: 1 }, false], [{ python: 'not a function' }, false], [{ file: 5 }, false],
+      [{ num_qubits: 2, sparse: [['ZZ', [0, 1], 1]] }, false], [{ paulis: { XXX: 1 }, args: 5 }, false], [{ paulis: { XXX: 1 }, description: 5 }, false], [{ paulis: { XXX: '${inputs.nope}' } }, false]];
+    O3.forEach(([o, ok], i) => { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); doc.observables.xxx = o;
+      out.push({ id: `obs-${i}`, what: `observable ${JSON.stringify(o)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
+    [[['xxx', 'yyy'], true], ['xxx', true], [[], false], [['xxx', 'xxx'], false], [['nope'], false], [undefined, false]].forEach(([names, ok], i) => {
+      const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); if (names === undefined) delete doc.tasks.scan.observables; else doc.tasks.scan.observables = names;
+      for (const k of ['pairs', 'yyy', 'xxx']) if (k !== 'xxx' || !(names || []).includes('xxx')) delete doc.outputs[k];
+      out.push({ id: `obs-task-${i}`, what: `scan observables ${JSON.stringify(names)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
+    { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); doc.observables.Bad = { paulis: { XXX: 1 } };
+      out.push({ id: 'obs-name', what: 'an observable named Bad', errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); }
     return out;
   }, { seed, hosts });
   for (const v of tried) fs.writeFileSync(path.join(dir, 'opt-' + v.id + '.qwl.yaml'), v.yaml);

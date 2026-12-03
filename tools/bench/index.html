@@ -140,6 +140,9 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
 .opt>label,.opt>.olabel{display:block;font-size:14px;font-weight:600;margin-bottom:6px;overflow-wrap:anywhere}
 .opt .what{font-family:"Schibsted Grotesk",system-ui,sans-serif;font-weight:400;color:var(--muted);margin-left:6px}
 .subhead{font-size:13px;font-weight:600;color:var(--muted);margin:12px 0 0}
+.orow{padding:6px 0;border-top:1px solid var(--line)}
+.orow:first-of-type{border-top:0}
+.task-head .uses{margin-left:auto;text-align:right}
 .addrow{padding-top:12px;border-top:1px solid var(--line)}
 .addrow select{width:min(100%,380px)}
 .seg2{display:flex;gap:4px;flex-wrap:wrap}
@@ -326,13 +329,16 @@ const VERBS = ['sample','estimate','minimize','repeat','compute','launch','execu
 const verbOf = t => VERBS.find(v => v in t) || Object.keys(t)[0];
 function qubitsOf(doc, circName){ const c = (doc.circuits || {})[circName]; return c && !c.qasm3 ? qubitNames(c.qubits).length : null; }
 function obsLabel(o){
-  if (o.paulis) return Object.entries(o.paulis).map(([l, c]) => ({l, c}));
-  if (o.sparse) return o.sparse.map(([l, qs, c]) => { const a = Array(o.num_qubits).fill('I'); qs.forEach((q, i) => { a[o.num_qubits - 1 - q] = l[i]; }); return {l: a.join(''), c}; });
+  if (isMap(o.paulis)) return Object.entries(o.paulis).map(([l, c]) => ({l, c}));
+  if (Array.isArray(o.sparse)) return o.sparse.map(term => { const [l, qs, c] = Array.isArray(term) ? term : [];
+    const n = Number.isInteger(o.num_qubits) && o.num_qubits > 0 && o.num_qubits <= 200 ? o.num_qubits : 0, a = Array(n).fill('I');
+    if (Array.isArray(qs)) qs.forEach((q, i) => { if (Number.isInteger(q) && q >= 0 && q < n) a[n - 1 - q] = String(l)[i] || 'I'; });
+    return {l: a.join(''), c}; });
   return [];
 }
-function obsQubits(o){ return o.num_qubits || (o.paulis ? Object.keys(o.paulis)[0].length : null); }
+function obsQubits(o){ return Number.isInteger(o.num_qubits) ? o.num_qubits : (isMap(o.paulis) && Object.keys(o.paulis).length ? Object.keys(o.paulis)[0].length : null); }
 function chips(terms){
-  return terms.map(t => `<span class="term">${t.c !== 1 ? `<span class="coef">${esc(t.c)}×</span>` : ''}${[...t.l].map(p => `<span class="p p-${esc(p)}" title="${esc(p)}">${esc(p)}</span>`).join('')}</span>`).join(' ');
+  return terms.map(t => `<span class="term">${t.c !== 1 ? `<span class="coef">${esc(t.c)}×</span>` : ''}${[...String(t.l)].map(p => `<span class="p p-${esc(p)}" title="${esc(p)}">${esc(p)}</span>`).join('')}</span>`).join(' ');
 }
 // ---------- parameters, inputs and expressions ----------
 const REF = /^\$\{inputs\.([a-z][a-z0-9_]*)\}$/;
@@ -462,24 +468,17 @@ function checks(doc){
   const E = (path, m) => errs.push({tn: '@path', f: JSON.stringify(path), m});
   checkTarget(doc, E);
   checkVerbs(doc, E);
+  checkObservables(doc, E, (tn, m) => errs.push({tn, f: 'observables', m}));
   checkDefaults(doc, E);
   checkOptions(doc, E);
   checkRefs(doc, E);
   for (const [k, v] of Object.entries(doc.inputs || {})) if (v === '' || (typeof v === 'string' && !refName(v) && !Number.isFinite(evalExpr(v)))) errs.push({tn: '@inputs', f: k, m: `Input ${k}: enter a number.`});
-  for (const [tn, t] of Object.entries(doc.tasks || {})){
+  for (const [tn, t] of allTasks(doc)){
     const v = verbOf(t);
     for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && !(doc.inputs && r in doc.inputs)) errs.push({tn, f, m: `${tn}: ${f} uses input ${r}, which does not exist.`}); }
     const shots = inputNum(inputVal(doc, t.shots)), prec = inputNum(inputVal(doc, t.precision));
     if ('shots' in t && !(Number.isInteger(shots) && shots >= 1)) errs.push({tn, f: 'shots', m: `${tn}: shots must be a whole number of at least 1.`});
     if ('precision' in t && !(typeof prec === 'number' && prec > 0 && prec <= 1)) errs.push({tn, f: 'precision', m: `${tn}: precision must be above 0 and at most 1.`});
-    if (v === 'estimate'){
-      const obs = [].concat(t.observables || []);
-      if (!obs.length) errs.push({tn, f: 'observables', m: `${tn}: choose at least one observable.`});
-      const nq = qubitsOf(doc, t.estimate);
-      obs.forEach(o => { const ob = (doc.observables || {})[o];
-        if (!ob) errs.push({tn, f: 'observables', m: `${tn}: observable ${o} does not exist.`});
-        else if (nq && obsQubits(ob) !== nq) errs.push({tn, f: 'observables', m: `${o} acts on ${obsQubits(ob)} qubits; circuit ${t.estimate} has ${nq}.`}); });
-    }
     const [, c] = taskCircuit(doc, t), sizes = [];
     for (const p of v === 'minimize' ? [] : paramList(c)){   // minimize chooses its circuit's parameters itself
       const b = (t.bind || {})[p.name];
@@ -490,10 +489,6 @@ function checks(doc){
     }
     if (sizes.length > 1 && t.sweep !== 'grid' && new Set(sizes.map(s => s[1])).size > 1)
       errs.push({tn, f: 'sweep', m: `${tn}: swept parameters advance together, so they need the same number of points (${sizes.map(s => s.join(' ')).join(', ')}), unless you choose every combination.`});
-  }
-  for (const [on, ref] of Object.entries(doc.outputs || {})){
-    const m = String(ref).match(/^\$\{tasks\.([a-z][a-z0-9_]*)\.(values|std_errors)\.([a-z][a-z0-9_]*)/);
-    if (m){ const t = (doc.tasks || {})[m[1]]; if (t && ![].concat(t.observables || []).includes(m[3])) errs.push({tn: m[1], f: 'observables', m: `Output ${on} uses ${m[3]}, which ${m[1]} no longer measures.`}); }
   }
   return errs;
 }
@@ -657,6 +652,7 @@ function splitTaskPath(path){ let n = 2; while (path[n] === 'repeat' && path.len
 function specAt(doc, path){
   const sp = SPECIAL[path.join('.')]; if (sp) return sp;
   if (path[0] === 'target') return walkSpec({fields: CAT.target}, path.slice(1));
+  if (path[0] === 'observables') return path.length === 3 ? OBS_FIELDS[path[2]] || null : null;
   if (path[0] === 'defaults'){
     const [, verb, key, ...rest] = path;
     if (key === 'options') return MODEL[verb] ? walkSpec({fields: CAT.options[MODEL[verb]]}, rest) : null;
@@ -1087,6 +1083,134 @@ function refShape(doc, r, name, t){
     return `${r.text}: ${name} runs at one point, so ${out} is ${out === 'counts' ? 'the histogram itself' : 'the samples themselves'}, not a list: remove [${rest[0][1]}].`;
   return null;
 }
+// ---------- observables ----------
+const PAULI = /^[IXYZ]+$/, IDENT = /^[a-z][a-z0-9_]*$/;
+const OBS_FIELDS = {description: {type: 'text'}, file: {type: 'text', say: 'the path of a JSON file, such as hamiltonian.json'},
+  python: {type: 'text', pattern: '^[A-Za-z_][\\w.]*:[A-Za-z_][\\w.]*$', say: 'a Python function written module:function, such as lib.ising:hamiltonian'},
+  args: {type: 'mapping'}, num_qubits: {type: 'integer', min: 1, ref: true}};
+const coefError = c => (isRefStr(c) || (typeof c === 'number' && Number.isFinite(c)) ? null : 'type a number such as 0.5, or a reference to an input');
+// Every place a task names observables: [[task name, path of the list, the names, the circuit], …].
+function observableUses(doc){
+  const out = [];
+  for (const [name, t, tp] of allTasks(doc)){
+    const verb = verbOf(t);
+    if (verb === 'minimize') out.push({task: name, path: [...tp, 'minimize'], names: [t.minimize], circuit: t.circuit, minimize: true});
+    if (verb !== 'estimate') continue;
+    const list = Array.isArray(t.estimate) ? t.estimate : null;
+    if (!list) out.push({task: name, path: [...tp, 'observables'], names: 'observables' in t ? [].concat(t.observables) : null, circuit: t.estimate});
+    else list.forEach((e, i) => { if (isMap(e)) out.push({task: name, n: i, path: [...tp, 'estimate', i, 'observables'], names: 'observables' in e ? [].concat(e.observables) : null, circuit: e.circuit}); });
+  }
+  return out;
+}
+function checkObservables(doc, E, T){
+  const obs = doc.observables;
+  if (obs !== undefined && !isMap(obs)){ E(['observables'], 'Observables: expected one entry for each observable.'); return; }
+  for (const [name, o] of Object.entries(obs || {})){
+    const at = ['observables', name];
+    if (!IDENT.test(name)) E(at, `Observable ${name}: a name starts with a small letter and has only small letters, digits and _.`);
+    if (!isMap(o)){ E(at, `Observable ${name}: expected its terms.`); continue; }
+    const forms = ['paulis', 'sparse', 'file', 'python'].filter(k => k in o);
+    if (forms.length !== 1) E(at, `Observable ${name}: give exactly one of paulis, sparse, file or python${forms.length ? `, not ${forms.join(' and ')}` : ''}.`);
+    for (const [k, v] of Object.entries(o)){
+      if (k === 'paulis'){
+        if (!isMap(v) || !Object.keys(v).length){ E([...at, k], `Observable ${name}: it needs at least one term.`); continue; }
+        const keys = Object.keys(v);
+        keys.forEach((l, i) => { if (!PAULI.test(l)) E([...at, k, i, 'label'], `Observable ${name}: ${l || 'an empty label'} is not a Pauli label: use only the letters I, X, Y and Z.`);
+          const m = coefError(v[l]); if (m) E([...at, k, i, 'coef'], `Observable ${name}, coefficient of ${l}: ${m}.`); });
+        if (new Set(keys.map(l => l.length)).size > 1) E([...at, k], `Observable ${name}: its labels have different lengths (${keys.map(l => l.length).join(', ')}): give each one letter for each qubit.`);
+      }
+      else if (k === 'sparse'){
+        if (!Array.isArray(v) || !v.length){ E([...at, k], `Observable ${name}: it needs at least one term.`); continue; }
+        if (!('num_qubits' in o)) E([...at, 'num_qubits'], `Observable ${name}: sparse terms need the number of qubits.`);
+        v.forEach((term, i) => {
+          if (!Array.isArray(term) || term.length !== 3){ E([...at, k, i, 'label'], `Observable ${name}, term ${i + 1}: a sparse term is written [label, [qubits], coefficient].`); return; }
+          const [l, qs, c] = term, okL = typeof l === 'string' && PAULI.test(l), okQ = Array.isArray(qs) && qs.every(q => Number.isInteger(q) && q >= 0);
+          if (!okL) E([...at, k, i, 'label'], `Observable ${name}, term ${i + 1}: ${typeof l === 'string' && l ? l : 'an empty label'} is not a Pauli label: use only the letters I, X, Y and Z.`);
+          if (!okQ) E([...at, k, i, 'qubits'], `Observable ${name}, term ${i + 1}: type the qubits as whole numbers of at least 0, separated by commas.`);
+          else if (okL && l.length !== qs.length) E([...at, k, i, 'qubits'], `Observable ${name}, term ${i + 1}: ${l} has ${l.length} letter${l.length === 1 ? '' : 's'}, so it needs ${l.length} qubit${l.length === 1 ? '' : 's'}, not ${qs.length}.`);
+          else if (new Set(qs).size !== qs.length) E([...at, k, i, 'qubits'], `Observable ${name}, term ${i + 1}: each qubit can appear once.`);
+          else if (Number.isInteger(o.num_qubits) && qs.some(q => q >= o.num_qubits)) E([...at, k, i, 'qubits'], `Observable ${name}, term ${i + 1}: with ${o.num_qubits} qubits, the qubits are numbered 0 to ${o.num_qubits - 1}.`);
+          const m = coefError(c); if (m) E([...at, k, i, 'coef'], `Observable ${name}, coefficient of term ${i + 1}: ${m}.`);
+        });
+      }
+      else if (OBS_FIELDS[k]){ const m = leafError(OBS_FIELDS[k], v); if (m) E([...at, k], `Observable ${name}, ${k}: ${m}.`); }
+      else E([...at, k], `Observable ${name}: ${k} is not something an observable has: remove it.`);
+    }
+  }
+  // the tasks that measure them
+  for (const u of observableUses(doc)){
+    const where = u.n === undefined ? u.task : `${u.task}, circuit ${u.n + 1}`, nq = typeof u.circuit === 'string' ? qubitsOf(doc, u.circuit) : null;
+    if (u.names === null){ T(u.task, `${where}: choose at least one observable.`); continue; }
+    if (!u.names.length) T(u.task, `${where}: choose at least one observable.`);
+    if (new Set(u.names).size !== u.names.length) T(u.task, `${where}: an observable is listed twice.`);
+    for (const n of new Set(u.names)){
+      const o = isMap(obs) ? obs[n] : undefined;
+      if (!isMap(o)){ T(u.task, `${where}: observable ${n} does not exist.`); continue; }
+      const w = isMap(o.paulis) && Object.keys(o.paulis).length ? Object.keys(o.paulis)[0].length : 'file' in o ? null : Number.isInteger(o.num_qubits) ? o.num_qubits : null;
+      if (nq && w !== null && w !== nq) T(u.task, `${n} acts on ${w} qubit${w === 1 ? '' : 's'}; circuit ${u.circuit} has ${nq}.`);
+    }
+  }
+}
+// Rewrite the references in a document: fn(ref) returns a new path for the ones to change, else nothing.
+const refText = (root, path) => '${' + root + path.map(([k, v]) => (k === 'attr' ? '.' + v : k === 'idx' ? `[${v}]` : `['${v}']`)).join('') + '}';
+function rewriteRefs(value, fn){
+  if (typeof value === 'string') return value.replace(/\$\{([^{}]+)\}/g, (all, body) => { const r = parseRef(body); if (r.error) return all; const np = fn(r); return np ? refText(r.root, np) : all; });
+  if (Array.isArray(value)) return value.map(v => rewriteRefs(v, fn));
+  if (isMap(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewriteRefs(v, fn)]));
+  return value;
+}
+// Where a reference names an observable: the index of that step in its path, or -1.
+function obsStep(doc, r, name){
+  if (r.root === 'observables') return r.head === name ? 0 : -1;
+  if (r.root !== 'tasks' || r.path.length < 3 || !['values', 'std_errors'].includes(r.path[1][1])) return -1;
+  const t = taskOf(doc, r.head); if (!t || verbOf(t) !== 'estimate') return -1;
+  const i = Array.isArray(t.estimate) ? 3 : 2;
+  return r.path[i] && r.path[i][0] !== 'idx' && r.path[i][1] === name ? i : -1;
+}
+const renameKey = (obj, from, to) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k === from ? to : k, v]));
+// Rename an observable everywhere: its entry, the tasks that measure or minimize it, and every reference to it or to its values.
+function renameObservable(d, from, to){
+  const fix = r => { const i = obsStep(d, r, from); return i < 0 ? null : r.path.map((s, j) => (j === i ? [s[0], to] : s)); };
+  for (const k of Object.keys(d)) if (k !== 'observables') d[k] = rewriteRefs(d[k], fix);
+  d.observables = rewriteRefs(renameKey(d.observables, from, to), fix);
+  const swap = v => (Array.isArray(v) ? v.map(x => (x === from ? to : x)) : v === from ? to : v);
+  for (const [, t] of allTasks(d)){
+    if (verbOf(t) === 'minimize' && t.minimize === from) t.minimize = to;
+    if (verbOf(t) !== 'estimate') continue;
+    if ('observables' in t) t.observables = swap(t.observables);
+    if (Array.isArray(t.estimate)) for (const e of t.estimate) if (isMap(e) && 'observables' in e) e.observables = swap(e.observables);
+  }
+}
+// What removing an observable takes with it: the tasks it is dropped from, and the outputs that show only it.
+function observableTies(d, name){
+  const uses = observableUses(d).filter(u => u.names && u.names.includes(name));
+  const outputs = Object.entries(isMap(d.outputs) ? d.outputs : {}).filter(([, v]) => findRefs(v).some(([r]) => !r.error && obsStep(d, r, name) >= 0)).map(([k]) => k);
+  const other = [];
+  for (const [n, t] of allTasks(d)) if (findRefs(Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'repeat'))).some(([r]) => !r.error && obsStep(d, r, name) >= 0)) other.push(n);
+  return {measured: uses.filter(u => !u.minimize), minimized: uses.filter(u => u.minimize).map(u => u.task), outputs, other};
+}
+function removeObservable(d, name){
+  const ties = observableTies(d, name);
+  delete d.observables[name]; if (!Object.keys(d.observables).length) delete d.observables;
+  for (const u of ties.measured){ const cur = getAt(d, u.path); setAt(d, u.path, [].concat(cur).filter(x => x !== name)); }
+  for (const k of ties.outputs) delete d.outputs[k];
+  if (isMap(d.outputs) && !Object.keys(d.outputs).length) delete d.outputs;
+}
+// Dense labels <-> sparse terms. Letters read from the highest qubit on the left to q0 on the right.
+function toSparse(o){
+  const n = obsQubits(o), terms = Object.entries(o.paulis).map(([l, c]) => { const qs = [], ls = [];
+    for (let q = 0; q < l.length; q++){ const ch = l[l.length - 1 - q]; if (ch !== 'I'){ qs.push(q); ls.push(ch); } }
+    return ls.length ? [ls.join(''), qs, c] : ['I', [0], c]; });
+  const {paulis, num_qubits, ...rest} = o;
+  return {...rest, num_qubits: n, sparse: terms};
+}
+function toDense(o){
+  const out = {};
+  for (const {l, c} of obsLabel(o)){ if (l in out){ if (typeof out[l] !== 'number' || typeof c !== 'number') return null; out[l] += c; } else out[l] = c; }
+  const {sparse, num_qubits, ...rest} = o;
+  return {...rest, paulis: out};
+}
+
 // What defaults gives the tasks of each verb (the schema lets shots and precision be written for all five).
 const DEFAULTS_USED = {sample: ['shots', 'options'], estimate: ['precision', 'options'], execute: ['shots', 'options'], learn_noise: ['options'], minimize: ['precision', 'options']};
 const SHOTS = {type: 'integer', min: 1}, PRECISION = {type: 'number', above: 0, max: 1};
@@ -1361,21 +1485,68 @@ function renderTarget(){
   return out.join('');
 }
 function renderObservables(){
-  const d = S.draft, est = Object.entries(d.tasks || {}).filter(([, t]) => verbOf(t) === 'estimate');
-  const entries = Object.entries(d.observables || {});
-  let h = '';
-  if (entries.length) h += `<h2>Letters read from the highest qubit on the left to q0 on the right.</h2>` + entries.map(([n, o]) => {
-    const users = est.filter(([, t]) => [].concat(t.observables || []).includes(n)).map(([tn]) => tn);
-    return `<div class="obs"><span class="oname">${esc(n)}</span>${chips(obsLabel(o))}<span class="uses">${users.length ? 'in ' + esc(users.join(', ')) : 'not measured'}</span><button class="icon-btn" data-act="obs-remove" value="${esc(n)}" aria-label="Remove ${esc(n)}">Remove</button></div>`;
-  }).join('');
-  else h += `<p class="note" style="margin-top:0">No observables. ${est.length ? '' : 'This workload samples bitstrings; observables are used by estimate tasks.'}</p>`;
-  if (est.length){
-    const nq = qubitsOf(d, est[0][1].estimate);
-    h += `<form class="addform" id="addobs" novalidate><div class="field" style="margin:0"><label for="newobs">Add an observable</label><div class="row">
-      <input type="text" id="newobs" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${'ZX'.padEnd(nq || 2, 'I')}" maxlength="${nq || 16}">
-      <button class="chip-btn" type="submit">Add</button></div>
-      <div class="hint">${nq ? `${nq} letters from I, X, Y, Z, for example ${esc('X'.repeat(nq))}.` : ''} It is added to ${esc(est.map(([tn]) => tn).join(', '))}.</div><div class="fielderr" id="obserr"></div></div></form>`;
-  }
+  const d = S.draft, errs = checks(d), obs = isMap(d.observables) ? d.observables : {};
+  const errAt = p => errs.filter(e => e.tn === '@path' && e.f === JSON.stringify(p)).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const users = observableUses(d), measuring = users.filter(u => !u.minimize);
+  const first = users.find(u => typeof u.circuit === 'string' && qubitsOf(d, u.circuit)), nq = first ? qubitsOf(d, first.circuit) : null;
+  const txt = (act, name, i, val, label, o = {}) => `<input type="text" class="mono${o.cls ? ' ' + o.cls : ''}" id="obs-${esc(name)}-${act}${i === undefined ? '' : '-' + i}" data-act="obs-${act}" data-obs="${esc(name)}"${i === undefined ? '' : ` data-i="${i}"`} value="${esc(val)}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" autocapitalize="${o.caps ? 'characters' : 'off'}"${o.bad ? ' aria-invalid="true"' : ''}${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}>`;
+  const coef = c => (c === undefined || c === null ? '' : isRefStr(c) ? c : showLoose(c));
+  const cards = Object.entries(obs).map(([name, o]) => {
+    const at = ['observables', name];
+    if (!isMap(o)) return `<div class="task"><div class="task-head"><span class="verb">observable</span><h3 class="mono">${esc(name)}</h3></div>${errAt(at)}<button class="icon-btn" data-act="obs-remove" value="${esc(name)}">Remove</button></div>`;
+    const ties = observableTies(d, name), form = ['paulis', 'sparse', 'file', 'python'].find(k => k in o);
+    const used = [ties.measured.length ? 'measured by ' + [...new Set(ties.measured.map(u => u.task))].join(', ') : '', ties.minimized.length ? 'minimized by ' + ties.minimized.join(', ') : '', ties.outputs.length ? `in output${ties.outputs.length === 1 ? '' : 's'} ` + ties.outputs.join(', ') : ''].filter(Boolean).join(' · ');
+    let body = '';
+    if (form === 'paulis' && isMap(o.paulis)){
+      const keys = Object.keys(o.paulis);
+      body += `<div class="field"><div class="flabel">Terms <span class="pcode">a Pauli label, one letter for each qubit, and its coefficient</span></div>${keys.map((l, i) => { const e = errAt([...at, 'paulis', i, 'label']) + errAt([...at, 'paulis', i, 'coef']);
+        return `<div class="orow"><div class="row"><label class="mini">label ${txt('label', name, i, l, `Label of term ${i + 1} of ${name}`, {caps: true, bad: !!errAt([...at, 'paulis', i, 'label'])})}</label>
+          <label class="mini">× ${txt('coef', name, i, coef(o.paulis[l]), `Coefficient of term ${i + 1} of ${name}`, {bad: !!errAt([...at, 'paulis', i, 'coef'])})}</label>
+          ${PAULI.test(l) ? chips([{l, c: 1}]) : ''}
+          <button class="icon-btn" data-act="obs-term-remove" data-obs="${esc(name)}" data-i="${i}" aria-label="Remove term ${i + 1} of ${esc(name)}"${keys.length < 2 ? ' disabled title="An observable needs at least one term"' : ''}>Remove</button></div>${e}<div class="fielderr live"></div></div>`; }).join('')}
+        ${errAt([...at, 'paulis'])}</div>`;
+    } else if (form === 'sparse' && Array.isArray(o.sparse)){
+      const eq = errAt([...at, 'num_qubits']);
+      body += `<div class="field"><label for="${pid([...at, 'num_qubits'])}">Qubits <span class="mono pcode">num_qubits</span></label><div class="row">${control(OBS_FIELDS.num_qubits, o.num_qubits, [...at, 'num_qubits'], {bad: !!eq})}</div>${eq}</div>
+        <div class="field"><div class="flabel">Terms <span class="pcode">letters, the qubits they act on, and a coefficient; other qubits get I</span></div>${o.sparse.map((term, i) => { const [l, qs, c] = Array.isArray(term) ? term : [];
+          const e = ['label', 'qubits', 'coef'].map(k => errAt([...at, 'sparse', i, k])).join(''), dense = obsLabel({num_qubits: o.num_qubits, sparse: [term]})[0];
+          return `<div class="orow"><div class="row"><label class="mini">letters ${txt('label', name, i, l === undefined ? '' : l, `Letters of term ${i + 1} of ${name}`, {caps: true, bad: !!errAt([...at, 'sparse', i, 'label'])})}</label>
+            <label class="mini">on qubits ${txt('qubits', name, i, Array.isArray(qs) ? qs.join(', ') : qs === undefined ? '' : showLoose(qs), `Qubits of term ${i + 1} of ${name}`, {bad: !!errAt([...at, 'sparse', i, 'qubits'])})}</label>
+            <label class="mini">× ${txt('coef', name, i, coef(c), `Coefficient of term ${i + 1} of ${name}`, {bad: !!errAt([...at, 'sparse', i, 'coef'])})}</label>
+            ${!e && dense && dense.l ? chips([{l: dense.l, c: 1}]) : ''}
+            <button class="icon-btn" data-act="obs-term-remove" data-obs="${esc(name)}" data-i="${i}" aria-label="Remove term ${i + 1} of ${esc(name)}"${o.sparse.length < 2 ? ' disabled title="An observable needs at least one term"' : ''}>Remove</button></div>${e}</div>`; }).join('')}
+        ${errAt([...at, 'sparse'])}</div>`;
+    } else {
+      body += Object.keys(OBS_FIELDS).filter(k => k !== 'description' && k in o).map(k => { const e = errAt([...at, k]);
+        return `<div class="field"><label for="${pid([...at, k])}" class="mono">${k}</label><div class="row">${control(OBS_FIELDS[k], o[k], [...at, k], {bad: !!e})}</div>${e}<div class="hint">${k === 'file' ? 'A JSON file with num_qubits and terms, read when the workload runs.' : k === 'python' ? 'A function that returns the observable. It is read as text here and never run by this page.' : k === 'args' ? 'Arguments for the function, as a JSON object.' : ''}</div></div>`; }).join('');
+    }
+    if (form === 'paulis' || form === 'sparse'){
+      const n = obsQubits(o), ex = form === 'paulis' ? 'Z'.padEnd(n || nq || 2, 'I') : 'ZZ';
+      body += `<div class="field"><label for="obs-${esc(name)}-new">Add a term</label><div class="row">${txt('new', name, undefined, '', `${form === 'paulis' ? 'Label' : 'Letters'} of a new term of ${name}`, {caps: true, ph: ex})}
+        <button class="chip-btn" data-act="obs-term-add" data-obs="${esc(name)}">Add</button></div><div class="fielderr live"></div>
+        <div class="hint">${form === 'paulis' ? `${n ? n + ' letters' : 'Letters'} from I, X, Y, Z. It starts with coefficient 1.` : 'Letters from X, Y, Z for the qubits it acts on; it starts on qubits 0, 1, … with coefficient 1.'}</div></div>`;
+    }
+    const ed = errAt([...at, 'description']), extra = Object.keys(o).filter(k => !['paulis', 'sparse', ...Object.keys(OBS_FIELDS)].includes(k));
+    body += `<div class="field"><label for="${pid([...at, 'description'])}">Description <span class="pcode">optional</span></label><div class="row">${control(OBS_FIELDS.description, o.description, [...at, 'description'], {optional: true, bad: !!ed, keep: 2})}</div>${ed}</div>`;
+    if (form === 'paulis' && 'num_qubits' in o) extra.push('num_qubits');
+    body += extra.map(k => `<div class="field"><div class="flabel mono">${esc(k)}</div><div class="row"><span class="mono">${esc(showLoose(o[k]))}</span><button class="icon-btn" data-act="unset" ${pattr([...at, k], 2)} aria-label="Remove ${esc(k)} from ${esc(name)}">Remove</button></div>${errAt([...at, k])}</div>`).join('');
+    const gone = [ties.measured.length ? 'takes it out of ' + [...new Set(ties.measured.map(u => u.task))].join(', ') : '', ties.outputs.length ? `removes the output${ties.outputs.length === 1 ? '' : 's'} ` + ties.outputs.join(', ') : ''].filter(Boolean).join(' and ');
+    const stuck = ties.minimized.length ? `${ties.minimized.join(', ')} minimizes it, so it cannot be removed.` : '';
+    return `<div class="task" data-observable="${esc(name)}"><div class="task-head"><span class="verb">observable</span><h3 class="mono">${esc(name)}</h3><span class="uses">${esc(used || 'not used')}</span></div>${errAt(at)}
+      <div class="field"><label for="obs-${esc(name)}-name">Name</label><div class="row">${txt('name', name, undefined, name, `Name of ${name}`)}</div><div class="fielderr live"></div>
+        <div class="hint">Renaming it also renames it in the tasks and outputs that use it.</div></div>
+      ${body}
+      <div class="row">${form === 'paulis' || form === 'sparse' ? `<button class="chip-btn" data-act="obs-form" data-obs="${esc(name)}">${form === 'paulis' ? 'Write as sparse terms' : 'Write as full labels'}</button>` : ''}
+        <button class="icon-btn" data-act="obs-remove" value="${esc(name)}" aria-label="Remove ${esc(name)}"${stuck ? ' disabled' : ''}>Remove observable</button></div>
+      <div class="fielderr live"></div>${stuck || gone ? `<div class="hint">${esc(stuck || 'Removing it also ' + gone + '.')}</div>` : ''}</div>`;
+  });
+  let h = cards.length ? `<h2>Letters read from the highest qubit on the left to q0 on the right.</h2>` + cards.join('')
+    : `<p class="note" style="margin-top:0">No observables. ${users.length ? '' : 'This workload samples bitstrings; observables are used by estimate and minimize tasks.'}</p>`;
+  const single = measuring.filter(u => u.n === undefined).map(u => u.task);
+  h += `<form class="addform" id="addobs" novalidate><div class="field" style="margin:0"><label for="newobs">Add an observable</label><div class="row">
+    <input type="text" id="newobs" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${'ZX'.padEnd(nq || 2, 'I')}" maxlength="${nq || 64}">
+    <button class="chip-btn" type="submit">Add</button></div>
+    <div class="hint">${nq ? `${nq} letters from I, X, Y, Z, for example ${esc('X'.repeat(nq))}.` : 'Letters from I, X, Y, Z, one for each qubit.'} ${single.length ? `It is added to ${esc(single.join(', '))}.` : 'No task measures it until you choose it on the Tasks tab.'} You can rename it and give it more terms afterwards.</div><div class="fielderr" id="obserr"></div></div></form>`;
   return h;
 }
 function renderYAML(){
@@ -1528,9 +1699,32 @@ $('#view').addEventListener('click', e => {
   else if (act === 'bind-rangekind') change(d => { const r = taskOf(d, tn).bind[p], a = evalExpr(r.from), z = evalExpr(r.to);
     if ('step' in r){ const st = evalExpr(r.step); r.points = Math.max(2, Math.round((z - a) / st) + 1); delete r.step; }
     else { const st = (z - a) / Math.max(1, r.points - 1); r.step = exprOf(st) ?? +st.toPrecision(12); delete r.points; } });
-  else if (act === 'obs-remove') change(d => { const n = b.value; delete d.observables[n];
-    for (const t of Object.values(d.tasks || {})) if (t.observables !== undefined){ const l = [].concat(t.observables).filter(x => x !== n); t.observables = l; }
-    if (!Object.keys(d.observables).length) delete d.observables; });
+  else if (act === 'obs-remove') change(d => removeObservable(d, b.value));
+  else if (act === 'obs-term-remove') change(d => { const o = d.observables[b.dataset.obs], i = Number(b.dataset.i);
+    if (isMap(o.paulis)) delete o.paulis[Object.keys(o.paulis)[i]]; else o.sparse.splice(i, 1); });
+  else if (act === 'obs-term-add'){
+    const name = b.dataset.obs, o = S.draft.observables[name], inp = document.getElementById(`obs-${name}-new`), label = inp.value.trim().toUpperCase();
+    const say = m => { inp.closest('.field').querySelector('.fielderr.live').textContent = m; inp.setAttribute('aria-invalid', 'true'); inp.focus(); };
+    if (!PAULI.test(label)) return say('Use only the letters I, X, Y and Z.');
+    if (isMap(o.paulis)){
+      const n = obsQubits(o);
+      if (n && label.length !== n) return say(`Use exactly ${n} letters, one for each qubit, like the other terms.`);
+      if (label in o.paulis) return say(`${label} is already a term: change its coefficient instead.`);
+      change(d => { d.observables[name].paulis[label] = 1; });
+    } else {
+      if (/I/.test(label)) return say('In a sparse term, give only the X, Y and Z letters; the qubits you leave out get I.');
+      if (Number.isInteger(o.num_qubits) && label.length > o.num_qubits) return say(`With ${o.num_qubits} qubits, a term has at most ${o.num_qubits} letters.`);
+      change(d => { d.observables[name].sparse.push([label, [...label].map((_, i) => i), 1]); });
+    }
+  }
+  else if (act === 'obs-form'){
+    const name = b.dataset.obs, o = S.draft.observables[name], say = m => { b.closest('.task').querySelector(':scope > .fielderr.live').textContent = m; };
+    if (checks(S.draft).some(e => e.tn === '@path' && JSON.parse(e.f)[0] === 'observables' && JSON.parse(e.f)[1] === name)) return say('Fix the problems above first.');
+    if (isMap(o.paulis)) change(d => { d.observables[name] = toSparse(o); });
+    else { if (!Number.isInteger(o.num_qubits)) return say('Give the number of qubits as a whole number first.');
+      const dense = toDense(o); if (!dense) return say('Two terms act on the same qubits with the same letters, and their coefficients are not both numbers, so they cannot be added up.');
+      change(d => { d.observables[name] = dense; }); }
+  }
   else if (act === 'unset') change(d => delAt(d, JSON.parse(b.dataset.path), Number(b.dataset.keep || 0)));
   else if (act === 'pick'){
     const path = JSON.parse(b.dataset.path), spec = specAt(S.draft, path), v = spec.choices[Number(b.dataset.v)];
@@ -1562,6 +1756,29 @@ $('#view').addEventListener('change', e => {
     const path = [...JSON.parse(el.dataset.path), ...JSON.parse(el.value)], spec = specAt(S.draft, path) || {type: 'any'};
     change(d => setAt(d, path, initial(spec)));
     const made = document.getElementById(pid(path)); if (made) (made.matches('input,select') ? made : made.querySelector('button') || made).focus();
+  }
+  else if (act === 'obs-name'){
+    const from = el.dataset.obs, to = el.value.trim(), say = m => { el.closest('.field').querySelector('.fielderr.live').textContent = m; el.setAttribute('aria-invalid', 'true'); };
+    if (to === from) return;
+    if (!IDENT.test(to)) return say('A name starts with a small letter and has only small letters, digits and _, such as zz_chain.');
+    if (to in S.draft.observables) return say(`${to} already exists.`);
+    change(d => renameObservable(d, from, to));
+  }
+  else if (act === 'obs-label'){
+    const name = el.dataset.obs, i = Number(el.dataset.i), o = S.draft.observables[name], label = el.value.trim().toUpperCase();
+    if (isMap(o.paulis)){
+      const keys = Object.keys(o.paulis);
+      if (label !== keys[i] && label in o.paulis){ el.closest('.orow').querySelector('.fielderr.live').textContent = `${label} is already a term of ${name}.`; el.setAttribute('aria-invalid', 'true'); return; }
+      change(d => { d.observables[name].paulis = renameKey(d.observables[name].paulis, keys[i], label); });
+    } else change(d => { d.observables[name].sparse[i][0] = label; });
+  }
+  else if (act === 'obs-coef'){
+    const name = el.dataset.obs, i = Number(el.dataset.i), t = el.value.trim(), v = NUMLIT.test(t) ? Number(t) : t;
+    change(d => { const o = d.observables[name]; if (isMap(o.paulis)) o.paulis[Object.keys(o.paulis)[i]] = v; else o.sparse[i][2] = v; });
+  }
+  else if (act === 'obs-qubits'){
+    const parts = el.value.split(',').map(x => x.trim()).filter(x => x !== ''), ok = parts.length && parts.every(x => /^\d+$/.test(x));
+    change(d => { d.observables[el.dataset.obs].sparse[Number(el.dataset.i)][1] = ok ? parts.map(Number) : el.value.trim(); });
   }
   else if (act === 'flag'){ const path = JSON.parse(el.dataset.path); change(d => setOrDefault(d, path, el.checked, false)); }
   else if (act === 'where') change(d => {
@@ -1596,14 +1813,14 @@ $('#view').addEventListener('change', e => {
 $('#view').addEventListener('submit', e => {
   e.preventDefault(); if (e.target.id !== 'addobs') return;
   const inp = $('#newobs'), label = inp.value.trim().toUpperCase(), d = S.draft;
-  const est = Object.entries(d.tasks || {}).filter(([, t]) => verbOf(t) === 'estimate'), nq = qubitsOf(d, est[0][1].estimate);
-  const name = label.toLowerCase(), err = $('#obserr');
-  if (!/^[IXYZ]+$/.test(label)) { err.textContent = 'Use only the letters I, X, Y and Z.'; return; }
+  const users = observableUses(d), first = users.find(u => typeof u.circuit === 'string' && qubitsOf(d, u.circuit)), nq = first ? qubitsOf(d, first.circuit) : null;
+  let name = label.toLowerCase(); const err = $('#obserr');
+  if (!PAULI.test(label)) { err.textContent = 'Use only the letters I, X, Y and Z.'; return; }
   if (nq && label.length !== nq) { err.textContent = `Use exactly ${nq} letters, one per qubit.`; return; }
   if (/^I+$/.test(label)) { err.textContent = 'An observable of only I is always 1, so it tells you nothing.'; return; }
   if (d.observables && d.observables[name]) { err.textContent = `${name} already exists.`; return; }
   change(dd => { dd.observables = dd.observables || {}; dd.observables[name] = {paulis: {[label]: 1.0}};
-    for (const [, t] of Object.entries(dd.tasks)) if (verbOf(t) === 'estimate') t.observables = [...[].concat(t.observables || []), name]; });
+    for (const u of observableUses(dd)) if (!u.minimize && u.n === undefined) setAt(dd, u.path, [...(u.names || []), name]); });
   setTimeout(() => { const n = $('#newobs'); if (n) n.focus(); }, 0);
 });
 $('#undo').addEventListener('click', () => { if (!S.undo.length) return; S.draft = S.undo.pop(); S.msg = null;
