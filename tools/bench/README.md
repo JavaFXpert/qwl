@@ -74,7 +74,7 @@ cannot be sent, and each problem says what to type instead.
 
 | Tab | Settings |
 |---|---|
-| Circuit | the settings of each circuit (see "The settings of a circuit"): qubits and classical bits as one number or as named registers, `description`, `measure_all`, `transpile`, `boxing`; for a circuit that is not written as gates, its source and what the source takes |
+| Circuit | the settings of each circuit (see "The settings of a circuit"): qubits and classical bits as one number or as named registers, the names of its parameters, `description`, `measure_all`, `transpile`, `boxing`; for a circuit that is not written as gates, its source and what the source takes |
 | Tasks | shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
@@ -98,6 +98,17 @@ page: ask Claude to change them.
   against the sizes as `qwl validate` does, so a size that leaves a gate
   without its qubit is refused, with the gate and the size it needs. While a
   circuit has such a problem it is not drawn.
+- **Parameters.** Each parameter has a box for its name. A new name is written
+  into the list, into every angle of the circuit's gates that uses the
+  parameter, and into the values that tasks give it (`bind`, also in a list of
+  circuits and in a task inside a `repeat`), which keep their order. A name is
+  refused when it is not a QWL name, is `pi`, is a word that Python keeps for
+  itself (`lambda`, `in`, `not`, ...), or is another parameter of the circuit.
+  Parameters are not added or removed on the page, because QWL refuses a
+  parameter that no gate uses, and the gates are not edited here. The one
+  exception: when a workload arrives with a parameter that no gate uses, the
+  page says so at its name and offers Remove, which also removes the values
+  tasks give it.
 - **`description`, `measure_all`, `transpile` and `boxing`**, added from "Add
   a setting" and removed with Remove. `measure_all` is drawn. Removing the
   boxing of a circuit that a task runs with `randomizations`, or learns the
@@ -108,7 +119,9 @@ page: ask Claude to change them.
   not drawn, and it has no qubits, classical bits or parameters to set, since
   QWL takes those from the source.
 
-A circuit of more than 128 qubits is described, not drawn.
+A circuit of more than 128 qubits is described, not drawn. In a drawing, a
+column is as wide as its widest gate, so a long angle does not run into the
+gate after it.
 
 Every sample, estimate, execute, learn_noise and minimize task has an
 **Options** section with the options of its primitive, in the groups the

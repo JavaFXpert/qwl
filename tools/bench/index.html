@@ -58,6 +58,7 @@ textarea{display:block;width:100%;min-height:96px;padding:10px 12px;border:1px s
 textarea[aria-invalid=true]{border-color:var(--err)}
 .circ .task{margin-top:12px}
 .regform{margin-top:8px}
+.prow{margin-top:8px}
 .task{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
 .task-head{display:flex;gap:10px;align-items:center;margin-bottom:14px}
 .verb{font-size:12px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:5px;padding:2px 8px}
@@ -339,14 +340,18 @@ function layout(c){
   return {n, cols: Math.max(1, ...next), items, groups, names: qubitNames(c.qubits)};
 }
 function circuitSVG(c){
-  const L = layout(c), colW = 64, rowH = 58, left = 70, top = 36, right = 24;
-  const W = left + L.cols * colW + right, H = top + L.n * rowH;
-  const X = col => left + col * colW + colW / 2, Y = q => top + q * rowH + rowH / 2 - 12;
+  const L = layout(c), rowH = 58, left = 70, top = 36, right = 24;
+  // a column is as wide as its widest gate, so a long angle never runs into the next gate
+  const boxW = t => Math.max(38, t.length * 8 + 14), wide = Array(L.cols).fill(64), from = [];
+  for (const it of L.items) if (it.label !== undefined && (it.k === 'box' || it.k === 'multi' || (it.k === 'ctrl' && it.kind !== 'plus' && it.kind !== 'dot'))) wide[it.col] = Math.max(wide[it.col], boxW(it.label) + 18);
+  let W = left; for (const w of wide){ from.push(W); W += w; } W += right;
+  const H = top + L.n * rowH;
+  const X = col => from[col] + wide[col] / 2, Y = q => top + q * rowH + rowH / 2 - 12;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Circuit diagram with ${L.n} qubits">`;
-  for (const g of L.groups){ const x0 = left + g.c0 * colW + 4, x1 = left + (g.c1 + 1) * colW - 4;
+  for (const g of L.groups){ const x0 = from[g.c0] + 4, x1 = from[g.c1] + wide[g.c1] - 4;
     s += `<rect x="${x0}" y="${Y(g.q0) - 28}" width="${x1 - x0}" height="${Y(g.q1) - Y(g.q0) + 56}" rx="6" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="${x0 + 4}" y="${Y(g.q0) - 32}" class="glabel">${esc(pretty(g.label))}</text>`; }
   for (let q = 0; q < L.n; q++) s += `<text x="${left - 12}" y="${Y(q) + 4}" text-anchor="end" class="qname">${esc(L.names[q])}</text><line x1="${left}" x2="${W - right}" y1="${Y(q)}" y2="${Y(q)}" stroke="var(--wire)" stroke-width="1.5"/>`;
-  const box = (x, y, t) => { const w = Math.max(38, t.length * 8 + 14); return `<rect x="${x - w / 2}" y="${y - 17}" width="${w}" height="34" rx="6" fill="var(--gate)" stroke="var(--emerald)" stroke-width="1.5"/><text x="${x}" y="${y + 5}" text-anchor="middle" class="glyph">${esc(t)}</text>`; };
+  const box = (x, y, t) => { const w = boxW(t); return `<rect class="gatebox" x="${x - w / 2}" y="${y - 17}" width="${w}" height="34" rx="6" fill="var(--gate)" stroke="var(--emerald)" stroke-width="1.5"/><text x="${x}" y="${y + 5}" text-anchor="middle" class="glyph">${esc(t)}</text>`; };
   const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="5.5" fill="var(--ink)"/>`;
   const plus = (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/><path d="M${x - 13} ${y}H${x + 13}M${x} ${y - 13}V${y + 13}" stroke="var(--ink)" stroke-width="1.5"/>`;
   const cross = (x, y) => `<path d="M${x - 7} ${y - 7}L${x + 7} ${y + 7}M${x + 7} ${y - 7}L${x - 7} ${y + 7}" stroke="var(--ink)" stroke-width="2"/>`;
@@ -1090,6 +1095,8 @@ const CIRC_ORDER = ['description', 'qubits', 'clbits', 'parameters', ...SOURCES,
 const BITREF = /^([a-z][a-z0-9_]*)(?:\[(\d+)\])?$/, CONDREF = /^\s*([a-z][a-z0-9_]*(?:\[\d+\])?|\d+)\s*==\s*(\d+)\s*$/, GATEKEY = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([\s\S]*)\))?\s*$/;
 const ANNOTATIONS = {twirl: ['group', 'dressing', 'decomposition'], inject_noise: ['ref', 'modifier_ref', 'site'], change_basis: ['decomposition', 'mode', 'ref', 'dressing']};
 const DELAY_UNITS = ['dt', 's', 'ms', 'us', 'ns', 'ps'];
+// Words Python keeps for itself. QWL reads an angle as a Python expression, so none of them can name a parameter.
+const PY_WORDS = 'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' ');
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // The registers of a circuit: {name: size}, {} when it has none, null when only a run can tell (a reference).
 const regsOf = (v, dflt) => (v === undefined || v === null ? {} : Number.isInteger(v) ? {[dflt]: v} : isMap(v) ? v : null);
@@ -1321,6 +1328,7 @@ function checkCircuits(doc, E){
         if (isMap(p) && !(Number.isInteger(p.length) && p.length >= 1)) E([...pa, 'length'], `${name}, ${pn}: a vector holds a whole number of parameters, at least 1.`);
         if (seen.has(pn)) E(pa, `${name}: there are two parameters named ${pn}: rename one.`);
         else if (pn === 'pi') E(pa, `${name}: pi is the number π, so a parameter cannot have that name: rename it.`);
+        else if (PY_WORDS.includes(pn)) E(pa, `${name}: ${pn} is a word of Python, so an angle cannot use it as a name: rename it, for example to ${pn}_.`);
         seen.add(pn);
       });
     }
@@ -1832,6 +1840,42 @@ function renameObservable(d, from, to){
     if (Array.isArray(t.estimate)) for (const e of t.estimate) if (isMap(e) && 'observables' in e) e.observables = swap(e.observables);
   }
 }
+// Every place that gives values to the parameters of a circuit: a task that runs it alone, and its entries in the lists of tasks.
+function bindHolders(d, cn){
+  const out = [];
+  for (const [tn, t] of allTasks(d)){ const v = verbOf(t); if (!ENTRY_KEYS[v]) continue;
+    if (Array.isArray(t[v])) t[v].forEach(e => { if (isMap(e) && e.circuit === cn) out.push([tn, e]); });
+    else if (t[v] === cn) out.push([tn, t]); }
+  return out;
+}
+const paramName = p => (typeof p === 'string' ? p : isMap(p) && typeof p.vector === 'string' ? p.vector : null);
+// Why a parameter of a circuit cannot be given this name, or null when it can.
+function paramNameError(c, i, to){
+  if (!IDENT.test(to)) return 'A name starts with a small letter and has only small letters, digits and _, such as theta.';
+  if (to === 'pi') return 'pi is the number π, so a parameter cannot have that name.';
+  if (PY_WORDS.includes(to)) return `${to} is a word of Python, so an angle cannot use it as a name: try ${to}_.`;
+  return c.parameters.some((p, j) => j !== i && paramName(p) === to) ? `This circuit already has a parameter named ${to}.` : null;
+}
+// The parts of a gate's angles: a reference, a number, or a word. Only a word can be a parameter.
+const ANGLE_PART = /\$\{[^{}]*\}|(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|[A-Za-z_][A-Za-z0-9_]*/gi;
+// Rename a parameter of a circuit: in its list, in the angles of its gates, and in the values that tasks give it.
+function renameParam(d, cn, i, to){
+  const c = d.circuits[cn], p = c.parameters[i], from = paramName(p);
+  c.parameters[i] = typeof p === 'string' ? to : {...p, vector: to};
+  const gate = key => { const at = key.indexOf('('); return at < 0 ? key : key.slice(0, at) + key.slice(at).replace(ANGLE_PART, w => (w === from ? to : w)); };
+  const ops = list => list.map(op => (isMap(op) ? Object.fromEntries(Object.entries(op).map(([k, v]) => (['then', 'else', 'do', 'box'].includes(k) && Array.isArray(v) ? [k, ops(v)] : [gate(k), v]))) : op));
+  if (Array.isArray(c.ops)) c.ops = ops(c.ops);
+  for (const [, h] of bindHolders(d, cn)) if (isMap(h.bind) && own(h.bind, from)) h.bind = renameKey(h.bind, from, to);
+}
+// Remove a parameter that no gate uses, with the values that tasks give it.
+function removeParam(d, cn, i){
+  const c = d.circuits[cn], name = paramName(c.parameters[i]), before = paramList({parameters: c.parameters.slice(0, i)}).reduce((a, p) => a + (p.len || 1), 0);
+  const size = name === null ? 0 : typeof c.parameters[i] === 'string' ? 1 : c.parameters[i].length, total = paramList(c).reduce((a, p) => a + (p.len || 1), 0);
+  c.parameters.splice(i, 1); if (!c.parameters.length) delete c.parameters;
+  if (name === null) return;
+  for (const [, h] of bindHolders(d, cn)) if (isMap(h.bind) && own(h.bind, name)){ delete h.bind[name]; if (!Object.keys(h.bind).length){ delete h.bind; delete h.sweep; } }
+  for (const [, t] of allTasks(d)) if (verbOf(t) === 'minimize' && t.circuit === cn && Array.isArray(t.initial) && t.initial.length === total) t.initial.splice(before, size);
+}
 // What removing an observable takes with it: the tasks it is dropped from, and the outputs that show only it.
 function observableTies(d, name){
   const uses = observableUses(d).filter(u => u.names && u.names.includes(name));
@@ -1985,9 +2029,24 @@ function renderCircuit(){
     }
     const must = src === 'ops' ? ['qubits'] : [src === 'library' ? 'library.name' : src];
     const rows = fieldRows(circuitFields(c), circuitSettings(c), at, 2, errAt, `circuit ${name}`, () => true, false, must);
+    let pblock = '';
+    if (src === 'ops' && 'parameters' in c){
+      const pa = [...at, 'parameters'], list = Array.isArray(c.parameters) ? c.parameters : [];
+      const oc = Array.isArray(c.ops) ? opsCheck(c, d) : null, sound = !!oc && !oc.problems.length;   // only then is it known which parameters the gates use
+      const prows = list.map((p, i) => {
+        const pn = paramName(p), e = errAt([...pa, i]) + errAt([...pa, i, 'length']), vec = isMap(p);
+        const idle = pn === null || (sound && (vec ? ![...oc.used].some(u => u.startsWith(pn + '[')) : !oc.used.has(pn)));
+        return `<div class="prow"><div class="row">${pn === null ? `<span class="mono">${esc(showLoose(p))}</span>`
+          : `<input type="text" class="mono" id="par-${esc(name)}-${i}" data-act="param-name" data-circuit="${esc(name)}" data-i="${i}" value="${esc(pn)}" aria-label="Name of parameter ${esc(pn)} of ${esc(name)}" spellcheck="false" autocomplete="off" autocapitalize="off"${e ? ' aria-invalid="true"' : ''}>`}${
+          vec && pn !== null ? `<span class="pcode">vector of ${esc(showLoose(p.length))}</span>` : ''}${
+          idle ? `<button class="icon-btn" data-act="param-remove" data-circuit="${esc(name)}" data-i="${i}" aria-label="Remove parameter ${esc(pn === null ? String(i + 1) : pn)}">Remove</button>` : ''}</div>${e}<div class="fielderr live"></div></div>`;
+      });
+      pblock = `<div class="opt" data-params="${esc(name)}"><div class="olabel"><span class="mono">parameters</span><span class="what">angles that a task gives a value to</span></div>${errAt(pa)}${prows.join('')}
+        <div class="hint">Renaming a parameter also renames it in the gates and in the values that tasks give it. To add or remove one, ask Claude in the chat: the gates change with it.</div></div>`;
+    }
     out.push(`<div class="circ" data-circuit="${esc(name)}"><div class="circ-head"><span class="mono">${esc(name)}</span><span class="facts-inline">${facts}</span></div>${picture}${errAt(at)}${errAt([...at, 'ops'])}${table}
       <div class="task"><div class="task-head"><span class="verb">circuit</span><h3>Settings of ${esc(name)}</h3></div>
-        <p class="note" style="margin:0 0 6px">${runs.length ? `Run by ${esc(runs.join(', '))}.` : 'No task runs this circuit.'}${src === 'ops' ? ' To change its gates, ask Claude in the chat.' : ''}</p>${rows.html}</div></div>`);
+        <p class="note" style="margin:0 0 6px">${runs.length ? `Run by ${esc(runs.join(', '))}.` : 'No task runs this circuit.'}${src === 'ops' ? ' To change its gates, ask Claude in the chat.' : ''}</p>${pblock}${rows.html}</div></div>`);
   }
   if (!out.length) out.push(`<p class="note">This workload has no circuits.</p>`);
   return out.join('');
@@ -2476,6 +2535,7 @@ $('#view').addEventListener('click', e => {
       change(d => { d.observables[name] = dense; }); }
   }
   else if (act === 'unset') change(d => delAt(d, JSON.parse(b.dataset.path), Number(b.dataset.keep || 0)));
+  else if (act === 'param-remove') change(d => removeParam(d, b.dataset.circuit, Number(b.dataset.i)));
   else if (act === 'reg-form'){ const path = JSON.parse(b.dataset.path);
     change(d => { const v = getAt(d, path); setAt(d, path, isMap(v) ? bitTotal(v) : {[path[2] === 'qubits' ? 'q' : 'c']: v}); });
     const el = document.getElementById(pid(path)) || document.querySelector(`#view [data-path^='${JSON.stringify(path).slice(0, -1).replace(/'/g, "\'")},']`); if (el) el.focus();
@@ -2577,6 +2637,13 @@ $('#view').addEventListener('change', e => {
     if (!IDENT.test(to)) return say('A name starts with a small letter and has only small letters, digits and _, such as shots_per_point.');
     if (to in S.draft.inputs) return say(`${to} already exists.`);
     change(d => renameInput(d, from, to));
+  }
+  else if (act === 'param-name'){
+    const cn = el.dataset.circuit, i = Number(el.dataset.i), c = S.draft.circuits[cn], from = paramName(c.parameters[i]), to = el.value.trim(), live = el.closest('.prow').querySelector('.fielderr.live');
+    if (to === from){ el.value = from; live.textContent = ''; render(); return; }
+    const m = paramNameError(c, i, to);
+    if (m){ live.textContent = m; el.setAttribute('aria-invalid', 'true'); return; }
+    change(d => renameParam(d, cn, i, to));
   }
   else if (act === 'out-name'){
     const from = el.dataset.output, to = el.value.trim(), say = m => { el.closest('.field').querySelector('.fielderr.live').textContent = m; el.setAttribute('aria-invalid', 'true'); };
@@ -2683,7 +2750,7 @@ $('#send').addEventListener('click', async () => {
 
 render();
 connect();
-window.qwlBench = {checks, toYAML, storedDoc, CAT, MODEL, leaves, renameInput, inputUses, taskFields, mustHave, OWN, circuitFields, opsCheck};   // for the bench test: the page's own checks and YAML writer
+window.qwlBench = {checks, toYAML, storedDoc, CAT, MODEL, leaves, renameInput, inputUses, taskFields, mustHave, OWN, circuitFields, opsCheck, renameParam, removeParam};   // for the bench test: the page's own checks and YAML writer
 }
 </script>
 </body>

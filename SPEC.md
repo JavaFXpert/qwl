@@ -420,7 +420,9 @@ rcccx rccx rx rxx ry ryy rz rzx rzz s sdg swap sx sxdg t tdg u x y z`.
 A **parameter expression** may contain numbers, `pi`, declared parameters,
 `vector[i]`, `+ - * / **`, parentheses and `${inputs.*}` references. Function
 calls and attribute access are rejected. Every name must be declared under
-`parameters`.
+`parameters`. A parameter cannot be named `pi`, or with a word that Python keeps
+for itself, such as `lambda`, `in` or `not`: the expression is read as Python,
+where such a word is not a name. `lambda_` and `lam` are fine.
 
 Every declared parameter, and every element of a declared vector, has to be
 used by at least one gate. A run gives a value to each parameter of the circuit

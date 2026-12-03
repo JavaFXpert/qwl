@@ -817,6 +817,15 @@ def test_every_parameter_of_a_circuit_is_used_by_a_gate():
     assert "no gate uses" not in errors(BASE, used)
 
 
+def test_a_parameter_is_not_named_with_a_word_of_python():
+    named = BASE.replace("theta", "%s")
+    for word in ("lambda", "in", "not"):
+        assert (f"circuits.c.parameters: '{word}' is a word of Python, so an angle cannot use it; "
+                f"choose another name, such as '{word}_'") in errors(named % (word, word, word))
+    assert check(named % ("lambda_", "lambda_", "lambda_")).ok
+    assert check(named % ("match", "match", "match")).ok       # not a reserved word
+
+
 def test_the_inputs_a_gate_uses_exist_and_are_numbers():
     gate = "circuits: {c: {ops: [{'ry(theta)': 0}, {'rz(${inputs.%s})': 0}, measure_all]}}"
     assert "circuits.c.ops: ${inputs.nope} - no input 'nope'" in errors(BASE, gate % "nope")

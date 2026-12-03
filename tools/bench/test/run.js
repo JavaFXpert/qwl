@@ -85,6 +85,8 @@ function validFile(name, text) {
 
 // A control made from a path in the document, e.g. F('target', 'seed').
 const F = (...keys) => '#f-' + keys.join('-').replace(/[^A-Za-z0-9_-]/g, '_');
+// The words Python keeps for itself (keyword.kwlist, without True, False and None, which no QWL name can be).
+const PY_WORDS = 'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' ');
 const type = async (p, selector, value) => { await p.fill(selector, value); await p.press(selector, 'Enter'); };
 const sendOff = p => p.$eval('#send', b => b.disabled);
 // The message shown under one control.
@@ -1212,6 +1214,133 @@ async function newPage(browser, viewport, errs, label) {
   const my = await p.evaluate(doc => { const c = doc.circuits.bell; c.clbits = 2; c.ops = [{ h: 0 }, { measure: { 0: 0, 1: 1 } }]; return { y: window.qwlBench.toYAML(doc), errs: window.qwlBench.checks(doc).length }; }, JSON.parse(JSON.stringify(seed.bell.doc)));
   check(/- measure: \{0: 0, 1: 1\}/.test(my.y) && my.errs === 0, 'the qubits of a measurement written as numbers should stay numbers in the YAML', my.y);
   validFile('circuit-measure.qwl.yaml', my.y);
+
+  // the parameters of a circuit: a new name goes into the gates and into the values that tasks give
+  const par = (cn, i) => `#par-${cn}-${i}`;
+  const parSays = (cn, i) => p.$eval(par(cn, i), el => el.closest('.prow').querySelector('.fielderr.live').textContent);
+  const parNames = cn => p.$$eval(`[data-params="${cn}"] input[data-act="param-name"]`, els => els.map(e => e.value));
+  const parRemove = (cn, i) => `button[data-act="param-remove"][data-circuit="${cn}"][data-i="${i}"]`;
+  // a workload as it would arrive with something wrong in it: put in as an unsent draft
+  const arrives = async (name, tab, change) => { await fresh(p, name, tab); const doc = JSON.parse(JSON.stringify(seed[name].doc)); change(doc);
+    await p.evaluate(({ name, doc }) => localStorage.setItem('qwl-draft:' + name, JSON.stringify({ base_version: 1, doc })), { name, doc });
+    await show(p, Object.keys(seed).find(n => n !== name)); await show(p, name); await p.click('#tab-' + tab); };
+  for (const name of Object.keys(seed)) {
+    await fresh(p, name, 'circuit');
+    for (const [cn, c] of Object.entries(seed[name].doc.circuits || {})) {
+      const want = (c.parameters || []).map(q => (typeof q === 'string' ? q : q.vector));
+      check(JSON.stringify(await parNames(cn).catch(() => [])) === JSON.stringify(want), `${name}: every parameter of ${cn} should have a box for its name`, await parNames(cn).catch(() => []));
+      check(!(await has(`button[data-act="param-remove"][data-circuit="${cn}"]`)), `${name}: a parameter that a gate uses should not be offered for removal`);
+    }
+    // in a drawing, a gate with a long angle does not run into the gate after it
+    const over = await p.$$eval('#view .circ svg', svgs => svgs.flatMap(svg => { const bs = [...svg.querySelectorAll('rect.gatebox, rect.meas')].map(r => ({ x: +r.getAttribute('x'), y: +r.getAttribute('y'), w: +r.getAttribute('width') })).sort((a, b) => a.y - b.y || a.x - b.x);
+      return bs.filter((b, i) => i && bs[i - 1].y === b.y && bs[i - 1].x + bs[i - 1].w > b.x).map(b => `at ${b.x}, ${b.y}`); }));
+    check(over.length === 0, `${name}: no gate of a drawing should lie over another`, over);
+  }
+  await fresh(p, 'sweep', 'circuit');
+  await type(p, par('rotate', 0), 'angle');
+  cy = await yamlNow(p, 'circuit');
+  check(/parameters: \[angle\]/.test(cy.y) && /- ry\(angle\): 0/.test(cy.y) && /bind: \{angle: \{from: 0, to: pi, points: "\$\{inputs\.points\}"\}\}/.test(cy.y) && !/theta/.test(cy.y.replace(/#.*/g, '')) && !(await sendOff(p)),
+    'a renamed parameter should be renamed in the list, in the gate and in the task that gives it values', cy.y);
+  validFile('param-rename.qwl.yaml', cy.y);
+  check(/angle in scan/.test((await drawn('rotate')).text), 'the values a task gives should be listed under the new name');
+  await p.click('#tab-tasks');
+  check(await has('[aria-label="How angle is set"]') && !(await has('[aria-label="How theta is set"]')), 'the Tasks tab should set the parameter under its new name');
+  await p.click('#tab-circuit');
+  for (const [bad, why] of [['Theta', /starts with a small letter/], ['2nd', /starts with a small letter/], ['', /starts with a small letter/], ['pi', /pi is the number π/], ['lambda', /lambda is a word of Python.*try lambda_/], ['not', /word of Python/]]) {
+    await type(p, par('rotate', 0), bad);
+    check(why.test(await parSays('rotate', 0)) && (await p.getAttribute(par('rotate', 0), 'aria-invalid')) === 'true', `a parameter should not take the name ${JSON.stringify(bad)}, and say why`, await parSays('rotate', 0));
+  }
+  check((await yamlNow(p, 'circuit')).y === cy.y, 'a name that is turned down should change nothing');
+  await type(p, par('rotate', 0), 'lambda_');
+  check(/ry\(lambda_\): 0/.test((await yamlNow(p, 'circuit')).y) && (await parSays('rotate', 0)) === '', 'lambda_ is a name a parameter can have');
+  await type(p, par('rotate', 0), 'theta');
+  check(await p.$eval('#reset', b => b.disabled), 'giving a parameter its first name back should leave the workload as it was');
+  // a vector, in a circuit with another parameter: only its own name changes, and the order of the values stays
+  await fresh(p, 'estimate', 'circuit');
+  await type(p, par('ansatz', 1), 'theta');
+  check(/already has a parameter named theta/.test(await parSays('ansatz', 1)), 'two parameters of a circuit should not get the same name', await parSays('ansatz', 1));
+  await type(p, par('ansatz', 1), 'beta');
+  cy = await yamlNow(p, 'circuit');
+  check(/- vector: beta\n        length: 2\n/.test(cy.y) && /- "rzz\(beta\[0\]\)": \[1, 2\]/.test(cy.y) && /- "rx\(beta\[1\] \/ 2\)": \[0, 1, 2, 3\]/.test(cy.y) && /- ry\(theta\): \[0, 1, 2, 3\]/.test(cy.y) && /bind:\n      theta: [^\n]*\n      beta: \[0\.4, 0\.8\]/.test(cy.y),
+    'a renamed vector should be renamed in every angle that uses it, with the values of the task in the order they had', cy.y);
+  validFile('param-vector.qwl.yaml', cy.y);
+  await type(p, par('ansatz', 0), 'phi');
+  cy = await yamlNow(p, 'circuit');
+  check(/- phi\n/.test(cy.y) && /- ry\(phi\): \[0, 1, 2, 3\]/.test(cy.y) && /- "rzz\(beta\[0\]\)"/.test(cy.y) && /bind:\n      phi: \{from/.test(cy.y), 'a parameter can take a name that another has just given up', cy.y);
+  validFile('param-swap.qwl.yaml', cy.y);
+  // a circuit in a list, a task in a loop, a value that is a reference, and two circuits with a parameter of the same name
+  await fresh(p, 'feedforward', 'circuit');
+  await type(p, par('teleport', 0), 'message');
+  cy = await yamlNow(p, 'circuit');
+  check(/- ry\(message\): "?msg\[0\]"?/.test(cy.y) && /bind: \{message: \[0, pi\/2, pi\]\}/.test(cy.y), 'a renamed parameter should be renamed in the list of circuits a task runs', cy.y);
+  validFile('param-entry.qwl.yaml', cy.y);
+  await fresh(p, 'feedback-search', 'circuit');
+  await type(p, par('probe', 0), 'tilt');
+  cy = await yamlNow(p, 'circuit');
+  check(/bind: \{tilt: "?\$\{loop\.state\.angle\}"?\}/.test(cy.y) && /- ry\(tilt\): 0/.test(cy.y), 'a renamed parameter should be renamed in a task inside a loop', cy.y);
+  validFile('param-loop.qwl.yaml', cy.y);
+  await fresh(p, 'vqe', 'circuit');
+  await type(p, par('ansatz', 0), 'w');
+  cy = await yamlNow(p, 'circuit');
+  check(/- vector: w\n        length: 4\n/.test(cy.y) && /- "ry\(w\[3\]\)": 1/.test(cy.y) && /bind: \{w: "?\$\{tasks\.search\.parameters\}"?\}/.test(cy.y) && /parameters: "?\$\{tasks\.search\.parameters\}"?/.test(cy.y), 'a renamed vector should keep the reference that sets it', cy.y);
+  validFile('param-vqe.qwl.yaml', cy.y);
+  await fresh(p, 'native-solver', 'circuit');
+  await type(p, par('evolve', 1), 'coupling');
+  await type(p, par('evolve', 2), 'field');
+  cy = await yamlNow(p, 'circuit');
+  check(/- rzz\(-coupling \* \(k \+ 1\) \* 0\.3\): \[0, 1\]/.test(cy.y) && /- rx\(-field \* \(k \+ 1\) \* 0\.3\)/.test(cy.y) && /bind: \{k: \[0, 1, 2, 3\], coupling: "\$\{inputs\.j\}", field: "\$\{inputs\.h\}"\}/.test(cy.y) && /inputs: \{j: 1, h: 0\.7, /.test(cy.y),
+    'a renamed parameter should leave alone the input of its old name', cy.y);
+  validFile('param-native.qwl.yaml', cy.y);
+  await fresh(p, 'ghz-phase', 'circuit');
+  await type(p, par('ghz_phase', 1), 'lean');
+  cy = await yamlNow(p, 'circuit');
+  check(/parameters: \[theta, lean\]/.test(cy.y) && /parameters: \[phi\]/.test(cy.y) && /lean: \{from: 0, to: pi, points: 13\}/.test(cy.y) && /phi: "?\$\{inputs\.readout_phase\}"?/.test(cy.y) && (cy.y.match(/rz\(phi\)/g) || []).length === 1,
+    'a renamed parameter should leave alone a parameter of the same name in another circuit', cy.y);
+  validFile('param-two-circuits.qwl.yaml', cy.y);
+  // the words of an angle: a number such as 1e3 and an input are not the parameter, whatever their letters
+  const tricky = await p.evaluate(doc => { const c = doc.circuits.rotate; c.parameters = ['e3']; c.ops[0] = { 'ry(2*e3 + 1e3 - 1.5e3*e3 + ${inputs.e3})': 0 }; doc.inputs.e3 = 0.5; doc.tasks.scan.bind = { e3: 0.25 }; delete doc.outputs.halfway;
+    window.qwlBench.renameParam(doc, 'rotate', 0, 'tilt'); return { key: Object.keys(c.ops[0])[0], bind: doc.tasks.scan.bind, y: window.qwlBench.toYAML(doc), errs: window.qwlBench.checks(doc).map(e => e.m) }; }, JSON.parse(JSON.stringify(seed.sweep.doc)));
+  check(tricky.key === 'ry(2*tilt + 1e3 - 1.5e3*tilt + ${inputs.e3})' && JSON.stringify(tricky.bind) === '{"tilt":0.25}' && !tricky.errs.length, 'renaming should change the parameter and not a number or an input written with the same letters', tricky);
+  validFile('param-tricky.qwl.yaml', tricky.y);
+  // a gate with the name of the parameter keeps its name
+  const gname = await p.evaluate(doc => { const c = doc.circuits.rotate; c.parameters = ['h']; c.ops = [{ h: 0 }, { 'ry(h)': 0 }, 'measure_all']; doc.tasks.scan.bind = { h: doc.tasks.scan.bind.theta };
+    window.qwlBench.renameParam(doc, 'rotate', 0, 'tilt'); return { ops: JSON.stringify(c.ops), y: window.qwlBench.toYAML(doc) }; }, JSON.parse(JSON.stringify(seed.sweep.doc)));
+  check(gname.ops === '[{"h":0},{"ry(tilt)":0},"measure_all"]', 'renaming a parameter should leave alone a gate of the same name', gname.ops);
+  validFile('param-gate-name.qwl.yaml', gname.y);
+  // gates inside a branch, a loop and a box
+  const boxed = await p.evaluate(doc => { const c = doc.circuits.rotate; c.ops = [{ box: [{ 'ry(theta)': 0 }], annotations: ['twirl'] }, 'measure_all']; window.qwlBench.renameParam(doc, 'rotate', 0, 'tilt'); return JSON.stringify(c.ops); }, JSON.parse(JSON.stringify(seed.sweep.doc)));
+  check(boxed === '[{"box":[{"ry(tilt)":0}],"annotations":["twirl"]},"measure_all"]', 'renaming should reach the gates inside a box', boxed);
+  const nested = await p.evaluate(doc => { const c = doc.circuits.rotate; c.clbits = 1; c.ops = [{ if: 'c[0] == 1', then: [{ 'ry(theta)': 0 }], else: [{ 'rx(theta/2)': 0 }] }, { for: 2, do: [{ 'rz(theta)': 0 }] }, { while: 'c[0] == 0', do: [{ 'p(-theta)': 0 }, { measure: { 0: 0 } }] }, 'measure_all'];
+    window.qwlBench.renameParam(doc, 'rotate', 0, 'tilt'); return { ops: JSON.stringify(c.ops), y: window.qwlBench.toYAML(doc), errs: window.qwlBench.checks(doc).map(e => e.m) }; }, JSON.parse(JSON.stringify(seed.sweep.doc)));
+  check(!/theta/.test(nested.ops) && (nested.ops.match(/tilt/g) || []).length === 4 && !nested.errs.length, 'renaming should reach the gates inside a branch and a loop', nested);
+  validFile('param-nested.qwl.yaml', nested.y);
+  // a parameter no gate uses: the workload arrives with it, and it can be removed with the values tasks give it
+  await arrives('ghz-phase', 'circuit', doc => { doc.circuits.ghz_phase.parameters.splice(1, 0, 'spare'); doc.tasks.scan.bind = { theta: 'pi/2', spare: 0.3, phi: doc.tasks.scan.bind.phi }; });
+  check(await sendOff(p) && /no gate uses the parameter spare/.test(await p.$eval('[data-params="ghz_phase"]', el => el.textContent)) && (await has(parRemove('ghz_phase', 1))) && !(await has(parRemove('ghz_phase', 0))) && !(await has(parRemove('ghz_phase', 2))),
+    'a parameter that no gate uses should be refused where its name is, and only it offered for removal', await p.$eval('[data-params="ghz_phase"]', el => el.textContent));
+  await p.click(parRemove('ghz_phase', 1));
+  check(await p.$eval('#reset', b => b.disabled), 'removing the parameter no gate uses, with the value a task gives it, should leave the workload as it was');
+  await arrives('sweep', 'circuit', doc => { doc.circuits.rotate.parameters = ['spare']; doc.circuits.rotate.ops[0] = { h: 0 }; doc.tasks.scan.bind = { spare: [0, 1] }; doc.tasks.scan.sweep = 'grid'; delete doc.outputs.halfway; });
+  await p.click(parRemove('rotate', 0));
+  cy = await yamlNow(p, 'circuit');
+  check(!/parameters|bind|sweep: grid/.test(cy.y.replace(/#.*/g, '')) && !(await sendOff(p)) && !(await has('[data-params="rotate"]')), 'removing the only parameter should remove the list and the values of the task', cy.y);
+  validFile('param-removed.qwl.yaml', cy.y);
+  await arrives('feedforward', 'circuit', doc => { doc.circuits.teleport.parameters = ['spare']; doc.circuits.teleport.ops[0] = { h: 'msg[0]' }; doc.tasks.run.sample[0] = { circuit: 'teleport', bind: { spare: [0, 1] }, sweep: 'grid' }; });
+  await p.click(parRemove('teleport', 0));
+  cy = await yamlNow(p, 'circuit');
+  check(/sample:\n      - circuit: teleport\n      - ghz\n/.test(cy.y) && !(await sendOff(p)), 'removing the only parameter of a circuit in a list should remove its values and their sweep there', cy.y);
+  validFile('param-removed-entry.qwl.yaml', cy.y);
+  await arrives('vqe', 'circuit', doc => { doc.circuits.ansatz.parameters.unshift('spare'); doc.tasks.search.initial = [9, 0.1, 0.2, 0.3, 0.4]; doc.tasks.confirm.bind = { spare: 1, t: doc.tasks.confirm.bind.t }; });
+  await p.click(parRemove('ansatz', 0));
+  cy = await yamlNow(p, 'circuit');
+  check(/initial: \[0\.1, 0\.2, 0\.3, 0\.4\]/.test(cy.y) && /bind: \{t: /.test(cy.y) && !(await sendOff(p)), 'removing a parameter should remove its starting value from a minimize task', cy.y);
+  validFile('param-removed-minimize.qwl.yaml', cy.y);
+  await arrives('estimate', 'circuit', doc => { doc.circuits.ansatz.ops[3] = { 'rzz(phi[1])': [1, 2] }; });
+  check(await sendOff(p) && /no gate uses phi\[0\].*ask Claude/.test(await p.$eval('[data-params="ansatz"]', el => el.textContent)) && !(await has(parRemove('ansatz', 1))), 'a vector with one parameter unused should be refused, and not offered for removal while a gate uses another');
+  await arrives('estimate', 'circuit', doc => { doc.circuits.ansatz.ops[0] = { 'ry(theta, 1)': [0, 1, 2, 3] }; });
+  check(await sendOff(p) && !(await has(parRemove('ansatz', 0))), 'while a gate cannot be read, no parameter should be offered for removal');
+  await fresh(p, 'estimate', 'circuit');
+  check(/lambda is a word of Python.*rename it, for example to lambda_/.test(await says('sweep', "doc.circuits.rotate.parameters = ['lambda']; doc.circuits.rotate.ops[0] = {'ry(lambda)': 0}; doc.tasks.scan.bind = {lambda: 1};")), 'a parameter named with a word of Python should be refused, with a name to use instead');
   }
 
   if (want('agree')) {
@@ -1250,7 +1379,7 @@ async function newPage(browser, viewport, errs, label) {
 
   // the same for options: every option of every primitive, with values it takes and values it does not
   const hosts = { sample: ['bell', 'readout'], estimate: ['estimate', 'energy'], execute: ['directed-execution', 'run'], learn_noise: ['noise-learning', 'learn'], minimize: ['vqe', 'search'] };
-  const tried = await p.evaluate(({ seed, hosts }) => {
+  const tried = await p.evaluate(({ seed, hosts, words }) => {
     const { CAT, MODEL, leaves, checks, toYAML } = window.qwlBench, out = [];
     const good = s => {
       const v = [];
@@ -1528,8 +1657,18 @@ async function newPage(browser, viewport, errs, label) {
         ['a shorter vector', c => { c.parameters = (c.parameters || []).map(p => (typeof p === 'string' ? p : { ...p, length: p.length - 1 })); }], ['its scalar parameters as vectors', c => { c.parameters = (c.parameters || []).map(p => (typeof p === 'string' ? { vector: p, length: 1 } : p)); }]]
         .map(([what, f]) => [`${cn} with ${what}`, doc => f(doc.circuits[cn])]));
     }
+    // a parameter renamed by the page, in every circuit that has one, and removed while a gate uses it
+    const { renameParam, removeParam } = window.qwlBench;
+    let parN = 0;
+    for (const name of Object.keys(seed)) for (const [cn, c] of Object.entries(seed[name].doc.circuits || {})) (Array.isArray(c.parameters) ? c.parameters : []).forEach((q, i) => {
+      for (const to of ['zz_new', 'e3', 'rz']) withDoc(name, `par-ren-${parN++}`, `${name}: parameter ${i + 1} of ${cn} renamed to ${to}`, doc => renameParam(doc, cn, i, to));
+      withDoc(name, `par-cut-${parN++}`, `${name}: parameter ${i + 1} of ${cn} removed while a gate uses it`, doc => removeParam(doc, cn, i));
+    });
+    // the names a parameter cannot have, and names close to them
+    for (const to of [...words, 'pi', 'Theta', 'match', 'case', 'lambda_', 'pi_2', 'print', 'none', 'true'])
+      withDoc('sweep', `par-word-${to}`, `sweep: theta renamed to ${to}`, doc => renameParam(doc, 'rotate', 0, to));
     return out;
-  }, { seed, hosts });
+  }, { seed, hosts, words: PY_WORDS });
   check(new Set(tried.map(v => v.id)).size === tried.length, 'every case compared with qwl validate needs its own name', tried.map(v => v.id).filter((id, i, all) => all.indexOf(id) !== i));
   for (const v of tried) fs.writeFileSync(path.join(dir, 'opt-' + v.id + '.qwl.yaml'), v.yaml);
   const optVerdicts = await validateMany(py, tried.map(v => path.join(dir, 'opt-' + v.id + '.qwl.yaml')), path.join(repo, 'src'));
@@ -1547,6 +1686,13 @@ async function newPage(browser, viewport, errs, label) {
   const ofCircuits = tried.filter(v => /^circ-/.test(v.id));
   check(ofCircuits.filter(v => v.errors.length).length > 300 && ofCircuits.filter(v => !v.errors.length).length > 300, 'the circuits tried should include many that are good and many that are not', [ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length]);
   if (process.env.BENCH_COUNTS) console.log('circuit cases accepted, refused:', ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length);
+  const qwlSays = v => optVerdicts[path.join(dir, 'opt-' + v.id + '.qwl.yaml')].valid;
+  const renamed = tried.filter(v => /^par-ren-/.test(v.id)), cut = tried.filter(v => /^par-cut-/.test(v.id)), worded = tried.filter(v => /^par-word-/.test(v.id));
+  check(renamed.length >= 30 && renamed.every(v => !v.errors.length && qwlSays(v)), 'a parameter renamed by the page should leave a workload that QWL accepts, in every circuit', renamed.filter(v => v.errors.length || !qwlSays(v)).map(v => `${v.what}: ${v.errors[0] || 'qwl refuses it'}`).slice(0, 5));
+  check(cut.length >= 10 && cut.every(v => v.errors.length && !qwlSays(v)), 'a parameter removed while a gate uses it should be refused', cut.filter(v => !v.errors.length).map(v => v.what).slice(0, 5));
+  const fine = ['match', 'case', 'lambda_', 'pi_2', 'print', 'none', 'true'];
+  check(worded.length === PY_WORDS.length + 9 && worded.every(v => !v.errors.length === fine.includes(v.id.slice(9)) && qwlSays(v) === fine.includes(v.id.slice(9))), 'a word of Python, pi and a name with a capital should be refused as the name of a parameter, and nothing else',
+    worded.filter(v => !v.errors.length !== fine.includes(v.id.slice(9)) || qwlSays(v) !== fine.includes(v.id.slice(9))).map(v => v.what));
   const ofTasks = tried.filter(v => /^(task|entry|hand)-/.test(v.id));
   check(ofTasks.filter(v => v.errors.length).length > 150 && ofTasks.filter(v => !v.errors.length).length > 150, 'the task fields tried should include many good and many bad values', [ofTasks.filter(v => !v.errors.length).length, ofTasks.filter(v => v.errors.length).length]);
   }

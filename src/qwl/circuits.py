@@ -5,6 +5,7 @@ One traversal does both jobs, so what validates is exactly what is generated.
 
 from __future__ import annotations
 
+import keyword
 import re
 from dataclasses import dataclass, field
 
@@ -351,6 +352,9 @@ def analyze_circuit(name: str, spec: dict) -> CircuitInfo:
         pname = p if isinstance(p, str) else p["vector"]
         if pname in info.scalars or pname in info.vectors or pname == "pi":
             info.problems.append(f"{path}.parameters: '{pname}' is declared twice or reserved")
+        elif keyword.iskeyword(pname):     # an angle is read as a Python expression, where such a word is not a name
+            info.problems.append(f"{path}.parameters: '{pname}' is a word of Python, so an angle cannot use it; "
+                                 f"choose another name, such as '{pname}_'")
         if isinstance(p, str):
             info.scalars.add(p)
         else:
