@@ -26,7 +26,7 @@ const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync
 fs.mkdirSync(out, { recursive: true });
 
 // BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
-// first, target, options, defaults, observables, inputs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+// first, target, options, defaults, observables, inputs, outputs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
 const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
 const want = name => !parts || parts.includes(name);
 const failures = [];
@@ -694,6 +694,77 @@ async function newPage(browser, viewport, errs, label) {
   if (keepAt > 0){ await fresh(p, 'ghz-phase', 'inputs'); await p.selectOption('#inp-shots-type', 'integer'); await type(p, '#in-readout_phase', 'abc'); await p.screenshot({ path: path.join(out, 'inputs.png'), fullPage: true }); }
   }
 
+  if (want('outputs')) {
+  // Outputs: pick from what the tasks produce, type a reference, rename, add and remove
+  await fresh(p, 'ghz-phase', 'outputs');
+  const ocard = k => `[data-output-card="${k}"]`;
+  check(/the value of xxx, one for each parameter point/.test(await p.textContent(ocard('xxx') + ' .uses')) && /^the histogram of bitstrings$/.test((await p.textContent(ocard('readout_counts') + ' .uses')).trim()),
+    'an output should say in words what it shows', [await p.textContent(ocard('xxx') + ' .uses'), await p.textContent(ocard('readout_counts') + ' .uses')]);
+  const offers = sel => p.$$eval(sel + ' option', os => os.map(o => o.value));
+  let picks = await offers('#out-xxx-pick');
+  check(['${tasks.scan.values.xxx}', '${tasks.scan.std_errors.yyy}', '${tasks.scan.values}', '${tasks.readout.counts}', '${tasks.readout.samples}', '${tasks.scan.job_id}'].every(x => picks.includes(x))
+    && !picks.includes('${tasks.scan.counts}') && !picks.includes('${tasks.readout.values}') && !picks.includes(''), 'the picker should offer what each task produces, and nothing else', picks);
+  await p.selectOption('#out-xxx-pick', '${tasks.scan.std_errors.xxx}');
+  await type(p, '#out-pairs', '${tasks.scan.values.zz_pairs[3]}');
+  let ov = await yamlNow(p, 'outputs');
+  check(/^  xxx: \$\{tasks\.scan\.std_errors\.xxx\}$/m.test(ov.y) && /^  pairs: \$\{tasks\.scan\.values\.zz_pairs\[3\]\}$/m.test(ov.y) && !(await sendOff(p)), 'a picked value and a typed reference should both be written', ov.y);
+  check((await p.inputValue('#out-pairs-pick')) === '' && (await p.inputValue('#out-xxx-pick')) === '${tasks.scan.std_errors.xxx}', 'the picker should show the picked value, or that the value is typed');
+  validFile('outputs-changed.qwl.yaml', ov.y);
+  await refuses(p, '#out-yyy', '${tasks.scan.values.nope}', /scan does not measure nope/, 'an output');
+  await refuses(p, '#out-yyy', '${tasks.nope.counts}', /there is no task named nope/, 'an output');
+  await refuses(p, '#out-yyy', '${tasks.scan.counts}', /counts/, 'an output');
+  await refuses(p, '#out-yyy', '${loop.index}', /repeat/, 'an output');
+  await refuses(p, '#out-yyy', '${tasks.scan}', /incomplete/, 'an output');
+  await type(p, '#out-yyy', '{"mean": "${tasks.scan.values.yyy}", "error": "${tasks.scan.std_errors.yyy}"}');
+  ov = await yamlNow(p, 'outputs');
+  check(/^  yyy:\n    mean: \$\{tasks\.scan\.values\.yyy\}\n    error: \$\{tasks\.scan\.std_errors\.yyy\}$/m.test(ov.y) && !(await sendOff(p)), 'an output typed as JSON should be saved as a mapping of values', ov.y);
+  validFile('outputs-mapping.qwl.yaml', ov.y);
+  await declines(p, '#out-yyy', '', /remove the output/, 'an output with no value');
+  // names
+  await declines(p, '#out-pairs-name', 'ZZ pairs', /small letter/, 'an output name');
+  await declines(p, '#out-pairs-name', 'xxx', /already exists/, 'an output name');
+  await type(p, '#out-pairs-name', 'zz');
+  ov = await yamlNow(p, 'outputs');
+  check(/\n    error: .*\n  zz: \$\{tasks\.scan\.values\.zz_pairs\[3\]\}\n  readout_counts: /.test(ov.y), 'renaming an output should keep its place', ov.y);
+  // add
+  const addOut = async (pick, name) => { if (pick !== null) await p.selectOption('#newoutput-pick', pick); await p.fill('#newoutput', name); await p.click('#addoutput button[type=submit]'); };
+  await addOut(null, '');
+  check(/Choose what the output shows/.test(await p.textContent('#outputerr')), 'a new output needs a value', await p.textContent('#outputerr'));
+  await addOut('${tasks.readout.samples}', 'Bad name');
+  check(/small letter/.test(await p.textContent('#outputerr')), 'a new output needs a valid name', await p.textContent('#outputerr'));
+  await addOut('${tasks.readout.samples}', 'zz');
+  check(/already exists/.test(await p.textContent('#outputerr')), 'a new output cannot take a name that is in use', await p.textContent('#outputerr'));
+  await addOut('${tasks.readout.samples}', '');
+  await addOut('${tasks.readout.samples}', '');
+  await addOut('${tasks.scan.values.xxx}', '');
+  await addOut('${tasks.readout.result}', 'raw');
+  ov = await yamlNow(p, 'outputs');
+  check(/^  readout_samples: \$\{tasks\.readout\.samples\}\n  readout_samples_2: \$\{tasks\.readout\.samples\}\n  scan_xxx: \$\{tasks\.scan\.values\.xxx\}\n  raw: \$\{tasks\.readout\.result\}$/m.test(ov.y) && !(await sendOff(p)),
+    'a new output should be added at the end, named after its task and value unless a name is given', ov.y);
+  validFile('outputs-added.qwl.yaml', ov.y);
+  if (keepAt > 0) await p.screenshot({ path: path.join(out, 'outputs.png'), fullPage: true });
+  // remove
+  await p.click(ocard('readout_samples_2') + ' button[data-act="out-remove"]');
+  check((await p.$(ocard('readout_samples_2'))) === null && (await p.$(ocard('readout_samples'))) !== null, 'removing an output should remove only that one');
+  for (const k of await p.$$eval("[data-output-card]", els => els.map(e => e.dataset.outputCard))) await p.click(ocard(k) + ' button[data-act="out-remove"]');
+  ov = await yamlNow(p, 'outputs');
+  check(!/outputs/.test(ov.y) && /No outputs/.test(await p.textContent('#view')) && !(await sendOff(p)), 'removing every output should remove the outputs section', ov.y);
+  validFile('outputs-none.qwl.yaml', ov.y);
+  // what other kinds of task offer
+  await fresh(p, 'feedforward', 'outputs');
+  picks = await offers('#newoutput-pick');
+  check(['${tasks.run.counts[0]}', '${tasks.run.counts[1]}', '${tasks.run.registers[0].out}', '${tasks.run.registers[0].bell}'].every(x => picks.includes(x)) && !picks.includes('${tasks.run.counts}') && !picks.includes('${tasks.run.registers[1].out}'),
+    'a task that runs a list of circuits should offer each circuit by its index, with its own registers', picks);
+  await fresh(p, 'feedback-search', 'outputs');
+  picks = await offers('#newoutput-pick');
+  check(['${tasks.search.iterations}', '${tasks.search.converged}', '${tasks.search.state.angle}', '${tasks.measure.values.z}', '${tasks.narrow.result}'].every(x => picks.includes(x)), 'a repeat should offer its state, and the tasks inside it their values', picks);
+  await fresh(p, 'vqe', 'outputs');
+  picks = await offers('#newoutput-pick');
+  check(['${tasks.search.parameters}', '${tasks.search.value}', '${tasks.search.history}'].every(x => picks.includes(x)), 'a minimize task should offer its parameters, value and history', picks);
+  await p.selectOption('#out-energy-pick', '${tasks.search.value}');
+  validFile('outputs-vqe.qwl.yaml', (await yamlNow(p, 'outputs')).y);
+  }
+
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
@@ -816,6 +887,16 @@ async function newPage(browser, viewport, errs, label) {
     const withInputs = (id, what, change) => { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); change(doc); out.push({ id, what, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); };
     I.forEach((v, i) => withInputs(`input-${i}`, `an input holding ${JSON.stringify(v)}`, doc => { doc.inputs.spare = v; }));
     ['Spare', '1a', 'a-b', 'a1_b', 'tasks'].forEach((name, i) => withInputs(`input-name-${i}`, `an input named ${name}`, doc => { doc.inputs[name] = 1; }));
+    // outputs: any value, as long as its references are good
+    ['${tasks.scan.values.xxx}', '${tasks.scan.values}', '${tasks.scan.values.xxx[3]}', '${tasks.readout.counts[0]}', '${tasks.readout.registers.meas}', '${tasks.scan.job_id}', '${tasks.scan.result[0].data.evs}',
+      null, 5, '', 'hello', 'x=${tasks.scan.values.xxx}', ['${tasks.scan.values.xxx}', '${tasks.readout.counts}'], { a: '${tasks.scan.values.xxx}' }, '${inputs.shots}', '${target.backend_name}', '${observables.xxx}', '${circuits.ghz_phase}', '${env.HOME}',
+      '${tasks.nope.counts}', '${tasks.scan.counts}', '${tasks.scan.values.nope}', '${tasks.scan.values[0]}', '${loop.index}', '${task.dir}', '${nope.x}', '${tasks.scan}', ['${tasks.nope.counts}'], { a: '${inputs.nope}' }]
+      .forEach((v, i) => withInputs(`output-${i}`, `an output holding ${JSON.stringify(v)}`, doc => { doc.outputs.extra = v; }));
+    withInputs('output-name', 'an output named Bad', doc => { doc.outputs.Bad = '${tasks.readout.counts}'; });
+    withInputs('output-empty', 'outputs: {}', doc => { doc.outputs = {}; });
+    withInputs('output-gone', 'no outputs', doc => { delete doc.outputs; });
+    withInputs('output-number', 'outputs: 5', doc => { doc.outputs = 5; });
+    withInputs('output-list', 'outputs as a list', doc => { doc.outputs = ['${tasks.readout.counts}']; });
     withInputs('input-gone', 'an input that is used, removed', doc => { delete doc.inputs.shots; });
     withInputs('input-none', 'inputs: 5', doc => { doc.inputs = 5; });
     withInputs('input-expr', 'a parameter written with an input', doc => { doc.tasks.scan.bind.theta = '2*${inputs.readout_phase} + pi/4'; });
@@ -825,12 +906,13 @@ async function newPage(browser, viewport, errs, label) {
     withInputs('input-long-used', 'long-form inputs that set shots and a parameter', doc => { doc.inputs = { shots: { type: 'integer', default: '2**10', description: 'd' }, readout_phase: { type: 'number', default: 'pi/3' } }; });
     return out;
   }, { seed, hosts });
+  check(new Set(tried.map(v => v.id)).size === tried.length, 'every case compared with qwl validate needs its own name', tried.map(v => v.id).filter((id, i, all) => all.indexOf(id) !== i));
   for (const v of tried) fs.writeFileSync(path.join(dir, 'opt-' + v.id + '.qwl.yaml'), v.yaml);
   const optVerdicts = await validateMany(py, tried.map(v => path.join(dir, 'opt-' + v.id + '.qwl.yaml')), path.join(repo, 'src'));
   const optLoose = [], optStrict = [];
   for (const v of tried) {
     const q = optVerdicts[path.join(dir, 'opt-' + v.id + '.qwl.yaml')];
-    if (!v.errors.length && !q.valid) optLoose.push(`${v.what}: qwl says ${q.errors[0]}`);
+    if (!v.errors.length && !q.valid) optLoose.push(`${v.what}: qwl says ${JSON.stringify(q.errors[0])}`);
     if (v.errors.length && q.valid) optStrict.push(`${v.what}: the page says ${v.errors[0]}`);
   }
   const crashed = [...Object.entries(verdicts), ...Object.entries(optVerdicts)].filter(([, q]) => q.crashed).map(([f, q]) => `${path.basename(f)}: ${q.errors[0]}`);
@@ -851,7 +933,7 @@ async function newPage(browser, viewport, errs, label) {
   const m = await newPage(browser, { width: 390, height: 844 }, errs, 'phone: ');
   await m.goto(page + '#ghz-phase');
   await m.waitForSelector('#picker a');
-  for (const tab of ["circuit", "tasks", "target", "inputs", "observables", "yaml"]) {
+  for (const tab of ["circuit", "tasks", "target", "inputs", "observables", "outputs", "yaml"]) {
     await m.click('#tab-' + tab);
     check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the ${tab} tab should not scroll sideways`);
   }
@@ -859,7 +941,7 @@ async function newPage(browser, viewport, errs, label) {
   await m.click('details[data-open="defaults"] > summary');
   check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: the open defaults card should not scroll sideways');
   const small = await m.evaluate(() => { const bad = [];
-    for (const tab of ['tasks', 'target', 'inputs', 'observables']){ document.querySelector('#tab-' + tab).click();
+    for (const tab of ['tasks', 'target', 'inputs', 'observables', 'outputs']){ document.querySelector('#tab-' + tab).click();
       for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view label.choice, #view label.checkrow, #view summary')){
         const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
       for (const el of document.querySelectorAll('#view input, #view select')){

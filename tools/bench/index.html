@@ -88,6 +88,7 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--err)}
 .icon-btn{min-height:44px;min-width:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:14px;padding:0 12px}
 .uselist{margin:0;padding-left:18px;font-size:14px}.uselist li{margin:2px 0;overflow-wrap:anywhere}
 select.from-input{min-height:44px;max-width:100%}
+select.wide{width:min(100%,380px)}
 .addform{margin-top:18px;padding:16px;border:1px dashed var(--line);border-radius:12px}
 .checkrow{display:flex;gap:8px;align-items:center;min-height:44px}
 .checkrow input{width:18px;height:18px;accent-color:var(--emerald)}
@@ -153,7 +154,7 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
 .circ .ro{max-width:560px;margin-top:6px}
 [hidden]{display:none!important}
 @media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.panel{border-right:0}.label{border-left:0;border-top:1px solid var(--pink-line)}}
-@media(max-width:600px){.band .state{margin-left:0;width:100%}input[type=number],input[type=text]{width:120px}input.wide{width:100%}}
+@media(max-width:600px){.band .state{margin-left:0;width:100%}input[type=number],input[type=text]{width:120px}input.wide,select.wide{width:100%}}
 @media(prefers-reduced-motion:no-preference){.ln.chg{transition:background .4s}}
 </style>
 </head>
@@ -173,6 +174,7 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
       <button role="tab" id="tab-target" data-tab="target" aria-controls="view">Target</button>
       <button role="tab" id="tab-inputs" data-tab="inputs" aria-controls="view">Inputs</button>
       <button role="tab" id="tab-observables" data-tab="observables" aria-controls="view">Observables</button>
+      <button role="tab" id="tab-outputs" data-tab="outputs" aria-controls="view">Outputs</button>
       <button role="tab" id="tab-yaml" data-tab="yaml" aria-controls="view">YAML</button>
     </div>
     <section id="view" role="tabpanel"></section>
@@ -575,6 +577,7 @@ function checks(doc){
   checkOptions(doc, E);
   checkRefs(doc, E);
   checkInputs(doc, E);
+  checkOutputs(doc, E);
   for (const [tn, t] of allTasks(doc)){
     const v = verbOf(t);
     for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && !(isMap(doc.inputs) && r in doc.inputs)) errs.push({tn, f, m: `${tn}: ${f} uses input ${r}, which does not exist.`}); }
@@ -1185,6 +1188,55 @@ function refShape(doc, r, name, t){
     return `${r.text}: ${name} runs at one point, so ${out} is ${out === 'counts' ? 'the histogram itself' : 'the samples themselves'}, not a list: remove [${rest[0][1]}].`;
   return null;
 }
+// ---------- outputs ----------
+// The values the tasks produce that an output can show: [{task, verb, items: [{ref, what}, …]}, …].
+function outputChoices(doc){
+  const groups = [];
+  for (const [name, t] of allTasks(doc)){
+    const verb = verbOf(t), items = [], add = (suffix, what) => items.push({ref: '${tasks.' + name + suffix + '}', what});
+    if (['sample', 'estimate', 'execute'].includes(verb)){
+      const {single, list} = entriesOf(t);
+      list.forEach((e, i) => {
+        const at = single ? '' : `[${i}]`, of = single ? '' : ` of circuit ${i + 1}${typeof e.circuit === 'string' ? ` (${e.circuit})` : ''}`;
+        const c = isMap(doc.circuits) ? doc.circuits[e.circuit] : undefined, per = sweeps(e.bind, c) === true ? ', one for each parameter point' : '';
+        if (verb === 'estimate'){
+          for (const o of Array.isArray(e.observables) ? e.observables : []){ add(`.values${at}.${o}`, `the value of ${o}${of}${per}`); add(`.std_errors${at}.${o}`, `the standard error of ${o}${of}${per}`); }
+          add('.values' + at, `every value${of}, by observable`);
+        } else {
+          add('.counts' + at, `the histogram of bitstrings${of}${verb === 'sample' ? per : ''}`);
+          if (verb === 'sample'){
+            add('.samples' + at, `the bits of every shot${of}`);
+            for (const r of isMap(c) && isMap(c.clbits) ? Object.keys(c.clbits) : []) add(`.registers${at}.${r}`, `the bits of register ${r}${of}`);
+          }
+        }
+      });
+      add('.result', 'the raw result'); add('.job_id', 'the ID of its job');
+    }
+    else if (verb === 'learn_noise'){ add('.noise_maps', 'the noise it learned, by layer'); add('.result', 'the raw result'); add('.job_id', 'the ID of its job'); }
+    else if (verb === 'calibrate') add('.job_id', 'the ID of its job');
+    else if (verb === 'minimize'){ add('.value', 'the lowest cost it found'); add('.parameters', 'the parameter values that give that cost'); add('.evaluations', 'how many times it evaluated the cost'); add('.history', 'the cost at every evaluation'); }
+    else if (verb === 'repeat'){
+      add('.iterations', 'how many times it ran'); add('.converged', 'whether its “until” stopped it');
+      for (const k of isMap(t.state) ? Object.keys(t.state) : []) if (IDENT.test(k)) add('.state.' + k, `the last value of ${k}`);
+    }
+    else if (verb){ add('.result', 'what it returns'); if (verb === 'invoke') add('.job_id', 'the ID of its job'); }
+    if (items.length) groups.push({task: name, verb, items});
+  }
+  return groups;
+}
+function checkOutputs(doc, E){
+  if (!('outputs' in doc)) return;
+  if (!isMap(doc.outputs)) return E(['outputs'], 'Outputs: expected named values.');
+  for (const k of Object.keys(doc.outputs)) if (!IDENT.test(k)) E(['outputs', k, '@name'], `Output ${k}: a name starts with a small letter and has only small letters, digits and _, such as zz_energy.`);
+}
+// A name for a new output, from the value it shows: ${tasks.scan.values.xxx} -> scan_xxx.
+function outputName(doc, ref){
+  const r = parseRef(String(ref).trim().slice(2, -1)), have = isMap(doc.outputs) ? doc.outputs : {};
+  const last = r.error ? null : [...r.path].reverse().find(x => x[0] !== 'idx' && IDENT.test(String(x[1])) && x[1] !== r.head);
+  let base = r.error ? 'output' : last && !['values', 'result'].includes(last[1]) ? `${r.head}_${last[1]}` : String(r.head), name = IDENT.test(base) ? base : 'output';
+  for (let n = 2; name in have; n++) name = `${base}_${n}`;
+  return name;
+}
 // ---------- observables ----------
 const PAULI = /^[IXYZ]+$/, IDENT = /^[a-z][a-z0-9_]*$/;
 const OBS_FIELDS = {description: {type: 'text'}, file: {type: 'text', say: 'the path of a JSON file, such as hamiltonian.json'},
@@ -1687,6 +1739,32 @@ function renderInputs(){
     <div class="hint">A name in small letters, digits and _. It starts at 0: give it a value, then use it from the Tasks tab.</div><div class="fielderr" id="inputerr"></div></div></form>`;
   return h;
 }
+function renderOutputs(){
+  const d = S.draft, errs = checks(d), outs = isMap(d.outputs) ? d.outputs : {}, groups = outputChoices(d);
+  const errAt = p => errs.filter(e => e.tn === '@path' && e.f === JSON.stringify(p)).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const under = p => errs.filter(e => { if (e.tn !== '@path') return false; const q = JSON.parse(e.f); return q.length >= p.length && q[q.length - 1] !== '@name' && p.every((x, i) => q[i] === x); }).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const options = cur => groups.map(g => `<optgroup label="${esc(g.task)} (${esc(g.verb)})">${g.items.map(x => `<option value="${esc(x.ref)}"${x.ref === cur ? ' selected' : ''}>${esc(x.ref.slice(2, -1).replace(/^tasks\./, ''))}: ${esc(x.what)}</option>`).join('')}</optgroup>`).join('');
+  const whatOf = v => { for (const g of groups) for (const x of g.items) if (x.ref === v) return x.what; return null; };
+  const cards = Object.entries(outs).map(([k, v]) => {
+    const at = ['outputs', k], id = esc(k), e = under(at), known = whatOf(v), text = typeof v === 'string' ? v : showLoose(v);
+    return `<div class="task" data-output-card="${id}"><div class="task-head"><span class="verb">output</span><h3 class="mono">${id}</h3><span class="uses">${esc(known || '')}</span></div>
+      <div class="field"><label for="out-${id}-name">Name</label><div class="row"><input type="text" class="mono wide" id="out-${id}-name" data-act="out-name" data-output="${id}" value="${id}" spellcheck="false" autocomplete="off" autocapitalize="off"${errAt([...at, '@name']) ? ' aria-invalid="true"' : ''}></div>
+        ${errAt([...at, '@name'])}<div class="fielderr live"></div></div>
+      <div class="field"><label for="out-${id}-pick">Shows</label><div class="row"><select class="wide" id="out-${id}-pick" data-act="out-pick" data-output="${id}">
+        ${known ? '' : '<option value="" selected>what is typed below</option>'}${options(v)}</select></div>
+        <div class="row" style="margin-top:8px"><input type="text" class="mono wide" id="out-${id}" data-act="out-value" data-output="${id}" value="${esc(text)}" aria-label="Value of ${id}" spellcheck="false" autocomplete="off" autocapitalize="off"${e ? ' aria-invalid="true"' : ''}></div>
+        ${e}<div class="fielderr live"></div><div class="hint">Pick a value a task produces, or type a reference. Add [2] for one parameter point, or .name for one part of a result.</div></div>
+      <div class="row"><button class="icon-btn" data-act="out-remove" value="${id}" aria-label="Remove ${id}">Remove output</button></div></div>`;
+  });
+  let h = `<h2>Outputs are the values the workload reports when it finishes.</h2>` + errAt(['outputs']) + cards.join('');
+  if (!cards.length) h += `<p class="note" style="margin-top:0">No outputs: the workload runs its tasks and reports nothing.</p>`;
+  h += `<form class="addform" id="addoutput" novalidate><div class="field" style="margin:0"><label for="newoutput-pick">Add an output</label><div class="row">
+    <select class="wide" id="newoutput-pick"><option value="" selected>choose a value…</option>${options(null)}</select></div>
+    <div class="row" style="margin-top:8px"><input type="text" id="newoutput" class="mono wide" aria-label="Name of the new output" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name (optional)" maxlength="64">
+    <button class="chip-btn" type="submit">Add</button></div>
+    <div class="hint">${groups.length ? 'Choose what it shows. Without a name it is named after the task and the value.' : 'No task produces a value yet.'}</div><div class="fielderr" id="outputerr"></div></div></form>`;
+  return h;
+}
 function renderYAML(){
   const base = toYAML(W().doc), now = toYAML(S.draft), diff = lineDiff(base, now);
   const lines = now.replace(/\n$/, '').split('\n');
@@ -1747,7 +1825,7 @@ function render(){
   if (keep){ const el = [...document.querySelectorAll('#view ' + keep.tag)].find(x => focusKey(x).key === keep.key); if (el) el.focus({preventScroll: true}); }
   renderLabel();
 }
-const VIEWS = {circuit: renderCircuit, tasks: renderSettings, target: renderTarget, inputs: renderInputs, observables: renderObservables, yaml: renderYAML};
+const VIEWS = {circuit: renderCircuit, tasks: renderSettings, target: renderTarget, inputs: renderInputs, observables: renderObservables, outputs: renderOutputs, yaml: renderYAML};
 // What identifies a control across a re-render, so the keyboard focus can be put back on it.
 function focusKey(el){
   if (!el || !el.closest || !el.closest('#view')) return null;
@@ -1821,6 +1899,7 @@ $('#view').addEventListener('click', e => {
   else if (act === 'prec-clear') change(d => { delete taskOf(d, tn).precision; });
   else if (act === 'ref-fix') change(d => { const t = taskOf(d, tn), f = b.dataset.field, val = numOf(d, t[f]); t[f] = Number.isFinite(val) ? val : (f === 'shots' ? 1000 : 0.02); });
   else if (act === 'goto-input'){ S.tab = 'inputs'; store.set('qwl-tab', S.tab); render(); const el = document.getElementById('in-' + b.dataset.input); if (el) el.focus(); }
+  else if (act === 'out-remove') change(d => { delete d.outputs[b.value]; if (!Object.keys(d.outputs).length) delete d.outputs; });
   else if (act === 'inp-remove') change(d => { delete d.inputs[b.value]; if (!Object.keys(d.inputs).length) delete d.inputs; });
   else if (act === 'bind-mode') change(d => {
     const t = taskOf(d, tn); t.bind = t.bind || {}; const m = b.dataset.mode, cur = t.bind[p];
@@ -1961,6 +2040,19 @@ $('#view').addEventListener('change', e => {
     if (to in S.draft.inputs) return say(`${to} already exists.`);
     change(d => renameInput(d, from, to));
   }
+  else if (act === 'out-name'){
+    const from = el.dataset.output, to = el.value.trim(), say = m => { el.closest('.field').querySelector('.fielderr.live').textContent = m; el.setAttribute('aria-invalid', 'true'); };
+    if (to === from) return;
+    if (!IDENT.test(to)) return say('A name starts with a small letter and has only small letters, digits and _, such as zz_energy.');
+    if (to in S.draft.outputs) return say(`${to} already exists.`);
+    change(d => { d.outputs = renameKey(d.outputs, from, to); });
+  }
+  else if (act === 'out-pick'){ if (el.value !== '') change(d => { d.outputs[el.dataset.output] = el.value; }); }
+  else if (act === 'out-value'){
+    const text = el.value.trim();
+    if (text === ''){ el.closest('.field').querySelector('.fielderr.live').textContent = 'Type a reference such as ${tasks.name.result}, or remove the output.'; el.setAttribute('aria-invalid', 'true'); return; }
+    change(d => { d.outputs[el.dataset.output] = text.includes('${') && !/^[\[{"]/.test(text) ? text : parseLoose(text); });
+  }
   else if (act === 'ref-use'){ if (el.value !== '') change(d => { taskOf(d, tn)[el.dataset.field] = '${inputs.' + el.value + '}'; }); }
   else if (act === 'bind-single') change(d => { taskOf(d, tn).bind[p] = parseVal(el.value); });
   else if (act === 'bind-list') change(d => { taskOf(d, tn).bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
@@ -1978,6 +2070,16 @@ $('#view').addEventListener('submit', e => {
     if (isMap(S.draft.inputs) && name in S.draft.inputs){ err.textContent = `${name} already exists.`; return; }
     change(d => { if (!isMap(d.inputs)) d.inputs = {}; d.inputs[name] = 0; });
     const made = document.getElementById('in-' + name); if (made){ made.focus(); made.select(); }
+    return;
+  }
+  if (e.target.id === 'addoutput'){
+    const ref = $('#newoutput-pick').value, typed = $('#newoutput').value.trim(), err = $('#outputerr');
+    if (ref === ''){ err.textContent = 'Choose what the output shows.'; return; }
+    if (typed !== '' && !IDENT.test(typed)){ err.textContent = 'A name starts with a small letter and has only small letters, digits and _, such as zz_energy.'; return; }
+    if (typed !== '' && isMap(S.draft.outputs) && typed in S.draft.outputs){ err.textContent = `${typed} already exists.`; return; }
+    const name = typed || outputName(S.draft, ref);
+    change(d => { if (!isMap(d.outputs)) d.outputs = {}; d.outputs[name] = ref; });
+    const made = document.getElementById(`out-${name}-name`); if (made) made.focus();
     return;
   }
   if (e.target.id !== 'addobs') return;

@@ -70,6 +70,7 @@ cannot be sent, and each problem says what to type instead.
 | Tasks | shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
+| Outputs | each output's name and the value it shows, picked from what the tasks produce or typed as a reference; add and remove outputs |
 | Observables | each observable's name, its terms (Pauli labels with coefficients, or the `sparse` form: letters, qubits, coefficient, with `num_qubits`), its description; add and remove terms and observables; switch between full labels and sparse terms |
 
 Choosing an IBM backend on the Target tab only writes its name into the
@@ -109,6 +110,13 @@ that something uses cannot be removed until that place has its own value.
 
 The page refuses an input whose value does not suit the place that uses it,
 such as text for shots. `qwl validate` does not check that.
+
+The Outputs tab offers, for each task, the values that kind of task produces:
+a histogram for a sample task, a value and a standard error for each
+observable of an estimate task, each circuit by its index when a task runs a
+list, a repeat's state, and so on. Anything else is typed as a reference, for
+example `${tasks.scan.values.xxx[3]}` for one parameter point. A reference to
+something that does not exist is refused, with the reason.
 
 **Defaults for tasks**, at the top of the Tasks tab, holds what every task of
 one verb takes unless it sets its own. It offers only what QWL uses: shots and
@@ -173,7 +181,7 @@ and checks these things:
   sideways, and every control is labelled and at least 44 px tall;
 - the page's own checks agree with `qwl validate`: every workload is tried on
   every kind of target, every option of every primitive with values it
-  takes and values it does not, and every form of observable and of input. Whatever the page lets you send must validate,
+  takes and values it does not, and every form of observable, input and output. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
 - the catalog inside `index.html` matches the schema and the options snapshot.
