@@ -4,10 +4,12 @@ Two ways to look at a QWL workload without reading its YAML.
 
 | File | What it is |
 |---|---|
-| `index.html` | The **workload bench**: a page that shows each workload's circuit, tasks and settings, observables and YAML, and lets you change values with controls (shots, precision, mitigation level, parameter sweeps, run inputs, observables). It runs as a Claude artifact. |
+| `index.html` | The **workload bench**: a page that shows each workload's circuit, tasks, target, observables and YAML, and lets you change its settings with controls instead of editing YAML. It runs as a Claude artifact. |
 | `preview.js` | The **workload preview**: draws one workload as a single PNG (circuit, tasks and settings, observables, inputs, outputs). Runs anywhere, with no artifact needed. |
 | `qwlpy.js` | Helpers both use: find a Python that can read YAML, and run `qwl validate`. |
+| `catalog.js` | Writes the bench's **catalog** into `index.html`: the fields of QWL and the options of the primitives, taken from `schema/qwl-0.3.schema.json` and `src/qwl/data/options.json`. |
 | `test/run.js` | A test of the bench page, with every example in `examples/` and the workloads in `test/fixtures/`. |
+| `test/mutants.js` | Breaks the page on purpose, one editor at a time, and makes sure `test/run.js` notices. |
 
 The preview is a picture of a workload. It is not `qwl card`, which prints the
 language reference card.
@@ -43,24 +45,163 @@ Two collections, one document per workload, keyed by the workload's `name`:
   | `name`, `file` | the workload's name and its file path |
   | `version` | counts up by one each time Claude writes the workload |
   | `doc` | the workload as JSON (the parsed YAML) |
+  | `doc_json` | the same workload as one piece of JSON text, with its keys in the order of the file |
   | `yaml` | the YAML text as written |
   | `validation` | the result of `qwl validate --json` |
   | `updated_at` | when Claude wrote it |
+
+  The database gives `doc` back with its keys in alphabetical order, and in a
+  workload the order of some keys matters: named registers
+  (`qubits: {msg: 1, link: 2}`) and the parameters of a grid sweep. So the page
+  reads the workload from `doc_json`, and falls back to `doc` for a workload
+  written without it. Whoever writes a workload writes both.
 
 - `edits/<name>`: what you sent from the page.
 
   | Field | Meaning |
   |---|---|
-  | `doc`, `yaml` | your edited workload |
+  | `doc`, `yaml` | your edited workload; `yaml` has the keys in order, `doc` comes back sorted |
   | `base_version` | the version you edited |
   | `status` | `pending`, then `applied` or `rejected` |
   | `applied_version` | the version Claude wrote for it |
   | `message` | Claude's note on the result |
 
 The page never runs anything. It changes values in a draft, keeps the draft in
-the browser until you send it, and checks it as you go: shots, precision,
-bindings, sweep lengths, observable sizes and references to inputs. A draft
-with problems cannot be sent.
+the browser until you send it, and checks it as you go. A draft with problems
+cannot be sent, and each problem says what to type instead.
+
+### What you can change
+
+| Tab | Settings |
+|---|---|
+| Tasks | shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
+| Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
+| Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
+| Outputs | each output's name and the value it shows, picked from what the tasks produce or typed as a reference; add and remove outputs |
+| Observables | each observable's name, its terms (Pauli labels with coefficients, or the `sparse` form: letters, qubits, coefficient, with `num_qubits`), its description; add and remove terms and observables; switch between full labels and sparse terms |
+
+Choosing an IBM backend on the Target tab only writes its name into the
+workload. Nothing on the page submits a job.
+
+Every sample, estimate, execute, learn_noise and minimize task has an
+**Options** section with the options of its primitive, in the groups the
+catalog has them in: error mitigation (`resilience_level` and `resilience`:
+measurement mitigation, ZNE noise factors and extrapolators, PEC, a learned
+noise model), twirling, dynamical decoupling, execution, environment and
+simulator, with the ungrouped ones under General. A group that has something
+set is open and says how many.
+
+An option that takes a Python object, such as `resilience.layer_noise_model`,
+is set by a reference to a task's result (`${tasks.learn.result}`). Learning
+the noise is the `learn_noise` verb: qiskit-ibm-runtime 0.52 has no
+layer-noise-learning options on the Estimator.
+
+The page shows what the workload sets and offers everything else under **Add a
+setting**. An option you add starts at the primitive's own default.
+
+Renaming an observable renames it in the tasks that measure or minimize it and
+in every reference to it or to its values (`${tasks.scan.values.xxx}`).
+Removing one takes it out of the tasks that measure it and removes the outputs
+that show it; the card says so beforehand. An observable that a minimize task
+minimizes cannot be removed. Observables given by `file` or `python` are shown
+as text fields; the page never opens the file or runs the function.
+
+An input's value is saved as you type it: `pi/3` stays `pi/3`, and the page
+shows the number QWL will work it out to. An input with a type or a
+description is written in the long form (`type`, `default`, `description`);
+with neither it goes back to the short form. The page follows QWL's reading of
+a value: an input with no declared type, or declared `integer` or `number`, is
+worked out when it is an expression; one declared `text` never is. Renaming an
+input renames every reference to it, including one inside a circuit. An input
+that something uses cannot be removed until that place has its own value.
+
+The page refuses an input whose value does not suit the place that uses it,
+such as text for shots, as `qwl validate` does.
+
+The Outputs tab offers, for each task, the values that kind of task produces:
+a histogram for a sample task, a value and a standard error for each
+observable of an estimate task, each circuit by its index when a task runs a
+list, a repeat's state, and so on. Anything else is typed as a reference, for
+example `${tasks.scan.values.xxx[3]}` for one parameter point. A reference to
+something that does not exist is refused, with the reason.
+
+#### The other fields of a task
+
+Each task's card has a **Settings of this task** section with the rest of its
+fields, built from the catalog: what the task sets is shown, and everything
+else its verb takes is under **Add a setting**.
+
+| Verb | Fields |
+|---|---|
+| every verb | `description`, and `needs` (the other tasks, as switches) |
+| `sample`, `estimate` | `dry_run` |
+| `execute` | `as`, `randomizations`, `shape`, `samplex_arguments`, `chunk_size`, `meas_level`, `noise_maps`, `dry_run` |
+| `learn_noise` | the circuits to learn (as switches), `implementation`, `dry_run` |
+| `calibrate` | what is calibrated (only `target`) |
+| `minimize` | the observable and the circuit (chosen from the workload's own), `initial`, `optimizer` (`method`, `tolerance`, `max_iterations`, `options`), `precision` |
+| `compute` | the function (`python: module:function`, a text field), `args`, `resources` |
+| `launch` | the program and its arguments, `files`, `stdin`, `env`, `mpi`, `capture`, `timeout`, `resources` |
+| `invoke` | the function, `service`, `args` |
+| `repeat` | `max_iterations`, `state`, `update`, `until` |
+
+A mapping (`args`, `state`, `update`, `files`, `env`, `samplex_arguments`,
+`optimizer.options`) is shown as one box for each entry, with a way to add and
+remove entries. A value is read as a number, text, `true` or `false`, a
+reference, or JSON for a list or a mapping. The program of a `launch` task has
+one box for each argument; a new argument goes at the end.
+
+A task that runs a list of circuits shows each circuit with its own settings.
+A circuit written by its name alone becomes an entry (`circuit: name`) when it
+gets a setting. The parameter values and observables of such a list are shown
+but not edited here.
+
+A field a task cannot do without has no Remove button: what the task runs,
+`shots` for `execute`, `circuit` and `initial` for `minimize`, `max_iterations`
+for `repeat`, the function of `compute`. What a task runs is fixed for
+`sample`, `estimate`, `execute` and `repeat`; changing it belongs to circuit
+editing.
+
+The page checks these fields as `qwl validate` does: a field of another verb,
+`randomizations` on a circuit that is not boxed, `randomizations` with `shape`,
+a starting point with the wrong number of values, an `until` that is not one
+comparison, an `update` of something `state` does not declare, a catalog
+function with no provider, a dry run of one task where the target cannot price
+it, and so on. A reference is taken only where the schema takes one.
+
+The page is stricter than `qwl validate` in two places. It draws every point
+of a sweep, so a range takes at most 1000 points; QWL has no such limit. And
+it does not take a text field with nothing in it (`description: ""`): remove
+the field instead. Otherwise the two refuse the same things, and the test
+compares them.
+
+**Defaults for tasks**, at the top of the Tasks tab, holds what every task of
+one verb takes unless it sets its own. It offers only what QWL uses: shots and
+options for sample and execute, precision and options for estimate and
+minimize, options for learn_noise. (The schema also accepts, say,
+`defaults.estimate.shots`; nothing reads it, and `qwl validate` notes it.) The
+card says which tasks take each default, and a task says what defaults gives
+it.
+
+Shots are a whole number of at least 1 and a precision is above 0 and at most
+1, in a task and in defaults; the limits come from the schema. A setting you
+add is written where the schema puts it, and one you remove leaves no empty
+section behind.
+
+### The catalog
+
+The page does not list QWL's fields or the primitives' options by hand. They
+are in a catalog inside `index.html`, which `catalog.js` builds from the
+schema and from the options snapshot:
+
+```
+node tools/bench/catalog.js            # after changing the schema or the snapshot
+node tools/bench/catalog.js --check    # exit 1 if index.html is out of date
+```
+
+The snapshot records each option's type, choices, limits and default, so the
+page can offer the right control for it and refuse a bad value. After upgrading
+qiskit-ibm-runtime, run `python tools/snapshot_options.py` and then
+`node tools/bench/catalog.js`.
 
 ### The round trip
 
@@ -86,17 +227,40 @@ node tools/bench/test/run.js --keep /tmp/bench    # also keep the edited YAML an
 ```
 
 The test loads the page in Chromium with a stand-in for the artifact runtime
-and checks four things:
+and checks these things:
 
-- every workload reads back from the YAML tab as the same document;
+- every workload reads back from the YAML tab as the same document, with its
+  keys in the order of the file (the stand-in database sorts keys, as the real
+  one does);
 - edits made with the controls produce YAML that `qwl validate` accepts, and
   bad values are refused;
 - Send saves the edit, and sends a comment only when a conversation is
   available;
-- the page has no script errors, and nothing on a phone-width screen scrolls
-  sideways.
+- the page has no script errors; on a phone-width screen nothing scrolls
+  sideways, and every control is labelled and at least 44 px tall;
+- the page's own checks agree with `qwl validate`: every workload is tried on
+  every kind of target, every option of every primitive and every field of
+  every verb with values it takes and values it does not, counts and
+  precisions at their limits and given by inputs that suit them and do not,
+  parameter values and ranges, and every form of observable, input and output. Whatever the page lets you send must validate,
+  and whatever validates, the page must let you send. This comparison uses the
+  QWL in this repository (`src/`), not the installed one;
+- the catalog inside `index.html` matches the schema and the options snapshot.
 
-It needs the same things as the preview. The fixtures are two demo workloads.
-`ghz-fidelity` estimates 15 stabilizers of a 4-qubit GHZ state. `ghz-phase`
-sweeps two parameters and has run inputs, a sparse observable and measurement
-twirling. Together they exercise the editors that the examples do not.
+```
+node tools/bench/test/mutants.js            # about an hour
+node tools/bench/test/mutants.js target     # only the mutants named "target…"
+BENCH_PARTS=target,options node tools/bench/test/run.js    # only those parts of the test
+```
+
+`mutants.js` holds one small break of the page for each check in `run.js`:
+for example, "a dry run in session mode is accepted". It runs `run.js` against
+each broken copy and fails if `run.js` passes, or fails for another reason.
+When you add a check to `run.js`, add the break that it should catch.
+
+It needs the same things as the preview. The fixtures are three demo
+workloads. `ghz-fidelity` estimates 15 stabilizers of a 4-qubit GHZ state.
+`ghz-phase` sweeps two parameters and has run inputs, a sparse observable and
+measurement twirling. `calibrated` asks for a calibration inside a session and
+runs one twirled circuit through the Executor, with `needs`. Together they
+exercise the editors that the examples do not.

@@ -3,8 +3,17 @@
   "calibrate": {
    "environment": {
     "fields": {
-     "image": {},
-     "job_tags": {},
+     "image": {
+      "nullable": true,
+      "pattern": "[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$",
+      "type": "text"
+     },
+     "job_tags": {
+      "items": {
+       "type": "text"
+      },
+      "type": "list"
+     },
      "log_level": {
       "choices": [
        "DEBUG",
@@ -12,46 +21,85 @@
        "WARNING",
        "ERROR",
        "CRITICAL"
-      ]
+      ],
+      "default": "WARNING",
+      "type": "choice"
      },
-     "max_execution_time": {},
-     "private": {}
+     "max_execution_time": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "private": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
-   "experimental": {}
+   "experimental": {
+    "type": "mapping"
+   }
   },
   "estimator": {
-   "default_precision": {},
-   "default_shots": {},
+   "default_precision": {
+    "above": 0,
+    "default": 0.015625,
+    "type": "number"
+   },
+   "default_shots": {
+    "min": 0,
+    "nullable": true,
+    "type": "integer"
+   },
    "dynamical_decoupling": {
     "fields": {
-     "enable": {},
+     "enable": {
+      "default": false,
+      "type": "boolean"
+     },
      "extra_slack_distribution": {
       "choices": [
        "middle",
        "edges"
-      ]
+      ],
+      "default": "middle",
+      "type": "choice"
      },
      "scheduling_method": {
       "choices": [
        "alap",
        "asap"
-      ]
+      ],
+      "default": "alap",
+      "type": "choice"
      },
      "sequence_type": {
       "choices": [
        "XX",
        "XpXm",
        "XY4"
-      ]
+      ],
+      "default": "XX",
+      "type": "choice"
      },
-     "skip_reset_qubits": {}
+     "skip_reset_qubits": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
    "environment": {
     "fields": {
-     "image": {},
-     "job_tags": {},
+     "image": {
+      "nullable": true,
+      "pattern": "[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$",
+      "type": "text"
+     },
+     "job_tags": {
+      "items": {
+       "type": "text"
+      },
+      "type": "list"
+     },
      "log_level": {
       "choices": [
        "DEBUG",
@@ -59,38 +107,91 @@
        "WARNING",
        "ERROR",
        "CRITICAL"
-      ]
+      ],
+      "default": "WARNING",
+      "type": "choice"
      },
-     "max_execution_time": {},
-     "private": {}
+     "max_execution_time": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "private": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
    "execution": {
     "fields": {
-     "init_qubits": {},
-     "rep_delay": {},
-     "scheduler_timing": {},
-     "stretch_values": {}
+     "init_qubits": {
+      "default": true,
+      "type": "boolean"
+     },
+     "rep_delay": {
+      "nullable": true,
+      "type": "number"
+     },
+     "scheduler_timing": {
+      "default": false,
+      "type": "boolean"
+     },
+     "stretch_values": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
-   "experimental": {},
-   "max_execution_time": {},
+   "experimental": {
+    "type": "mapping"
+   },
+   "max_execution_time": {
+    "nullable": true,
+    "type": "integer"
+   },
    "resilience": {
     "fields": {
-     "layer_noise_model": {},
-     "measure_mitigation": {},
+     "layer_noise_model": {
+      "nullable": true,
+      "type": "object"
+     },
+     "measure_mitigation": {
+      "nullable": true,
+      "type": "boolean"
+     },
      "measure_noise_learning": {
       "fields": {
-       "num_randomizations": {}
+       "num_randomizations": {
+        "default": "auto",
+        "min": 1,
+        "or": [
+         "auto"
+        ],
+        "type": "integer"
+       }
       }
      },
      "pec": {
       "fields": {
-       "max_overhead": {},
-       "noise_gain": {}
+       "max_overhead": {
+        "above": 0,
+        "default": 100,
+        "nullable": true,
+        "type": "number"
+       },
+       "noise_gain": {
+        "default": "auto",
+        "min": 0,
+        "or": [
+         "auto"
+        ],
+        "type": "number"
+       }
       }
      },
-     "pec_mitigation": {},
+     "pec_mitigation": {
+      "default": false,
+      "type": "boolean"
+     },
      "zne": {
       "fields": {
        "amplifier": {
@@ -99,14 +200,63 @@
          "gate_folding_front",
          "gate_folding_back",
          "pea"
-        ]
+        ],
+        "default": "gate_folding",
+        "type": "choice"
        },
-       "extrapolated_noise_factors": {},
-       "extrapolator": {},
-       "noise_factors": {}
+       "extrapolated_noise_factors": {
+        "default": "auto",
+        "items": {
+         "min": 0,
+         "type": "number"
+        },
+        "or": [
+         "auto"
+        ],
+        "type": "list"
+       },
+       "extrapolator": {
+        "default": [
+         "exponential",
+         "linear"
+        ],
+        "items": {
+         "choices": [
+          "linear",
+          "exponential",
+          "double_exponential",
+          "polynomial_degree_1",
+          "polynomial_degree_2",
+          "polynomial_degree_3",
+          "polynomial_degree_4",
+          "polynomial_degree_5",
+          "polynomial_degree_6",
+          "polynomial_degree_7",
+          "fallback"
+         ],
+         "type": "choice"
+        },
+        "or_one": true,
+        "type": "list"
+       },
+       "noise_factors": {
+        "default": "auto",
+        "items": {
+         "min": 1,
+         "type": "number"
+        },
+        "min_items": 2,
+        "or": [
+         "auto"
+        ],
+        "type": "list"
+       }
       }
      },
-     "zne_mitigation": {}
+     "zne_mitigation": {
+      "nullable": true,
+      "type": "boolean"
+     }
     }
    },
    "resilience_level": {
@@ -114,37 +264,75 @@
      0,
      1,
      2
-    ]
+    ],
+    "default": 1,
+    "type": "choice"
    },
    "simulator": {
     "fields": {
-     "angle_decimals": {},
-     "layer_noise_model": {},
-     "seed_simulator": {},
-     "warn_absent": {}
+     "angle_decimals": {
+      "default": 5,
+      "type": "integer"
+     },
+     "layer_noise_model": {
+      "nullable": true,
+      "type": "object"
+     },
+     "seed_simulator": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "warn_absent": {
+      "default": true,
+      "type": "boolean"
+     }
     }
    },
    "twirling": {
     "fields": {
-     "enable_gates": {},
-     "enable_measure": {},
+     "enable_gates": {
+      "nullable": true,
+      "type": "boolean"
+     },
+     "enable_measure": {
+      "nullable": true,
+      "type": "boolean"
+     },
      "group": {
       "choices": [
        "pauli",
        "balanced_pauli",
        "local_c1",
        "local_pauli"
-      ]
+      ],
+      "default": "pauli",
+      "type": "choice"
      },
-     "num_randomizations": {},
-     "shots_per_randomization": {},
+     "num_randomizations": {
+      "default": "auto",
+      "min": 1,
+      "or": [
+       "auto"
+      ],
+      "type": "integer"
+     },
+     "shots_per_randomization": {
+      "default": "auto",
+      "min": 1,
+      "or": [
+       "auto"
+      ],
+      "type": "integer"
+     },
      "strategy": {
       "choices": [
        "active",
        "active-accum",
        "active-circuit",
        "all"
-      ]
+      ],
+      "default": "active-accum",
+      "type": "choice"
      }
     }
    }
@@ -152,8 +340,17 @@
   "executor": {
    "environment": {
     "fields": {
-     "image": {},
-     "job_tags": {},
+     "image": {
+      "nullable": true,
+      "pattern": "[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$",
+      "type": "text"
+     },
+     "job_tags": {
+      "items": {
+       "type": "text"
+      },
+      "type": "list"
+     },
      "log_level": {
       "choices": [
        "DEBUG",
@@ -161,28 +358,65 @@
        "WARNING",
        "ERROR",
        "CRITICAL"
-      ]
+      ],
+      "default": "WARNING",
+      "type": "choice"
      },
-     "max_execution_time": {},
-     "private": {}
+     "max_execution_time": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "private": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
    "execution": {
     "fields": {
-     "init_qubits": {},
-     "rep_delay": {},
-     "scheduler_timing": {},
-     "stretch_values": {}
+     "init_qubits": {
+      "default": true,
+      "type": "boolean"
+     },
+     "rep_delay": {
+      "nullable": true,
+      "type": "number"
+     },
+     "scheduler_timing": {
+      "default": false,
+      "type": "boolean"
+     },
+     "stretch_values": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
-   "experimental": {},
-   "max_execution_time": {},
+   "experimental": {
+    "type": "mapping"
+   },
+   "max_execution_time": {
+    "nullable": true,
+    "type": "integer"
+   },
    "simulator": {
     "fields": {
-     "angle_decimals": {},
-     "layer_noise_model": {},
-     "seed_simulator": {},
-     "warn_absent": {}
+     "angle_decimals": {
+      "default": 5,
+      "type": "integer"
+     },
+     "layer_noise_model": {
+      "nullable": true,
+      "type": "object"
+     },
+     "seed_simulator": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "warn_absent": {
+      "default": true,
+      "type": "boolean"
+     }
     }
    }
   },
@@ -191,35 +425,49 @@
     "fields": {
      "post_circuit": {
       "fields": {
-       "enable": {},
+       "enable": {
+        "default": false,
+        "type": "boolean"
+       },
        "strategy": {
         "choices": [
          "node",
          "edge"
-        ]
+        ],
+        "default": "node",
+        "type": "choice"
        },
        "x_pulse_type": {
         "choices": [
          "xslow",
          "rx"
-        ]
+        ],
+        "default": "xslow",
+        "type": "choice"
        }
       }
      },
      "pre_circuit": {
       "fields": {
-       "enable": {},
+       "enable": {
+        "default": false,
+        "type": "boolean"
+       },
        "strategy": {
         "choices": [
          "node",
          "edge"
-        ]
+        ],
+        "default": "node",
+        "type": "choice"
        },
        "x_pulse_type": {
         "choices": [
          "xslow",
          "rx"
-        ]
+        ],
+        "default": "xslow",
+        "type": "choice"
        }
       }
      }
@@ -227,8 +475,17 @@
    },
    "environment": {
     "fields": {
-     "image": {},
-     "job_tags": {},
+     "image": {
+      "nullable": true,
+      "pattern": "[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$",
+      "type": "text"
+     },
+     "job_tags": {
+      "items": {
+       "type": "text"
+      },
+      "type": "list"
+     },
      "log_level": {
       "choices": [
        "DEBUG",
@@ -236,65 +493,149 @@
        "WARNING",
        "ERROR",
        "CRITICAL"
-      ]
+      ],
+      "default": "WARNING",
+      "type": "choice"
      },
-     "max_execution_time": {},
-     "private": {}
+     "max_execution_time": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "private": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
    "execution": {
     "fields": {
-     "init_qubits": {},
-     "rep_delay": {},
-     "scheduler_timing": {},
-     "stretch_values": {}
+     "init_qubits": {
+      "default": true,
+      "type": "boolean"
+     },
+     "rep_delay": {
+      "nullable": true,
+      "type": "number"
+     },
+     "scheduler_timing": {
+      "default": false,
+      "type": "boolean"
+     },
+     "stretch_values": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
-   "experimental": {},
-   "layer_pair_depths": {},
-   "max_execution_time": {},
-   "num_randomizations": {},
-   "shots_per_randomization": {},
+   "experimental": {
+    "type": "mapping"
+   },
+   "layer_pair_depths": {
+    "default": [
+     0,
+     1,
+     2,
+     4,
+     16,
+     32
+    ],
+    "items": {
+     "min": 0,
+     "type": "integer"
+    },
+    "type": "list"
+   },
+   "max_execution_time": {
+    "nullable": true,
+    "type": "integer"
+   },
+   "num_randomizations": {
+    "default": 32,
+    "min": 1,
+    "type": "integer"
+   },
+   "shots_per_randomization": {
+    "default": 128,
+    "min": 1,
+    "type": "integer"
+   },
    "simulator": {
     "fields": {
-     "angle_decimals": {},
-     "layer_noise_model": {},
-     "seed_simulator": {},
-     "warn_absent": {}
+     "angle_decimals": {
+      "default": 5,
+      "type": "integer"
+     },
+     "layer_noise_model": {
+      "nullable": true,
+      "type": "object"
+     },
+     "seed_simulator": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "warn_absent": {
+      "default": true,
+      "type": "boolean"
+     }
     }
    }
   },
   "sampler": {
-   "default_shots": {},
+   "default_shots": {
+    "default": 4096,
+    "nullable": true,
+    "type": "integer"
+   },
    "dynamical_decoupling": {
     "fields": {
-     "enable": {},
+     "enable": {
+      "default": false,
+      "type": "boolean"
+     },
      "extra_slack_distribution": {
       "choices": [
        "middle",
        "edges"
-      ]
+      ],
+      "default": "middle",
+      "type": "choice"
      },
      "scheduling_method": {
       "choices": [
        "alap",
        "asap"
-      ]
+      ],
+      "default": "alap",
+      "type": "choice"
      },
      "sequence_type": {
       "choices": [
        "XX",
        "XpXm",
        "XY4"
-      ]
+      ],
+      "default": "XX",
+      "type": "choice"
      },
-     "skip_reset_qubits": {}
+     "skip_reset_qubits": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
    "environment": {
     "fields": {
-     "image": {},
-     "job_tags": {},
+     "image": {
+      "nullable": true,
+      "pattern": "[a-zA-Z0-9]+([/.\\-_][a-zA-Z0-9]+)*:[a-zA-Z0-9]+([.\\-_][a-zA-Z0-9]+)*$",
+      "type": "text"
+     },
+     "job_tags": {
+      "items": {
+       "type": "text"
+      },
+      "type": "list"
+     },
      "log_level": {
       "choices": [
        "DEBUG",
@@ -302,58 +643,121 @@
        "WARNING",
        "ERROR",
        "CRITICAL"
-      ]
+      ],
+      "default": "WARNING",
+      "type": "choice"
      },
-     "max_execution_time": {},
-     "private": {}
+     "max_execution_time": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "private": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
    "execution": {
     "fields": {
-     "init_qubits": {},
+     "init_qubits": {
+      "default": true,
+      "type": "boolean"
+     },
      "meas_type": {
       "choices": [
        "classified",
        "kerneled",
        "avg_kerneled"
-      ]
+      ],
+      "default": "classified",
+      "type": "choice"
      },
-     "rep_delay": {},
-     "scheduler_timing": {},
-     "stretch_values": {}
+     "rep_delay": {
+      "nullable": true,
+      "type": "number"
+     },
+     "scheduler_timing": {
+      "default": false,
+      "type": "boolean"
+     },
+     "stretch_values": {
+      "default": false,
+      "type": "boolean"
+     }
     }
    },
-   "experimental": {},
-   "max_execution_time": {},
+   "experimental": {
+    "type": "mapping"
+   },
+   "max_execution_time": {
+    "nullable": true,
+    "type": "integer"
+   },
    "simulator": {
     "fields": {
-     "angle_decimals": {},
-     "layer_noise_model": {},
-     "seed_simulator": {},
-     "warn_absent": {}
+     "angle_decimals": {
+      "default": 5,
+      "type": "integer"
+     },
+     "layer_noise_model": {
+      "nullable": true,
+      "type": "object"
+     },
+     "seed_simulator": {
+      "nullable": true,
+      "type": "integer"
+     },
+     "warn_absent": {
+      "default": true,
+      "type": "boolean"
+     }
     }
    },
    "twirling": {
     "fields": {
-     "enable_gates": {},
-     "enable_measure": {},
+     "enable_gates": {
+      "nullable": true,
+      "type": "boolean"
+     },
+     "enable_measure": {
+      "nullable": true,
+      "type": "boolean"
+     },
      "group": {
       "choices": [
        "pauli",
        "balanced_pauli",
        "local_c1",
        "local_pauli"
-      ]
+      ],
+      "default": "pauli",
+      "type": "choice"
      },
-     "num_randomizations": {},
-     "shots_per_randomization": {},
+     "num_randomizations": {
+      "default": "auto",
+      "min": 1,
+      "or": [
+       "auto"
+      ],
+      "type": "integer"
+     },
+     "shots_per_randomization": {
+      "default": "auto",
+      "min": 1,
+      "or": [
+       "auto"
+      ],
+      "type": "integer"
+     },
      "strategy": {
       "choices": [
        "active",
        "active-accum",
        "active-circuit",
        "all"
-      ]
+      ],
+      "default": "active-accum",
+      "type": "choice"
      }
     }
    }

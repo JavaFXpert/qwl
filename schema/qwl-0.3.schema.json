@@ -510,7 +510,8 @@
             "shots": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 {
                   "type": "string",
@@ -521,7 +522,9 @@
             "precision": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
                 },
                 {
                   "type": "string",
@@ -542,7 +545,8 @@
             "shots": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 {
                   "type": "string",
@@ -553,7 +557,9 @@
             "precision": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
                 },
                 {
                   "type": "string",
@@ -574,7 +580,8 @@
             "shots": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 {
                   "type": "string",
@@ -585,7 +592,9 @@
             "precision": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
                 },
                 {
                   "type": "string",
@@ -606,7 +615,8 @@
             "shots": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 {
                   "type": "string",
@@ -617,7 +627,9 @@
             "precision": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
                 },
                 {
                   "type": "string",
@@ -638,7 +650,8 @@
             "shots": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 },
                 {
                   "type": "string",
@@ -649,7 +662,9 @@
             "precision": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
                 },
                 {
                   "type": "string",
@@ -1284,7 +1299,8 @@
               "shots": {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",
@@ -1426,7 +1442,9 @@
               "precision": {
                 "anyOf": [
                   {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
                   },
                   {
                     "type": "string",
@@ -1523,7 +1541,8 @@
                             "randomizations": {
                               "anyOf": [
                                 {
-                                  "type": "integer"
+                                  "type": "integer",
+                                  "minimum": 1
                                 },
                                 {
                                   "type": "string",
@@ -1544,7 +1563,8 @@
                             "chunk_size": {
                               "anyOf": [
                                 {
-                                  "type": "integer"
+                                  "type": "integer",
+                                  "minimum": 1
                                 },
                                 {
                                   "type": "string",
@@ -1589,7 +1609,8 @@
               "randomizations": {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",
@@ -1610,7 +1631,8 @@
               "chunk_size": {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",
@@ -1621,7 +1643,8 @@
               "shots": {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",
@@ -1838,7 +1861,9 @@
               "precision": {
                 "anyOf": [
                   {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
                   },
                   {
                     "type": "string",
@@ -2127,7 +2152,8 @@
               "max_iterations": {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",

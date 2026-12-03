@@ -6,6 +6,7 @@ generated scripts on the ideal simulator (qiskit + qiskit-aer); tests marked
 Nothing here contacts IBM Quantum: cloud behaviour is tested with stand-in jobs.
 """
 
+import copy
 import glob
 import importlib.util
 import json
@@ -484,6 +485,13 @@ def test_options_are_type_checked_by_the_installed_client():
     assert check(BASE, FAKE, "tasks: {s: {options: {default_shots: 128}}}").ok
 
 
+def test_misshapen_executor_options_are_reported_not_raised():
+    x = "tasks: {x: {execute: c, shots: 10, bind: {theta: 1}, options: %s}}"
+    assert "expected a mapping of options" in errors(BASE, FAKE, x % "{environment: 5}")
+    assert "is not of type 'object'" in errors(BASE, FAKE, x % "5")
+    assert "max_execution_time must be within 1..10800" in errors(BASE, FAKE, x % "{environment: {max_execution_time: 20000}}")
+
+
 def test_the_ideal_simulator_says_what_it_does_not_apply():
     w = warnings_of(BASE, "tasks: {s: {options: {default_shots: 10}}}")
     assert "'options' and 'precision' are not applied" in w
@@ -732,6 +740,140 @@ def test_option_snapshot_matches_installed_runtime():
     from qiskit_ibm_runtime.options_models import EstimatorOptions
 
     assert set(snap["models"]["estimator"]) == set(EstimatorOptions.model_fields)
+    # the whole snapshot, with each option's type, limits and default, is what the tool would write today
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("snapshot_options", ROOT / "tools" / "snapshot_options.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool.build() == snap
+
+
+def test_option_snapshot_describes_every_option():
+    """Each option is a group of options or says what kind of value it takes; the bench builds its editors from this."""
+    snap = json.loads((ROOT / "src" / "qwl" / "data" / "options.json").read_text())
+    kinds = {"boolean", "integer", "number", "text", "choice", "list", "mapping", "object"}
+
+    def walk(node, path):
+        for key, spec in node.items():
+            if "fields" in spec:
+                walk(spec["fields"], f"{path}.{key}")
+                continue
+            assert spec.get("type") in kinds, f"{path}.{key}"
+            assert (spec["type"] == "choice") == ("choices" in spec), f"{path}.{key}"
+            if spec["type"] == "list":
+                assert spec["items"]["type"] in kinds - {"list", "object"}, f"{path}.{key}"
+
+    for model, tree in snap["models"].items():
+        walk(tree, model)
+    zne = snap["models"]["estimator"]["resilience"]["fields"]["zne"]["fields"]
+    assert zne["noise_factors"] == {"type": "list", "items": {"type": "number", "min": 1}, "min_items": 2,
+                                    "or": ["auto"], "default": "auto"}
+    assert zne["extrapolator"]["or_one"] and "linear" in zne["extrapolator"]["items"]["choices"]
+
+
+def test_defaults_that_no_task_uses_are_noted():
+    doc = yaml.safe_load(BASE)
+    doc["defaults"] = {"sample": {"shots": 100, "precision": 0.1}, "estimate": {"shots": 100, "precision": 0.1}}
+    a = analyze(doc)
+    assert a.ok
+    notes = [w for w in a.warnings if w.startswith("defaults.")]
+    assert notes == ["defaults.sample.precision: not used; a 'sample' task takes shots and options from 'defaults'",
+                     "defaults.estimate.shots: not used; an 'estimate' task takes precision and options from 'defaults'"]
+
+
+EST = "tasks: {e: {estimate: c, observables: [zz], bind: {theta: 0.1}, precision: %s}}"
+
+
+def test_counts_and_precision_have_limits():
+    assert "tasks.s.shots: 0 is not a whole number of at least 1" in errors(BASE, "tasks: {s: {shots: 0}}")
+    assert "tasks.e.precision: 5 is not a number above 0 and at most 1" in errors(BASE, EST % 5)
+    assert "tasks.e.precision: 0 is not" in errors(BASE, EST % 0)
+    assert "defaults.sample.shots: -1 is not" in errors(BASE, "defaults: {sample: {shots: -1}}")
+    assert check(BASE, "tasks: {s: {shots: 1}}", EST % 1).ok
+    loop = "tasks: {r: {repeat: {inner: {compute: {python: 'm:f'}}}, max_iterations: %s}}"
+    assert "tasks.r.max_iterations: 0 is not a whole number of at least 1" in errors(BASE, loop % 0)
+    assert check(BASE, loop % 3).ok
+
+
+def test_an_input_has_to_suit_the_place_that_uses_it():
+    use = ("tasks: {s: {shots: '${inputs.n}'}}", EST % "'${inputs.p}'")
+    assert check(BASE, "inputs: {n: '2**10', p: 0.02}", *use).ok
+    assert "tasks.s.shots: input 'n' is 0, and shots takes a whole number of at least 1" in \
+        errors(BASE, "inputs: {n: 0, p: 0.02}", *use)
+    assert "tasks.s.shots: input 'n' is 'many'" in errors(BASE, "inputs: {n: many, p: 0.02}", *use)
+    assert "tasks.s.shots: input 'n' is 2.5" in errors(BASE, "inputs: {n: 10/4, p: 0.02}", *use)
+    assert "tasks.e.precision: input 'p' is 5, and precision takes a number above 0 and at most 1" in \
+        errors(BASE, "inputs: {n: 100, p: 5}", *use)
+    assert "defaults.sample.shots: input 'n' is 0" in \
+        errors(BASE, "inputs: {n: 0}", "defaults: {sample: {shots: '${inputs.n}'}}")
+    # an input that sweeps a parameter is still a list
+    assert check(BASE, "inputs: {angles: [0, 1]}", "tasks: {s: {bind: {theta: '${inputs.angles}'}}}").ok
+
+
+def test_set_is_checked_against_the_place_that_uses_the_input(tmp_path):
+    f = tmp_path / "w.qwl.yaml"
+    f.write_text(BASE + "inputs: {n: 100}\n")
+    doc = yaml.safe_load(f.read_text())
+    doc["tasks"]["s"]["shots"] = "${inputs.n}"
+    f.write_text(yaml.safe_dump(doc, sort_keys=False))
+    assert analyze(load(f, sets=parse_sets(["n=200"]))).ok
+    assert "input 'n' is 0" in "\n".join(analyze(load(f, sets=parse_sets(["n=0"]))).errors)
+
+
+def test_the_starting_values_of_minimize_are_numbers_or_expressions():
+    vqe = "tasks: {m: {minimize: zz, circuit: c, initial: %s}}"
+    assert check(BASE, vqe % "[pi/2]").ok and check(BASE, vqe % "[0.1]").ok
+    assert check(BASE, vqe % "{random: {low: -pi, high: pi}}").ok
+    assert "tasks.m.initial[0]:" in errors(BASE, vqe % "['some text']")
+    assert "tasks.m.initial.random.low:" in errors(BASE, vqe % "{random: {low: 'some text'}}")
+
+
+def test_parameter_values_have_to_work_out_to_numbers():
+    bind = "tasks: {s: {bind: {theta: %s}}}"
+    assert check(BASE, bind % "pi/2").ok and check(BASE, bind % "[0, pi/4]").ok
+    assert check(BASE, "inputs: {a: pi/3}", bind % "'2*${inputs.a}'").ok
+    assert check(BASE, "inputs: {a: [0, 1]}", bind % "'${inputs.a}'").ok
+    assert "tasks.s.bind.theta: '1/0' does not work out to a number" in errors(BASE, bind % "1/0")
+    assert "tasks.s.bind.theta: input 'a' is 'some text', not a number" in \
+        errors(BASE, "inputs: {a: some text}", bind % "'${inputs.a}'")
+    assert "input 'a' is 'some text', not a number" in errors(BASE, "inputs: {a: some text}", bind % "'2*${inputs.a}'")
+    assert "tasks.s.bind.theta: the list is empty" in errors(BASE, bind % "[]")
+    assert "tasks.s.bind.theta: input 'a': the list is empty" in errors(BASE, "inputs: {a: []}", bind % "'${inputs.a}'")
+    assert "tasks.s.bind.theta[1]: '1/0' does not work out" in errors(BASE, bind % "[0, 1/0]")
+    # a value that a task works out is only known when the workload runs
+    assert "does not work out" not in errors(BASE, bind % "'${tasks.other.result}'")
+
+
+def test_a_range_has_at_least_one_point():
+    bind = "tasks: {s: {bind: {theta: %s}}}"
+    for good in ("{from: 0, to: pi, points: 1}", "{from: 0, to: 1, step: 0.25}", "{from: 1, to: 0, step: -0.25}",
+                 "{from: 0, to: 0, step: 0.1}"):
+        assert check(BASE, bind % good).ok, good
+    assert "tasks.s.bind.theta.points: 0 is not a whole number of at least 1" in errors(BASE, bind % "{from: 0, to: 1, points: 0}")
+    assert "points: 2.5 is not a whole number" in errors(BASE, bind % "{from: 0, to: 1, points: 2.5}")
+    assert "points: 0 is not a whole number" in \
+        errors(BASE, "inputs: {n: 0}", bind % "{from: 0, to: 1, points: '${inputs.n}'}")
+    assert "tasks.s.bind.theta.step: a step of 0 never gets" in errors(BASE, bind % "{from: 0, to: 1, step: 0}")
+    assert "a step of -1 leads away from 'to'" in errors(BASE, bind % "{from: 0, to: 1, step: -1}")
+    assert "tasks.s.bind.theta.from: '1/0' does not work out" in errors(BASE, bind % "{from: 1/0, to: 1, points: 3}")
+
+
+def test_a_vector_takes_a_value_for_each_of_its_parameters():
+    doc = yaml.safe_load(BASE)
+    doc["circuits"]["c"]["parameters"] = [{"vector": "theta", "length": 2}]
+    doc["circuits"]["c"]["ops"][0] = {"ry(theta[0] + theta[1])": 0}
+
+    def said(value, **inputs):
+        doc["tasks"]["s"]["bind"] = {"theta": value}
+        doc["inputs"] = inputs
+        return "\n".join(analyze(copy.deepcopy(doc)).errors)
+
+    assert said([0.1, 0.2]) == "" and said([[0.1, 0.2], [0.3, "pi"]]) == "" and said("${inputs.a}", a=[0.1, 0.2]) == ""
+    for bad in ([0.1], [0.1, 0.2, 0.3], 0.5, [[0.1, 0.2], [0.3]], [[0.1, 0.2], 0.3], {"from": 0, "to": 1, "points": 2}):
+        assert "tasks.s.bind.theta: 'theta' is a vector of 2 parameters" in said(bad), bad
+    assert "input 'a': 'theta' is a vector of 2 parameters" in said("${inputs.a}", a=[0.1])
+    assert "'theta' is a vector of 2 parameters" in said("${inputs.a}", a=3)
 
 
 # ---------------------------------------------------------------------- CLI

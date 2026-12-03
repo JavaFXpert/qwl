@@ -4,7 +4,11 @@
 //   1. each workload's YAML tab reads back as the same document, with no lines marked changed;
 //   2. the editors produce YAML that `qwl validate` accepts, and reject bad values;
 //   3. "Send changes to Claude" saves the edit and sends a comment only when a session is there;
-//   4. the page has no script errors and no sideways scroll on a phone.
+//   4. the page has no script errors and no sideways scroll on a phone;
+//   5. whatever the page's own checks accept, `qwl validate` accepts too (and the other way round),
+//      over every workload with every kind of target;
+//   6. the catalog embedded in the page matches the repository's schema and options snapshot.
+// test/mutants.js breaks the page on purpose, one editor at a time, and makes sure this test notices.
 // Usage: node tools/bench/test/run.js [--keep DIR]   (--keep writes the edited YAML and screenshots there)
 // Needs: qwl on the PATH, and Node with the playwright package and its Chromium.
 const { chromium } = require('playwright');
@@ -12,15 +16,19 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { findPython, loadYAML, validate } = require('../qwlpy');
+const { findPython, loadYAML, validate, validateMany } = require('../qwlpy');
 
 const here = __dirname;
 const repo = path.resolve(here, '../../..');
-const page = 'file://' + path.resolve(here, '../index.html');
+const page = 'file://' + path.resolve(process.env.BENCH_PAGE || path.join(here, '../index.html'));   // BENCH_PAGE: mutants.js tests a broken copy
 const keepAt = process.argv.indexOf('--keep');
 const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), 'qwl-bench-'));
 fs.mkdirSync(out, { recursive: true });
 
+// BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
+// first, target, options, defaults, observables, inputs, outputs, verbs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
+const want = name => !parts || parts.includes(name);
 const failures = [];
 const check = (ok, what, detail) => { if (!ok) failures.push(what + (detail === undefined ? '' : ': ' + JSON.stringify(detail))); };
 
@@ -34,16 +42,18 @@ const docs = loadYAML(py, files);
 const seed = {};
 for (const f of files) {
   const doc = docs[f];
-  seed[doc.name] = { name: doc.name, file: path.relative(repo, f), version: 1, doc, yaml: fs.readFileSync(f, 'utf8'),
+  seed[doc.name] = { name: doc.name, file: path.relative(repo, f), version: 1, doc, doc_json: JSON.stringify(doc), yaml: fs.readFileSync(f, 'utf8'),
     validation: { valid: true, errors: [], warnings: [] }, updated_at: '2026-01-01T00:00:00Z' };
 }
 
 // A stand-in for the artifact runtime: an in-memory db, comments and user.
+// Like the real database, it gives a document back with its keys in alphabetical order.
 const fakeRuntime = (seedData) => {
+  const sorted = o => (Array.isArray(o) ? o.map(sorted) : o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map(k => [k, sorted(o[k])])) : o);
   const data = { workloads: {}, edits: {} };
   for (const [k, v] of Object.entries(seedData)) data.workloads[k] = v;
   const listeners = { workloads: [], edits: [] };
-  const snap = col => ({ metadata: { fromCache: false, hasPendingWrites: false }, docs: Object.entries(data[col]).map(([id, v]) => ({ id, exists: true, data: () => v, metadata: {} })) });
+  const snap = col => ({ metadata: { fromCache: false, hasPendingWrites: false }, docs: Object.entries(data[col]).map(([id, v]) => ({ id, exists: true, data: () => sorted(v), metadata: {} })) });
   const fire = col => setTimeout(() => listeners[col].forEach(f => f(snap(col))), 0);
   window.__db = data;
   const db = {
@@ -73,8 +83,39 @@ function validFile(name, text) {
   check(v.valid, `${name} should validate`, v.errors);
 }
 
+// A control made from a path in the document, e.g. F('target', 'seed').
+const F = (...keys) => '#f-' + keys.join('-').replace(/[^A-Za-z0-9_-]/g, '_');
+const type = async (p, selector, value) => { await p.fill(selector, value); await p.press(selector, 'Enter'); };
+const sendOff = p => p.$eval('#send', b => b.disabled);
+// The message shown under one control.
+const errAt = (p, selector) => p.$eval(selector, el => { const box = el.closest('.orow, .field, .opt'); return box ? [...box.querySelectorAll('.fielderr:not(.live)')].map(e => e.textContent).join(' ') : ''; });
+const yamlNow = async (p, back) => { await p.click('#tab-yaml'); const y = await yamlOf(p); const marked = await p.$$eval('pre .ln.chg', els => els.length); await p.click('#tab-' + back); return { y, marked }; };
+// A value the page must refuse: Send is off and the control says what to type; then a value it must take.
+async function refuses(p, selector, bad, says, what) {
+  await type(p, selector, bad);
+  const m = await errAt(p, selector);
+  check(await sendOff(p), `${what}: ${JSON.stringify(bad)} should disable Send`);
+  check(says.test(m), `${what}: ${JSON.stringify(bad)} should be refused with what to type instead`, m);
+}
+
+// Options: open a group of a task's options, and add one of its settings.
+const O = (task, ...keys) => F('tasks', task, 'options', ...keys);
+const openGroup = (p, task, group) => p.$eval(`details[data-open="tasks/${task}/options/${group}"]`, el => { if (!el.open) el.querySelector('summary').click(); });
+const addSetting = (p, title, keys) => p.selectOption(`select[aria-label="Add a setting to ${title}"]`, JSON.stringify(keys));
+const removeSetting = (p, path) => p.click(`button[data-act="unset"][data-path='${JSON.stringify(path)}']`);
+
+// A value the page will not take at all (it never enters the draft): the message appears beside the control.
+async function declines(p, selector, bad, says, what) {
+  await type(p, selector, bad);
+  const m = (await p.$(selector)) === null ? 'the control is gone: the value was taken'
+    : await p.$eval(selector, el => { const box = el.closest('.orow, .field'); const e = box && box.querySelector('.fielderr.live'); return e ? e.textContent : ''; });
+  check(says.test(m), `${what}: ${JSON.stringify(bad)} should be turned down with what to type instead`, m);
+}
+const fresh = async (p, name, tab) => { await show(p, name); if (!(await p.$eval('#reset', b => b.disabled))) await p.click('#reset'); await p.click('#tab-' + tab); };
+
 async function newPage(browser, viewport, errs, label) {
   const p = await browser.newPage({ viewport });
+  p.setDefaultTimeout(10000);
   p.on('pageerror', e => errs.push(label + e.message));
   p.on('console', m => { if (m.type() === 'error' && !/fonts\.g|ERR_FAILED/.test(m.text())) errs.push(label + m.text()); });
   await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
@@ -102,10 +143,20 @@ async function newPage(browser, viewport, errs, label) {
     'import sys,json,yaml\nd=json.load(sys.stdin)\nprint(json.dumps([n for n,v in d.items() if yaml.safe_load(v["yaml"])!=v["doc"]]))'],
   { input: JSON.stringify(Object.fromEntries(Object.entries(shown).map(([n, y]) => [n, { yaml: y, doc: seed[n].doc }]))) }).toString());
   check(roundTrip.length === 0, 'these workloads changed on the way through the YAML tab', roundTrip);
+  // the order of the keys is the file's, though the database gives the document back with its keys sorted
+  const reordered = JSON.parse(execFileSync(py, ['-I', '-c',
+    'import sys,json,yaml\ndef order(o):\n  return [[k, order(v)] for k, v in o.items()] if isinstance(o, dict) else [order(x) for x in o] if isinstance(o, list) else None\n'
+    + 'd=json.load(sys.stdin)\nprint(json.dumps([n for n,v in d.items() if order(yaml.safe_load(v["yaml"]))!=order(yaml.safe_load(v["file"]))]))'],
+  { input: JSON.stringify(Object.fromEntries(Object.entries(shown).map(([n, y]) => [n, { yaml: y, file: seed[n].yaml }]))) }).toString());
+  check(reordered.length === 0, 'these workloads came back with their keys in another order', reordered);
+  const stored = await p.evaluate(() => { const { storedDoc } = window.qwlBench, keys = v => { const d = storedDoc(v); return d && Object.keys(d).join(); };
+    return [keys({ doc: { a: 2, b: 1 }, doc_json: '{"b":1,"a":2}' }), keys({ doc: { a: 2, b: 1 } }), keys({ doc: { a: 2, b: 1 }, doc_json: 'not JSON' }), keys({ doc: { a: 2, b: 1 }, doc_json: '[1]' }), keys({ yaml: 'a: 1' })]; });
+  check(JSON.stringify(stored) === JSON.stringify(['b,a', 'a,b', 'a,b', 'a,b', null]), 'a workload should be read from doc_json when it has one, and from doc when it has none or it cannot be read', stored);
 
+  if (want('first')) {
   // 2. ghz-fidelity: precision, mitigation, observables, undo, send
   await show(p, 'ghz-fidelity');
-  await p.click('#tab-settings');
+  await p.click('#tab-tasks');
   await p.click('button[data-act="prec-preset"][data-v="0.01"]');
   await p.check('input[data-act="mitigation"][value="2"]');
   await p.uncheck('input[data-act="obs-toggle"][value="yyyy"]');
@@ -131,17 +182,21 @@ async function newPage(browser, viewport, errs, label) {
   check(edit && edit.status === 'pending' && edit.base_version === 1 && /precision: 0\.01/.test(edit.yaml), 'Send should save a pending edit on version 1', edit);
   check((await p.evaluate(() => window.__sent.length)) === 0, 'with no Claude session, Send should not send a comment');
   await p.evaluate(() => { window.__canSend = 'available'; });
-  await p.click('#tab-settings');
+  await p.click('#tab-tasks');
   await p.click('button[data-act="prec-preset"][data-v="0.02"]');
   await p.click('#send');
   await p.waitForFunction(() => /Sent to Claude/.test(document.querySelector('#status').textContent));
   const sent = await p.evaluate(() => window.__sent);
   check(sent.length === 1 && /ghz-fidelity/.test(JSON.stringify(sent[0])), 'with a session, Send should send one comment naming the workload', sent);
+  // back at what was sent, after a change and its undoing: the page knows it, though the database gave the edit back with its keys sorted
+  await p.click('button[data-act="prec-preset"][data-v="0.01"]');
+  await p.click('button[data-act="prec-preset"][data-v="0.02"]');
+  check(/Sent\. Waiting for Claude/.test(await p.textContent('#status')) && await sendOff(p), 'a draft that is what was sent should say so, and Send should be off', await p.textContent('#status'));
   if (keepAt > 0) await p.screenshot({ path: path.join(out, 'sent.png'), fullPage: true });
 
   // 3. bell: an invalid shot count blocks Send; a preset fixes it
   await show(p, 'bell');
-  await p.click('#tab-settings');
+  await p.click('#tab-tasks');
   await p.fill('#shots-readout', '0');
   await p.press('#shots-readout', 'Enter');
   check(await p.$eval('#send', b => b.disabled), '0 shots should disable Send');
@@ -153,10 +208,11 @@ async function newPage(browser, viewport, errs, label) {
 
   // 4. ghz-phase: sweeps, inputs, grid, bad expressions, references
   await show(p, 'ghz-phase');
-  await p.click('#tab-settings');
+  await p.click('#tab-tasks');
   await p.fill(sel('bind-points', 'phi', 'scan'), '7');
   await p.press(sel('bind-points', 'phi', 'scan'), 'Enter');
   check((await p.$$eval('.bind .preview span', els => els.map(e => e.textContent))).some(t => /^7 points:/.test(t)), 'a 7-point sweep should preview its points');
+  await p.click('#tab-inputs');
   await p.fill('#in-readout_phase', 'pi/3');
   await p.press('#in-readout_phase', 'Enter');
   check((await p.inputValue('#in-readout_phase')) === 'pi/3', 'an input typed as pi/3 should still read pi/3', await p.inputValue('#in-readout_phase'));
@@ -164,6 +220,7 @@ async function newPage(browser, viewport, errs, label) {
   await p.press('#in-shots', 'Enter');
   check((await p.inputValue('#in-shots')) === '2**10' && (await errText(p)).trim() === '' && !(await p.$eval('#send', b => b.disabled)),
     'shots set by an input written as 2**10 should be accepted as typed', await errText(p));
+  await p.click('#tab-tasks');
   check(/2\*\*10 = 1024/.test(await p.textContent('.task:has(#shots-readout), .task:has([data-field="shots"])')), 'the task should show what the shots input works out to');
   await p.click('#undo');
   await p.click(sel('bind-rangekind', 'phi', 'scan'));
@@ -189,18 +246,1075 @@ async function newPage(browser, viewport, errs, label) {
   const phase = await yamlOf(p);
   check(/points: 7/.test(phase) && /readout_phase: pi\/3\b/.test(phase) && !/sweep: grid/.test(phase) && /\$\{inputs\.shots\}/.test(phase), 'ghz-phase edits should show in the YAML, with grid dropped once only one parameter sweeps', phase);
   validFile('edited-ghz-phase.qwl.yaml', phase);
+  }
 
-  // 5. phone width, light and dark
+  if (want('target')) {
+  // 5. Target: where it runs, how it runs, compilation
+  await show(p, 'sweep');
+  await p.click('#tab-target');
+  check(await p.isChecked('input[data-act="where"][value="ideal"]'), 'sweep names no simulator, so the ideal simulator should be chosen');
+  await p.click('input[data-act="where"][value="sim"]');
+  let t = await yamlNow(p, 'target');
+  check(/^target: \{simulator: FakeManilaV2, seed: 11\}$/m.test(t.y), 'choosing a device simulator should write simulator: FakeManilaV2 above the seed', t.y);
+  await refuses(p, F('target', 'simulator'), 'manila', /Fake/, 'fake backend');
+  await type(p, F('target', 'simulator'), 'FakeSherbrooke');
+  check(!(await sendOff(p)), 'FakeSherbrooke should be accepted', await errText(p));
+  await p.selectOption('#simkind', 'aer');
+  t = await yamlNow(p, 'target');
+  check(/^target: \{simulator: aer, seed: 11\}$/m.test(t.y), 'Aer with no arguments should write simulator: aer', t.y);
+  await p.selectOption('#simkind', 'aerargs');
+  await refuses(p, F('target', 'simulator', 'aer'), 'method=mps', /JSON|\{/, 'Aer arguments');
+  await type(p, F('target', 'simulator', 'aer'), '{"method": "matrix_product_state"}');
+  t = await yamlNow(p, 'target');
+  check(/^  simulator: \{aer: \{method: matrix_product_state\}\}$/m.test(t.y) && !(await sendOff(p)), 'Aer arguments should be written under simulator.aer', t.y);
+  validFile('target-aer.qwl.yaml', t.y);
+  await p.click('input[data-act="where"][value="backend"]');
+  t = await yamlNow(p, 'target');
+  check(/^target: \{backend: least_busy, seed: 11\}$/m.test(t.y), 'choosing an IBM backend should write backend: least_busy and drop the simulator', t.y);
+  await refuses(p, F('target', 'min_qubits'), 'many', /whole number/, 'min_qubits');
+  await refuses(p, F('target', 'min_qubits'), '0', /1/, 'min_qubits');
+  await type(p, F('target', 'min_qubits'), '5');
+  t = await yamlNow(p, 'target');
+  check(/^target: \{backend: least_busy, min_qubits: 5, seed: 11\}$/m.test(t.y) && !(await sendOff(p)), 'min_qubits should follow backend: least_busy', t.y);
+  validFile('target-least-busy.qwl.yaml', t.y);
+  await p.selectOption('#backendkind', 'named');
+  check(await sendOff(p), 'a named backend with no name yet should disable Send');
+  await refuses(p, F('target', 'backend'), 'ibm kingston', /name/, 'backend');
+  await type(p, F('target', 'backend'), 'ibm_kingston');
+  t = await yamlNow(p, 'target');
+  check(/^target: \{backend: ibm_kingston, seed: 11\}$/m.test(t.y) && !(await sendOff(p)), 'a named backend should replace least_busy and its min_qubits', t.y);
+  validFile('target-backend.qwl.yaml', t.y);
+  await p.click('input[data-act="where"][value="ideal"]');
+  t = await yamlNow(p, 'target');
+  check(t.marked === 0, 'going back to the ideal simulator should leave the workload as it was', t.y);
+
+  await refuses(p, F('target', 'seed'), '-1', /0/, 'seed');
+  await refuses(p, F('target', 'seed'), '1.5', /whole number/, 'seed');
+  await type(p, F('target', 'seed'), '');
+  t = await yamlNow(p, 'target');
+  check(!/^target:/m.test(t.y) && !(await sendOff(p)), 'emptying the only target setting should remove the target section', t.y);
+  validFile('target-none.qwl.yaml', t.y);
+  await type(p, F('target', 'seed'), '42');
+  await p.click('button[data-act="pick"][data-v="2"]');
+  await p.check('input[data-act="flag"][data-path=\'["target","dry_run"]\']');
+  check(await sendOff(p) && /job and batch/.test(await errText(p)), 'a dry run in session mode should be refused', await errText(p));
+  await p.click('button[data-act="pick"][data-v="1"]');
+  check(await sendOff(p) && /ideal simulator/.test(await errText(p)), 'a dry run on the ideal simulator should be refused', await errText(p));
+  await p.click('input[data-act="where"][value="sim"]');
+  check(!(await sendOff(p)), 'a dry run in batch mode on a device simulator should be accepted', await errText(p));
+  await refuses(p, F('target', 'max_time'), 'soon', /30m/, 'max_time');
+  await type(p, F('target', 'max_time'), '30m');
+  await refuses(p, F('target', 'max_execution_time'), '0', /1/, 'max_execution_time');
+  await type(p, F('target', 'max_execution_time'), '300');
+  await p.check('input[data-act="flag"][data-path=\'["target","use_fractional_gates"]\']');
+  await p.selectOption('select[data-act="add"][data-path=\'["target","transpile"]\']', '["optimization_level"]');
+  check(await sendOff(p), 'a setting just added with nothing chosen should disable Send until it is filled in');
+  await p.selectOption(F('target', 'transpile', 'optimization_level'), { label: '3' });
+  await p.selectOption('select[data-act="add"][data-path=\'["target","transpile"]\']', '["approximation_degree"]');
+  await refuses(p, F('target', 'transpile', 'approximation_degree'), '2', /1/, 'approximation_degree');
+  await type(p, F('target', 'transpile', 'approximation_degree'), '0.99');
+  await p.selectOption('select[data-act="add"][data-path=\'["target","transpile"]\']', '["initial_layout"]');
+  await refuses(p, F('target', 'transpile', 'initial_layout'), 'a, b', /whole number/, 'initial_layout');
+  await type(p, F('target', 'transpile', 'initial_layout'), '0, 1, 2');
+  await p.selectOption('select[data-act="add"][data-path=\'["target","transpile"]\']', '["skip"]');
+  if (keepAt > 0) await p.screenshot({ path: path.join(out, 'target.png'), fullPage: true });
+  t = await yamlNow(p, 'target');
+  check(/^inputs: .*\ntarget:\n  simulator: FakeManilaV2\n  seed: 42\n  mode: batch\n  max_time: 30m\n  max_execution_time: 300\n  dry_run: true\n  use_fractional_gates: true\n  transpile:\n    skip: true\n    optimization_level: 3\n    initial_layout: \[0, 1, 2\]\n    approximation_degree: 0\.99\n/m.test(t.y) && !(await sendOff(p)),
+    'the target settings should be written in the schema\'s order', t.y);
+  validFile('target-full.qwl.yaml', t.y);
+  await p.click(`button[data-act="unset"][data-path='["target","transpile","skip"]']`);
+  await p.click(`button[data-act="unset"][data-path='["target","transpile","optimization_level"]']`);
+  await p.click(`button[data-act="unset"][data-path='["target","transpile","initial_layout"]']`);
+  await p.click(`button[data-act="unset"][data-path='["target","transpile","approximation_degree"]']`);
+  await p.uncheck('input[data-act="flag"][data-path=\'["target","use_fractional_gates"]\']');
+  t = await yamlNow(p, 'target');
+  check(!/transpile|fractional/.test(t.y), 'removing every compilation setting should remove transpile, and unticking a flag should remove it', t.y);
+  validFile('target-trimmed.qwl.yaml', t.y);
+  // a change of target that a task cannot run on is refused, with the way out
+  await show(p, 'directed-execution');
+  await p.click('#tab-target');
+  await p.click('input[data-act="where"][value="ideal"]');
+  check(await sendOff(p) && /execute.*device simulator or a backend/.test(await errText(p)), 'execute on the ideal simulator should be refused', await errText(p));
+  await p.click('#undo');
+  check((await errText(p)).trim() === '', 'Undo should bring the device simulator back', await errText(p));
+  await show(p, 'noise-learning');
+  await p.click('#tab-target');
+  await p.selectOption('#simkind', 'aer');
+  check(await sendOff(p) && /fake backend/.test(await errText(p)), 'noise learning on plain Aer should be refused', await errText(p));
+  await p.click('#undo');
+  }
+
+  if (want('options')) {
+  // 6. Options, for every kind of task, built from the catalog
+  await show(p, 'ghz-phase');
+  if (!(await p.$eval('#reset', b => b.disabled))) await p.click('#reset');
+  await p.click('#tab-tasks');
+  check(await p.$eval('details[data-open="tasks/readout/options/twirling"]', el => el.open) && /1 set/.test(await p.textContent('details[data-open="tasks/readout/options/twirling"] summary')),
+    'a group with a setting in it should be open and say how many are set');
+  check(!(await p.$eval('details[data-open="tasks/readout/options/environment"]', el => el.open)), 'a group with nothing set should be closed');
+  await openGroup(p, 'scan', 'resilience');
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'zne_mitigation']);
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'zne', 'noise_factors']);
+  check((await p.inputValue(O('scan', 'resilience', 'zne', 'noise_factors'))) === 'auto', 'an option should start at the default the catalog gives it', await p.inputValue(O('scan', 'resilience', 'zne', 'noise_factors')));
+  await refuses(p, O('scan', 'resilience', 'zne', 'noise_factors'), '3', /at least 2/, 'zne.noise_factors');
+  await refuses(p, O('scan', 'resilience', 'zne', 'noise_factors'), '0.5, 1', /at least 1/, 'zne.noise_factors');
+  await type(p, O('scan', 'resilience', 'zne', 'noise_factors'), '1, 3, 5');
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'zne', 'extrapolator']);
+  await p.click(`button[data-act="item"][data-path='${JSON.stringify(['tasks', 'scan', 'options', 'resilience', 'zne', 'extrapolator'])}']:has-text("polynomial_degree_2")`);
+  await p.click(`button[data-act="item"][data-path='${JSON.stringify(['tasks', 'scan', 'options', 'resilience', 'zne', 'extrapolator'])}']:has-text("exponential"):not(:has-text("double"))`);
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'pec', 'max_overhead']);
+  await refuses(p, O('scan', 'resilience', 'pec', 'max_overhead'), '0', /above 0/, 'pec.max_overhead');
+  await type(p, O('scan', 'resilience', 'pec', 'max_overhead'), '50');
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'pec_mitigation']);
+  await p.selectOption(O('scan', 'resilience', 'pec_mitigation'), { label: 'on' });
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'layer_noise_model']);
+  check(await sendOff(p), 'an option added with no value yet should disable Send');
+  await refuses(p, O('scan', 'resilience', 'layer_noise_model'), 'model.json', /reference/, 'layer_noise_model');
+  await refuses(p, O('scan', 'resilience', 'layer_noise_model'), '${tasks.nope.result}', /no task named nope/, 'layer_noise_model');
+  await refuses(p, O('scan', 'resilience', 'layer_noise_model'), '${tasks.readout.values}', /sample task gives/, 'layer_noise_model');
+  await type(p, O('scan', 'resilience', 'layer_noise_model'), '${tasks.readout.result}');
+  let o = await yamlNow(p, 'tasks');
+  check(/^    options:\n      resilience:\n        layer_noise_model: \$\{tasks\.readout\.result\}\n        pec: \{max_overhead: 50\}\n        pec_mitigation: true\n        zne:\n          extrapolator: \[linear, polynomial_degree_2\]\n          noise_factors: \[1, 3, 5\]\n        zne_mitigation: true\n      resilience_level: 1$/m.test(o.y) && !(await sendOff(p)),
+    'the mitigation options should be written under options.resilience, in the catalog\'s order', o.y);
+  validFile('options-estimate.qwl.yaml', o.y);
+  if (keepAt > 0) await p.screenshot({ path: path.join(out, 'options.png'), fullPage: true });
+  for (const keys of [['layer_noise_model'], ['pec', 'max_overhead'], ['pec_mitigation'], ['zne', 'extrapolator'], ['zne', 'noise_factors'], ['zne_mitigation']])
+    await removeSetting(p, ['tasks', 'scan', 'options', 'resilience', ...keys]);
+  o = await yamlNow(p, 'tasks');
+  check(o.marked === 0, 'removing every option that was added should leave the workload as it was', o.y);
+  await p.click(`button[data-act="unset"][data-path='${JSON.stringify(['tasks', 'scan', 'options', 'resilience_level'])}']`);
+  o = await yamlNow(p, 'tasks');
+  check(!/resilience_level/.test(o.y) && !/precision: 0\.02\n    options/.test(o.y), 'leaving the level unset should remove resilience_level and the empty options with it', o.y);
+  await p.click('#undo');
+  // a sample task: twirling, dynamical decoupling, environment, general
+  await addSetting(p, 'readout, Twirling', ['twirling', 'num_randomizations']);
+  await refuses(p, O('readout', 'twirling', 'num_randomizations'), '0', /at least 1, or auto/, 'twirling.num_randomizations');
+  await type(p, O('readout', 'twirling', 'num_randomizations'), '32');
+  await addSetting(p, 'readout, Twirling', ['twirling', 'strategy']);
+  await p.selectOption(O('readout', 'twirling', 'strategy'), { label: 'all' });
+  await openGroup(p, 'readout', 'dynamical_decoupling');
+  await addSetting(p, 'readout, Dynamical decoupling', ['dynamical_decoupling', 'enable']);
+  await p.selectOption(O('readout', 'dynamical_decoupling', 'enable'), { label: 'on' });
+  await addSetting(p, 'readout, Dynamical decoupling', ['dynamical_decoupling', 'sequence_type']);
+  await p.selectOption(O('readout', 'dynamical_decoupling', 'sequence_type'), { label: 'XY4' });
+  await openGroup(p, 'readout', 'environment');
+  await addSetting(p, 'readout, Environment', ['environment', 'job_tags']);
+  await type(p, O('readout', 'environment', 'job_tags'), 'bench, demo');
+  await addSetting(p, 'readout, Environment', ['environment', 'log_level']);
+  await p.selectOption(O('readout', 'environment', 'log_level'), { label: 'INFO' });
+  await openGroup(p, 'readout', 'execution');
+  await addSetting(p, 'readout, Execution', ['execution', 'rep_delay']);
+  await refuses(p, O('readout', 'execution', 'rep_delay'), 'fast', /a number/, 'execution.rep_delay');
+  await type(p, O('readout', 'execution', 'rep_delay'), '0.0005');
+  await openGroup(p, 'readout', 'general');
+  await addSetting(p, 'readout, General', ['experimental']);
+  await refuses(p, O('readout', 'experimental'), 'x', /JSON/, 'experimental');
+  await type(p, O('readout', 'experimental'), '{"a": 1}');
+  await addSetting(p, 'readout, General', ['max_execution_time']);
+  await refuses(p, O('readout', 'max_execution_time'), 'long', /whole number/, 'max_execution_time');
+  await type(p, O('readout', 'max_execution_time'), '600');
+  o = await yamlNow(p, 'tasks');
+  check(/^    options:\n      dynamical_decoupling: \{enable: true, sequence_type: XY4\}\n      environment: \{job_tags: \[bench, demo\], log_level: INFO\}\n      execution: \{rep_delay: 0\.0005\}\n      experimental: \{a: 1\}\n      max_execution_time: 600\n      twirling: \{enable_measure: true, num_randomizations: 32, strategy: all\}$/m.test(o.y) && !(await sendOff(p)),
+    'a sample task\'s options should be written in the catalog\'s groups', o.y);
+  validFile('options-sample.qwl.yaml', o.y);
+  // dynamical decoupling needs a device with gate durations
+  await p.click('#tab-target');
+  await p.click('input[data-act="where"][value="sim"]');
+  await p.selectOption('#simkind', 'aer');
+  check(await sendOff(p) && /gate durations/.test(await errText(p)), 'dynamical decoupling on plain Aer should be refused', await errText(p));
+  await p.selectOption('#simkind', 'fake');
+  check(!(await sendOff(p)), 'dynamical decoupling on a fake backend should be accepted', await errText(p));
+  // execute, learn_noise and minimize have their own options
+  await show(p, 'directed-execution');
+  await p.click('#tab-tasks');
+  check((await p.inputValue(O('run', 'environment', 'job_tags'))) === 'qwl, twirled-ghz', 'the options a workload sets should be shown', await p.inputValue(O('run', 'environment', 'job_tags')));
+  check((await p.$$('details[data-open="tasks/run/options/twirling"], details[data-open="tasks/run/options/resilience"]')).length === 0, 'the Executor has no twirling or mitigation options, so none should be offered');
+  await openGroup(p, 'run', 'general');
+  await addSetting(p, 'run, General', ['max_execution_time']);
+  await refuses(p, O('run', 'max_execution_time'), '20000', /1 to 10800/, 'the Executor\'s max_execution_time');
+  await type(p, O('run', 'max_execution_time'), '900');
+  o = await yamlNow(p, 'tasks');
+  check(/^      max_execution_time: 900$/m.test(o.y) && !(await sendOff(p)), 'the Executor\'s time limit should be written', o.y);
+  validFile('options-execute.qwl.yaml', o.y);
+  await show(p, 'noise-learning');
+  await p.click('#tab-tasks');
+  await refuses(p, O('learn', 'layer_pair_depths'), '-1, 2', /at least 0/, 'layer_pair_depths');
+  await type(p, O('learn', 'layer_pair_depths'), '0, 1, 2');
+  await openGroup(p, 'learn', 'bit_flip_checks');
+  await addSetting(p, 'learn, Bit-flip checks', ['bit_flip_checks', 'pre_circuit', 'enable']);
+  await p.selectOption(O('learn', 'bit_flip_checks', 'pre_circuit', 'enable'), { label: 'on' });
+  o = await yamlNow(p, 'tasks');
+  check(/^      bit_flip_checks: \{pre_circuit: \{enable: true\}\}\n      num_randomizations: 32\n      shots_per_randomization: 128\n      layer_pair_depths: \[0, 1, 2\]$/m.test(o.y) && !(await sendOff(p)), 'the noise learner\'s options should be written', o.y);
+  validFile('options-learn-noise.qwl.yaml', o.y);
+  await show(p, 'vqe');
+  await p.click('#tab-tasks');
+  check((await p.$('details[data-open="tasks/search/options/resilience"]')) !== null, 'a minimize task should be offered the Estimator\'s options');
+  await openGroup(p, 'search', 'resilience');
+  await addSetting(p, 'search, Error mitigation', ['resilience_level']);
+  check((await p.$eval(O('search', 'resilience_level'), el => el.selectedOptions[0].textContent)) === '1', 'resilience_level should start at the Estimator\'s default, 1');
+  await p.selectOption(O('search', 'resilience_level'), { label: '2' });
+  o = await yamlNow(p, 'tasks');
+  check(/^    options: \{resilience_level: 2\}$/m.test(o.y) && !(await sendOff(p)), 'a minimize task should take the Estimator\'s options', o.y);
+  validFile('options-minimize.qwl.yaml', o.y);
+  }
+
+  if (want('defaults')) {
+  // Defaults: shots, precision and options for every task of one verb
+  await show(p, 'ghz-phase');
+  if (!(await p.$eval('#reset', b => b.disabled))) await p.click('#reset');
+  await p.click('#tab-tasks');
+  check(!(await p.$eval('details[data-open="defaults"]', el => el.open)) && /none set/.test(await p.textContent('details[data-open="defaults"] summary')), 'with no defaults, the defaults card should be closed and say so');
+  await p.click('details[data-open="defaults"] > summary');
+  check((await p.$(F('defaults', 'estimate', 'shots'))) === null && (await p.$(F('defaults', 'sample', 'precision'))) === null, 'only what a verb takes from defaults should be offered: no shots for estimate, no precision for sample');
+  await type(p, F('defaults', 'estimate', 'precision'), '0.5');       // estimate first: the YAML must still put sample first
+  await refuses(p, F('defaults', 'sample', 'shots'), '0', /at least 1/, 'default shots');
+  await refuses(p, F('defaults', 'sample', 'shots'), 'many', /whole number/, 'default shots');
+  await type(p, F('defaults', 'sample', 'shots'), '${inputs.shots}');
+  check(!(await sendOff(p)), 'default shots set by an input should be accepted', await errText(p));
+  await type(p, F('defaults', 'sample', 'shots'), '500');
+  check(/Every sample task sets its own shots/.test(await p.textContent('[data-defaults="sample"]')), 'the card should say when no task takes the default');
+  await refuses(p, F('defaults', 'estimate', 'precision'), '2', /at most 1/, 'default precision');
+  await type(p, F('defaults', 'estimate', 'precision'), '0.05');
+  await p.click('button[data-act="prec-clear"][data-task="scan"]');
+  await refuses(p, F('defaults', 'estimate', 'precision'), '${inputs.nope}', /no input named nope/, 'default precision');
+  await type(p, F('defaults', 'estimate', 'precision'), '0.05');
+  check(/Used by scan/.test(await p.textContent('[data-defaults="estimate"]')) && /defaults gives 0\.05/.test(await p.textContent('.task:has(#prec-scan)')), 'a task with no precision of its own should say what defaults gives it');
+  await p.$eval('details[data-open="defaults/estimate/options/twirling"]', el => { if (!el.open) el.querySelector('summary').click(); });
+  await addSetting(p, 'defaults for estimate, Twirling', ['twirling', 'enable_gates']);
+  await p.$eval('details[data-open="defaults/estimate/options/resilience"]', el => { if (!el.open) el.querySelector('summary').click(); });
+  await addSetting(p, 'defaults for estimate, Error mitigation', ['resilience', 'zne', 'noise_factors']);
+  await refuses(p, F('defaults', 'estimate', 'options', 'resilience', 'zne', 'noise_factors'), '1', /at least 2/, 'a default option');
+  await type(p, F('defaults', 'estimate', 'options', 'resilience', 'zne', 'noise_factors'), '1, 2, 3');
+  if (keepAt > 0) await (await p.$('details[data-open="defaults"]')).screenshot({ path: path.join(out, 'defaults.png') });
+  let dv = await yamlNow(p, 'tasks');
+  check(/^defaults:\n  sample: \{shots: 500\}\n  estimate:\n    precision: 0\.05\n    options:\n      resilience: \{zne: \{noise_factors: \[1, 2, 3\]\}\}\n      twirling: \{enable_gates: true\}\ntasks:$/m.test(dv.y) && !(await sendOff(p)),
+    'defaults should be written before the tasks, each verb with shots, precision, then options', dv.y);
+  validFile('defaults.qwl.yaml', dv.y);
+  await type(p, F('defaults', 'sample', 'shots'), '');
+  await type(p, F('defaults', 'estimate', 'precision'), '');
+  await removeSetting(p, ['defaults', 'estimate', 'options', 'twirling', 'enable_gates']);
+  await removeSetting(p, ['defaults', 'estimate', 'options', 'resilience', 'zne', 'noise_factors']);
+  dv = await yamlNow(p, 'tasks');
+  check(!/defaults/.test(dv.y), 'emptying every default should remove the defaults section', dv.y);
+  }
+
+  if (want('observables')) {
+  // Observables: names, terms and coefficients, the sparse form, and what uses them
+  await fresh(p, 'ghz-phase', 'observables');
+  check(/measured by scan/.test(await p.textContent('[data-observable="xxx"] .uses')) && /in output xxx/.test(await p.textContent('[data-observable="xxx"] .uses')), 'an observable should say which tasks and outputs use it', await p.textContent('[data-observable="xxx"] .uses'));
+  await declines(p, '#obs-xxx-name', 'XX bad', /small letter/, 'an observable name');
+  await declines(p, '#obs-xxx-name', 'yyy', /already exists/, 'an observable name');
+  await type(p, '#obs-xxx-name', 'x_all');
+  let ob = await yamlNow(p, 'observables');
+  check(/^  x_all: \{paulis: \{XXX: 1\}\}$/m.test(ob.y) && /^    observables: \[x_all, yyy, zz_pairs\]$/m.test(ob.y) && /^  xxx: \$\{tasks\.scan\.values\.x_all\}$/m.test(ob.y) && !/\bxxx: \{paulis/.test(ob.y) && !(await sendOff(p)),
+    'renaming an observable should rename it in the tasks that measure it and the outputs that show it', ob.y);
+  validFile('observables-renamed.qwl.yaml', ob.y);
+  // terms and coefficients
+  const addTerm = async (name, label) => { await p.fill(`#obs-${name}-new`, label); await p.click(`button[data-act="obs-term-add"][data-obs="${name}"]`); };
+  const live = sel => p.$eval(sel, el => el.closest('.orow, .field').querySelector('.fielderr.live').textContent);
+  await addTerm('x_all', 'XX');
+  check(/exactly 3 letters/.test(await live('#obs-x_all-new')), 'a new term of the wrong length should be turned down', await live('#obs-x_all-new'));
+  await addTerm('x_all', 'XQZ');
+  check(/I, X, Y and Z/.test(await live('#obs-x_all-new')), 'a new term with other letters should be turned down', await live('#obs-x_all-new'));
+  await addTerm('x_all', 'xxx');
+  check(/already a term/.test(await live('#obs-x_all-new')), 'a term the observable already has should be turned down', await live('#obs-x_all-new'));
+  await addTerm('x_all', 'zzi');
+  await refuses(p, '#obs-x_all-coef-1', 'half', /a number such as 0\.5/, 'a coefficient');
+  await type(p, '#obs-x_all-coef-1', '-0.5');
+  await declines(p, '#obs-x_all-label-1', 'XXX', /already a term/, 'a label');
+  await p.click('#tab-yaml'); await p.click('#tab-observables');
+  await type(p, '#obs-x_all-label-1', 'ZZZZ');
+  check(await sendOff(p) && /different lengths/.test(await errText(p)), 'labels of different lengths should be refused', await errText(p));
+  await type(p, '#obs-x_all-label-1', 'izz');
+  ob = await yamlNow(p, 'observables');
+  check(/^  x_all: \{paulis: \{XXX: 1, IZZ: -0\.5\}\}$/m.test(ob.y) && !(await sendOff(p)), 'terms should be written with their coefficients, in the order shown', ob.y);
+  await type(p, '#obs-x_all-label-0', 'XX');
+  await type(p, '#obs-x_all-label-1', 'ZZ');
+  check(await sendOff(p) && /x_all acts on 2 qubits; circuit ghz_phase has 3/.test(await errText(p)), 'an observable narrower than the circuit it is measured on should be refused', await errText(p));
+  await p.click('#undo'); await p.click('#undo');
+  // the sparse form
+  await refuses(p, '#obs-zz_pairs-qubits-0', '0', /needs 2 qubits/, 'sparse qubits');
+  await refuses(p, '#obs-zz_pairs-qubits-0', '0, 5', /numbered 0 to 2/, 'sparse qubits');
+  await refuses(p, '#obs-zz_pairs-qubits-0', '1, 1', /once/, 'sparse qubits');
+  await refuses(p, '#obs-zz_pairs-qubits-0', 'a, b', /whole numbers/, 'sparse qubits');
+  await type(p, '#obs-zz_pairs-qubits-0', '0, 2');
+  await refuses(p, F('observables', 'zz_pairs', 'num_qubits'), 'three', /whole number/, 'num_qubits');
+  await type(p, F('observables', 'zz_pairs', 'num_qubits'), '3');
+  await addTerm('zz_pairs', 'ZIZ');
+  check(/only the X, Y and Z/.test(await live('#obs-zz_pairs-new')), 'a sparse term with I in it should be turned down', await live('#obs-zz_pairs-new'));
+  await addTerm('zz_pairs', 'xx');
+  ob = await yamlNow(p, 'observables');
+  check(/^    sparse: \[\[ZZ, \[0, 2\], 0\.5\], \[ZZ, \[1, 2\], 0\.5\], \[XX, \[0, 1\], 1\]\]$/m.test(ob.y) && !(await sendOff(p)), 'sparse terms should be written as [letters, [qubits], coefficient]', ob.y);
+  validFile('observables-sparse.qwl.yaml', ob.y);
+  if (keepAt > 0) await p.screenshot({ path: path.join(out, 'observables.png'), fullPage: true });
+  await p.click('button[data-act="obs-form"][data-obs="zz_pairs"]');
+  ob = await yamlNow(p, 'observables');
+  check(/^  zz_pairs: \{paulis: \{ZIZ: 0\.5, ZZI: 0\.5, IXX: 1\}\}$/m.test(ob.y) && !(await sendOff(p)), 'sparse terms should convert to full labels, highest qubit on the left', ob.y);
+  validFile('observables-dense.qwl.yaml', ob.y);
+  await p.click('button[data-act="obs-form"][data-obs="zz_pairs"]');
+  ob = await yamlNow(p, 'observables');
+  check(/^  zz_pairs:\n    num_qubits: 3\n    sparse: \[\[ZZ, \[0, 2\], 0\.5\], \[ZZ, \[1, 2\], 0\.5\], \[XX, \[0, 1\], 1\]\]$/m.test(ob.y), 'full labels should convert back to the same sparse terms', ob.y);
+  await p.click('button[data-act="obs-term-remove"][data-obs="zz_pairs"][data-i="2"]');
+  await type(p, F('observables', 'zz_pairs', 'description'), 'pair correlations');
+  check(await p.$eval('button[data-act="obs-term-remove"][data-obs="yyy"]', b => b.disabled), 'the only term of an observable should not be removable');
+  // removing one takes it out of the tasks and outputs that use it
+  check(/takes it out of scan and removes the output yyy/.test(await p.textContent('[data-observable="yyy"]')), 'an observable should say what removing it takes with it', await p.textContent('[data-observable="yyy"]'));
+  await p.click('button[data-act="obs-remove"][value="yyy"]');
+  ob = await yamlNow(p, 'observables');
+  check(!/yyy/i.test(ob.y) && /^    observables: \[x_all, zz_pairs\]$/m.test(ob.y) && /^    sparse: \[\[ZZ, \[0, 2\], 0\.5\], \[ZZ, \[1, 2\], 0\.5\]\]\n    description: pair correlations$/m.test(ob.y) && !(await sendOff(p)),
+    'removing an observable should remove it from the tasks that measure it and remove the outputs that show it', ob.y);
+  validFile('observables-removed.qwl.yaml', ob.y);
+  // an observable a task minimizes
+  await fresh(p, 'vqe', 'observables');
+  check(await p.$eval('button[data-act="obs-remove"][value="hamiltonian"]', b => b.disabled) && /search minimizes it/.test(await p.textContent('[data-observable="hamiltonian"]')), 'an observable that a task minimizes should not be removable');
+  await type(p, '#obs-hamiltonian-name', 'h');
+  ob = await yamlNow(p, 'observables');
+  check(/^    minimize: h$/m.test(ob.y) && /^    observables: h$/m.test(ob.y) && /^  energy: \$\{tasks\.confirm\.values\.h\}/m.test(ob.y) && !(await sendOff(p)), 'renaming should reach a minimize task, a task that names one observable, and the outputs', ob.y);
+  validFile('observables-vqe.qwl.yaml', ob.y);
+  }
+
+  if (want('inputs')) {
+  // Inputs: values saved as typed, the long form, names, what uses each input, add and remove
+  await fresh(p, 'ghz-phase', 'inputs');
+  const card = k => `[data-input-card="${k}"]`;
+  check(/readout shots/.test(await p.textContent(card('shots') + ' .uselist')) && /readout φ/.test(await p.textContent(card('readout_phase') + ' .uselist')), 'an input should list the places that use it', await p.textContent(card('shots')));
+  await refuses(p, '#in-shots', 'abc', /shots must be a whole number/, 'an input that sets shots');
+  await refuses(p, '#in-shots', '2.5', /shots must be a whole number/, 'an input that sets shots');
+  await refuses(p, '#in-shots', '0', /shots must be a whole number/, 'an input that sets shots');
+  await refuses(p, '#in-readout_phase', 'abc', /readout_phase is not a number/, 'an input that sets a parameter');
+  await type(p, '#in-shots', '4000');
+  await type(p, '#in-readout_phase', 'pi/3');
+  let iv = await yamlNow(p, 'inputs');
+  check(/^inputs: \{shots: 4000, readout_phase: pi\/3\}$/m.test(iv.y) && !(await sendOff(p)), 'a number should be saved as a number and an expression as typed', iv.y);
+  check(/=\s*1\.0472/.test(await p.textContent(card('readout_phase'))), 'an input written as an expression should show what it works out to', await p.textContent(card('readout_phase')));
+  validFile('inputs-values.qwl.yaml', iv.y);
+  // the long form: type, default, description
+  await p.selectOption('#inp-shots-type', 'integer');
+  await type(p, '#in-shots', '4/2');
+  await type(p, '#inp-shots-description', 'Shots for the readout');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  shots:\n    type: integer\n    default: 4\/2\n    description: Shots for the readout\n  readout_phase: pi\/3$/m.test(iv.y) && !(await sendOff(p)),
+    'a type and a description should be written in the long form, as type, default, description', iv.y);
+  validFile('inputs-long.qwl.yaml', iv.y);
+  await type(p, '#inp-readout_phase-description', 'Phase');
+  await p.selectOption('#inp-readout_phase-type', 'number');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  readout_phase: \{type: number, default: pi\/3, description: Phase\}$/m.test(iv.y) && !(await sendOff(p)), 'the long form should be written as type, default, description whichever was set first', iv.y);
+  await p.selectOption('#inp-readout_phase-type', '');
+  await type(p, '#inp-readout_phase-description', '');
+  await refuses(p, '#in-shots', '10/4', /declared integer: type a whole number/, 'an input declared integer');
+  await type(p, '#in-shots', '2**10');
+  await p.selectOption('#inp-shots-type', 'text');
+  check(await sendOff(p) && /shots must be a whole number/.test(await errAt(p, '#in-shots')), 'an input declared text is never worked out, so it cannot set shots', await errAt(p, '#in-shots'));
+  await p.selectOption('#inp-shots-type', 'integer');
+  check(!(await sendOff(p)) && (await p.inputValue('#in-shots')) === '2**10', 'changing the type should keep the value as typed', await p.inputValue('#in-shots'));
+  await type(p, '#inp-shots-description', '');
+  await p.selectOption('#inp-shots-type', '');
+  iv = await yamlNow(p, 'inputs');
+  check(/^inputs: \{shots: 2\*\*10, readout_phase: pi\/3\}$/m.test(iv.y), 'an input with no type and no description should go back to the short form', iv.y);
+  // each type: its control, what it takes and what it refuses
+  const add = async name => { await p.fill('#newinput', name); await p.click('#addinput button[type=submit]'); };
+  await add('Bad name');
+  check(/small letter/.test(await p.textContent('#inputerr')), 'a new input needs a valid name', await p.textContent('#inputerr'));
+  await add('shots');
+  check(/already exists/.test(await p.textContent('#inputerr')), 'a new input cannot take a name that is in use', await p.textContent('#inputerr'));
+  await add('flag');
+  check(await p.$eval('#in-flag', el => el.value === '0' && document.activeElement === el), 'a new input should start at 0, ready to type over');
+  check(await p.$eval(card('flag') + ' button[data-act="inp-remove"]', b => !b.disabled) && /Nothing yet/.test(await p.textContent(card('flag'))), 'an input that nothing uses should say so and be removable');
+  await p.selectOption('#inp-flag-type', 'boolean');
+  check(await p.$eval('#in-flag', el => el.tagName === 'SELECT' && el.value === 'false'), 'a boolean input should be chosen, not typed: 0 becomes off');
+  await p.selectOption('#in-flag', 'true');
+  await add('angles');
+  await p.selectOption('#inp-angles-type', 'list');
+  await refuses(p, '#in-angles', '[0.1, 0.2', /declared list: type a list/, 'an input declared list');
+  await type(p, '#in-angles', '0.1, 0.2');
+  await add('label');
+  await p.selectOption('#inp-label-type', 'text');
+  check((await p.inputValue('#in-label')) === '0' && !(await sendOff(p)), 'declaring a number as text should keep its characters, as text', await errText(p));
+  await type(p, '#in-label', '2000');
+  await add('extra');
+  await p.selectOption('#inp-extra-type', 'any');
+  await type(p, '#in-extra', '{"a": [1, 2]}');
+  await add('note');
+  await type(p, '#in-note', 'run A');
+  await add('on_off');
+  await type(p, '#in-on_off', 'true');
+  await add('points');
+  await type(p, '#in-points', '[1, 2, 3]');
+  await add('empty');
+  await type(p, '#in-empty', '');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  flag: \{type: boolean, default: true\}$/m.test(iv.y) && /^  angles: \{type: list, default: \[0\.1, 0\.2\]\}$/m.test(iv.y) && /^  label: \{type: text, default: "2000"\}$/m.test(iv.y)
+    && /^  extra: \{type: any, default: \{a: \[1, 2\]\}\}$/m.test(iv.y) && /^  note: run A$/m.test(iv.y) && /^  on_off: true$/m.test(iv.y) && /^  points: \[1, 2, 3\]$/m.test(iv.y) && /^  empty: null$/m.test(iv.y) && !(await sendOff(p)),
+    'each kind of input should be written as QWL reads it', iv.y);
+  check(/read as text/.test(await p.$eval('#inp-note-type', el => el.selectedOptions[0].textContent)) && /read as on or off/.test(await p.$eval('#inp-on_off-type', el => el.selectedOptions[0].textContent))
+    && /read as a list/.test(await p.$eval('#inp-points-type', el => el.selectedOptions[0].textContent)), 'an input with no declared type should say how its value is read');
+  validFile('inputs-types.qwl.yaml', iv.y);
+  await p.selectOption('#inp-extra-type', '');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  extra: \{default: \{a: \[1, 2\]\}\}$/m.test(iv.y) && !(await sendOff(p)), 'a mapping stays in the long form when its type is taken away', iv.y);
+  validFile('inputs-mapping.qwl.yaml', iv.y);
+  // names
+  await declines(p, '#inp-shots-name', 'Shots!', /small letter/, 'an input name');
+  await declines(p, '#inp-shots-name', 'flag', /already exists/, 'an input name');
+  await type(p, '#inp-shots-name', 'shots_per_point');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  shots_per_point: 2\*\*10\n  readout_phase: pi\/3$/m.test(iv.y) && /^    shots: \$\{inputs\.shots_per_point\}$/m.test(iv.y) && !/inputs\.shots\}/.test(iv.y) && !(await sendOff(p)),
+    'renaming an input should keep its place and rename it where it is used', iv.y);
+  validFile('inputs-renamed.qwl.yaml', iv.y);
+  const inKey = await p.evaluate(() => { const d = { inputs: { angle: 0.5 }, circuits: { c: { qubits: 1, ops: [{ 'rx(${inputs.angle})': 0 }, { for: '${inputs.angle}' }] } } };
+    window.qwlBench.renameInput(d, 'angle', 'tilt'); return { yaml: JSON.stringify(d), uses: window.qwlBench.inputUses(d).tilt.map(u => u.label) }; });
+  check(/"rx\(\$\{inputs\.tilt\}\)":0/.test(inKey.yaml) && /"for":"\$\{inputs\.tilt\}"/.test(inKey.yaml) && inKey.uses.join() === 'circuit c', 'renaming should reach a gate written with the input, and the input should say the circuit uses it', inKey);
+  // remove, and the Tasks tab's side of it
+  check(await p.$eval(card('shots_per_point') + ' button[data-act="inp-remove"]', b => b.disabled) && /cannot be removed while something uses it/.test(await p.textContent(card('shots_per_point'))),
+    'an input that is used cannot be removed, and should say why');
+  for (const k of ['flag', 'angles', 'label', 'extra', 'note', 'on_off', 'points', 'empty']) await p.click(card(k) + ' button[data-act="inp-remove"]');
+  await p.click('#tab-tasks');
+  check(/2\*\*10 = 1024/.test(await p.textContent('.task:has([data-act="ref-fix"][data-field="shots"])')), 'a task should show what its input works out to');
+  await p.click('[data-act="ref-fix"][data-task="readout"][data-field="shots"]');
+  const offered = await p.$$eval('select[data-act="ref-use"][data-task="readout"][data-field="shots"] option', os => os.map(o => o.value));
+  check(offered.join() === ',shots_per_point', 'shots should offer only the inputs that hold a whole number of at least 1', offered);
+  await p.click('#tab-inputs');
+  await p.click(card('shots_per_point') + ' button[data-act="inp-remove"]');
+  iv = await yamlNow(p, 'tasks');
+  check(/^inputs: \{readout_phase: pi\/3\}$/m.test(iv.y) && /^    shots: 1024$/m.test(iv.y) && !(await sendOff(p)), 'an input freed from its task should be removable', iv.y);
+  validFile('inputs-removed.qwl.yaml', iv.y);
+  await p.click('#undo');
+  await p.selectOption('select[data-act="ref-use"][data-task="readout"][data-field="shots"]', 'shots_per_point');
+  await p.click('[data-act="goto-input"][data-input="shots_per_point"]');
+  check(await p.evaluate(() => { const el = document.querySelector('#in-shots_per_point'); return !!el && document.activeElement === el; }) && (await p.getAttribute('#tab-inputs', 'aria-selected')) === 'true', '"Change the input" should open the Inputs tab at that input');
+  iv = await yamlNow(p, 'tasks');
+  check(/^    shots: \$\{inputs\.shots_per_point\}$/m.test(iv.y), 'choosing an input for shots should write the reference', iv.y);
+  await p.click('#tab-tasks');
+  // an expression in a task may use an input
+  await type(p, sel('bind-single', 'theta', 'scan'), '2*${inputs.readout_phase}');
+  check(!(await sendOff(p)) && /2π\/3/.test(await p.textContent('.task:has(' + sel('bind-single', 'theta', 'scan') + ')')), 'a parameter may be an expression that uses an input', await errText(p));
+  validFile('inputs-expression.qwl.yaml', (await yamlNow(p, 'tasks')).y);
+  await type(p, sel('bind-single', 'theta', 'scan'), '2*${inputs.nope}');
+  check(await sendOff(p), 'an expression that uses an input that does not exist should disable Send');
+  // a workload with no inputs, and one whose input is a mapping
+  await fresh(p, 'bell', 'inputs');
+  check(/No inputs/.test(await p.textContent('#view')), 'a workload with no inputs should say so');
+  await add('shots');
+  await type(p, '#in-shots', '500');
+  iv = await yamlNow(p, 'inputs');
+  check(/^inputs: \{shots: 500\}\n(target|circuits):/m.test(iv.y) && !(await sendOff(p)), 'the first input should add the inputs section before the target and circuits', iv.y);
+  validFile('inputs-first.qwl.yaml', iv.y);
+  await fresh(p, 'catalog-function', 'inputs');
+  check(/solve args\.problem/.test(await p.textContent(card('problem') + ' .uselist')) && /^\{"\(\)": -3, /.test(await p.inputValue('#in-problem')), 'an input of type any should show its mapping as JSON and where it is used', await p.inputValue('#in-problem'));
+  await type(p, '#in-problem', '{"()": 1.5, "(0,)": 2}');
+  iv = await yamlNow(p, 'inputs');
+  check(/\{\(\): 1\.5, "\(0,\)": 2\}/.test(iv.y) && !(await sendOff(p)), 'a mapping typed as JSON should be saved as a mapping', iv.y);
+  validFile('inputs-any.qwl.yaml', iv.y);
+  if (keepAt > 0){ await fresh(p, 'ghz-phase', 'inputs'); await p.selectOption('#inp-shots-type', 'integer'); await type(p, '#in-readout_phase', 'abc'); await p.screenshot({ path: path.join(out, 'inputs.png'), fullPage: true }); }
+  }
+
+  if (want('outputs')) {
+  // Outputs: pick from what the tasks produce, type a reference, rename, add and remove
+  await fresh(p, 'ghz-phase', 'outputs');
+  const ocard = k => `[data-output-card="${k}"]`;
+  check(/the value of xxx, one for each parameter point/.test(await p.textContent(ocard('xxx') + ' .uses')) && /^the histogram of bitstrings$/.test((await p.textContent(ocard('readout_counts') + ' .uses')).trim()),
+    'an output should say in words what it shows', [await p.textContent(ocard('xxx') + ' .uses'), await p.textContent(ocard('readout_counts') + ' .uses')]);
+  const offers = sel => p.$$eval(sel + ' option', os => os.map(o => o.value));
+  let picks = await offers('#out-xxx-pick');
+  check(['${tasks.scan.values.xxx}', '${tasks.scan.std_errors.yyy}', '${tasks.scan.values}', '${tasks.readout.counts}', '${tasks.readout.samples}', '${tasks.scan.job_id}'].every(x => picks.includes(x))
+    && !picks.includes('${tasks.scan.counts}') && !picks.includes('${tasks.readout.values}') && !picks.includes(''), 'the picker should offer what each task produces, and nothing else', picks);
+  await p.selectOption('#out-xxx-pick', '${tasks.scan.std_errors.xxx}');
+  await type(p, '#out-pairs', '${tasks.scan.values.zz_pairs[3]}');
+  let ov = await yamlNow(p, 'outputs');
+  check(/^  xxx: \$\{tasks\.scan\.std_errors\.xxx\}$/m.test(ov.y) && /^  pairs: \$\{tasks\.scan\.values\.zz_pairs\[3\]\}$/m.test(ov.y) && !(await sendOff(p)), 'a picked value and a typed reference should both be written', ov.y);
+  check((await p.inputValue('#out-pairs-pick')) === '' && (await p.inputValue('#out-xxx-pick')) === '${tasks.scan.std_errors.xxx}', 'the picker should show the picked value, or that the value is typed');
+  validFile('outputs-changed.qwl.yaml', ov.y);
+  await refuses(p, '#out-yyy', '${tasks.scan.values.nope}', /scan does not measure nope/, 'an output');
+  await refuses(p, '#out-yyy', '${tasks.nope.counts}', /there is no task named nope/, 'an output');
+  await refuses(p, '#out-yyy', '${tasks.scan.counts}', /counts/, 'an output');
+  await refuses(p, '#out-yyy', '${loop.index}', /repeat/, 'an output');
+  await refuses(p, '#out-yyy', '${tasks.scan}', /incomplete/, 'an output');
+  await type(p, '#out-yyy', '{"mean": "${tasks.scan.values.yyy}", "error": "${tasks.scan.std_errors.yyy}"}');
+  ov = await yamlNow(p, 'outputs');
+  check(/^  yyy:\n    mean: \$\{tasks\.scan\.values\.yyy\}\n    error: \$\{tasks\.scan\.std_errors\.yyy\}$/m.test(ov.y) && !(await sendOff(p)), 'an output typed as JSON should be saved as a mapping of values', ov.y);
+  validFile('outputs-mapping.qwl.yaml', ov.y);
+  await declines(p, '#out-yyy', '', /remove the output/, 'an output with no value');
+  // names
+  await declines(p, '#out-pairs-name', 'ZZ pairs', /small letter/, 'an output name');
+  await declines(p, '#out-pairs-name', 'xxx', /already exists/, 'an output name');
+  await type(p, '#out-pairs-name', 'zz');
+  ov = await yamlNow(p, 'outputs');
+  check(/\n    error: .*\n  zz: \$\{tasks\.scan\.values\.zz_pairs\[3\]\}\n  readout_counts: /.test(ov.y), 'renaming an output should keep its place', ov.y);
+  // add
+  const addOut = async (pick, name) => { if (pick !== null) await p.selectOption('#newoutput-pick', pick); await p.fill('#newoutput', name); await p.click('#addoutput button[type=submit]'); };
+  await addOut(null, '');
+  check(/Choose what the output shows/.test(await p.textContent('#outputerr')), 'a new output needs a value', await p.textContent('#outputerr'));
+  await addOut('${tasks.readout.samples}', 'Bad name');
+  check(/small letter/.test(await p.textContent('#outputerr')), 'a new output needs a valid name', await p.textContent('#outputerr'));
+  await addOut('${tasks.readout.samples}', 'zz');
+  check(/already exists/.test(await p.textContent('#outputerr')), 'a new output cannot take a name that is in use', await p.textContent('#outputerr'));
+  await addOut('${tasks.readout.samples}', '');
+  await addOut('${tasks.readout.samples}', '');
+  await addOut('${tasks.scan.values.xxx}', '');
+  await addOut('${tasks.readout.result}', 'raw');
+  ov = await yamlNow(p, 'outputs');
+  check(/^  readout_samples: \$\{tasks\.readout\.samples\}\n  readout_samples_2: \$\{tasks\.readout\.samples\}\n  scan_xxx: \$\{tasks\.scan\.values\.xxx\}\n  raw: \$\{tasks\.readout\.result\}$/m.test(ov.y) && !(await sendOff(p)),
+    'a new output should be added at the end, named after its task and value unless a name is given', ov.y);
+  validFile('outputs-added.qwl.yaml', ov.y);
+  if (keepAt > 0) await p.screenshot({ path: path.join(out, 'outputs.png'), fullPage: true });
+  // remove
+  await p.click(ocard('readout_samples_2') + ' button[data-act="out-remove"]');
+  check((await p.$(ocard('readout_samples_2'))) === null && (await p.$(ocard('readout_samples'))) !== null, 'removing an output should remove only that one');
+  for (const k of await p.$$eval("[data-output-card]", els => els.map(e => e.dataset.outputCard))) await p.click(ocard(k) + ' button[data-act="out-remove"]');
+  ov = await yamlNow(p, 'outputs');
+  check(!/outputs/.test(ov.y) && /No outputs/.test(await p.textContent('#view')) && !(await sendOff(p)), 'removing every output should remove the outputs section', ov.y);
+  validFile('outputs-none.qwl.yaml', ov.y);
+  // what other kinds of task offer
+  await fresh(p, 'feedforward', 'outputs');
+  picks = await offers('#newoutput-pick');
+  check(['${tasks.run.counts[0]}', '${tasks.run.counts[1]}', '${tasks.run.registers[0].out}', '${tasks.run.registers[0].bell}'].every(x => picks.includes(x)) && !picks.includes('${tasks.run.counts}') && !picks.includes('${tasks.run.registers[1].out}'),
+    'a task that runs a list of circuits should offer each circuit by its index, with its own registers', picks);
+  await fresh(p, 'feedback-search', 'outputs');
+  picks = await offers('#newoutput-pick');
+  check(['${tasks.search.iterations}', '${tasks.search.converged}', '${tasks.search.state.angle}', '${tasks.measure.values.z}', '${tasks.narrow.result}'].every(x => picks.includes(x)), 'a repeat should offer its state, and the tasks inside it their values', picks);
+  await fresh(p, 'vqe', 'outputs');
+  picks = await offers('#newoutput-pick');
+  check(['${tasks.search.parameters}', '${tasks.search.value}', '${tasks.search.history}'].every(x => picks.includes(x)), 'a minimize task should offer its parameters, value and history', picks);
+  await p.selectOption('#out-energy-pick', '${tasks.search.value}');
+  validFile('outputs-vqe.qwl.yaml', (await yamlNow(p, 'outputs')).y);
+  }
+
+  if (want('verbs')) {
+  // The other verbs: every field of every task has a control, and the settings that change from run to run can be edited
+  const T = (...keys) => F('tasks', ...keys);
+  const removeBtn = keys => `button[data-act="unset"][data-path='${JSON.stringify(['tasks', ...keys])}']`;
+  const addRow = async (keys, text) => { const f = `form[data-act="row-add"][data-path='${JSON.stringify(['tasks', ...keys])}']`; await p.fill(f + ' input', text); await p.click(f + ' button[type=submit]');
+    return p.$eval(f, el => el.nextElementSibling.textContent); };
+  const offered = title => p.$$eval(`select[aria-label="Add a setting to ${title}"] option`, os => os.map(o => o.value));
+  // the page's verdict on a workload changed by hand, for rules no control can break on its own
+  const has = selector => p.evaluate(s => !!document.querySelector(s), selector);
+  const says = (name, change) => p.evaluate(({ doc, change }) => { new Function('doc', change)(doc); return window.qwlBench.checks(doc).map(e => e.m).join(' | '); }, { doc: JSON.parse(JSON.stringify(seed[name].doc)), change });
+
+  // every key of every task is on its card
+  for (const name of Object.keys(seed)) {
+    await fresh(p, name, 'tasks');
+    const missing = await p.evaluate(doc => {
+      const { OWN } = window.qwlBench, out = [], id = keys => 'f-' + keys.join('-').replace(/[^A-Za-z0-9_-]/g, '_');
+      const walk = (tasks, path) => { for (const [tn, t] of Object.entries(tasks)) {
+        const verb = Object.keys(OWN).find(v => v in t) || ['compute', 'launch', 'invoke'].find(v => v in t);
+        for (const k of Object.keys(t)) { if ((OWN[verb] || []).includes(k)) continue;
+          const at = id([...path, tn, k]); if (![...document.querySelectorAll('#view [id]')].some(el => el.id === at || el.id.startsWith(at + '-'))) out.push(`${tn}.${k}`); }
+        if (t.repeat) walk(t.repeat, [...path, tn, 'repeat']); } };
+      walk(doc.tasks, ['tasks']);
+      return out; }, seed[name].doc);
+    check(missing.length === 0, `${name}: every field of a task should have a control`, missing);
+  }
+
+  // minimize
+  await fresh(p, 'vqe', 'tasks');
+  check((await p.inputValue(T('search', 'initial'))) === '{"random":{"seed":3}}' && (await p.inputValue(T('search', 'optimizer', 'method'))) === 'COBYLA' && (await p.$eval(T('search', 'circuit'), el => el.selectedOptions[0].textContent)) === 'ansatz',
+    'a minimize task should show its observable, circuit, starting point and optimizer');
+  for (const k of ['minimize', 'circuit', 'initial']) check((await p.$(removeBtn(['search', k]))) === null, `minimize: ${k} cannot be removed, so it should have no Remove button`);
+  await refuses(p, T('search', 'initial'), '[0, 0, 0]', /3 starting values for 4 parameters/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '["abc", 0, 0, 0]', /a number or an expression such as pi\/2/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '{"random": {"seed": 1.5}}', /seed of a random start is a whole number/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '{"random": {"low": "junk"}}', /low of a random start is a number or an expression/, 'minimize initial');
+  await refuses(p, T('search', 'initial'), '5', /a JSON list with a starting value for each of the 4 parameters/, 'minimize initial');
+  await type(p, T('search', 'initial'), '[0, "pi/2", 0, 0.5]');
+  await refuses(p, T('search', 'optimizer', 'max_iterations'), '0', /whole number of at least 1/, 'optimizer.max_iterations');
+  await type(p, T('search', 'optimizer', 'max_iterations'), '50');
+  await addSetting(p, 'search', ['optimizer', 'tolerance']);
+  check(await sendOff(p), 'a setting just added and still empty should hold Send back');
+  await refuses(p, T('search', 'optimizer', 'tolerance'), '${inputs.nope}', /a reference cannot be used here: type a number/, 'optimizer.tolerance');
+  await type(p, T('search', 'optimizer', 'tolerance'), '1e-4');
+  await addSetting(p, 'search', ['precision']);
+  await refuses(p, T('search', 'precision'), '5', /a number above 0 and at most 1/, 'minimize precision');
+  await refuses(p, T('search', 'precision'), '1/100', /a number above 0 and at most 1/, 'minimize precision');
+  await type(p, T('search', 'precision'), '0.05');
+  await addSetting(p, 'search', ['description']);
+  await type(p, T('search', 'description'), 'Find the ground state');
+  let vy = await yamlNow(p, 'tasks');
+  check(/^    initial: \[0, pi\/2, 0, 0\.5\]$/m.test(vy.y) && /max_iterations: 50/.test(vy.y) && /tolerance: 0\.0001/.test(vy.y) && /^    precision: 0\.05$/m.test(vy.y) && /^    description: Find the ground state$/m.test(vy.y) && !(await sendOff(p)),
+    'minimize: a starting point, optimizer settings, precision and a description should be written', vy.y);
+  check(/^  search:\n    description: Find the ground state\n    minimize: hamiltonian\n    circuit: ansatz$/m.test(vy.y) && /max_iterations: 50\}\n    precision: 0\.05\n  confirm:/.test(vy.y), 'a new field of a task should be written where a person would put it, not last', vy.y);
+  validFile('verbs-minimize.qwl.yaml', vy.y);
+  for (const k of ['method', 'max_iterations', 'tolerance']) await p.click(removeBtn(['search', 'optimizer', k]));
+  vy = await yamlNow(p, 'tasks');
+  check(!/optimizer/.test(vy.y) && !(await sendOff(p)), 'removing every optimizer setting should remove the optimizer section', vy.y);
+  validFile('verbs-minimize-bare.qwl.yaml', vy.y);
+  check(/has no parameters to vary/.test(await says('vqe', "doc.circuits.flat = {qubits: 2, ops: [{h: 0}]}; doc.tasks.search.circuit = 'flat'; doc.tasks.search.initial = [];")), 'minimize: a circuit with no parameters should be refused');
+  check(/uses for or while loops/.test(await says('vqe', "doc.circuits.ansatz.ops.push({for: 2, do: [{h: 0}]});")), 'minimize: a circuit with loops should be refused');
+  check(/a minimize task needs initial/.test(await says('vqe', 'delete doc.tasks.search.initial;')), 'minimize: a task without initial should be refused');
+  check(/search, shots is not a field QWL has here/.test(await says('vqe', 'doc.tasks.search.shots = 100;')), 'a field of another verb should be refused');
+  check(/a task has one of sample, estimate/.test(await says('vqe', "doc.tasks.confirm.sample = 'ansatz';")), 'a task with two verbs should be refused');
+  check(/precision must be above 0 and at most 1/.test(await says('vqe', "doc.inputs = {p: 5}; doc.tasks.search.precision = '${inputs.p}';")), 'minimize: precision from an input that is out of range should be refused');
+  check(/sweep says how the parameter values written under bind combine/.test(await says('bell', "doc.tasks.readout.sweep = 'grid';")), 'sweep with no parameter values should be refused');
+
+  // repeat, with a compute task inside it
+  await fresh(p, 'feedback-search', 'tasks');
+  await refuses(p, T('search', 'max_iterations'), '0', /whole number of at least 1/, 'repeat max_iterations');
+  await refuses(p, T('search', 'max_iterations'), '${inputs.tolerance}', /whole number of at least 1 \(input tolerance is /, 'repeat max_iterations from an input that is not a whole number');
+  await type(p, T('search', 'max_iterations'), '12');
+  check(await has(T('search', 'state', 'low')) && await has(T('search', 'update', 'angle')), 'each entry of a mapping should have its own box');
+  await type(p, T('search', 'state', 'low'), 'pi/4');
+  check(/small letter/.test(await addRow(['search', 'state'], 'Step Size')), 'a state entry with a bad name should be turned down with what to type');
+  check(/low already exists/.test(await addRow(['search', 'state'], 'low')), 'a state entry that exists should be turned down');
+  await addRow(['search', 'state'], 'step');
+  await type(p, T('search', 'state', 'step'), '0.1');
+  await addRow(['search', 'update'], 'extra');
+  check(await sendOff(p) && /update sets extra, which state does not declare/.test(await errAt(p, T('search', 'update', 'extra'))), 'repeat: update of something state does not declare should be refused', await errText(p));
+  await p.click(removeBtn(['search', 'update', 'extra']));
+  await p.click(removeBtn(['search', 'until', 'below']));
+  check(await sendOff(p) && /until holds value with one of below, at_most/.test(await errText(p)), 'repeat: until with a value and nothing to compare it with should be refused', await errText(p));
+  await addSetting(p, 'search', ['until', 'at_most']);
+  await type(p, T('search', 'until', 'at_most'), '0.01');
+  await refuses(p, T('search', 'until', 'value'), 'error', /use a reference to a task result/, 'repeat until.value');
+  await type(p, T('search', 'until', 'value'), '${tasks.narrow.result.error}');
+  const inner = ['search', 'repeat', 'narrow'];
+  check((await p.$(removeBtn([...inner, 'compute', 'python']))) === null, 'compute: the function cannot be removed, so it should have no Remove button');
+  await refuses(p, T(...inner, 'compute', 'python'), 'not a function', /module:function, such as lib\.ising:report/, 'compute.python');
+  await type(p, T(...inner, 'compute', 'python'), 'lib.search:golden');
+  await type(p, T(...inner, 'args', 'target'), '0.25');
+  await addSetting(p, 'narrow', ['resources', 'memory']);
+  await refuses(p, T(...inner, 'resources', 'memory'), 'lots', /a size in M or G, such as 120G/, 'resources.memory');
+  await type(p, T(...inner, 'resources', 'memory'), '4G');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    max_iterations: 12$/m.test(vy.y) && /low: pi\/4/.test(vy.y) && /step: 0\.1/.test(vy.y) && /until: \{value: "\$\{tasks\.narrow\.result\.error\}", at_most: 0\.01\}/.test(vy.y) && /compute: \{python: lib\.search:golden\}/.test(vy.y)
+    && /target: 0\.25/.test(vy.y) && /resources: \{memory: 4G\}/.test(vy.y) && !/extra/.test(vy.y) && !(await sendOff(p)), 'repeat and compute: state, until, the function, its arguments and resources should be written', vy.y);
+  validFile('verbs-repeat.qwl.yaml', vy.y);
+  await p.click(removeBtn(['search', 'state', 'angle']));
+  check(await sendOff(p) && /update sets angle, which state does not declare/.test(await errText(p)), 'repeat: removing a state entry that update sets should be refused', await errText(p));
+  await p.click('#undo');
+  await p.click(removeBtn(['search', 'until', 'value'])); await p.click(removeBtn(['search', 'until', 'at_most']));
+  vy = await yamlNow(p, 'tasks');
+  check(!/until/.test(vy.y) && !(await sendOff(p)), 'repeat: removing both parts of until should remove it', vy.y);
+  validFile('verbs-repeat-no-until.qwl.yaml', vy.y);
+  check(/change_in|until holds/.test(await says('feedback-search', "doc.tasks.search.until = {change_in: '${tasks.narrow.result.error}', above: 1};")), 'repeat: change_in with anything but below should be refused');
+
+  // execute: a list of circuits, each with its own settings
+  await fresh(p, 'directed-execution', 'tasks');
+  const e0 = ['run', 'execute', 0], e1 = ['run', 'execute', 1];
+  const forTask = await offered('run');
+  check(!forTask.includes('["randomizations"]') && !forTask.includes('["as"]') && forTask.includes('["meas_level"]') && forTask.includes('["dry_run"]'), 'a task that runs a list should not offer, for the task, what belongs inside each circuit', forTask);
+  check(await has(T(...e0, 'randomizations')) && await has('select[aria-label="Add a setting to run, circuit 2"]'), 'each circuit of a list should show its own settings, and offer the others');
+  await refuses(p, T(...e0, 'randomizations'), '0', /whole number of at least 1/, 'execute randomizations');
+  await type(p, T(...e0, 'randomizations'), '8');
+  await addSetting(p, 'run, circuit 1', ['shape']);
+  await type(p, T(...e0, 'shape'), '2, 4');
+  check(await sendOff(p) && /give randomizations or shape, not both/.test(await errAt(p, T(...e0, 'shape'))), 'execute: randomizations and shape together should be refused', await errText(p));
+  await p.click(removeBtn([...e0, 'randomizations']));
+  await addSetting(p, 'run, circuit 2', ['as']);
+  check(await sendOff(p), 'a choice just added and not yet made should hold Send back');
+  await p.selectOption(T(...e1, 'as'), { label: 'samplex' });
+  check(await sendOff(p) && /samplex needs a boxed circuit, and plain is not boxed/.test(await errAt(p, T(...e1, 'as'))), 'execute: samplex for a circuit without boxes should be refused', await errText(p));
+  await p.selectOption(T(...e1, 'as'), { label: 'circuit' });
+  await addSetting(p, 'run, circuit 2', ['randomizations']);
+  await type(p, T(...e1, 'randomizations'), '4');
+  check(await sendOff(p) && /randomizations only applies to a boxed circuit/.test(await errAt(p, T(...e1, 'randomizations'))), 'execute: randomizations for a circuit that is not boxed should be refused', await errText(p));
+  await p.click(removeBtn([...e1, 'randomizations']));
+  await addSetting(p, 'run', ['meas_level']);
+  await p.selectOption(T('run', 'meas_level'), { label: 'kerneled' });
+  await addSetting(p, 'run', ['dry_run']);
+  vy = await yamlNow(p, 'tasks');
+  check(/- circuit: ghz\n +shape: \[2, 4\]\n/.test(vy.y) && /- circuit: plain\n +as: circuit\n/.test(vy.y) && /^    meas_level: kerneled$/m.test(vy.y) && /^    dry_run: true$/m.test(vy.y) && !(await sendOff(p)),
+    'execute: settings of each circuit and of the task should be written, and a circuit named alone should become an entry', vy.y);
+  validFile('verbs-execute-list.qwl.yaml', vy.y);
+  await p.click(removeBtn([...e1, 'as']));
+  vy = await yamlNow(p, 'tasks');
+  check(/- circuit: plain\n    shots/.test(vy.y) && !(await sendOff(p)), 'execute: removing the last setting of a circuit should keep the circuit', vy.y);
+  validFile('verbs-execute-list-2.qwl.yaml', vy.y);
+  check(/belongs inside each entry/.test(await says('directed-execution', 'doc.tasks.run.randomizations = 4;')), 'execute: a per-circuit setting on a task that runs a list should be refused');
+  check(/there is no circuit named nope/.test(await says('directed-execution', "doc.tasks.run.execute[1] = 'nope';")), 'execute: a circuit that does not exist should be refused');
+
+  // execute one circuit, calibrate, and needs
+  await fresh(p, 'calibrated', 'tasks');
+  check((await p.inputValue(T('tune', 'calibrate'))) !== '' && (await p.$(removeBtn(['tune', 'calibrate']))) === null, 'calibrate: what is calibrated should be shown, with no Remove button');
+  await addSetting(p, 'run', ['as']);
+  await p.selectOption(T('run', 'as'), { label: 'circuit' });
+  check(await sendOff(p) && /randomizations only applies to a boxed circuit run as a samplex: remove it, or choose auto or samplex/.test(await errAt(p, T('run', 'randomizations'))), 'execute: randomizations for a circuit run as a plain circuit should be refused', await errText(p));
+  await p.selectOption(T('run', 'as'), { label: 'samplex' });
+  await addSetting(p, 'run', ['chunk_size']);
+  await refuses(p, T('run', 'chunk_size'), '0', /whole number of at least 1/, 'execute chunk_size');
+  await type(p, T('run', 'chunk_size'), '4');
+  await addSetting(p, 'run', ['dry_run']);
+  check(await sendOff(p) && /run: IBM runs dry runs in job and batch modes only: change the mode on the Target tab/.test(await errAt(p, T('run', 'dry_run'))), 'a dry run of one task in session mode should be refused at the task', await errText(p));
+  await p.click(removeBtn(['run', 'dry_run']));
+  check(await p.evaluate(s => { const b = document.querySelector(s); return !!b && b.textContent.trim() === 'tune' && b.getAttribute('aria-pressed') === 'true'; }, T('run', 'needs') + ' button'), 'needs should show the other tasks, with the ones needed switched on');
+  await addSetting(p, 'tune', ['needs']);
+  await p.click(T('tune', 'needs') + ' button');
+  check(await sendOff(p) && /wait for each other/.test(await errText(p)), 'two tasks that need each other should be refused', await errText(p));
+  await p.click(T('tune', 'needs') + ' button');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    as: samplex$/m.test(vy.y) && /^    chunk_size: 4$/m.test(vy.y) && /^    needs: \[\]$/m.test(vy.y) && !(await sendOff(p)), 'execute: as, chunk_size and an emptied needs should be written', vy.y);
+  validFile('verbs-execute.qwl.yaml', vy.y);
+  check(/an execute task needs shots/.test(await says('calibrated', 'delete doc.tasks.run.shots;')), 'execute: a task without shots should be refused');
+  check((await says('calibrated', "doc.tasks.plan = {compute: {python: 'lib.plan:shots'}}; doc.tasks.run.shots = '${tasks.plan.result}';")) === '', 'shots set by another task’s result should be accepted', await says('calibrated', "doc.tasks.plan = {compute: {python: 'lib.plan:shots'}}; doc.tasks.run.shots = '${tasks.plan.result}';"));
+
+  // learn_noise
+  await fresh(p, 'noise-learning', 'tasks');
+  await p.click(T('learn', 'learn_noise') + ' button');
+  check(await sendOff(p) && /choose at least one circuit/.test(await errText(p)), 'learn_noise: no circuit should be refused', await errText(p));
+  await p.click(T('learn', 'learn_noise') + ' button');
+  vy = await yamlNow(p, 'tasks');
+  check(vy.marked === 0, 'learn_noise: choosing the same circuit again should leave the workload as it was', vy.y);
+  await addSetting(p, 'learn', ['implementation']);
+  await p.selectOption(T('learn', 'implementation'), { label: 'server' });
+  check(await sendOff(p) && /server-side noise learner does not run on a simulator/.test(await errAt(p, T('learn', 'implementation'))), 'learn_noise: the server-side learner on a simulator should be refused', await errText(p));
+  await p.selectOption(T('learn', 'implementation'), { label: 'client' });
+  await type(p, T('amplified', 'execute', 0, 'samplex_arguments', 'noise_scales'), '0.25');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    implementation: client$/m.test(vy.y) && /samplex_arguments: \{noise_scales: 0\.25\}/.test(vy.y) && !(await sendOff(p)), 'learn_noise and execute: implementation and a samplex argument should be written', vy.y);
+  validFile('verbs-learn.qwl.yaml', vy.y);
+  check(/noise learning works on twirled boxes, and circuit plain has none/.test(await says('directed-execution', "doc.tasks.learn = {learn_noise: 'plain'};")), 'learn_noise: a circuit without boxes should be refused');
+  check(/inject_noise_targets: none/.test(await says('noise-learning', "doc.circuits.ghz.boxing.inject_noise_targets = 'none';")), 'learn_noise: boxing that injects no noise should be refused');
+
+  // launch
+  await fresh(p, 'native-solver', 'tasks');
+  check(await p.evaluate(s => { const el = document.querySelector(s); return !!el && el.value === '--bits=${task.dir}/bits.txt'; }, T('solve', 'launch', 1)) && (await p.$(removeBtn(['solve', 'launch']))) === null, 'launch: each argument should have its own box, and the command no Remove button');
+  await type(p, T('solve', 'launch', 3), '--h=0.9');
+  await addRow(['solve', 'launch'], '--verbose');
+  await p.click(removeBtn(['solve', 'launch', 2]));
+  check(/ends in \.npy, \.json, \.pkl or \.txt/.test(await addRow(['solve', 'files'], 'notes.md')), 'launch: a file of another kind should be turned down with what to type');
+  await addRow(['solve', 'files'], 'notes.txt');
+  await type(p, T('solve', 'files', 'notes.txt'), 'hello');
+  await addSetting(p, 'solve', ['env']);
+  await addRow(['solve', 'env'], 'OMP_NUM_THREADS');
+  check(await sendOff(p) && /give each variable some text/.test(await errText(p)), 'launch: an environment variable with no value should be refused', await errText(p));
+  await type(p, T('solve', 'env', 'OMP_NUM_THREADS'), '4');
+  await refuses(p, T('solve', 'timeout'), '10 minutes', /a number of seconds, or a time such as 90s, 30m/, 'launch timeout');
+  await type(p, T('solve', 'timeout'), '15m');
+  await p.selectOption(T('solve', 'capture'), { label: 'text' });
+  await addSetting(p, 'solve', ['mpi']);
+  await addSetting(p, 'solve', ['resources', 'nodes']);
+  await type(p, T('solve', 'resources', 'nodes'), '2');
+  vy = await yamlNow(p, 'tasks');
+  check(/launch:\n +- native\/tfim_solver\n +- "--bits=\$\{task\.dir\}\/bits\.txt"\n +- "--h=0\.9"\n +- "--verbose"\n/.test(vy.y) && /notes\.txt: hello/.test(vy.y) && /env: \{OMP_NUM_THREADS: "4"\}/.test(vy.y) && /^    timeout: 15m$/m.test(vy.y)
+    && /^    capture: text$/m.test(vy.y) && /^    mpi: true$/m.test(vy.y) && /resources: \{nodes: 2\}/.test(vy.y) && !(await sendOff(p)), 'launch: the command, files, environment, timeout, capture, mpi and resources should be written', vy.y);
+  validFile('verbs-launch.qwl.yaml', vy.y);
+  for (const i of [3, 2, 1, 0]) await p.click(removeBtn(['solve', 'launch', i]));
+  check(await sendOff(p) && /give the program, then each argument/.test(await errText(p)), 'launch: an empty command should be refused', await errText(p));
+  check(/at most 24 hours/.test(await says('native-solver', "doc.runtime = {type: 'managed_workflow'}; doc.tasks.solve.resources = {walltime: '2d'};")), 'a managed workflow job longer than 24 hours should be refused');
+  check(/each job on one node/.test(await says('native-solver', "doc.runtime = {type: 'managed_workflow'}; doc.tasks.solve.mpi = true; doc.tasks.solve.resources = {nodes: 2};")), 'a managed workflow MPI job on two nodes should be refused');
+
+  // invoke
+  await fresh(p, 'catalog-function', 'tasks');
+  await refuses(p, T('solve', 'invoke'), 'optimizer', /a function in the catalog is named provider\/title/, 'invoke');
+  await addSetting(p, 'solve', ['service']);
+  await p.selectOption(T('solve', 'service'), { label: 'managed_workflow' });
+  check(!(await sendOff(p)), 'invoke: a title alone should be accepted for a managed workflow', await errText(p));
+  await refuses(p, T('solve', 'invoke'), 'two words', /provider\/title for a function in the catalog/, 'invoke');
+  await type(p, T('solve', 'invoke'), 'my-optimizer');
+  await type(p, T('solve', 'args', 'problem_type'), 'spin');
+  await type(p, T('solve', 'args', 'options'), '{"shots": 100}');
+  vy = await yamlNow(p, 'tasks');
+  check(/^    invoke: my-optimizer$/m.test(vy.y) && /^    service: managed_workflow$/m.test(vy.y) && /problem_type: spin/.test(vy.y) && /options: \{shots: 100\}/.test(vy.y) && !(await sendOff(p)), 'invoke: the function, its service and its arguments should be written', vy.y);
+  validFile('verbs-invoke.qwl.yaml', vy.y);
+
+  // sample: a dry run needs a place that can price it
+  await fresh(p, 'bell', 'tasks');
+  await addSetting(p, 'readout', ['dry_run']);
+  check(await sendOff(p) && /readout: A dry run prices a job on an IBM backend/.test(await errAt(p, T('readout', 'dry_run'))), 'a dry run of one task on the ideal simulator should be refused at the task', await errText(p));
+  await p.selectOption(T('readout', 'dry_run'), { label: 'off' });
+  check(!(await sendOff(p)), 'a dry run switched off should be accepted', await errText(p));
+  }
+
+  if (want('agree')) {
+  // 7. the page's checks against qwl validate: every workload on every kind of target
+  const variants = [];
+  for (const where of [{}, { simulator: 'ideal' }, { simulator: 'aer' }, { simulator: 'FakeManilaV2' }, { simulator: { aer: { method: 'statevector' } } },
+    { backend: 'least_busy', min_qubits: 5 }, { backend: 'ibm_kingston' }, { backend: 'least_busy', calibration_id: 'c1' }, { simulator: 'FakeManilaV2', backend: 'ibm_kingston' }])
+    for (const how of [{}, { mode: 'batch', max_time: '30m' }, { mode: 'session', max_time: 3600 }, { dry_run: true }, { mode: 'batch', dry_run: true }, { mode: 'session', dry_run: true },
+      { seed: 3, max_execution_time: 300, use_fractional_gates: true, transpile: { optimization_level: 2, initial_layout: [0, 1, 2, 3, 4].slice(0, 2) } }])
+      variants.push({ ...where, ...how });
+  const made = await p.evaluate(({ seed, variants }) => {
+    const out = [];
+    for (const [name, w] of Object.entries(seed)) variants.forEach((v, i) => {
+      const doc = JSON.parse(JSON.stringify(w.doc)), keep = {};
+      for (const k of ['account']) if (doc.target && k in doc.target) keep[k] = doc.target[k];
+      doc.target = { ...v, ...keep };
+      if (!Object.keys(doc.target).length) delete doc.target;
+      out.push({ id: `${name}-${i}`, errors: window.qwlBench.checks(doc).map(e => e.m), yaml: window.qwlBench.toYAML(doc) });
+    });
+    return out;
+  }, { seed, variants });
+  const dir = path.join(out, 'variants');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const v of made) fs.writeFileSync(path.join(dir, v.id + '.qwl.yaml'), v.yaml);
+  const verdicts = await validateMany(py, made.map(v => path.join(dir, v.id + '.qwl.yaml')), path.join(repo, 'src'));
+  const loose = [], strict = [];
+  for (const v of made) {
+    const q = verdicts[path.join(dir, v.id + '.qwl.yaml')];
+    if (!v.errors.length && !q.valid) loose.push({ id: v.id, qwl: q.errors });
+    if (v.errors.length && q.valid) strict.push({ id: v.id, page: v.errors });
+  }
+  check(loose.length === 0, `the page accepts ${loose.length} of ${made.length} target variants that qwl validate rejects`, loose.slice(0, 5));
+  check(strict.length === 0, `the page refuses ${strict.length} of ${made.length} target variants that qwl validate accepts`,
+    Object.entries(strict.reduce((a, v) => { (a[v.page[0]] = a[v.page[0]] || []).push(v.id); return a; }, {})).map(([m, ids]) => `${m} (${ids.length}: ${ids.slice(0, 3).join(', ')})`));
+  check(made.filter(v => v.errors.length).length > 20, 'some target variants should be refused, or this comparison tests nothing');
+
+  // the same for options: every option of every primitive, with values it takes and values it does not
+  const hosts = { sample: ['bell', 'readout'], estimate: ['estimate', 'energy'], execute: ['directed-execution', 'run'], learn_noise: ['noise-learning', 'learn'], minimize: ['vqe', 'search'] };
+  const tried = await p.evaluate(({ seed, hosts }) => {
+    const { CAT, MODEL, leaves, checks, toYAML } = window.qwlBench, out = [];
+    const good = s => {
+      const v = [];
+      if (s.default !== undefined) v.push(s.default);
+      if (s.or) v.push(...s.or);
+      if (s.nullable && s.type !== 'choice') v.push(null);
+      const num = (t, whole) => { const lo = t.min !== undefined ? t.min : t.above !== undefined ? t.above + (whole ? 1 : 0.5) : 1; return [lo, ...(t.max !== undefined ? [t.max] : [lo + 2])]; };
+      if (s.type === 'boolean') v.push(true, false);
+      else if (s.type === 'choice') v.push(...s.choices);
+      else if (s.type === 'integer') v.push(...num(s, true));
+      else if (s.type === 'number') v.push(...num(s, false), 0.75 + (s.min || s.above || 0));
+      else if (s.type === 'text') v.push(s.pattern ? 'repo/image:1.0' : 'abc');
+      else if (s.type === 'mapping') v.push({ a: 1 }, {});
+      else if (s.type === 'duration') v.push(60, '30m');
+      else if (s.type === 'any') v.push(1, 'a', { a: 1 }, [1]);
+      else if (s.type === 'list'){ const one = good(s.items).filter(x => x !== null); v.push(one.slice(0, 2).length >= (s.min_items || 0) ? one.slice(0, 2) : [one[0], one[0] + 1, one[0] + 2]); if (s.or_one) v.push(one[0]); }
+      return v;
+    };
+    const bad = s => {
+      const v = [];
+      if (s.type === 'boolean') v.push('maybe', 3);
+      else if (s.type === 'choice') v.push('nope', 99);
+      else if (s.type === 'integer'){ v.push('x', 1.5); if (s.min !== undefined) v.push(s.min - 1); if (s.above !== undefined) v.push(s.above); if (s.max !== undefined) v.push(s.max + 1); }
+      else if (s.type === 'number'){ v.push('x'); if (s.min !== undefined) v.push(s.min - 0.5); if (s.above !== undefined) v.push(s.above); }
+      else if (s.type === 'text'){ v.push(5, ['a']); if (s.pattern) v.push('not an image!'); }
+      else if (s.type === 'mapping') v.push(5, 'x');
+      else if (s.type === 'duration') v.push('x', 0, 1.5, '5 minutes');
+      else if (s.type === 'object') v.push(5, 'model.json');
+      else if (s.type === 'list'){ v.push(5, { a: 1 }, bad(s.items).slice(0, 1)); if (s.min_items) v.push(good(s.items).filter(x => x !== null).slice(0, s.min_items - 1)); }
+      if (!s.nullable) v.push(null);
+      return v;
+    };
+    const nest = (keys, v) => keys.reduceRight((x, k) => ({ [k]: x }), v);
+    for (const [verb, [wl, task]] of Object.entries(hosts)){
+      const fields = CAT.options[MODEL[verb]];
+      const cases = [[['not_an_option'], 1, false], [['twirlin'], { enable_gates: true }, false], [[], 5, false], [[], '${inputs.' + Object.keys(seed[wl].doc.inputs || { x: 1 })[0] + '}', false]];
+      for (const [keys, spec] of leaves(fields)){
+        for (const v of good(spec)) cases.push([keys, v, true]);
+        for (const v of bad(spec)) cases.push([keys, v, false]);
+        if (keys.length > 1) cases.push([[...keys.slice(0, -1), 'nope'], 1, false], [keys.slice(0, 1), 5, false]);
+      }
+      cases.forEach(([keys, v, ok], i) => {
+        // each value in the task's own options; every fourth one in defaults as well (minimize shares the Estimator's options, so a third of them do)
+        if (verb === 'minimize' && i % 3) return;
+        for (const place of i % 4 ? ['task'] : ['task', 'defaults']){
+          const doc = JSON.parse(JSON.stringify(seed[wl].doc));
+          if (place === 'task') doc.tasks[task].options = nest(keys, v); else doc.defaults = { [verb]: { options: nest(keys, v) } };
+          out.push({ id: `${verb}-${place}-${i}`, what: `${verb} ${place} ${keys.join('.')} = ${JSON.stringify(v)}`, expect: ok, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) });
+        }
+      });
+    }
+    // defaults: shots and precision with their limits, written there or given by an input, and what defaults cannot hold
+    const spare = { spare_n: 3, spare_zero: 0, spare_half: 0.5, spare_text: 'abc', spare_expr: '2**4', spare_none: null, spare_list: [1, 2], spare_on: true };
+    for (const [verb, [wl]] of Object.entries(hosts)){
+      const sets = [{ shots: 100 }, { precision: 0.1 }, { shots: 0 }, { shots: -5 }, { shots: 1 }, { precision: 0 }, { precision: 1 }, { precision: 1.5 }, { precision: -0.1 },
+        ...Object.keys(spare).flatMap(k => [{ shots: '${inputs.' + k + '}' }, { precision: '${inputs.' + k + '}' }]), { shots: 1.5 }, { shots: 'x' }, { shots: null }, { shots: '${inputs.nope}' }, { shots: '${tasks.nope.counts}' }, { precision: 'x' }, { precision: [1] }, { depth: 3 }, { options: 5 }];
+      sets.forEach((v, i) => { const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { [verb]: v }; doc.inputs = { ...(doc.inputs || {}), ...spare };
+        out.push({ id: `${verb}-dflt-${i}`, what: `defaults ${verb} = ${JSON.stringify(v)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
+      const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { compute: { shots: 1 } };
+      out.push({ id: `${verb}-dflt-verb`, what: 'defaults compute', errors: checks(doc).map(e => e.m), yaml: toYAML(doc) });
+    }
+    // observables: forms the language has and forms it does not
+    const O3 = [[{ paulis: { XXX: 1 } }, true], [{ paulis: { XXX: 0.5, ZZI: -1 } }, true], [{ paulis: { XXX: '${inputs.shots}' } }, true], [{ num_qubits: 3, sparse: [['ZZ', [0, 1], 1]] }, true],
+      [{ paulis: { XXX: 1 }, description: 'd' }, true], [{ paulis: { XXX: 1 }, num_qubits: 3 }, true], [{ file: 'h.json' }, true], [{ python: 'lib.mod:fn', args: { a: 1 } }, true],
+      [{ paulis: {} }, false], [{ paulis: { XX: 1 } }, false], [{ paulis: { XXX: 1, ZZ: 1 } }, false], [{ paulis: { XAX: 1 } }, false], [{ paulis: { XXX: 'half' } }, false],
+      [{ sparse: [['ZZ', [0, 1], 1]] }, false], [{ num_qubits: 3, sparse: [['ZZ', [0], 1]] }, false], [{ num_qubits: 3, sparse: [] }, false], [{ num_qubits: 3, sparse: [['ZZ', [0, 1]]] }, false],
+      [{ num_qubits: 3, sparse: [['ZZ', [0, -1], 1]] }, false], [{ num_qubits: 3, sparse: [['ZQ', [0, 1], 1]] }, false], [{ num_qubits: 3, sparse: [['ZZ', [0, 1], 'x']] }, false],
+      [{ paulis: { XXX: 1 }, sparse: [['ZZ', [0, 1], 1]], num_qubits: 3 }, false], [{}, false], [{ paulis: { XXX: 1 }, foo: 1 }, false], [{ python: 'not a function' }, false], [{ file: 5 }, false],
+      [{ num_qubits: 2, sparse: [['ZZ', [0, 1], 1]] }, false], [{ paulis: { XXX: 1 }, args: 5 }, false], [{ paulis: { XXX: 1 }, description: 5 }, false], [{ paulis: { XXX: '${inputs.nope}' } }, false]];
+    O3.forEach(([o, ok], i) => { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); doc.observables.xxx = o;
+      out.push({ id: `obs-${i}`, what: `observable ${JSON.stringify(o)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
+    [[['xxx', 'yyy'], true], ['xxx', true], [[], false], [['xxx', 'xxx'], false], [['nope'], false], [undefined, false]].forEach(([names, ok], i) => {
+      const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); if (names === undefined) delete doc.tasks.scan.observables; else doc.tasks.scan.observables = names;
+      for (const k of ['pairs', 'yyy', 'xxx']) if (k !== 'xxx' || !(names || []).includes('xxx')) delete doc.outputs[k];
+      out.push({ id: `obs-task-${i}`, what: `scan observables ${JSON.stringify(names)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
+    { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); doc.observables.Bad = { paulis: { XXX: 1 } };
+      out.push({ id: 'obs-name', what: 'an observable named Bad', errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); }
+    // inputs: the forms an input takes, with a value nothing uses (QWL does not check that the value suits the place it is used; the page does)
+    const I = [5, 0.5, 'abc', 'pi/3', '1/0', true, null, [1, 2], '', { a: 1 }, {}, { default: 5 }, { default: { a: 1 } }, { default: 5, description: 'd' }, { description: 'd' }, { type: 'integer' },
+      { default: 5, extra: 1 }, { default: 5, type: 'float' }, { default: 5, description: 5 },
+      { type: 'integer', default: 5 }, { type: 'integer', default: '2**10' }, { type: 'integer', default: '4/2' }, { type: 'integer', default: '10/4' }, { type: 'integer', default: 0.5 }, { type: 'integer', default: true }, { type: 'integer', default: 'abc' }, { type: 'integer', default: [1] },
+      { type: 'number', default: 0.5 }, { type: 'number', default: 'pi/3' }, { type: 'number', default: true }, { type: 'number', default: 'x' },
+      { type: 'text', default: 'pi/3' }, { type: 'text', default: '' }, { type: 'text', default: 3 }, { type: 'text', default: false },
+      { type: 'boolean', default: false }, { type: 'boolean', default: 1 }, { type: 'boolean', default: 'true' },
+      { type: 'list', default: [1, 'a'] }, { type: 'list', default: [] }, { type: 'list', default: 'a' }, { type: 'list', default: 5 },
+      { type: 'any', default: { a: 1 } }, { type: 'any', default: 'abc' }, { type: 'any', default: [1] },
+      ...['integer', 'number', 'text', 'boolean', 'list', 'any'].map(type => ({ type, default: null }))];
+    const withInputs = (id, what, change) => { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); change(doc); out.push({ id, what, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); };
+    I.forEach((v, i) => withInputs(`input-${i}`, `an input holding ${JSON.stringify(v)}`, doc => { doc.inputs.spare = v; }));
+    ['Spare', '1a', 'a-b', 'a1_b', 'tasks'].forEach((name, i) => withInputs(`input-name-${i}`, `an input named ${name}`, doc => { doc.inputs[name] = 1; }));
+    // outputs: any value, as long as its references are good
+    ['${tasks.scan.values.xxx}', '${tasks.scan.values}', '${tasks.scan.values.xxx[3]}', '${tasks.readout.counts[0]}', '${tasks.readout.registers.meas}', '${tasks.scan.job_id}', '${tasks.scan.result[0].data.evs}',
+      null, 5, '', 'hello', 'x=${tasks.scan.values.xxx}', ['${tasks.scan.values.xxx}', '${tasks.readout.counts}'], { a: '${tasks.scan.values.xxx}' }, '${inputs.shots}', '${target.backend_name}', '${observables.xxx}', '${circuits.ghz_phase}', '${env.HOME}',
+      '${tasks.nope.counts}', '${tasks.scan.counts}', '${tasks.scan.values.nope}', '${tasks.scan.values[0]}', '${loop.index}', '${task.dir}', '${nope.x}', '${tasks.scan}', ['${tasks.nope.counts}'], { a: '${inputs.nope}' }]
+      .forEach((v, i) => withInputs(`output-${i}`, `an output holding ${JSON.stringify(v)}`, doc => { doc.outputs.extra = v; }));
+    withInputs('output-name', 'an output named Bad', doc => { doc.outputs.Bad = '${tasks.readout.counts}'; });
+    withInputs('output-empty', 'outputs: {}', doc => { doc.outputs = {}; });
+    withInputs('output-gone', 'no outputs', doc => { delete doc.outputs; });
+    withInputs('output-number', 'outputs: 5', doc => { doc.outputs = 5; });
+    withInputs('output-list', 'outputs as a list', doc => { doc.outputs = ['${tasks.readout.counts}']; });
+    withInputs('input-gone', 'an input that is used, removed', doc => { delete doc.inputs.shots; });
+    withInputs('input-none', 'inputs: 5', doc => { doc.inputs = 5; });
+    withInputs('input-expr', 'a parameter written with an input', doc => { doc.tasks.scan.bind.theta = '2*${inputs.readout_phase} + pi/4'; });
+    withInputs('input-expr-range', 'a range written with an input', doc => { doc.tasks.scan.bind.phi = { from: '${inputs.readout_phase}', to: '${inputs.readout_phase} + pi', points: 5 }; });
+    withInputs('input-sweep', 'a list input that sweeps a parameter', doc => { doc.inputs.readout_phase = [0, 0.5, 1]; });
+    withInputs('input-sweep-long', 'a list input in the long form that sweeps a parameter', doc => { doc.inputs.readout_phase = { type: 'list', default: [0, 'pi/2'] }; });
+    withInputs('input-long-used', 'long-form inputs that set shots and a parameter', doc => { doc.inputs = { shots: { type: 'integer', default: '2**10', description: 'd' }, readout_phase: { type: 'number', default: 'pi/3' } }; });
+    // the fields of each task: values the catalog says they take and values it does not, references, fields of other verbs, and each field removed
+    // a count or a precision is also tried at its limits, and given by inputs whose values suit it and do not
+    const { taskFields, OWN } = window.qwlBench, copy = x => JSON.parse(JSON.stringify(x));
+    const put = (obj, keys, v) => { let o = obj; keys.slice(0, -1).forEach(k => { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; }); o[keys[keys.length - 1]] = v; };
+    const withDoc = (name, id, what, change) => { const doc = copy(seed[name].doc); doc.inputs = { ...(doc.inputs || {}), ...spare }; change(doc); out.push({ id, what, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); };
+    const valuesFor = (fields, skip) => { const cases = [];
+      for (const [keys, spec] of leaves(fields)){
+        if (skip.includes(keys[0])) continue;
+        for (const v of spec.check ? [] : [...good(spec), ...bad(spec)]) if (v !== '') cases.push([keys, v]);
+        cases.push([keys, '${inputs.spare_n}']);
+        if (spec.ref && ['integer', 'number'].includes(spec.type)) for (const k of Object.keys(spare)) cases.push([keys, '${inputs.' + k + '}']);
+        cases.push([keys, '${tasks.nope.result}']);
+        if (keys.length > 1) cases.push([[...keys.slice(0, -1), 'nope'], 1], [keys.slice(0, 1), 5], [keys.slice(0, 1), '${inputs.spare_n}']);
+      }
+      return cases; };
+    const vhosts = { sample: ['bell', 'readout'], estimate: ['estimate', 'energy'], execute: ['calibrated', 'run'], learn_noise: ['noise-learning', 'learn'], calibrate: ['calibrated', 'tune'], minimize: ['vqe', 'search'],
+      compute: ['diagonalization-pipeline', 'summary'], launch: ['native-solver', 'solve'], invoke: ['catalog-function', 'solve'], repeat: ['feedback-search', 'search'] };
+    for (const [verb, [wl, task]] of Object.entries(vhosts)){
+      const fields = taskFields(seed[wl].doc, verb, task), cases = valuesFor(fields, OWN[verb] || []);
+      cases.push([['nope'], 1]);
+      for (const k of ['shots', 'precision', 'dry_run', 'bind', 'options', 'observables', 'resources', 'args', 'needs']) if (!(k in fields)) cases.push([[k], k === 'dry_run' ? true : k === 'shots' ? 10 : k === 'precision' ? 0.1 : k === 'needs' ? [] : {}]);
+      cases.forEach(([keys, v], i) => withDoc(wl, `task-${verb}-${i}`, `${verb} ${keys.join('.')} = ${JSON.stringify(v)}`, doc => put(doc.tasks[task], keys, v)));
+      Object.keys(seed[wl].doc.tasks[task]).forEach(k => withDoc(wl, `task-${verb}-without-${k}`, `${verb} without ${k}`, doc => { delete doc.tasks[task][k]; }));
+    }
+    { // the circuits of a task that runs a list: one written as an entry, one by its name alone
+      const fields = taskFields(seed['directed-execution'].doc, 'execute', 'run').execute.items.fields;
+      valuesFor(fields, ['bind']).forEach(([keys, v], i) => { for (const n of i % 3 ? [0] : [0, 1])
+        withDoc('directed-execution', `entry-${n}-${i}`, `execute circuit ${n + 1} ${keys.join('.')} = ${JSON.stringify(v)}`, doc => { const e = doc.tasks.run.execute; if (typeof e[n] === 'string') e[n] = { circuit: e[n] }; put(e[n], keys, v); }); });
+    }
+    let handN = 0;
+    const hand = (name, cases) => cases.forEach(([what, change]) => withDoc(name, `hand-${name}-${handN++}`, `${name}: ${what}`, change));
+    // shots and precision of a task, which have their own controls
+    const amounts = (key, values) => [...values, ...Object.keys(spare).map(k => '${inputs.' + k + '}')].map(v => [key, v]);
+    for (const [name, task, key, values] of [['bell', 'readout', 'shots', [0, -1, 1, 1.5]], ['calibrated', 'run', 'shots', [0, -1, 1]], ['estimate', 'energy', 'precision', [0, 1, 1.5, -0.1, 0.001]], ['vqe', 'search', 'precision', [0, 1, 1.5, -0.1]]])
+      hand(name, amounts(key, values).map(([k, v]) => [`${task} ${k} ${JSON.stringify(v)}`, doc => { doc.tasks[task][k] = v; }]));
+    hand('vqe', [[0, 0, 0, 0], ['pi/2', 0, 0, 0], [0.1], [true, 0, 0, 0], [[0], 0, 0, 0], [], 5, null, { random: {} }, { random: { seed: 1 } }, { random: { low: '-pi', high: 'pi' } }, { random: { seed: 1, x: 1 } }, { random: { seed: 1.5 } },
+      { random: 5 }, { random: {}, x: 1 }, '${inputs.spare_n}', '${tasks.confirm.values.hamiltonian}',
+      ['abc', 0, 0, 0], ['some text', 0, 0, 0], ['2*${inputs.spare_n}', 0, 0, 0], ['${inputs.spare_n}', 0, 0, 0], ['2*${inputs.spare_text}', 0, 0, 0], ['${inputs.spare_text}', 0, 0, 0], ['2*${tasks.confirm.values.hamiltonian}', 0, 0, 0], ['1/0', 0, 0, 0],
+      { random: { low: 'abc' } }, { random: { low: 'some text', high: 1 } }, { random: { low: '${inputs.spare_n}' } }, { random: { low: '-${inputs.spare_n}', high: '${inputs.spare_n}' } }, { random: { low: true } }].map(v => [`initial ${JSON.stringify(v)}`, doc => { doc.tasks.search.initial = v; }]));
+    hand('vqe', [['a circuit with no parameters', doc => { doc.circuits.flat = { qubits: 2, ops: [{ h: 0 }] }; doc.tasks.search.circuit = 'flat'; doc.tasks.search.initial = []; }],
+      ['a circuit with a loop', doc => { doc.circuits.ansatz.ops.push({ for: 2, do: [{ h: 0 }] }); }], ['a circuit with box ops', doc => { doc.circuits.ansatz.ops.push({ box: [{ h: 0 }] }); }],
+      ['a task with no verb', doc => { doc.tasks.extra = { shots: 5 }; }], ['a task with two verbs', doc => { doc.tasks.confirm.sample = 'ansatz'; }]]);
+    const until = (v, also) => [`until ${JSON.stringify(v)}`, doc => { if (v === undefined) delete doc.tasks.search.until; else doc.tasks.search.until = v; if (also) also(doc); }], err = '${tasks.narrow.result.error}';
+    hand('feedback-search', [until(err), until({ value: err }), until({ value: err, below: 1, above: 0 }), until({ change_in: err, above: 1 }), until({ change_in: err, below: 1 }), until({ change_in: err, value: err }), until({ below: 1, above: 0 }),
+      until({ value: 3, below: 1 }), until({ value: err, equals: 'done' }), until({ value: err, below: '${loop.index}' }), until({ value: err, below: 'x' }), until({ value: err, nope: 1 }), until(undefined), until({}), until(5),
+      until({ value: '${tasks.nope.result}', below: 1 }), until({ value: err, below: '${inputs.spare_n}' }), until({ value: err, at_least: '${inputs.spare_text}' }), until({ change_in: err, below: '${inputs.spare_none}' }), until({ value: err, above: '${inputs.spare_expr}' }),
+      ['update of something state does not declare', doc => { doc.tasks.search.update.extra = 1; }], ['no state', doc => { delete doc.tasks.search.state; }], ['a state entry named Bad', doc => { doc.tasks.search.state.Bad = 1; }],
+      ['max_iterations from the loop index', doc => { doc.tasks.search.max_iterations = '${loop.index}'; }], ['a state entry more', doc => { doc.tasks.search.state.step = 'pi/8'; }]]);
+    hand('native-solver', [[], ['a'], ['a', 5], 'prog', ['${inputs.j}'], null, ['prog', '--n=${inputs.spare_n}']].map(v => [`launch ${JSON.stringify(v)}`, doc => { doc.tasks.solve.launch = v; }]));
+    hand('native-solver', [['a file of another kind', doc => { doc.tasks.solve.files['a.md'] = 1; }], ['a text file more', doc => { doc.tasks.solve.files['a.txt'] = 1; }], ['env of text', doc => { doc.tasks.solve.env = { A: 'x' }; }],
+      ['env of a number', doc => { doc.tasks.solve.env = { A: 1 }; }], ['resources', doc => { doc.tasks.solve.resources = { cpus: 4, memory: '8G', gpus: 0, nodes: 2, mpi_tasks: 8, walltime: '2h' }; doc.tasks.solve.mpi = true; }],
+      ['a managed workflow', doc => { doc.runtime = { type: 'managed_workflow' }; }], ['a managed workflow job of two days', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { walltime: '2d' }; }],
+      ['a managed workflow job of one day', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { walltime: '1d' }; }],
+      ['a managed workflow job of 90000 seconds', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { walltime: 90000 }; }],
+      ['a managed workflow MPI job on two nodes', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.mpi = true; doc.tasks.solve.resources = { nodes: 2 }; }],
+      ['a managed workflow job on two nodes without MPI', doc => { doc.runtime = { type: 'managed_workflow' }; doc.tasks.solve.resources = { nodes: 2 }; }]]);
+    hand('catalog-function', [['a title alone in the catalog', doc => { doc.tasks.solve.invoke = 'optimizer'; }], ['a title alone as a managed workflow', doc => { doc.tasks.solve.invoke = 'optimizer'; doc.tasks.solve.service = 'managed_workflow'; }],
+      ['provider/title with the catalog named', doc => { doc.tasks.solve.service = 'catalog'; }], ['a title of two words', doc => { doc.tasks.solve.invoke = 'two words'; }]]);
+    hand('diagonalization-pipeline', [['a function', doc => { doc.tasks.summary.compute.python = 'lib.mod:fn'; }], ['a function with no module', doc => { doc.tasks.summary.compute.python = 'fn'; }], ['no function', doc => { doc.tasks.summary.compute = {}; }],
+      ['a function in another language', doc => { doc.tasks.summary.compute.julia = 'x'; }], ['memory', doc => { doc.tasks.summary.resources = { memory: '512M' }; }], ['needs', doc => { doc.tasks.summary.needs = ['sample', 'diagonalize']; }],
+      ['needs a task that is not there', doc => { doc.tasks.summary.needs = ['nope']; }], ['needs as text', doc => { doc.tasks.summary.needs = 'sample'; }], ['needs itself', doc => { doc.tasks.summary.needs = ['summary']; }]]);
+    hand('calibrated', [['a boxed circuit run as a circuit, with randomizations', doc => { doc.tasks.run.as = 'circuit'; }], ['a boxed circuit run as a circuit', doc => { doc.tasks.run.as = 'circuit'; delete doc.tasks.run.randomizations; }],
+      ['shape in place of randomizations', doc => { delete doc.tasks.run.randomizations; doc.tasks.run.shape = [2, 3]; }], ['shape and randomizations', doc => { doc.tasks.run.shape = [2, 3]; }], ['an empty shape', doc => { delete doc.tasks.run.randomizations; doc.tasks.run.shape = []; }],
+      ['shots from another task', doc => { doc.tasks.plan = { compute: { python: 'lib.plan:shots' } }; doc.tasks.run.shots = '${tasks.plan.result}'; }], ['no shots', doc => { delete doc.tasks.run.shots; }],
+      ['a dry run of one task in a session', doc => { doc.tasks.run.dry_run = true; }], ['a dry run switched off', doc => { doc.tasks.run.dry_run = false; }]]);
+    hand('directed-execution', [['a setting of one circuit on a task that runs a list', doc => { doc.tasks.run.randomizations = 4; }], ['a circuit that is not there', doc => { doc.tasks.run.execute[1] = 'nope'; }], ['no circuits', doc => { doc.tasks.run.execute = []; }],
+      ['an entry with no circuit', doc => { doc.tasks.run.execute[1] = { as: 'circuit' }; }], ['an entry that is a number', doc => { doc.tasks.run.execute[1] = 5; }], ['a dry run of one task', doc => { doc.tasks.run.dry_run = true; }],
+      ['noise learning on a circuit without boxes', doc => { doc.tasks.learn = { learn_noise: 'plain' }; }], ['noise learning on a boxed circuit that injects no noise', doc => { doc.tasks.learn = { learn_noise: 'ghz' }; }],
+      ['samplex for a circuit without boxes', doc => { doc.tasks.run.execute[1] = { circuit: 'plain', as: 'samplex' }; }], ['bind on a task that runs a list', doc => { doc.tasks.run.bind = {}; }]]);
+    hand('noise-learning', [['boxing that injects no noise', doc => { doc.circuits.ghz.boxing.inject_noise_targets = 'none'; }], ['two circuits', doc => { doc.circuits.more = copy(doc.circuits.ghz); doc.tasks.learn.learn_noise = ['ghz', 'more']; }],
+      ['no circuits', doc => { doc.tasks.learn.learn_noise = []; }], ['the server-side learner', doc => { doc.tasks.learn.implementation = 'server'; }]]);
+    // parameter values: numbers, expressions and inputs that work out and that do not; lists; ranges by points and by step
+    hand('ghz-phase', ['1/0', '2*${inputs.spare_text}', '${inputs.spare_text}', '${inputs.spare_list}', [], [0, 'abc'], [0, 1], [0, '1/0'], 'abc', '${inputs.spare_none}', '${inputs.spare_on}', '${inputs.spare_expr}', '2*${inputs.spare_n}', '2**100', '2**2000', true, null, { a: 1 }]
+      .map(v => [`scan theta ${JSON.stringify(v)}`, doc => { doc.tasks.scan.bind.theta = v; if (Array.isArray(v) || /list/.test(String(v))) doc.tasks.scan.sweep = 'grid'; }]));
+    hand('ghz-phase', [{ from: 0, to: 'pi', points: 1 }, { from: 0, to: 1, points: 1000 }, { from: 0, to: 1, points: 0 }, { from: 0, to: 1, points: -3 }, { from: 0, to: 1, points: 2.5 }, { from: 0, to: 1, points: '${inputs.spare_n}' },
+      { from: 0, to: 1, points: '${inputs.spare_text}' }, { from: 0, to: 1, points: '${inputs.spare_zero}' }, { from: 0, to: 1, points: '2*4' }, { from: 0, to: 1, step: 0 }, { from: 0, to: 1, step: -1 }, { from: 1, to: 0, step: 0.1 }, { from: 1, to: 0, step: -0.1 },
+      { from: 0, to: 1, step: 0.25 }, { from: 'abc', to: 1, points: 3 }, { from: 0, to: 1, points: 3, spacing: 'log' }, { from: 1, to: 10, points: 3, spacing: 'log' }, { from: '1/0', to: 1, points: 3 }, { from: '${inputs.spare_text}', to: 1, points: 3 },
+      { from: 0, to: 1, step: '${inputs.spare_half}' }, { from: 0, to: 1, step: '${inputs.spare_zero}' }, { from: 1, to: 1, points: 3 }, { from: 0, to: 0, step: 0.1 }, { from: 0, to: 1 }, { from: 0, to: 1, points: 3, step: 0.5 }, { from: 0, to: 1, points: 3, extra: 1 },
+      { from: 0, to: 1, points: 3, spacing: 'cubic' }, { from: 1, to: 2, step: 0.5, spacing: 'log' }, { to: 1, points: 3 }, { from: 0, to: 1, points: 3, spacing: 'even' }]
+      .map(v => [`scan phi ${JSON.stringify(v)}`, doc => { doc.tasks.scan.bind.phi = v; }]));
+    // a vector of parameters: a value for each entry, or a list of such lists
+    hand('estimate', [[0.1, 0.2], [0.1], [0.1, 0.2, 0.3], ['pi/2', '2*${inputs.points}'], ['abc', 0], [[0.1, 0.2], [0.3, 0.4]], [[0.1, 0.2], [0.3]], [[0.1, 0.2], ['abc', 0.4]], [[0.1, 0.2], 0.3], [], 0.5, 'pi', '${tasks.nope.result}', '${inputs.spare_list}', '${inputs.spare_n}', '${inputs.spare_text}', { from: 0, to: 1, points: 3 }]
+      .map(v => [`energy phi ${JSON.stringify(v)}`, doc => { doc.tasks.energy.bind.phi = v; doc.tasks.energy.sweep = 'grid'; }]));
+    hand('bell', [['a dry run of one task on the ideal simulator', doc => { doc.tasks.readout.dry_run = true; }], ['a description', doc => { doc.tasks.readout.description = 'Read the Bell pair out'; }]]);
+    return out;
+  }, { seed, hosts });
+  check(new Set(tried.map(v => v.id)).size === tried.length, 'every case compared with qwl validate needs its own name', tried.map(v => v.id).filter((id, i, all) => all.indexOf(id) !== i));
+  for (const v of tried) fs.writeFileSync(path.join(dir, 'opt-' + v.id + '.qwl.yaml'), v.yaml);
+  const optVerdicts = await validateMany(py, tried.map(v => path.join(dir, 'opt-' + v.id + '.qwl.yaml')), path.join(repo, 'src'));
+  const optLoose = [], optStrict = [];
+  for (const v of tried) {
+    const q = optVerdicts[path.join(dir, 'opt-' + v.id + '.qwl.yaml')];
+    if (!v.errors.length && !q.valid) optLoose.push(`${v.what}: qwl says ${JSON.stringify(q.errors[0])}`);
+    if (v.errors.length && q.valid) optStrict.push(`${v.what}: the page says ${v.errors[0]}`);
+  }
+  const crashed = [...Object.entries(verdicts), ...Object.entries(optVerdicts)].filter(([, q]) => q.crashed).map(([f, q]) => `${path.basename(f)}: ${q.errors[0]}`);
+  check(crashed.length === 0, `qwl validate itself failed on ${crashed.length} workloads`, crashed.slice(0, 5));
+  check(optLoose.length === 0, `the page accepts ${optLoose.length} of ${tried.length} option values that qwl validate rejects`, optLoose.slice(0, 12));
+  check(optStrict.length === 0, `the page refuses ${optStrict.length} of ${tried.length} option values that qwl validate accepts`, optStrict.slice(0, 12));
+  check(tried.filter(v => v.errors.length).length > 200 && tried.filter(v => !v.errors.length).length > 200, 'the option values tried should include many good and many bad ones', tried.length);
+  const ofTasks = tried.filter(v => /^(task|entry|hand)-/.test(v.id));
+  check(ofTasks.filter(v => v.errors.length).length > 150 && ofTasks.filter(v => !v.errors.length).length > 150, 'the task fields tried should include many good and many bad values', [ofTasks.filter(v => !v.errors.length).length, ofTasks.filter(v => v.errors.length).length]);
+  }
+
+  if (want('catalog')) {
+  // 8. the embedded catalog is the repository's
+  try { execFileSync(process.execPath, [path.join(here, '../catalog.js'), '--check', '--page', page.replace('file://', '')], { stdio: 'pipe' }); }
+  catch (e) { check(false, 'the catalog in index.html should match schema/ and options.json', String(e.stderr)); }
+  }
+
+  if (want('phone')) {
+  // 9. phone width, light and dark
   const m = await newPage(browser, { width: 390, height: 844 }, errs, 'phone: ');
   await m.goto(page + '#ghz-phase');
   await m.waitForSelector('#picker a');
-  for (const tab of ['circuit', 'settings', 'observables', 'yaml']) {
+  for (const tab of ["circuit", "tasks", "target", "inputs", "observables", "outputs", "yaml"]) {
     await m.click('#tab-' + tab);
     check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the ${tab} tab should not scroll sideways`);
   }
+  await m.click('#tab-tasks');
+  await m.click('details[data-open="defaults"] > summary');
+  check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: the open defaults card should not scroll sideways');
+  const small = await m.evaluate(() => { const bad = [];
+    for (const tab of ['tasks', 'target', 'inputs', 'observables', 'outputs']){ document.querySelector('#tab-' + tab).click();
+      for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view label.choice, #view label.checkrow, #view summary')){
+        const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
+      for (const el of document.querySelectorAll('#view input, #view select')){
+        if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`); } }
+    return bad; });
+  check(small.length === 0, 'phone: every control should be at least 44px tall and labelled', small.slice(0, 8));
+  await m.click('#tab-tasks');
+  await openGroup(m, 'readout', 'environment');
+  await addSetting(m, 'readout, Environment', ['environment', 'job_tags']);
+  check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: an open group of options should not scroll sideways');
+  if (keepAt > 0) await (await m.$('.task:has(#shots-readout), .task:has([data-open="tasks/readout/options/twirling"])')).screenshot({ path: path.join(out, 'options-phone.png') });
+  // the cards of the other verbs: a loop, a program, a list of circuits, an optimization
+  for (const name of ['feedback-search', 'native-solver', 'directed-execution', 'vqe']) {
+    await m.goto(page + '#' + name);
+    await m.waitForFunction(n => document.querySelector('#wname').textContent === n, name);
+    await m.click('#tab-tasks');
+    check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the tasks of ${name} should not scroll sideways`);
+    const poor = await m.evaluate(() => { const bad = [];
+      for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text]')){ const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
+      for (const el of document.querySelectorAll('#view input, #view select')) if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`);
+      return bad; });
+    check(poor.length === 0, `phone: every control of the tasks of ${name} should be at least 44px tall and labelled`, poor.slice(0, 8));
+    if (keepAt > 0) await m.screenshot({ path: path.join(out, `tasks-${name}-phone.png`), fullPage: true });
+  }
+  await m.goto(page + '#sweep');
+  await m.waitForFunction(() => document.querySelector('#wname').textContent === 'sweep');
+  await m.click('#tab-target');
+  if (keepAt > 0) await m.screenshot({ path: path.join(out, 'target-phone.png'), fullPage: true });
   await m.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  if (keepAt > 0) await m.screenshot({ path: path.join(out, 'target-phone-dark.png'), fullPage: true });
   await m.click('#tab-circuit');
   if (keepAt > 0) await m.screenshot({ path: path.join(out, 'phone-dark.png'), fullPage: true });
+  }
 
   check(errs.length === 0, 'the page should have no script errors', errs);
   await browser.close();
@@ -210,5 +1324,9 @@ async function newPage(browser, viewport, errs, label) {
     console.error(`FAIL: ${failures.length} check(s) failed\n- ` + failures.join('\n- '));
     process.exit(1);
   }
-  console.log(`ok: ${n} workloads read back unchanged; editors, Send and phone layout checked${keepAt > 0 ? '; files in ' + out : ''}`);
-})().catch(e => { console.error(e); process.exit(1); });
+  console.log(`ok: ${n} workloads read back unchanged; ${parts ? 'checked ' + parts.join(', ') : 'editors, Send and phone layout checked'}${keepAt > 0 ? '; files in ' + out : ''}`);
+})().catch(e => {   // a step could not be done at all: say which checks had already failed, then why it stopped
+  if (failures.length) console.error(`FAIL: ${failures.length} check(s) failed before the test stopped\n- ` + failures.join('\n- '));
+  console.error(e);
+  process.exit(1);
+});

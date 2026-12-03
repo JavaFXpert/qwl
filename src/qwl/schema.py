@@ -19,6 +19,10 @@ def _or_ref(schema):
 
 INT = _or_ref({"type": "integer"})
 NUM = _or_ref({"type": "number"})
+# How many times something is done (shots, randomizations, rounds of a repeat): at least once.
+COUNT = _or_ref({"type": "integer", "minimum": 1})
+# The standard error an estimate aims for.
+PRECISION = _or_ref({"type": "number", "exclusiveMinimum": 0, "maximum": 1})
 STR_LIST = {"type": "array", "items": {"type": "string"}}
 PYREF = {"type": "string", "pattern": r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$",
          "description": "Python callable as 'package.module:attribute'."}
@@ -157,10 +161,10 @@ _EXECUTE_FIELDS = {
     "as": {"enum": ["auto", "circuit", "samplex"]},
     "bind": BIND,
     "sweep": SWEEP,
-    "randomizations": INT,
+    "randomizations": COUNT,
     "shape": {"type": "array", "items": {"type": "integer", "minimum": 1}},
     "samplex_arguments": {"type": "object"},
-    "chunk_size": INT,
+    "chunk_size": COUNT,
 }
 _EXECUTE_ITEM = {"anyOf": [IDENT, {"type": "object", "additionalProperties": False, "required": ["circuit"],
                                    "properties": {"circuit": IDENT, **_EXECUTE_FIELDS}}]}
@@ -175,11 +179,11 @@ _UNTIL = {"anyOf": [
 ]}
 
 VERBS = {
-    "sample": {"sample": _ONE_OR_MANY(_SAMPLE_ITEM), "bind": BIND, "sweep": SWEEP, "shots": INT,
+    "sample": {"sample": _ONE_OR_MANY(_SAMPLE_ITEM), "bind": BIND, "sweep": SWEEP, "shots": COUNT,
                "options": OPTIONS, "dry_run": {"type": "boolean"}},
     "estimate": {"estimate": _ONE_OR_MANY(_ESTIMATE_ITEM), "observables": _NAMES, "bind": BIND, "sweep": SWEEP,
-                 "precision": NUM, "options": OPTIONS, "dry_run": {"type": "boolean"}},
-    "execute": {"execute": _ONE_OR_MANY(_EXECUTE_ITEM), **_EXECUTE_FIELDS, "shots": INT,
+                 "precision": PRECISION, "options": OPTIONS, "dry_run": {"type": "boolean"}},
+    "execute": {"execute": _ONE_OR_MANY(_EXECUTE_ITEM), **_EXECUTE_FIELDS, "shots": COUNT,
                 "meas_level": {"enum": ["classified", "kerneled", "avg_kerneled", "both"]},
                 "noise_maps": ANY, "options": OPTIONS, "dry_run": {"type": "boolean"}},
     "learn_noise": {"learn_noise": _NAMES, "implementation": {"enum": ["client", "server"]},
@@ -197,7 +201,7 @@ VERBS = {
                                               "max_iterations": {"type": "integer", "minimum": 1},
                                               "options": {"type": "object",
                                                           "description": "Passed to the optimiser unchanged."}}},
-                 "precision": NUM, "options": OPTIONS},
+                 "precision": PRECISION, "options": OPTIONS},
     "compute": {"compute": {"type": "object", "additionalProperties": False, "required": ["python"],
                             "description": "The function to call, under the name of its language.",
                             "properties": {"python": PYREF}},
@@ -214,7 +218,7 @@ VERBS = {
                           "description": "provider/title in the IBM Quantum Functions catalog, or the title of a "
                                          "managed workflow you uploaded."},
                "service": {"enum": ["catalog", "managed_workflow"]}, "args": {"type": "object"}},
-    "repeat": {"repeat": {"$ref": "#/$defs/tasks"}, "max_iterations": INT,
+    "repeat": {"repeat": {"$ref": "#/$defs/tasks"}, "max_iterations": COUNT,
                "state": {"type": "object", "propertyNames": IDENT},
                "update": {"type": "object", "propertyNames": IDENT}, "until": _UNTIL},
 }
@@ -329,7 +333,7 @@ SCHEMA = {
         "defaults": {"type": "object", "additionalProperties": False,
                      "description": "Default shots, precision and options per verb.",
                      "properties": {verb: {"type": "object", "additionalProperties": False,
-                                           "properties": {"options": OPTIONS, "shots": INT, "precision": NUM}}
+                                           "properties": {"options": OPTIONS, "shots": COUNT, "precision": PRECISION}}
                                     for verb in ("sample", "estimate", "execute", "learn_noise", "minimize")}},
         "circuits": {"type": "object", "propertyNames": IDENT, "additionalProperties": CIRCUIT},
         "observables": {"type": "object", "propertyNames": IDENT, "additionalProperties": OBSERVABLE},

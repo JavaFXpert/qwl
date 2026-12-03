@@ -13,7 +13,7 @@ import jsonschema
 
 from .circuits import CircuitInfo, analyze_circuit
 from .loader import VERBS, all_tasks, normalize
-from .refs import TASK_OUTPUTS, RefError, emit, emit_number, find_refs, whole_ref
+from .refs import REF_RE, TASK_OUTPUTS, RefError, emit, emit_number, find_refs, parse_ref, whole_ref
 from .schema import SCHEMA
 
 QUANTUM = {"sample", "estimate", "execute", "learn_noise", "calibrate", "minimize"}
@@ -24,6 +24,13 @@ OPTION_MODEL = {"sample": "sampler", "estimate": "estimator", "execute": "execut
                 "learn_noise": "noise_learner", "calibrate": "calibrate", "minimize": "estimator"}
 _MODEL_NAMES = {"sampler": "SamplerOptions", "estimator": "EstimatorOptions", "executor": "ExecutorOptions",
                 "noise_learner": "NoiseLearnerV3Options", "calibrate": "CalibratorOptions"}
+# What 'defaults' gives the tasks of each verb. The schema lets shots and precision be written for all five.
+DEFAULTS_USED = {"sample": ("shots", "options"), "estimate": ("precision", "options"), "execute": ("shots", "options"),
+                 "learn_noise": ("options",), "minimize": ("precision", "options")}
+# Limits the schema puts on numbers that may also be given by a reference, and how to say them.
+COUNTS = ("shots", "randomizations", "chunk_size", "max_iterations")
+THRESHOLDS = ("below", "at_most", "above", "at_least")
+_TAKES = {"count": "a whole number of at least 1", "precision": "a number above 0 and at most 1", "number": "a number"}
 RESERVED = {"inputs", "tasks", "circuits", "observables", "target", "loop", "task", "env"}
 
 # pip distributions inferred from what a workload uses: module root -> requirement
@@ -112,6 +119,9 @@ def _schema_errors(doc):
         elif where and where[-1] == "until" and e.validator in ("oneOf", "anyOf"):
             msg = ("give a reference that is true when the loop should stop, or {value: <reference>, "
                    "below|at_most|above|at_least|equals: <number>}, or {change_in: <reference>, below: <number>}")
+        elif e.validator == "anyOf" and where and where[-1] in COUNTS + ("precision",) and not isinstance(e.instance, dict):
+            kind = "precision" if where[-1] == "precision" else "count"
+            msg = f"{e.instance!r} is not {_TAKES[kind]}, or a reference such as ${{inputs.{where[-1]}}}"
         elif e.validator == "oneOf":
             keys = [s["required"][0] for s in e.validator_value if "required" in s]
             present = [k for k in keys if isinstance(e.instance, dict) and k in e.instance]
@@ -205,7 +215,7 @@ def _check_options(verb, options, where, errors):
 RANGE_KEYS = {"from", "to", "points", "step", "spacing"}
 
 
-def _check_range(v, where, errors):
+def _check_range(v, where, errors, inputs=None):
     extra = set(v) - RANGE_KEYS
     if extra or "from" not in v or "to" not in v or ("points" in v) == ("step" in v):
         errors.append(f"{where}: a range is written {{from, to, points}} or {{from, to, step}}"
@@ -215,16 +225,133 @@ def _check_range(v, where, errors):
         errors.append(f"{where}.spacing: 'even' (the default) or 'log'")
     elif v.get("spacing") == "log" and "step" in v:
         errors.append(f"{where}: log spacing is given by 'points', not 'step'")
-    for k in ("from", "to", "step", "points"):
-        if k in v:
-            _check_number(v[k], f"{where}.{k}", errors)
+    now = {k: _check_number(v[k], f"{where}.{k}", errors, inputs) for k in ("from", "to", "step", "points") if k in v}
+    points, step = now.get("points"), now.get("step")
+    if points is not None and not (float(points).is_integer() and points >= 1):
+        errors.append(f"{where}.points: {points!r} is not a whole number of at least 1")
+    if step == 0:
+        errors.append(f"{where}.step: a step of 0 never gets from 'from' to 'to'")
+    elif step is not None and now["from"] is not None and now["to"] is not None and (now["to"] - now["from"]) / step < 0:
+        errors.append(f"{where}: a step of {step!r} leads away from 'to'; give it the sign of the direction "
+                      "from 'from' to 'to'")
 
 
-def _check_number(value, where, errors):
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _calc(text):
+    """The number a constant expression (numbers, pi, + - * / **, parentheses) works out to, or None."""
+    import ast
+    ops = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b,
+           ast.Div: lambda a, b: a / b, ast.Pow: lambda a, b: float(a) ** float(b)}
+
+    def ev(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return node.value
+        if isinstance(node, ast.Name) and node.id == "pi":
+            return math.pi
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return -ev(node.operand) if isinstance(node.op, ast.USub) else ev(node.operand)
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            return ops[type(node.op)](ev(node.left), ev(node.right))
+        raise ValueError(text)
+
+    try:
+        value = ev(ast.parse(text.strip(), mode="eval").body)
+    except (ValueError, SyntaxError, ZeroDivisionError, OverflowError):
+        return None
+    return value if _is_number(value) else None
+
+
+def _number_now(value, inputs):
+    """What a number written in the document works out to with the inputs a run has. None when only the run
+    can tell (it comes from a task's result). Raises RefError when it cannot be a number."""
+    def of_input(ref):
+        if ref.root != "inputs" or len(ref.path) != 1 or ref.head not in inputs:
+            return None
+        v = inputs[ref.head]["default"]
+        if not _is_number(v):
+            raise RefError(f"input '{ref.head}' is {v!r}, not a number")
+        return v
+
+    if _is_number(value):
+        return value
+    ref = whole_ref(value)
+    if ref is not None:
+        return of_input(ref)
+    known = True
+
+    def sub(m):
+        nonlocal known
+        v = of_input(parse_ref(m.group(1)))
+        known = known and v is not None
+        return f"({v!r})"
+
+    text = REF_RE.sub(sub, value)
+    if not known:
+        return None
+    n = _calc(text)
+    if n is None:
+        raise RefError(f"'{value}' does not work out to a number")
+    return n
+
+
+def _check_number(value, where, errors, inputs=None):
+    """Report a value that is not a number, an expression or a reference; with ``inputs``, also one that
+    does not work out to a number. Returns the number, when it is one value and already known."""
     try:
         emit_number(value)
+        if inputs is None:
+            return None
+        if isinstance(value, list):
+            for n, x in enumerate(value):
+                _check_number(x, f"{where}[{n}]", errors, inputs)
+            return None
+        return _number_now(value, inputs)
     except RefError as e:
         errors.append(f"{where}: {e}")
+        return None
+
+
+_SUITS = {"count": lambda v: _is_number(v) and float(v).is_integer() and v >= 1,
+          "precision": lambda v: _is_number(v) and 0 < v <= 1,
+          "number": _is_number}
+
+
+def _check_input_numbers(surface, inputs, E):
+    """A count, a precision or a threshold given by ${inputs.name}: the input's value has to be one.
+    The schema checks a number written in place; this checks the one a run is given."""
+    def look(holder, key, kind, where):
+        ref = whole_ref(holder.get(key))
+        if ref is None or ref.root != "inputs" or len(ref.path) != 1 or ref.head not in inputs:
+            return
+        value = inputs[ref.head]["default"]
+        if not _SUITS[kind](value):
+            E(f"{where}.{key}: input '{ref.head}' is {value!r}, and {key} takes {_TAKES[kind]}")
+
+    def walk(tasks):
+        for name, t in tasks.items():
+            where = f"tasks.{name}"
+            for key in COUNTS:
+                look(t, key, "count", where)
+            look(t, "precision", "precision", where)
+            verb = next((v for v in VERBS if v in t), None)
+            if isinstance(t.get(verb), list):
+                for n, item in enumerate(t[verb]):
+                    if isinstance(item, dict):
+                        for key in COUNTS:
+                            look(item, key, "count", f"{where}.{verb}[{n}]")
+            if isinstance(t.get("until"), dict):
+                for key in THRESHOLDS:
+                    look(t["until"], key, "number", f"{where}.until")
+            if verb == "repeat":
+                walk(t["repeat"])
+
+    walk(surface["tasks"])
+    for verb, d in (surface.get("defaults") or {}).items():
+        look(d, "shots", "count", f"defaults.{verb}")
+        look(d, "precision", "precision", f"defaults.{verb}")
 
 
 def _points(key, value, info):
@@ -246,7 +373,7 @@ def _points(key, value, info):
     return 0
 
 
-def _check_bind(entry, info: CircuitInfo, where, errors):
+def _check_bind(entry, info: CircuitInfo, where, errors, inputs=None):
     bind, mode = entry.get("bind"), entry.get("sweep")
     if bind is None or whole_ref(bind) is not None:
         if bind is None and info.params_known and info.param_names():
@@ -255,10 +382,27 @@ def _check_bind(entry, info: CircuitInfo, where, errors):
             errors.append(f"{where}.sweep: applies to parameter values written under 'bind'")
         return
     for k, v in bind.items():
+        at, ref = f"{where}.bind.{k}", whole_ref(v)
+        if inputs and ref is not None and ref.root == "inputs" and len(ref.path) == 1 \
+                and isinstance(inputs.get(ref.head, {}).get("default"), list):
+            v, at = inputs[ref.head]["default"], f"{at}: input '{ref.head}'"      # a list input: a sweep
+        given = v                                   # what the vector check looks at: None when only a run can tell
+        if whole_ref(v) is not None:
+            given = inputs[ref.head]["default"] if inputs and ref.root == "inputs" and len(ref.path) == 1 \
+                and ref.head in inputs else None
+        if info.params_known and k in info.vectors and given is not None:
+            n = info.vectors[k]
+            rows = given if isinstance(given, list) and any(isinstance(x, list) for x in given) else [given]
+            if not all(isinstance(r, list) and len(r) == n and not any(isinstance(x, list) for x in r) for r in rows):
+                errors.append(f"{at}: '{k}' is a vector of {n} parameters; give a list of {n} numbers, or a list of "
+                              "such lists for a sweep")
+                continue
         if isinstance(v, dict):
-            _check_range(v, f"{where}.bind.{k}", errors)
+            _check_range(v, at, errors, inputs)
+        elif v == []:
+            errors.append(f"{at}: the list is empty; give the parameter at least one value")
         else:
-            _check_number(v, f"{where}.bind.{k}", errors)
+            _check_number(v, at, errors, inputs)
     if info.params_known:
         declared = info.param_names()
         for k in bind:
@@ -387,6 +531,7 @@ def analyze(surface) -> Analysis:
         t, d = pytypes.get(p["type"]), p["default"]
         if t and d is not None and (not isinstance(d, t) or (p["type"] in ("integer", "number") and isinstance(d, bool))):
             E(f"inputs.{k}: {d!r} is not {'an' if p['type'][0] in 'ai' else 'a'} {p['type']}")
+    _check_input_numbers(surface, inputs, E)
 
     # --- circuits and observables ----------------------------------------------
     for name, spec in circuits.items():
@@ -438,6 +583,12 @@ def analyze(surface) -> Analysis:
                                    for t in a.tasks.values()):
         W("target: the ideal simulator is noiseless and returns exact expectation values, so 'options' and "
           "'precision' are not applied; they take effect on a device simulator or a backend")
+
+    for verb, d in (surface.get("defaults") or {}).items():
+        for key in d:
+            if key not in DEFAULTS_USED[verb]:
+                W(f"defaults.{verb}.{key}: not used; {'an' if verb[0] in 'aeiou' else 'a'} '{verb}' task takes "
+                  f"{' and '.join(DEFAULTS_USED[verb])} from 'defaults'")
 
     # --- tasks: verbs -----------------------------------------------------------
     def need_circuit(cname, where):
@@ -497,7 +648,7 @@ def analyze(surface) -> Analysis:
                 if info:
                     if info.has_measure is False:
                         E(f"{at(n)}: circuit '{info.name}' has no measurements; sampling it returns nothing")
-                    _check_bind(pub, info, at(n), a.errors)
+                    _check_bind(pub, info, at(n), a.errors, inputs)
         elif verb == "estimate":
             for n, pub in enumerate(entries):
                 info = need_circuit(pub["circuit"], at(n))
@@ -512,7 +663,7 @@ def analyze(surface) -> Analysis:
                 if len(set(names)) != len(names):
                     E(f"{at(n)}.observables: an observable is listed twice; results are keyed by observable name")
                 if info:
-                    _check_bind(pub, info, at(n), a.errors)
+                    _check_bind(pub, info, at(n), a.errors, inputs)
                     if info.uses_loops:
                         E(f"{at(n)}: circuit '{info.name}' uses for/while loops, which only 'sample' and 'execute' run")
                     elif info.dynamic and a.access == "ideal":
@@ -536,8 +687,10 @@ def analyze(surface) -> Analysis:
                             E(f"{at(n)}.{k}: only applies to boxed circuits; '{info.name}' is not boxed")
                 if "randomizations" in item and "shape" in item:
                     E(f"{at(n)}: give 'randomizations' or 'shape', not both")
-                _check_bind(item, info, at(n), a.errors)
-            for v in (opts.get("max_execution_time"), (opts.get("environment") or {}).get("max_execution_time")):
+                _check_bind(item, info, at(n), a.errors, inputs)
+            env = opts.get("environment") if isinstance(opts, dict) else None
+            for v in (opts.get("max_execution_time") if isinstance(opts, dict) else None,
+                      env.get("max_execution_time") if isinstance(env, dict) else None):
                 if isinstance(v, int) and not 1 <= v <= 10800:
                     E(f"{where}.options: max_execution_time must be within 1..10800 seconds for the Executor")
         elif verb == "learn_noise":
@@ -576,6 +729,13 @@ def analyze(surface) -> Analysis:
                 n = len(info.scalars) + sum(info.vectors.values())
                 if len(t["initial"]) != n:
                     E(f"{where}.initial: {len(t['initial'])} values for {n} circuit parameters")
+            if isinstance(t["initial"], list):
+                for n, x in enumerate(t["initial"]):
+                    _check_number(x, f"{where}.initial[{n}]", a.errors, inputs)
+            elif isinstance(t["initial"], dict):
+                for k in ("low", "high"):
+                    if k in t["initial"]["random"]:
+                        _check_number(t["initial"]["random"][k], f"{where}.initial.random.{k}", a.errors, inputs)
             if o and info and info.n_qubits is not None and obs_width(o) not in (None, info.n_qubits):
                 E(f"{where}: observable '{t['observable']}' acts on {obs_width(o)} qubits but the circuit has "
                   f"{info.n_qubits}")
