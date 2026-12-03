@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QWL workload bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise lab tool: calm, exact, nothing decorative.
+   IDEA: the label on a medicine box, for a quantum job: dose (shots, precision), ingredients (circuit, observables), instructions (YAML).
+   PICTURE: the circuit schematic, drawn live from the workload, at the top of the panel.
+   COLOUR and TYPE: white ground, emerald band, pale pink label block, black ink; Schibsted Grotesk 800 and 400; night #04140d.
+   LAYOUT: rectangles like a box: emerald band (workloads, state), white tabbed panel, pink label column (facts, actions); stacks below 900px. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#04140d);--ink:light-dark(#111111,#e8f3ed);--muted:light-dark(#5a5a5a,#9db6a9);
+  --line:light-dark(#e6e6e6,#163324);--soft:light-dark(#f6f7f6,#082016);
+  --emerald:#00a86b;--on-emerald:#06110b;
+  --pink:light-dark(#ffd6e0,#2b1820);--on-pink:light-dark(#2a0d16,#ffd6e0);--pink-line:light-dark(#f2b8c6,#4a2a35);
+  --gate:light-dark(#e3f5ec,#0b2a1d);--wire:light-dark(#9a9a9a,#4f6b5d);
+  --px:#257de0;--py:#f47230;--pz:#00a86b;
+  --add:light-dark(#e3f5ec,#0d3322);--err:light-dark(#b42318,#ff8a80);--err-bg:light-dark(#fdecea,#3a1512)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:focus-visible{outline:3px solid var(--px);outline-offset:2px}
+.band{background:var(--emerald);color:var(--on-emerald);padding:18px max(4vw,16px) 0}
+.band-top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.band h1{font-size:15px;font-weight:600;margin:0;letter-spacing:0}
+.band .state{font-size:14px;margin-left:auto}
+.picker{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.picker a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px 10px 0 0;
+  color:var(--on-emerald);text-decoration:none;font-weight:600;font-family:ui-monospace,Menlo,monospace;font-size:15px;background:rgba(255,255,255,.18)}
+.picker a[aria-current=page]{background:var(--bg);color:var(--ink)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:0;max-width:1240px;margin:0 auto}
+.panel{padding:clamp(16px,3vw,32px) max(3vw,16px);border-right:1px solid var(--line)}
+.label{background:var(--pink);color:var(--on-pink);padding:clamp(18px,3vw,32px) 22px;border-left:1px solid var(--pink-line)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:20px;overflow-x:auto}
+.tabs button{flex:none;min-height:44px;padding:0 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--emerald)}
+.tabs .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--py);margin-left:6px;vertical-align:middle}
+h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 10px}
+h3{font-size:17px;margin:0;font-weight:600}
+.scroll{overflow-x:auto}
+.circ{margin-bottom:22px}
+.circ-head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.circ-head .mono{font-size:15px;font-weight:600}
+.facts-inline{font-size:13px;color:var(--muted)}
+.circ svg{display:block}
+.qname{font:12px ui-monospace,Menlo,monospace;fill:var(--muted)}
+.glyph{font:600 13px ui-monospace,Menlo,monospace;fill:var(--ink)}
+.glabel{font:12px system-ui;fill:var(--muted)}
+.note{font-size:14px;color:var(--muted);margin:8px 0 0}
+.task{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.task-head{display:flex;gap:10px;align-items:center;margin-bottom:14px}
+.verb{font-size:12px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:5px;padding:2px 8px}
+.field{margin-bottom:16px}
+.field>label,.field>.flabel{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input[type=number],input[type=text]{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px;width:150px;font-variant-numeric:tabular-nums}
+input[aria-invalid=true]{border-color:var(--err)}
+.chip-btn{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);cursor:pointer;font-variant-numeric:tabular-nums}
+.chip-btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.hint{font-size:13px;color:var(--muted);margin-top:4px}
+.fielderr{font-size:13px;color:var(--err);margin-top:4px}
+.choices{display:grid;gap:6px}
+.choice{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-height:44px}
+.choice input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--emerald)}
+.choice b{font-weight:600}.choice span{display:block;font-size:13px;color:var(--muted)}
+.choice:has(input:checked){border-color:var(--emerald);background:var(--gate)}
+.ro{width:100%;border-collapse:collapse;font-size:14px;margin-top:4px}
+.ro td{padding:6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.ro td:first-child{color:var(--muted);width:42%}
+.ro td:last-child{font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.obs{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.obs .oname{font-family:ui-monospace,Menlo,monospace;width:64px;color:var(--muted)}
+.term{display:inline-flex;gap:3px;align-items:center}
+.coef{font-size:13px;color:var(--muted);margin-right:3px;font-variant-numeric:tabular-nums}
+.p{display:inline-grid;place-items:center;width:26px;height:26px;line-height:1;border-radius:5px;border:2px solid var(--line);font:600 13px ui-monospace,Menlo,monospace}
+.p-X{border-color:var(--px)}.p-Y{border-color:var(--py)}.p-Z{border-color:var(--pz)}.p-I{color:var(--muted)}
+.uses{font-size:13px;color:var(--muted);margin-left:auto}
+.icon-btn{min-height:44px;min-width:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:14px;padding:0 12px}
+.addform{margin-top:18px;padding:16px;border:1px dashed var(--line);border-radius:12px}
+.checkrow{display:flex;gap:8px;align-items:center;min-height:44px}
+.checkrow input{width:18px;height:18px;accent-color:var(--emerald)}
+.checkrow{gap:10px}.checkrow .oname{display:inline-block;min-width:52px;padding-right:8px}
+.yaml{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.yaml-bar{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--soft);border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);flex-wrap:wrap}
+.yaml-bar button{margin-left:auto}
+pre{margin:0;padding:12px 0;overflow-x:auto;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+pre .ln{display:block;padding:0 14px 0 34px;position:relative;white-space:pre}
+pre .ln.chg{background:var(--add)}
+pre .ln.chg::before{content:"+";position:absolute;left:14px;color:var(--emerald);font-weight:700}
+.label .wname{font:800 clamp(26px,3vw,34px)/1.05 "Schibsted Grotesk",system-ui,sans-serif;margin:0 0 4px;overflow-wrap:anywhere}
+.label .file{font-family:ui-monospace,Menlo,monospace;font-size:13px;opacity:.8;margin-bottom:16px;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;margin:0 0 18px;padding:12px 0;border-top:1px solid var(--pink-line);border-bottom:1px solid var(--pink-line)}
+.facts dt{opacity:.75}.facts dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.status{font-size:15px;margin:0 0 14px;line-height:1.45}
+.status b{font-weight:700}
+.errs{background:var(--err-bg);color:var(--err);border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:14px}
+.errs div+div{margin-top:4px}
+.primary{width:100%;min-height:48px;border:0;border-radius:10px;background:var(--on-pink);color:var(--pink);font-weight:700;font-size:16px;cursor:pointer}
+.primary:disabled{opacity:.45;cursor:not-allowed}
+.secondary{display:flex;gap:8px;margin-top:8px}
+.secondary button{flex:1;min-height:44px;border:1px solid var(--pink-line);border-radius:10px;background:transparent;color:var(--on-pink);cursor:pointer;font-weight:600}
+.secondary button:disabled{opacity:.4;cursor:not-allowed}
+.small{font-size:13px;opacity:.85;margin-top:14px;line-height:1.5}
+.empty{max-width:560px;padding:48px max(4vw,16px)}
+.empty h2{font-size:22px;color:var(--ink);font-weight:800}
+.bind{padding:12px 0;border-top:1px solid var(--line)}
+.bind-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.pname{font-size:18px;font-weight:600;min-width:24px}
+.pcode{font-size:13px;color:var(--muted)}
+.seg{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.mini{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.mini input[type=text],.mini input[type=number]{width:104px}
+input.wide{width:min(100%,380px)}
+select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:15px ui-monospace,Menlo,monospace}
+.preview{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.preview svg{flex:none;max-width:100%}
+.circ .ro{max-width:560px;margin-top:6px}
+[hidden]{display:none!important}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.panel{border-right:0}.label{border-left:0;border-top:1px solid var(--pink-line)}}
+@media(max-width:600px){.band .state{margin-left:0;width:100%}input[type=number],input[type=text]{width:120px}}
+@media(prefers-reduced-motion:no-preference){.ln.chg{transition:background .4s}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="band-top"><h1>QWL workloads</h1><div class="state" id="state">Loading workloads…</div></div>
+  <nav class="picker" id="picker" aria-label="Workloads"></nav>
+</header>
+
+<div id="empty" class="empty" hidden></div>
+
+<div class="wrap" id="app" hidden>
+  <main class="panel">
+    <div class="tabs" role="tablist" aria-label="Workload views" id="tabs">
+      <button role="tab" id="tab-circuit" data-tab="circuit" aria-controls="view">Circuit</button>
+      <button role="tab" id="tab-settings" data-tab="settings" aria-controls="view">Settings</button>
+      <button role="tab" id="tab-observables" data-tab="observables" aria-controls="view">Observables</button>
+      <button role="tab" id="tab-yaml" data-tab="yaml" aria-controls="view">YAML</button>
+    </div>
+    <section id="view" role="tabpanel"></section>
+  </main>
+  <aside class="label" aria-label="Workload summary and actions">
+    <p class="wname" id="wname"></p>
+    <div class="file" id="wfile"></div>
+    <dl class="facts" id="facts"></dl>
+    <p class="status" id="status" role="status"></p>
+    <div class="errs" id="errs" hidden></div>
+    <button class="primary" id="send">Send changes to Claude</button>
+    <div class="secondary">
+      <button id="undo">Undo</button>
+      <button id="reset">Reset</button>
+    </div>
+    <p class="small" id="howto">Changes stay in this browser until you send them. Claude writes them to the workload file, checks them with <span class="mono">qwl validate</span> and a simulation, and replies here. Nothing on this page submits to a quantum computer.</p>
+  </aside>
+</div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const pretty = s => String(s).replace(/\btheta\b/g,'θ').replace(/\bphi\b/g,'φ').replace(/\bpi\b/g,'π');
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k){ try { localStorage.removeItem(k); } catch {} }
+};
+
+// ---------- state ----------
+const S = { db:null, comments:null, user:null, canWrite:null, loaded:false, unreachable:false,
+  workloads:{}, edits:{}, sel:null, tab: store.get('qwl-tab') || 'circuit', draft:null, undo:[], sending:false, msg:null };
+
+// ---------- YAML writer (QWL documents are plain maps, lists and scalars) ----------
+const isScalar = v => v === null || typeof v !== 'object';
+function scalar(v, flow){
+  if (v === null) return 'null';
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  const s = String(v);
+  if (!flow && /^\$\{[^{}]*\}$/.test(s)) return s;
+  const numLike = s.trim() !== '' && !isNaN(Number(s));
+  if (s === '' || numLike || /^[-?:,\[\]{}#&*!|>'"%@`\s]|\s$|: |\s#|:$|[\[\]{}\n]/.test(s) || /^(true|false|yes|no|on|off|null|~)$/i.test(s) || (flow && /,/.test(s))) return JSON.stringify(s);
+  return s;
+}
+const key = (k, flow) => scalar(k, flow);
+function flowStr(v){
+  const item = x => isScalar(x) ? scalar(x, true) : flowStr(x);
+  if (Array.isArray(v)) return '[' + v.map(item).join(', ') + ']';
+  return '{' + Object.keys(v).map(k => key(k, true) + ': ' + item(v[k])).join(', ') + '}';
+}
+function flowOK(v, depth = 0){
+  if (isScalar(v) || depth > (Array.isArray(v) ? 2 : 1)) return false;
+  const vals = Array.isArray(v) ? v : Object.values(v);
+  if (!vals.length || vals.length > 12) return false;
+  if (!vals.every(x => isScalar(x) || ((!Array.isArray(v) || Array.isArray(x)) && flowOK(x, depth + 1)))) return false;
+  return flowStr(v).length <= 64;
+}
+function emitMap(o, ind){
+  let out = ''; const pad = ' '.repeat(ind);
+  for (const k of Object.keys(o)){
+    const v = o[k], kk = key(k, false);
+    if (isScalar(v)) out += `${pad}${kk}: ${scalar(v, false)}\n`;
+    else if (flowOK(v)) out += `${pad}${kk}: ${flowStr(v)}\n`;
+    else if (Array.isArray(v)) out += v.length ? `${pad}${kk}:\n` + emitList(v, ind + 2) : `${pad}${kk}: []\n`;
+    else out += Object.keys(v).length ? `${pad}${kk}:\n` + emitMap(v, ind + 2) : `${pad}${kk}: {}\n`;
+  }
+  return out;
+}
+function emitList(a, ind){
+  let out = ''; const pad = ' '.repeat(ind);
+  for (const it of a){
+    if (isScalar(it)) out += `${pad}- ${scalar(it, false)}\n`;
+    else if (Array.isArray(it)) out += flowOK(it) ? `${pad}- ${flowStr(it)}\n` : `${pad}-\n` + emitList(it, ind + 2);
+    else out += `${pad}- ` + emitMap(it, ind + 2).slice(ind + 2);
+  }
+  return out;
+}
+const toYAML = doc => emitMap(doc, 0);
+
+// ---------- circuit drawing ----------
+function qubitNames(q){
+  if (typeof q === 'number') return Array.from({length:q}, (_, i) => `q${i}`);
+  const names = []; for (const [r, n] of Object.entries(q || {})) for (let i = 0; i < n; i++) names.push(`${r}[${i}]`); return names;
+}
+function qIndex(ref, c){
+  if (typeof ref === 'number') return ref;
+  if (typeof c.qubits === 'number' || /^\d+$/.test(String(ref))) return Number(ref);
+  const i = qubitNames(c.qubits).indexOf(String(ref)); return i < 0 ? 0 : i;
+}
+const ONEQ = /^(h|x|y|z|s|sdg|t|tdg|sx|id|rx|ry|rz|p|u)$/;
+const CTRL = {cx:'X', cy:'Y', cz:'Z', ch:'H', crx:'RX', cry:'RY', crz:'RZ', cp:'P'};
+function layout(c){
+  const n = qubitNames(c.qubits).length, next = Array(n).fill(0), items = [], groups = [], all = [...Array(n).keys()];
+  const place = span => { const lo = Math.min(...span), hi = Math.max(...span); let col = 0;
+    for (let q = lo; q <= hi; q++) col = Math.max(col, next[q]); for (let q = lo; q <= hi; q++) next[q] = col + 1; return col; };
+  const walk = ops => { for (const op of ops || []){
+    if (op === 'barrier'){ items.push({k:'barrier', col:place(all), qs:all}); continue; }
+    if (op === 'measure_all'){ items.push({k:'barrier', col:place(all), qs:all}); all.forEach(q => items.push({k:'meas', col:place([q]), qs:[q]})); continue; }
+    if (typeof op !== 'object' || !op) continue;
+    const key = Object.keys(op)[0], val = op[key];
+    if (key === 'if' || key === 'for' || key === 'while'){
+      const start = Math.max(0, ...next); for (let q = 0; q < n; q++) next[q] = start;
+      const before = items.length; walk(op.then || op.do || []);
+      const qs = items.slice(before).flatMap(i => i.qs), end = Math.max(start + 1, ...next);
+      for (let q = 0; q < n; q++) next[q] = end;
+      groups.push({label: key === 'for' ? `repeat ${val}×` : `${key} ${val}`, c0:start, c1:end - 1, q0: qs.length ? Math.min(...qs) : 0, q1: qs.length ? Math.max(...qs) : n - 1});
+      continue;
+    }
+    if (key === 'measure'){ for (const q of Object.keys(val || {})){ const qi = qIndex(q, c); items.push({k:'meas', col:place([qi]), qs:[qi]}); } continue; }
+    if (key === 'reset'){ [].concat(val).forEach(q => { const qi = qIndex(q, c); items.push({k:'box', col:place([qi]), qs:[qi], label:'|0⟩'}); }); continue; }
+    const m = key.match(/^([a-z]+)(?:\((.*)\))?$/), name = m ? m[1] : key, param = m && m[2] ? pretty(m[2]) : null;
+    const qs = [].concat(val).map(q => qIndex(q, c)), label = name.toUpperCase() + (param ? `(${param})` : '');
+    if (!Array.isArray(val) || ONEQ.test(name)){ qs.forEach(q => items.push({k:'box', col:place([q]), qs:[q], label})); continue; }
+    const col = place(qs);
+    if (name in CTRL) items.push({k:'ctrl', col, qs, ctl:[qs[0]], tgt:qs[1], kind: name === 'cx' ? 'plus' : name === 'cz' ? 'dot' : 'box', label: CTRL[name] + (param ? `(${param})` : '')});
+    else if (name === 'ccx' || name === 'ccz') items.push({k:'ctrl', col, qs, ctl:qs.slice(0, 2), tgt:qs[2], kind: name === 'ccx' ? 'plus' : 'dot'});
+    else if (name === 'swap') items.push({k:'swap', col, qs});
+    else if (name === 'cswap') items.push({k:'cswap', col, qs});
+    else items.push({k:'multi', col, qs, label});
+  } };
+  walk(c.ops);
+  return {n, cols: Math.max(1, ...next), items, groups, names: qubitNames(c.qubits)};
+}
+function circuitSVG(c){
+  const L = layout(c), colW = 64, rowH = 58, left = 70, top = 36, right = 24;
+  const W = left + L.cols * colW + right, H = top + L.n * rowH;
+  const X = col => left + col * colW + colW / 2, Y = q => top + q * rowH + rowH / 2 - 12;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Circuit diagram with ${L.n} qubits">`;
+  for (const g of L.groups){ const x0 = left + g.c0 * colW + 4, x1 = left + (g.c1 + 1) * colW - 4;
+    s += `<rect x="${x0}" y="${Y(g.q0) - 28}" width="${x1 - x0}" height="${Y(g.q1) - Y(g.q0) + 56}" rx="6" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="${x0 + 4}" y="${Y(g.q0) - 32}" class="glabel">${esc(pretty(g.label))}</text>`; }
+  for (let q = 0; q < L.n; q++) s += `<text x="${left - 12}" y="${Y(q) + 4}" text-anchor="end" class="qname">${esc(L.names[q])}</text><line x1="${left}" x2="${W - right}" y1="${Y(q)}" y2="${Y(q)}" stroke="var(--wire)" stroke-width="1.5"/>`;
+  const box = (x, y, t) => { const w = Math.max(38, t.length * 8 + 14); return `<rect x="${x - w / 2}" y="${y - 17}" width="${w}" height="34" rx="6" fill="var(--gate)" stroke="var(--emerald)" stroke-width="1.5"/><text x="${x}" y="${y + 5}" text-anchor="middle" class="glyph">${esc(t)}</text>`; };
+  const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="5.5" fill="var(--ink)"/>`;
+  const plus = (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/><path d="M${x - 13} ${y}H${x + 13}M${x} ${y - 13}V${y + 13}" stroke="var(--ink)" stroke-width="1.5"/>`;
+  const cross = (x, y) => `<path d="M${x - 7} ${y - 7}L${x + 7} ${y + 7}M${x + 7} ${y - 7}L${x - 7} ${y + 7}" stroke="var(--ink)" stroke-width="2"/>`;
+  const vline = (x, qs) => `<line x1="${x}" x2="${x}" y1="${Y(Math.min(...qs))}" y2="${Y(Math.max(...qs))}" stroke="var(--ink)" stroke-width="1.5"/>`;
+  for (const it of L.items){ const x = X(it.col);
+    if (it.k === 'box') s += box(x, Y(it.qs[0]), it.label);
+    else if (it.k === 'barrier') s += `<line x1="${x}" x2="${x}" y1="${Y(0) - 22}" y2="${Y(L.n - 1) + 22}" stroke="var(--muted)" stroke-width="2" stroke-dasharray="3 4"/>`;
+    else if (it.k === 'meas'){ const y = Y(it.qs[0]); s += `<rect x="${x - 19}" y="${y - 17}" width="38" height="34" rx="6" fill="var(--soft)" stroke="var(--muted)"/><path d="M${x - 10} ${y + 7}A10 10 0 0 1 ${x + 10} ${y + 7}M${x} ${y + 7}L${x + 8} ${y - 8}" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`; }
+    else if (it.k === 'ctrl'){ s += vline(x, it.qs); it.ctl.forEach(q => s += dot(x, Y(q))); s += it.kind === 'plus' ? plus(x, Y(it.tgt)) : it.kind === 'dot' ? dot(x, Y(it.tgt)) : box(x, Y(it.tgt), it.label); }
+    else if (it.k === 'swap') s += vline(x, it.qs) + cross(x, Y(it.qs[0])) + cross(x, Y(it.qs[1]));
+    else if (it.k === 'cswap') s += vline(x, it.qs) + dot(x, Y(it.qs[0])) + cross(x, Y(it.qs[1])) + cross(x, Y(it.qs[2]));
+    else if (it.k === 'multi'){ s += vline(x, it.qs); it.qs.forEach(q => s += box(x, Y(q), it.label)); }
+  }
+  return {svg: s + '</svg>', depth: L.cols, gates: L.items.filter(i => i.k !== 'barrier').length, n: L.n};
+}
+
+// ---------- workload helpers ----------
+const VERBS = ['sample','estimate','minimize','repeat','compute','launch','execute','learn_noise','calibrate','invoke'];
+const verbOf = t => VERBS.find(v => v in t) || Object.keys(t)[0];
+function qubitsOf(doc, circName){ const c = (doc.circuits || {})[circName]; return c && !c.qasm3 ? qubitNames(c.qubits).length : null; }
+function obsLabel(o){
+  if (o.paulis) return Object.entries(o.paulis).map(([l, c]) => ({l, c}));
+  if (o.sparse) return o.sparse.map(([l, qs, c]) => { const a = Array(o.num_qubits).fill('I'); qs.forEach((q, i) => { a[o.num_qubits - 1 - q] = l[i]; }); return {l: a.join(''), c}; });
+  return [];
+}
+function obsQubits(o){ return o.num_qubits || (o.paulis ? Object.keys(o.paulis)[0].length : null); }
+function chips(terms){
+  return terms.map(t => `<span class="term">${t.c !== 1 ? `<span class="coef">${esc(t.c)}×</span>` : ''}${[...t.l].map(p => `<span class="p p-${esc(p)}" title="${esc(p)}">${esc(p)}</span>`).join('')}</span>`).join(' ');
+}
+// ---------- parameters, inputs and expressions ----------
+const REF = /^\$\{inputs\.([a-z][a-z0-9_]*)\}$/;
+const refName = v => typeof v === 'string' ? (v.match(REF) || [])[1] : undefined;
+const inputVal = (doc, v) => { const r = refName(v); return r ? (doc.inputs || {})[r] : v; };
+function evalExpr(x){
+  if (typeof x === 'number') return x;
+  if (typeof x !== 'string') return NaN;
+  const s = x.trim(); let i = 0;
+  const peek = () => { while (s[i] === ' ') i++; return s[i]; };
+  const num = () => { peek(); const m = s.slice(i).match(/^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/i);
+    if (m){ i += m[0].length; return parseFloat(m[0]); }
+    if (s.slice(i, i + 2) === 'pi' && !/[a-z0-9_]/i.test(s[i + 2] || '')){ i += 2; return Math.PI; }
+    throw 0; };
+  const atom = () => { const c = peek();
+    if (c === '('){ i++; const v = add(); if (peek() !== ')') throw 0; i++; return v; }
+    if (c === '-'){ i++; return -pow(); } if (c === '+'){ i++; return pow(); }
+    return num(); };
+  const pow = () => { const b = atom(); if (peek() === '*' && s[i + 1] === '*'){ i += 2; return b ** pow(); } return b; };
+  const mul = () => { let v = pow(); for (;;){ const c = peek();
+    if (c === '*' && s[i + 1] !== '*'){ i++; v *= pow(); } else if (c === '/'){ i++; v /= pow(); } else return v; } };
+  const add = () => { let v = mul(); for (;;){ const c = peek();
+    if (c === '+'){ i++; v += mul(); } else if (c === '-'){ i++; v -= mul(); } else return v; } };
+  try { const v = add(); return peek() === undefined ? v : NaN; } catch { return NaN; }
+}
+function fmtNum(x){
+  if (!Number.isFinite(x)) return String(x);
+  if (Math.abs(x) < 1e-12) return '0';
+  const k = x * 12 / Math.PI;
+  if (Math.abs(k - Math.round(k)) < 1e-5){
+    const g = (a, b) => b ? g(b, a % b) : a; let n = Math.round(k), d = 12; const c = g(Math.abs(n), d); n /= c; d /= c;
+    const top = n === 1 ? 'π' : n === -1 ? '−π' : `${n < 0 ? '−' : ''}${Math.abs(n)}π`;
+    return d === 1 ? top : `${top}/${d}`;
+  }
+  return String(+x.toFixed(3)).replace('-', '−');
+}
+const parseVal = s => { s = String(s).trim(); return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s) ? Number(s) : s; };
+const paramList = c => (c && c.parameters || []).map(p => typeof p === 'string' ? {name: p, len: null} : {name: p.vector, len: p.length});
+function taskCircuit(doc, t){
+  const v = verbOf(t), cs = doc.circuits || {};
+  const name = typeof t[v] === 'string' && cs[t[v]] ? t[v] : (typeof t.circuit === 'string' ? t.circuit : null);
+  return [name, name ? cs[name] : null];
+}
+function bindPoints(doc, v, len){
+  const r = refName(v);
+  if (r){
+    if (!doc.inputs || !(r in doc.inputs)) return {error: `input ${r} does not exist`};
+    const n = evalExpr(doc.inputs[r]);
+    return Number.isFinite(n) ? {kind: 'input', input: r, points: [n], sweep: false} : {error: `input ${r} is not a number`};
+  }
+  if (len){
+    if (Array.isArray(v) && v.length === len && v.every(x => !Array.isArray(x))){
+      const p = v.map(evalExpr); return p.every(Number.isFinite) ? {kind: 'vector', points: [p], sweep: false} : {error: 'each entry must be a number or an expression such as pi/2'};
+    }
+    if (Array.isArray(v) && v.length && v.every(Array.isArray)) return {kind: 'vector-sweep', points: v, sweep: true};
+    return {error: `give ${len} values, one for each entry of the vector`};
+  }
+  if (Array.isArray(v)){
+    if (!v.length) return {error: 'the list is empty'};
+    const p = v.map(evalExpr); return p.every(Number.isFinite) ? {kind: 'list', points: p, sweep: true} : {error: 'every entry must be a number or an expression such as pi/2'};
+  }
+  if (v && typeof v === 'object'){
+    const a = evalExpr(v.from), b = evalExpr(v.to);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return {error: 'from and to must be numbers or expressions such as pi'};
+    if ('points' in v){
+      const n = v.points;
+      if (!Number.isInteger(n) || n < 2) return {error: 'points must be a whole number of at least 2'};
+      if (n > 1000) return {error: 'use at most 1000 points'};
+      return {kind: 'range', points: Array.from({length: n}, (_, k) => a + (b - a) * k / (n - 1)), sweep: true};
+    }
+    if ('step' in v){
+      const st = evalExpr(v.step);
+      if (!(st > 0)) return {error: 'step must be above 0'};
+      if (b < a) return {error: 'to must be at least from'};
+      const p = []; for (let x = a; x <= b + st * 1e-9; x += st){ p.push(x); if (p.length > 1000) return {error: 'that step gives more than 1000 points'}; }
+      return {kind: 'step', points: p, sweep: true};
+    }
+    return {error: 'a range needs from, to, and points or step'};
+  }
+  const n = evalExpr(v);
+  return Number.isFinite(n) ? {kind: 'single', points: [n], sweep: false} : {error: 'enter a number or an expression such as pi/2'};
+}
+function describeBind(doc, v, len){
+  if (v === undefined) return 'not set';
+  const r = bindPoints(doc, v, len);
+  if (r.error) return 'invalid: ' + r.error;
+  const n = r.points.length;
+  if (r.kind === 'single') return fmtNum(r.points[0]);
+  if (r.kind === 'input') return `input ${r.input} = ${fmtNum(r.points[0])}`;
+  if (r.kind === 'vector') return '[' + r.points[0].map(fmtNum).join(', ') + ']';
+  if (r.kind === 'vector-sweep') return `sweep of ${n} vectors`;
+  if (r.kind === 'list') return `sweep of ${n} values: ${r.points.slice(0, 4).map(fmtNum).join(', ')}${n > 4 ? ', …' : ''}`;
+  return `sweep ${fmtNum(r.points[0])} → ${fmtNum(r.points[n - 1])}, ${n} points`;
+}
+function sweepSize(doc, t){
+  const [, c] = taskCircuit(doc, t), sizes = [];
+  for (const p of paramList(c)){ const v = (t.bind || {})[p.name]; if (v === undefined) continue; const r = bindPoints(doc, v, p.len); if (!r.error && r.sweep) sizes.push(r.points.length); }
+  if (!sizes.length) return 1;
+  return t.sweep === 'grid' ? sizes.reduce((a, b) => a * b, 1) : Math.max(...sizes);
+}
+function inputUses(doc){
+  const u = {}; for (const k of Object.keys(doc.inputs || {})) u[k] = [];
+  for (const [tn, t] of Object.entries(doc.tasks || {})){
+    for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && u[r]) u[r].push(`${tn} ${f}`); }
+    for (const [p, v] of Object.entries(t.bind || {})){ const r = refName(v); if (r && u[r]) u[r].push(`${tn} ${pretty(p)}`); }
+  }
+  return u;
+}
+function checks(doc){
+  const errs = [];
+  for (const [k, v] of Object.entries(doc.inputs || {})) if (v === '' || (typeof v === 'string' && !refName(v) && !Number.isFinite(evalExpr(v)))) errs.push({tn: '@inputs', f: k, m: `Input ${k}: enter a number.`});
+  for (const [tn, t] of Object.entries(doc.tasks || {})){
+    const v = verbOf(t);
+    for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && !(doc.inputs && r in doc.inputs)) errs.push({tn, f, m: `${tn}: ${f} uses input ${r}, which does not exist.`}); }
+    const shots = inputVal(doc, t.shots), prec = inputVal(doc, t.precision);
+    if ('shots' in t && !(Number.isInteger(shots) && shots >= 1)) errs.push({tn, f: 'shots', m: `${tn}: shots must be a whole number of at least 1.`});
+    if ('precision' in t && !(typeof prec === 'number' && prec > 0 && prec <= 1)) errs.push({tn, f: 'precision', m: `${tn}: precision must be above 0 and at most 1.`});
+    if (v === 'estimate'){
+      const obs = [].concat(t.observables || []);
+      if (!obs.length) errs.push({tn, f: 'observables', m: `${tn}: choose at least one observable.`});
+      const nq = qubitsOf(doc, t.estimate);
+      obs.forEach(o => { const ob = (doc.observables || {})[o];
+        if (!ob) errs.push({tn, f: 'observables', m: `${tn}: observable ${o} does not exist.`});
+        else if (nq && obsQubits(ob) !== nq) errs.push({tn, f: 'observables', m: `${o} acts on ${obsQubits(ob)} qubits; circuit ${t.estimate} has ${nq}.`}); });
+    }
+    const [, c] = taskCircuit(doc, t), sizes = [];
+    for (const p of paramList(c)){
+      const b = (t.bind || {})[p.name];
+      if (b === undefined){ errs.push({tn, f: 'bind:' + p.name, m: `${tn}: parameter ${p.name} needs a value.`}); continue; }
+      const r = bindPoints(doc, b, p.len);
+      if (r.error) errs.push({tn, f: 'bind:' + p.name, m: `${tn}, ${p.name}: ${r.error}.`});
+      else if (r.sweep) sizes.push([p.name, r.points.length]);
+    }
+    if (sizes.length > 1 && t.sweep !== 'grid' && new Set(sizes.map(s => s[1])).size > 1)
+      errs.push({tn, f: 'sweep', m: `${tn}: swept parameters advance together, so they need the same number of points (${sizes.map(s => s.join(' ')).join(', ')}), unless you choose every combination.`});
+  }
+  for (const [on, ref] of Object.entries(doc.outputs || {})){
+    const m = String(ref).match(/^\$\{tasks\.([a-z][a-z0-9_]*)\.(values|std_errors)\.([a-z][a-z0-9_]*)/);
+    if (m){ const t = (doc.tasks || {})[m[1]]; if (t && ![].concat(t.observables || []).includes(m[3])) errs.push({tn: m[1], f: 'observables', m: `Output ${on} uses ${m[3]}, which ${m[1]} no longer measures.`}); }
+  }
+  return errs;
+}
+function strip(points){
+  const W = 300, H = 34, pad = 8, lo = Math.min(...points), hi = Math.max(...points);
+  const x = p => hi === lo ? W / 2 : pad + (p - lo) / (hi - lo) * (W - 2 * pad);
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="${pad}" x2="${W - pad}" y1="11" y2="11" stroke="var(--line)" stroke-width="2"/>` +
+    points.slice(0, 400).map(p => `<circle cx="${x(p).toFixed(1)}" cy="11" r="4" fill="var(--emerald)" stroke="var(--bg)" stroke-width="1.5"/>`).join('') +
+    (hi !== lo ? `<text x="${pad}" y="31" class="glabel">${esc(fmtNum(lo))}</text><text x="${W - pad}" y="31" text-anchor="end" class="glabel">${esc(fmtNum(hi))}</text>` : '') + '</svg>';
+}
+function bindEditor(d, tn, t, p, errFor){
+  const v = (t.bind || {})[p.name], r = v === undefined ? {error: 'not set'} : bindPoints(d, v, p.len);
+  const A = (act, extra = '') => `data-act="${act}" data-task="${esc(tn)}" data-param="${esc(p.name)}"${extra}`;
+  const mode = v === undefined ? 'none' : refName(v) ? 'input' : p.len ? 'vector' : Array.isArray(v) ? 'list' : (v && typeof v === 'object') ? 'range' : 'single';
+  let h = `<div class="bind"><div class="bind-head"><span class="pname">${esc(pretty(p.name))}</span>${pretty(p.name) !== p.name ? `<span class="mono pcode">${esc(p.name)}</span>` : ''}${p.len ? `<span class="pcode">vector of ${p.len}</span>` : ''}`;
+  if (!p.len) h += `<div class="seg" role="group" aria-label="How ${esc(p.name)} is set">${[['single', 'One value'], ['list', 'List'], ['range', 'Range'], ['input', 'From input']].map(([m, l]) => `<button class="chip-btn" ${A('bind-mode', ` data-mode="${m}"`)} aria-pressed="${mode === m}">${l}</button>`).join('')}</div>`;
+  h += '</div>';
+  const txt = (act, val, label, cls = '') => `<input type="text" class="mono ${cls}" ${A(act)} value="${esc(val)}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off">`;
+  if (mode === 'single') h += `<div class="row">${txt('bind-single', v, `Value of ${p.name}`)}</div>`;
+  else if (mode === 'list') h += `<div class="row">${txt('bind-list', v.join(', '), `Values of ${p.name}, separated by commas`, 'wide')}</div><div class="hint">Values separated by commas; each can be an expression such as pi/4.</div>`;
+  else if (mode === 'range'){
+    const byStep = 'step' in v;
+    h += `<div class="row"><label class="mini">from ${txt('bind-from', v.from, `${p.name} from`)}</label><label class="mini">to ${txt('bind-to', v.to, `${p.name} to`)}</label>` +
+      (byStep ? `<label class="mini">step ${txt('bind-step', v.step, `${p.name} step`)}</label>` : `<label class="mini">points <input type="number" min="2" max="1000" step="1" ${A('bind-points')} value="${esc(v.points)}"></label>`) +
+      `<button class="chip-btn" ${A('bind-rangekind')}>${byStep ? 'Set points instead' : 'Set step instead'}</button></div>`;
+  }
+  else if (mode === 'input'){
+    const names = Object.keys(d.inputs || {});
+    h += `<div class="row"><select ${A('bind-input')} aria-label="Input that sets ${esc(p.name)}">${names.map(n => `<option value="${esc(n)}"${refName(v) === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint" style="margin:0">Change its value under Run inputs.</span></div>`;
+  }
+  else if (mode === 'vector'){
+    if (r.kind === 'vector') h += `<div class="row">${v.map((x, i) => `<label class="mini">[${i}] <input type="text" class="mono" ${A('bind-vec', ` data-i="${i}"`)} value="${esc(x)}" spellcheck="false"></label>`).join('')}</div>`;
+    else h += `<p class="note" style="margin:0">${esc(describeBind(d, v, p.len))}. Ask Claude to change this one.</p>`;
+  }
+  else h += `<button class="chip-btn" ${A('bind-mode', ' data-mode="single"')}>Give it a value</button>`;
+  if (!r.error && r.kind !== 'vector' && r.kind !== 'vector-sweep'){
+    const n = r.points.length;
+    h += `<div class="preview">${n > 1 ? strip(r.points) : ''}<span>${n > 1 ? `${n} points: ${esc(r.points.slice(0, 3).map(fmtNum).join(', '))}${n > 4 ? ', … , ' : n === 4 ? ', ' : ''}${n > 3 ? esc(fmtNum(r.points[n - 1])) : ''}` : `= ${esc(fmtNum(r.points[0]))}${fmtNum(r.points[0]) !== String(+r.points[0].toFixed(3)) ? ` (${+r.points[0].toFixed(4)})` : ''}`}</span></div>`;
+  }
+  return h + errFor(tn, 'bind:' + p.name) + '</div>';
+}
+function lineDiff(a, b){
+  const A = a.split('\n'), B = b.split('\n'), n = A.length, m = B.length;
+  const L = Array.from({length:n + 1}, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const changed = new Set(); let i = 0, j = 0, removed = 0;
+  while (j < m){ if (i < n && A[i] === B[j]){ i++; j++; } else if (i < n && L[i + 1][j] >= L[i][j + 1]){ i++; removed++; } else { changed.add(j); j++; } }
+  removed += n - i;
+  return {changed, count: Math.max(changed.size, removed)};
+}
+
+// ---------- edits ----------
+const W = () => S.workloads[S.sel];
+const draftKey = () => `qwl-draft:${S.sel}`;
+function change(fn){
+  S.undo.push(clone(S.draft));
+  if (S.undo.length > 100) S.undo.shift();
+  fn(S.draft);
+  for (const t of Object.values(S.draft.tasks || {})){
+    if (t.sweep !== 'grid') continue;
+    const [, c] = taskCircuit(S.draft, t);
+    const swept = paramList(c).filter(p => { const b = (t.bind || {})[p.name]; if (b === undefined) return false; const r = bindPoints(S.draft, b, p.len); return !r.error && r.sweep; });
+    if (swept.length < 2) delete t.sweep;
+  }
+  S.msg = null;
+  store.set(draftKey(), {base_version: W().version, doc: S.draft});
+  render();
+}
+function taskOf(name){ return S.draft.tasks[name]; }
+
+// ---------- rendering ----------
+function renderPicker(){
+  const names = Object.keys(S.workloads).sort();
+  $('#picker').innerHTML = names.map(n => `<a href="#${esc(n)}"${n === S.sel ? ' aria-current="page"' : ''}>${esc(n)}</a>`).join('');
+}
+function renderCircuit(){
+  const d = S.draft, out = [];
+  for (const [name, c] of Object.entries(d.circuits || {})){
+    if (c.qasm3){ out.push(`<div class="circ"><div class="circ-head"><span class="mono">${esc(name)}</span></div><p class="note">Written as OpenQASM 3, so it is not drawn here.</p></div>`); continue; }
+    const r = circuitSVG(c), params = paramList(c);
+    const ptxt = params.length ? ' · parameters ' + esc(params.map(p => pretty(p.name) + (p.len ? `[${p.len}]` : '')).join(', ')) : '';
+    let table = '';
+    if (params.length){
+      const rows = [];
+      for (const [tn, t] of Object.entries(d.tasks || {})){ if (taskCircuit(d, t)[0] !== name) continue;
+        for (const p of params) rows.push(`<tr><td>${esc(pretty(p.name))} in ${esc(tn)}</td><td>${esc(describeBind(d, (t.bind || {})[p.name], p.len))}</td></tr>`); }
+      table = rows.length ? `<table class="ro">${rows.join('')}</table><div class="hint">Change these on the Settings tab.</div>` : `<p class="note">No task runs this circuit.</p>`;
+    }
+    out.push(`<div class="circ"><div class="circ-head"><span class="mono">${esc(name)}</span><span class="facts-inline">${r.n} qubits · ${r.gates} operations · ${r.depth} layers${ptxt}</span></div><div class="scroll">${r.svg}</div>${table}</div>`);
+  }
+  out.push(`<p class="note">To change gates or qubits, ask Claude in the chat. Settings, observables and the YAML update here as you edit.</p>`);
+  return out.join('');
+}
+function renderSettings(){
+  const d = S.draft, errs = checks(d), errFor = (tn, f) => errs.filter(e => e.tn === tn && e.f === f).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const out = [];
+  if (d.inputs && Object.keys(d.inputs).length){
+    const uses = inputUses(d);
+    out.push(`<div class="task"><div class="task-head"><span class="verb">inputs</span><h3>Run inputs</h3></div>` +
+      Object.entries(d.inputs).map(([k, val]) => `<div class="field"><label for="in-${esc(k)}" class="mono">${esc(k)}</label><div class="row">
+        <input type="text" class="mono" id="in-${esc(k)}" data-act="input" data-input="${esc(k)}" value="${esc(val)}" spellcheck="false" autocomplete="off"${errFor('@inputs', k) ? ' aria-invalid="true"' : ''}>
+        ${typeof val === 'number' && fmtNum(val) !== String(val) ? `<span class="hint" style="margin:0">= ${esc(fmtNum(val))}</span>` : ''}</div>
+        ${errFor('@inputs', k)}<div class="hint">${uses[k].length ? 'Sets ' + esc(uses[k].join(' and ')) : 'Not used by any task.'}</div></div>`).join('') +
+      `<div class="hint">Inputs hold the values meant to change from run to run. You can type an expression such as pi/3; it is stored as a number.</div></div>`);
+  }
+  const refField = (tn, f, label) => { const r = refName(d.tasks[tn][f]);
+    return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(inputVal(d, d.tasks[tn][f]) ?? '—')}</b></span>
+      <button class="chip-btn" data-act="ref-fix" data-task="${esc(tn)}" data-field="${f}">Use a fixed value here</button></div>${errFor(tn, f)}</div>`; };
+  for (const [tn, t] of Object.entries(d.tasks || {})){
+    const v = verbOf(t), rows = [];
+    let body = '';
+    const [cname, circ] = taskCircuit(d, t), params = paramList(circ);
+    if (params.length){
+      const n = sweepSize(d, t), swept = params.filter(p => { const b = (t.bind || {})[p.name]; if (b === undefined) return false; const r = bindPoints(d, b, p.len); return !r.error && r.sweep; });
+      const nObs = v === 'estimate' ? [].concat(t.observables || []).length : 0;
+      body += `<div class="field"><div class="flabel">Parameters of <span class="mono">${esc(cname)}</span></div>${params.map(p => bindEditor(d, tn, t, p, errFor)).join('')}
+        ${swept.length > 1 ? `<label class="checkrow"><input type="checkbox" data-act="sweep-grid" data-task="${esc(tn)}"${t.sweep === 'grid' ? ' checked' : ''}><span>Run every combination of the swept values (grid), instead of stepping them together</span></label>` : ''}
+        ${errFor(tn, 'sweep')}
+        <div class="hint">${n > 1 ? `This task runs the circuit at ${n} parameter points${nObs ? `: ${n} × ${nObs} observables = ${n * nObs} values` : ', one histogram each'}.` : 'One parameter point.'}</div></div>`;
+    }
+    if (refName(t.shots)) body += refField(tn, 'shots', 'Shots');
+    else if ('shots' in t || v === 'sample'){
+      const sh = t.shots;
+      body += `<div class="field"><label for="shots-${esc(tn)}">Shots</label><div class="row">
+        <input type="number" id="shots-${esc(tn)}" data-act="shots" data-task="${esc(tn)}" min="1" step="1" value="${esc(sh ?? '')}"${errFor(tn, 'shots') ? ' aria-invalid="true"' : ''}>
+        ${[100, 1000, 4000, 10000].map(p => `<button class="chip-btn" data-act="shots-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${sh === p}">${p.toLocaleString('en-US')}</button>`).join('')}</div>
+        ${errFor(tn, 'shots')}<div class="hint">Times the circuit is run${sweepSize(d, t) > 1 ? ' at each parameter point' : ''}. More shots give smoother counts and cost more QPU time.</div></div>`;
+    }
+    if (v === 'estimate'){
+      if (refName(t.precision)) body += refField(tn, 'precision', 'Target precision');
+      else {
+        const pr = t.precision, n = sweepSize(d, t);
+        body += `<div class="field"><label for="prec-${esc(tn)}">Target precision</label><div class="row">
+          <input type="number" id="prec-${esc(tn)}" data-act="precision" data-task="${esc(tn)}" min="0.001" max="1" step="0.001" value="${esc(pr ?? '')}"${errFor(tn, 'precision') ? ' aria-invalid="true"' : ''}>
+          ${[0.05, 0.02, 0.01].map(p => `<button class="chip-btn" data-act="prec-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${pr === p}">${p}</button>`).join('')}
+          ${pr !== undefined ? `<button class="chip-btn" data-act="prec-clear" data-task="${esc(tn)}">Default</button>` : ''}</div>
+          ${errFor(tn, 'precision')}<div class="hint">${typeof pr === 'number' && pr > 0 ? `About ${Math.round(1 / (pr * pr)).toLocaleString('en-US')} shots per value${n > 1 ? `, at each of ${n} points` : ''}; halving the precision costs four times as much.` : 'Not set: IBM chooses its default.'}</div></div>`;
+      }
+      const lvl = (t.options || {}).resilience_level ?? 0;
+      const L = [[0, 'None', 'Raw values from the machine.'], [1, 'Readout mitigation', 'Measurement twirling and readout correction (TREX). Small extra cost.'], [2, 'Readout + zero-noise extrapolation', 'Also corrects gate errors by running amplified-noise copies. Several times the cost and larger error bars.']];
+      body += `<div class="field"><div class="flabel" id="mit-${esc(tn)}">Error mitigation</div><div class="choices" role="radiogroup" aria-labelledby="mit-${esc(tn)}">
+        ${L.map(([n, a, b]) => `<label class="choice"><input type="radio" name="mit-${esc(tn)}" data-act="mitigation" data-task="${esc(tn)}" value="${n}"${lvl === n ? ' checked' : ''}><div><b>${esc(a)}</b><span>${esc(b)} <span class="mono" style="display:inline">resilience_level: ${n}</span></span></div></label>`).join('')}</div></div>`;
+      const on = new Set([].concat(t.observables || []));
+      body += `<div class="field"><div class="flabel">Observables measured</div>
+        ${Object.entries(d.observables || {}).map(([on_, o]) => `<label class="checkrow"><input type="checkbox" data-act="obs-toggle" data-task="${esc(tn)}" value="${esc(on_)}"${on.has(on_) ? ' checked' : ''}><span class="mono oname">${esc(on_)}</span>${chips(obsLabel(o))}</label>`).join('')}
+        ${errFor(tn, 'observables')}<div class="hint">Add or remove observables on the Observables tab.</div></div>`;
+      for (const [k, val] of Object.entries(t.options || {})) if (k !== 'resilience_level') rows.push([`options.${k}`, typeof val === 'object' ? JSON.stringify(val) : val]);
+    }
+    const shown = new Set([v, 'shots', 'precision', 'observables', 'options', 'bind', 'sweep']);
+    rows.unshift([v === 'minimize' ? 'observable' : 'circuit', typeof t[v] === 'object' ? JSON.stringify(t[v]) : t[v]]);
+    for (const [k, val] of Object.entries(t)) if (!shown.has(k)) rows.push([k, typeof val === 'object' ? JSON.stringify(val) : val]);
+    if (v !== 'estimate') for (const [k, val] of Object.entries(t.options || {})) rows.push([`options.${k}`, typeof val === 'object' ? JSON.stringify(val) : val]);
+    out.push(`<div class="task"><div class="task-head"><span class="verb">${esc(v)}</span><h3 class="mono">${esc(tn)}</h3></div>${body}
+      <table class="ro">${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td>${esc(val)}</td></tr>`).join('')}</table>
+      ${rows.length > 1 ? '<div class="hint">Ask Claude to change the fields in this table.</div>' : ''}</div>`);
+  }
+  const t = d.target;
+  out.push(`<p class="note">Where it runs: ${t && (t.backend || t.simulator) ? esc(t.backend || t.simulator) + ' (written in the workload)' : 'chosen at run time; the ideal simulator unless Claude is asked for another'}${t && t.seed !== undefined ? ` · simulator seed ${esc(t.seed)}` : ''}.</p>`);
+  return out.join('');
+}
+function renderObservables(){
+  const d = S.draft, est = Object.entries(d.tasks || {}).filter(([, t]) => verbOf(t) === 'estimate');
+  const entries = Object.entries(d.observables || {});
+  let h = '';
+  if (entries.length) h += `<h2>Letters read from the highest qubit on the left to q0 on the right.</h2>` + entries.map(([n, o]) => {
+    const users = est.filter(([, t]) => [].concat(t.observables || []).includes(n)).map(([tn]) => tn);
+    return `<div class="obs"><span class="oname">${esc(n)}</span>${chips(obsLabel(o))}<span class="uses">${users.length ? 'in ' + esc(users.join(', ')) : 'not measured'}</span><button class="icon-btn" data-act="obs-remove" value="${esc(n)}" aria-label="Remove ${esc(n)}">Remove</button></div>`;
+  }).join('');
+  else h += `<p class="note" style="margin-top:0">No observables. ${est.length ? '' : 'This workload samples bitstrings; observables are used by estimate tasks.'}</p>`;
+  if (est.length){
+    const nq = qubitsOf(d, est[0][1].estimate);
+    h += `<form class="addform" id="addobs" novalidate><div class="field" style="margin:0"><label for="newobs">Add an observable</label><div class="row">
+      <input type="text" id="newobs" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${'ZX'.padEnd(nq || 2, 'I')}" maxlength="${nq || 16}">
+      <button class="chip-btn" type="submit">Add</button></div>
+      <div class="hint">${nq ? `${nq} letters from I, X, Y, Z, for example ${esc('X'.repeat(nq))}.` : ''} It is added to ${esc(est.map(([tn]) => tn).join(', '))}.</div><div class="fielderr" id="obserr"></div></div></form>`;
+  }
+  return h;
+}
+function renderYAML(){
+  const base = toYAML(W().doc), now = toYAML(S.draft), diff = lineDiff(base, now);
+  const lines = now.replace(/\n$/, '').split('\n');
+  return `<div class="yaml"><div class="yaml-bar"><span class="mono">${esc(W().file || S.sel + '.qwl.yaml')}</span><span>${diff.count ? `${diff.count} line${diff.count === 1 ? '' : 's'} changed from version ${esc(W().version)}` : `same as version ${esc(W().version)}`}</span><button class="chip-btn" data-act="copy">Copy YAML</button></div>
+    <pre aria-label="Workload YAML">${lines.map((l, i) => `<span class="ln${diff.changed.has(i) ? ' chg' : ''}">${esc(l) || ' '}</span>`).join('')}</pre></div>`;
+}
+function renderLabel(){
+  const w = W(), d = S.draft, edit = S.edits[S.sel];
+  $('#wname').textContent = w.name || S.sel;
+  $('#wfile').textContent = w.file || `${S.sel}.qwl.yaml`;
+  const nq = Math.max(0, ...Object.values(d.circuits || {}).map(c => c.qasm3 ? 0 : qubitNames(c.qubits).length));
+  const v = w.validation;
+  const facts = [['Version', w.version], ['Qubits', nq], ['Tasks', Object.keys(d.tasks || {}).length], ['Observables', Object.keys(d.observables || {}).length],
+    ['Checked by Claude', v ? (v.valid ? '✓ valid' : `✕ ${(v.errors || []).length} error(s)`) : 'not yet'], ['Updated', w.updated_at ? new Date(w.updated_at).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) : '—']];
+  $('#facts').innerHTML = facts.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join('');
+  const dirty = !same(d, w.doc), errs = checks(d), diffN = dirty ? lineDiff(toYAML(w.doc), toYAML(d)).count : 0;
+  let st;
+  if (S.msg) st = S.msg;
+  else if (dirty && edit && edit.status === 'pending' && same(edit.doc, d)) st = '<b>Sent.</b> Waiting for Claude to apply and check your changes.';
+  else if (dirty && S.stale) st = `<b>${diffN} unsent change${diffN === 1 ? '' : 's'}</b>, made before Claude published version ${esc(w.version)}. Reset to start from the new version, or send to have Claude merge them.`;
+  else if (dirty) st = `<b>${diffN} unsent change${diffN === 1 ? '' : 's'}.</b> The YAML tab shows them highlighted.`;
+  else if (edit && edit.status === 'applied' && edit.applied_version === w.version) st = `<b>Your changes are in version ${esc(w.version)}.</b> ${esc(edit.message || '')}`;
+  else if (edit && edit.status === 'rejected' && edit.base_version === w.version) st = `<b>Claude did not apply your last changes.</b> ${esc(edit.message || '')}`;
+  else st = `In step with <span class="mono">${esc(w.file || S.sel + '.qwl.yaml')}</span>, version ${esc(w.version)}.`;
+  $('#status').innerHTML = st;
+  const shownErrs = [...errs.map(e => e.m), ...(!dirty && v && !v.valid ? (v.errors || []).map(e => e.message || JSON.stringify(e)) : [])];
+  $('#errs').hidden = !shownErrs.length;
+  $('#errs').innerHTML = shownErrs.map(m => `<div>${esc(m)}</div>`).join('');
+  const send = $('#send');
+  send.disabled = !dirty || errs.length > 0 || S.sending || S.canWrite === false || (edit && edit.status === 'pending' && same(edit.doc, d));
+  send.textContent = S.sending ? 'Sending…' : 'Send changes to Claude';
+  if (S.canWrite === false) $('#howto').textContent = 'You can view this workload, but only people who can edit this page can send changes.';
+  $('#undo').disabled = !S.undo.length;
+  $('#reset').disabled = !dirty;
+  const dotOn = dirty;
+  $('#tab-yaml').innerHTML = 'YAML' + (dotOn ? '<span class="dot" aria-label="changed"></span>' : '');
+}
+function render(){
+  renderPicker();
+  const names = Object.keys(S.workloads);
+  const state = $('#state');
+  if (!S.db){ state.textContent = S.loaded ? '' : 'Loading workloads…'; }
+  if (S.loaded && !S.db){ showEmpty('Open this page on claude.ai to see workloads', 'The workloads are kept in this page\'s data, which loads only when the page is opened on claude.ai by someone signed in who can view it.'); return; }
+  if (!names.length){
+    if (S.unreachable) showEmpty('The workload store can\'t be reached yet', 'The page keeps trying in the background. Check your connection; nothing you do here is lost.');
+    else if (S.loaded) showEmpty('No workloads yet', 'Claude adds each QWL workload here when it writes or changes one, and each gets its own link, such as #ghz.');
+    else showEmpty('Loading workloads…', '');
+    return;
+  }
+  $('#empty').hidden = true; $('#app').hidden = false;
+  if (!S.sel || !S.workloads[S.sel]) return;
+  state.textContent = S.unreachable ? 'Can\'t reach the workload store; showing what was last loaded.' : `${names.length} workload${names.length === 1 ? '' : 's'}`;
+  document.querySelectorAll('#tabs [role=tab]').forEach(b => { const on = b.dataset.tab === S.tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+  $('#view').setAttribute('aria-labelledby', 'tab-' + S.tab);
+  $('#view').innerHTML = S.tab === 'circuit' ? renderCircuit() : S.tab === 'settings' ? renderSettings() : S.tab === 'observables' ? renderObservables() : renderYAML();
+  renderLabel();
+}
+function showEmpty(title, text){
+  $('#app').hidden = true; const e = $('#empty'); e.hidden = false;
+  e.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p>`;
+}
+
+// ---------- selection and data ----------
+function select(name){
+  if (!S.workloads[name]) return;
+  if (S.sel !== name) { S.sel = name; S.undo = []; S.msg = null; }
+  const w = W(), saved = store.get(draftKey());
+  S.stale = false;
+  if (saved && saved.doc && !same(saved.doc, w.doc)){
+    S.draft = clone(saved.doc);
+    if (saved.base_version !== w.version){
+      const e = S.edits[name];
+      if (e && e.status === 'applied' && same(e.doc, saved.doc)) { S.draft = clone(w.doc); store.del(draftKey()); }
+      else S.stale = true;
+    }
+  } else { S.draft = clone(w.doc); if (saved) store.del(draftKey()); }
+  render();
+}
+function route(){
+  const h = decodeURIComponent(location.hash.slice(1));
+  const names = Object.keys(S.workloads).sort();
+  if (!names.length) return render();
+  const pick = S.workloads[h] ? h : (S.workloads[S.sel] ? S.sel : names[0]);
+  select(pick);
+}
+window.addEventListener('hashchange', route);
+
+async function connect(){
+  const c = window.claude;
+  if (!c || typeof c.use !== 'function'){ S.loaded = true; render(); return; }
+  const [db, comments, user] = await Promise.all([c.use('db'), c.use('comments'), c.use('user')].map(p => p.catch(() => null)));
+  S.db = db; S.comments = comments; S.user = user;
+  if (user && user.can){ try { S.canWrite = await user.can('data.write'); } catch {} }
+  if (!db){ S.loaded = true; render(); return; }
+  const timer = setTimeout(() => { S.unreachable = true; S.loaded = true; render(); }, 10000);
+  db.collection('workloads').onSnapshot(snap => {
+    if (!snap.metadata.fromCache){ clearTimeout(timer); S.unreachable = false; }
+    S.loaded = true; const next = {};
+    for (const d of snap.docs){ const v = d.data(); if (v && v.doc && typeof v.doc === 'object') next[d.id] = v; }
+    const prev = W(); S.workloads = next;
+    if (S.sel && prev && next[S.sel] && next[S.sel].version !== prev.version) select(S.sel); else route();
+  }, e => { clearTimeout(timer); S.unreachable = true; S.loaded = true; render(); });
+  db.collection('edits').onSnapshot(snap => {
+    const next = {}; for (const d of snap.docs) next[d.id] = d.data(); S.edits = next;
+    if (S.sel && S.draft) renderLabel();
+  }, () => {});
+}
+
+// ---------- events ----------
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[role=tab]'); if (!b) return; S.tab = b.dataset.tab; store.set('qwl-tab', S.tab); render(); });
+$('#tabs').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const tabs = [...document.querySelectorAll('#tabs [role=tab]')], i = tabs.findIndex(t => t.dataset.tab === S.tab);
+  const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  S.tab = n.dataset.tab; store.set('qwl-tab', S.tab); render(); $('#tab-' + S.tab).focus();
+});
+$('#view').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const tn = b.dataset.task, act = b.dataset.act, p = b.dataset.param;
+  if (act === 'shots-preset') change(d => { d.tasks[tn].shots = Number(b.dataset.v); });
+  else if (act === 'prec-preset') change(d => { d.tasks[tn].precision = Number(b.dataset.v); });
+  else if (act === 'prec-clear') change(d => { delete d.tasks[tn].precision; });
+  else if (act === 'ref-fix') change(d => { const t = d.tasks[tn], f = b.dataset.field, val = inputVal(d, t[f]); t[f] = typeof val === 'number' ? val : (f === 'shots' ? 1000 : 0.02); });
+  else if (act === 'bind-mode') change(d => {
+    const t = d.tasks[tn]; t.bind = t.bind || {}; const m = b.dataset.mode, cur = t.bind[p];
+    const isRange = cur && typeof cur === 'object' && !Array.isArray(cur);
+    const raw = cur === undefined ? 0 : refName(cur) ? (d.inputs || {})[refName(cur)] : Array.isArray(cur) ? cur[0] : isRange ? cur.from : cur;
+    if (m === 'single') t.bind[p] = raw ?? 0;
+    else if (m === 'list') t.bind[p] = Array.isArray(cur) ? cur : isRange ? [cur.from, cur.to] : [raw ?? 0, 'pi'];
+    else if (m === 'range') t.bind[p] = isRange ? cur : Array.isArray(cur) ? {from: cur[0], to: cur[cur.length - 1], points: Math.max(2, cur.length)} : {from: raw ?? 0, to: 'pi', points: 9};
+    else if (m === 'input'){
+      d.inputs = d.inputs || {};
+      const name = refName(cur) || (p in d.inputs ? p : p);
+      if (!(name in d.inputs)){ const n = evalExpr(raw); d.inputs[name] = Number.isFinite(n) ? +n.toFixed(6) : 0; }
+      t.bind[p] = '${inputs.' + name + '}';
+    }
+  });
+  else if (act === 'bind-rangekind') change(d => { const r = d.tasks[tn].bind[p], a = evalExpr(r.from), z = evalExpr(r.to);
+    if ('step' in r){ const st = evalExpr(r.step); r.points = Math.max(2, Math.round((z - a) / st) + 1); delete r.step; }
+    else { r.step = +((z - a) / Math.max(1, r.points - 1)).toFixed(6); delete r.points; } });
+  else if (act === 'obs-remove') change(d => { const n = b.value; delete d.observables[n];
+    for (const t of Object.values(d.tasks || {})) if (t.observables !== undefined){ const l = [].concat(t.observables).filter(x => x !== n); t.observables = l; }
+    if (!Object.keys(d.observables).length) delete d.observables; });
+  else if (act === 'copy'){
+    const text = toYAML(S.draft);
+    Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy YAML'; }, 1500); })
+      .catch(() => { b.textContent = 'Select the text to copy'; });
+  }
+});
+$('#view').addEventListener('change', e => {
+  const el = e.target, act = el.dataset.act, tn = el.dataset.task, p = el.dataset.param; if (!act) return;
+  if (act === 'shots'){ const v = el.value === '' ? NaN : Number(el.value); change(d => { d.tasks[tn].shots = Number.isFinite(v) ? v : el.value; }); }
+  else if (act === 'precision'){ if (el.value === '') change(d => { delete d.tasks[tn].precision; }); else change(d => { d.tasks[tn].precision = Number(el.value); }); }
+  else if (act === 'mitigation') change(d => { const t = d.tasks[tn]; t.options = t.options || {}; t.options.resilience_level = Number(el.value); });
+  else if (act === 'obs-toggle') change(d => { const t = d.tasks[tn], set = new Set([].concat(t.observables || []));
+    el.checked ? set.add(el.value) : set.delete(el.value);
+    t.observables = Object.keys(d.observables || {}).filter(n => set.has(n)); });
+  else if (act === 'input') change(d => { const raw = parseVal(el.value), n = evalExpr(raw);
+    d.inputs[el.dataset.input] = typeof raw === 'number' ? raw : Number.isFinite(n) ? +n.toFixed(6) : raw; });
+  else if (act === 'bind-single') change(d => { d.tasks[tn].bind[p] = parseVal(el.value); });
+  else if (act === 'bind-list') change(d => { d.tasks[tn].bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
+  else if (act === 'bind-from' || act === 'bind-to' || act === 'bind-step') change(d => { d.tasks[tn].bind[p][act.slice(5)] = parseVal(el.value); });
+  else if (act === 'bind-points') change(d => { d.tasks[tn].bind[p].points = el.value === '' ? el.value : Number(el.value); });
+  else if (act === 'bind-input') change(d => { d.tasks[tn].bind[p] = '${inputs.' + el.value + '}'; });
+  else if (act === 'bind-vec') change(d => { d.tasks[tn].bind[p][Number(el.dataset.i)] = parseVal(el.value); });
+  else if (act === 'sweep-grid') change(d => { if (el.checked) d.tasks[tn].sweep = 'grid'; else delete d.tasks[tn].sweep; });
+});
+$('#view').addEventListener('submit', e => {
+  e.preventDefault(); if (e.target.id !== 'addobs') return;
+  const inp = $('#newobs'), label = inp.value.trim().toUpperCase(), d = S.draft;
+  const est = Object.entries(d.tasks || {}).filter(([, t]) => verbOf(t) === 'estimate'), nq = qubitsOf(d, est[0][1].estimate);
+  const name = label.toLowerCase(), err = $('#obserr');
+  if (!/^[IXYZ]+$/.test(label)) { err.textContent = 'Use only the letters I, X, Y and Z.'; return; }
+  if (nq && label.length !== nq) { err.textContent = `Use exactly ${nq} letters, one per qubit.`; return; }
+  if (/^I+$/.test(label)) { err.textContent = 'An observable of only I is always 1, so it tells you nothing.'; return; }
+  if (d.observables && d.observables[name]) { err.textContent = `${name} already exists.`; return; }
+  change(dd => { dd.observables = dd.observables || {}; dd.observables[name] = {paulis: {[label]: 1.0}};
+    for (const [, t] of Object.entries(dd.tasks)) if (verbOf(t) === 'estimate') t.observables = [...[].concat(t.observables || []), name]; });
+  setTimeout(() => { const n = $('#newobs'); if (n) n.focus(); }, 0);
+});
+$('#undo').addEventListener('click', () => { if (!S.undo.length) return; S.draft = S.undo.pop(); S.msg = null;
+  if (same(S.draft, W().doc)) store.del(draftKey()); else store.set(draftKey(), {base_version: W().version, doc: S.draft}); render(); });
+$('#reset').addEventListener('click', () => { S.undo.push(clone(S.draft)); S.draft = clone(W().doc); S.stale = false; S.msg = null; store.del(draftKey()); render(); });
+$('#send').addEventListener('click', async () => {
+  const w = W(), name = S.sel; if (!S.db || checks(S.draft).length) return;
+  S.sending = true; renderLabel();
+  const body = {name, file: w.file || `${name}.qwl.yaml`, base_version: w.version, doc: clone(S.draft), yaml: toYAML(S.draft), status: 'pending', sent_at: new Date().toISOString()};
+  try { await S.db.doc('edits/' + name).set(body); }
+  catch (e) {
+    S.sending = false;
+    S.msg = e && e.code === 'invalid_argument' ? '<b>Not sent.</b> Your access to this page does not allow saving changes.' : e && e.code === 'quota_exceeded' ? '<b>Not sent.</b> This page\'s data store is full.' : '<b>Not sent.</b> The workload store could not be reached. Try again in a moment.';
+    if (e && e.code === 'invalid_argument') S.canWrite = false;
+    renderLabel(); return;
+  }
+  let woke = false;
+  const c = S.comments;
+  if (c && c.canSendToClaude && c.sendToClaude){
+    try {
+      if ((await c.canSendToClaude()) === 'available'){
+        const anchor = await c.anchorFor($('#send'));
+        await c.sendToClaude({anchor, text: `Please apply my edits to the ${name} workload (saved on this page, based on version ${w.version}): write them to ${body.file}, validate and simulate them, and reply here.`});
+        woke = true;
+      }
+    } catch (e) { woke = false; }
+  }
+  S.sending = false;
+  S.msg = woke ? '<b>Sent to Claude.</b> Claude will apply and check your changes and reply in the comment thread beside this button.'
+    : `<b>Saved for Claude.</b> To have them applied, say in the chat: <span class="mono">apply my edits to ${esc(name)}</span>`;
+  renderLabel();
+});
+
+render();
+connect();
+}
+</script>
+</body>
+</html>
