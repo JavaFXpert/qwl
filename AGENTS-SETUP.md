@@ -988,6 +988,46 @@ person; neither had anything to install, and nothing was refused. Not tried:
 a hardware run in a session set up this way, a session started after the kept
 results expire, and the same script on an environment without the key.
 
+Then which model the work needs. Until then every Claude session on record
+had been Fable 5.2 at high effort. Five new sessions in the environment with
+the setup script, each started by the development session with a model and an
+effort level set and sent the same message: three requests, simulators only,
+in the words of the quick start and of lessons 10 and 13 of the course.
+
+| Model, effort | Bell pair, 1000 shots | Teleportation: qubit 2 reads 1 (75% expected) | Bell's test: four values | Time | Cost at list prices |
+|---|---|---|---|---|---|
+| Fable 5.2, high | 490 `00`, 510 `11` | 75.7% | 0.7071, 0.7071, 0.7071, −0.7071 | 59 s | $0.76 |
+| Sonnet 5.5, medium | 540, 460 | 77.6% | the same | 49 s | $0.19 |
+| Sonnet 5.5, low | 504, 496 | 75.3% | the same | 48 s | $0.17 |
+| Haiku 5.5, medium | 489, 511 | 73.7% | the same | 58 s | $0.014 |
+| Haiku 5.5, low | 489, 511 | 73.7% | the same | 62 s | $0.016 |
+
+All fifteen answers were right. Every session invoked the skill by itself,
+used the `qwl` command line and said that it had, validated before running,
+and reported the results as ideal-simulator results. None was refused
+anything, and none contacted IBM.
+
+Things this showed:
+
+* **Effort made no visible difference** on requests this specific, and
+  neither did the model as far as the answers go.
+* **The card suggested a seed.** Both Haiku sessions wrote
+  `target: {seed: 7}`, which the card's skeleton and its first target line
+  showed, so their counts were identical to each other's and would repeat on
+  every run; their teleportation counts are the ones printed in lesson 10,
+  which was made with that seed. The larger models left it out. The card now
+  shows no target for the ideal simulator and offers the seed only for when
+  repeatable counts are asked for.
+* **One presentation fault.** Haiku at low effort showed a shortened
+  teleportation drawing under the words "drawn by `qwl draw`", and said that
+  it had made no histogram image because matplotlib was missing, which nobody
+  had asked for.
+
+What it does not show: one run of each, on requests that spell out the
+circuit. Nothing here tests an open-ended request, recovery from a validation
+error or a failed job, a long conversation, or the rules about hardware. Every
+hardware run on record was Fable 5.2 at high effort.
+
 Not tried: `execute` through QRMI, a loop interrupted (rather than detached)
 and resumed there, the pipeline's chained jobs with a QPU behind them, and a
 real Slurm cluster. The install, the simulator pipeline and the Bell pair have

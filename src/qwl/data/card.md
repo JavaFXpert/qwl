@@ -11,7 +11,7 @@ messages say where the problem is and what to write instead.
 qwl: "0.3"            # required, with the quotes
 name: my-workload     # required: lowercase letters, digits, - and _
 inputs: {shots: 1024} # optional: values that can be changed per run
-target: {seed: 7}     # optional: where quantum tasks run (see Targets)
+target: {}            # optional: where quantum tasks run (see Targets); leave it out for the ideal simulator
 circuits: {...}       # name -> circuit
 observables: {...}    # name -> observable   (only for estimate / minimize)
 tasks: {...}          # name -> task; each task has exactly ONE verb
@@ -134,7 +134,8 @@ Inside `{...}` or `[...]` a reference MUST be quoted: `bind: {theta: "${inputs.a
 ## Targets
 
 ```yaml
-target: {seed: 7}                         # nothing else: ideal simulator, exact, no account (use this first)
+# no target at all: the ideal simulator, exact, no account (use this first)
+target: {seed: 7}                         # the same, with counts that repeat exactly: only when that is asked for
 target: {simulator: FakeManilaV2}         # simulated 5-qubit IBM device with noise
 target: {backend: ibm_kingston}           # a real IBM quantum computer
 target: {backend: least_busy, mode: batch}
