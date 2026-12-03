@@ -10,6 +10,7 @@ import re
 import pytest
 import yaml
 
+from qwl import agent
 from qwl.cli import write
 from qwl.loader import merge
 from qwl.validate import analyze
@@ -134,8 +135,20 @@ def test_the_quick_start_uses_the_setup_guides_prompts_word_for_word():
     for prompt in prompts:
         assert prompt in quick, prompt[:60]
 
+    quick = (TUTORIALS / "quickstart-claude.md").read_text()                  # and the same for Claude's
+    start = guide.index("### Starter prompts for a new session")
+    section = guide[start:guide.index("### What has been tried", start)]
+    prompts = re.findall(r"```\n(.*?)```", section, re.S)
+    assert len(prompts) == 2 and "qwl submit" not in "".join(prompts)       # neither message submits anything
+    for prompt in prompts:
+        assert prompt in quick, prompt[:60]
+    for host in re.findall(r"^  ([a-z.-]+\.ibm\.com)$", quick, re.M):      # the four hosts are the ones qwl status lists
+        assert host in agent.IBM_HOSTS, host
+    assert len(re.findall(r"^  [a-z.-]+\.ibm\.com$", quick, re.M)) == len(agent.IBM_HOSTS) == 4
 
-@pytest.mark.parametrize("name", ["quickstart-grok-bot.md", "course-1-foundations.md", "course-2-real-machines.md",
+
+@pytest.mark.parametrize("name", ["quickstart-grok-bot.md", "quickstart-claude.md", "course-1-foundations.md",
+                                  "course-2-real-machines.md",
                                   "course-3-algorithms.md", "course-4-solving-problems.md", "README.md"])
 def test_links_between_the_documents_lead_somewhere(name):
     text = (TUTORIALS / name).read_text()

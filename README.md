@@ -102,7 +102,9 @@ qwl mcp --allow-submit     # also submit to IBM QPUs, after your approval
 The server needs nothing beyond this package. Submission is off unless you turn
 it on, and a submission must carry the code of the plan that was shown.
 [tutorials/quickstart-grok-bot.md](tutorials/quickstart-grok-bot.md) gets a
-Grok Bot running a circuit in fifteen minutes.
+Grok Bot running a circuit in fifteen minutes, and
+[tutorials/quickstart-claude.md](tutorials/quickstart-claude.md) does the same
+with Claude, which uses the command line instead of the server.
 [AGENTS-SETUP.md](AGENTS-SETUP.md) has the setup for Grok Bot and other agents,
 with starter prompts to paste into a new Bot;
 `skill/quantum-workload/SKILL.md` is the procedure the agent follows, and
@@ -155,7 +157,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (173 tests) runs every local path on simulators: all examples
+The test suite (174 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -196,8 +198,8 @@ status.
 
 ## Documents
 
-* [tutorials/](tutorials/README.md) — a fifteen-minute quick start on a Grok Bot, and a course that teaches
-  quantum computing by asking a Bot for experiments, in eighteen lessons.
+* [tutorials/](tutorials/README.md) — fifteen-minute quick starts on a Grok Bot and with Claude, and a course
+  that teaches quantum computing by asking a Bot for experiments, in eighteen lessons.
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
 * [DESIGN.md](DESIGN.md) — the reasoning, and how this version combines two earlier designs.

@@ -1,15 +1,16 @@
 # Tutorials
 
-Three ways in, depending on what you want.
+Four ways in, depending on what you want.
 
 | You want to | Read | Needs |
 |---|---|---|
 | Have a Grok Bot run a quantum circuit for you in fifteen minutes | [Quick start: QWL on a Grok Bot](quickstart-grok-bot.md) | A Grok Bot. An IBM Quantum account only for its optional second part |
-| Learn quantum computing by asking your Bot for experiments | The course, in four parts (below) | The quick start's Part A. Nothing else for most of it: it runs on simulators |
+| Have Claude do the same | [Quick start: QWL with Claude](quickstart-claude.md) | A Claude account that can start cloud sessions. An IBM Quantum account only for its optional second part |
+| Learn quantum computing by asking your Bot, or Claude, for experiments | The course, in four parts (below) | Part A of either quick start. Nothing else for most of it: it runs on simulators |
 | Learn the QWL language itself, typing commands | [TUTORIAL.md](../TUTORIAL.md) | Python and a terminal |
 
 The course is written for a Bot, but its lessons are requests in ordinary
-English, so any agent set up with QWL can follow them
+English, so Claude, or any agent set up with QWL, can follow them
 ([AGENTS-SETUP.md](../AGENTS-SETUP.md) covers the others).
 
 ## The course
@@ -34,7 +35,7 @@ given to a Grok Bot as written and came back as the lesson shows; the other
 lessons have not yet been tried that way.
 
 Every QWL document in these pages is checked and run by the test suite, and
-the quick start's messages are the ones in the setup guide, word for word.
+the quick starts' messages are the ones in the setup guide, word for word.
 The course's charts are drawn from the numbers in its tables by
-`tools/make_tutorial_figures.py`; the screenshots in the quick start are from
-a real Bot.
+`tools/make_tutorial_figures.py`; the screenshots in the Grok Bot quick start
+are from a real Bot. The Claude quick start has no screenshots yet.

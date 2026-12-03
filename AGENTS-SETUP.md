@@ -592,16 +592,28 @@ have since run on hardware from Claude (section 4).
 
 ## 4. Claude in the cloud
 
+In a hurry? [tutorials/quickstart-claude.md](tutorials/quickstart-claude.md)
+is this section as a fifteen-minute walk-through, with what you should see at
+each step. What follows is the full account.
+
 A Claude cloud session has a Linux machine with a shell, so it can use the
 `qwl` command line directly; the skill's last section is written for that. It
 has been tried there through to a job run on IBM hardware (see below).
 
 1. **Install the package** in the session, or in the environment's setup
-   script: `pip install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"`.
-   GitHub and the Python package index are reachable by default.
-2. **Add the skill.** Commit `skill/quantum-workload/` into the `.claude/skills/`
-   folder of the repository the session works in, or enable it as a skill on
-   your account.
+   script: `uv tool install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"`.
+   GitHub and the Python package index are reachable by default, and `uv` is
+   among the tools a session starts with. `pip install` with the same argument
+   works too, and is what the earlier sessions below used; into the machine's
+   own Python it replaces packages that other tools there depend on (seen:
+   `python-dateutil` and `certifi`, with a warning from pip about `conan`).
+2. **Give Claude the skill.** Have it download and read
+   `skill/quantum-workload/SKILL.md` at the start of the conversation, as the
+   starter message below does; that is the way that has been tried. To have it
+   loaded without asking, commit `skill/quantum-workload/` into the
+   `.claude/skills/` folder of the repository the session works in, or enable
+   it as a skill on your account. A skill file written into the session's own
+   `~/.claude/skills/` while the session runs is not picked up by that session.
 3. **Let the session reach IBM.** By default it cannot. In the cloud
    environment's settings, keep network access limited, leave package managers
    allowed, and add these four hosts to the allowed domains:
@@ -621,8 +633,10 @@ has been tried there through to a job run on IBM hardware (see below).
    `QISKIT_IBM_INSTANCE`, never in the conversation. Anyone who can use the
    environment can read its variables, and so can any command the agent runs;
    Anthropic's settings page warns against keeping secrets there for that
-   reason. Its alternative, a network secret that a proxy attaches to requests,
-   has not been tried with IBM's sign-in.
+   reason. Its alternative, a network secret, is a key that a proxy attaches
+   to requests as a header. IBM's client sends the key in the body of its
+   sign-in request (`ibm_cloud_sdk_core`, the IAM token manager), so the two do
+   not fit as they stand; no arrangement of them has been tried.
 5. **Check it** with `qwl status`, which says whether the credentials are
    present and well formed without showing them, and then a dry run.
 
@@ -636,6 +650,81 @@ wait for IBM's queue. Nothing has to: `qwl submit` submits the job, records
 its ID and stops, and `qwl collect` fetches the result later by that ID. The
 run's record is kept in the session's files, so it lasts as long as they do;
 the job and its result stay at IBM under the job ID either way.
+
+### Starter prompts for a new session
+
+Two messages to paste into a Claude cloud session. The first sets QWL up on
+the session's machine and proves it on a simulator; in an environment with no
+IBM key and no IBM hosts allowed, nothing in it can reach a quantum computer.
+The second is for a session in an environment that has both (steps 3 and 4
+above), when you want real hardware.
+
+A session's machine is new each time, so the first message goes into every new
+session unless the environment's setup script does the install.
+
+Every step of both has been run by Claude in a cloud session. The first was
+given whole to a fresh Claude agent inside a running session on 3 December
+2026, with `pip install` where it now says `uv tool install`, and went
+through; the new line was then run by hand. Neither has yet been pasted by a
+person into a new session, and the second has not been given whole to a fresh
+agent (see "What has been tried").
+
+```
+I want you to be able to define, build and run quantum circuits for me using QWL, a
+declarative workload language for Qiskit on IBM Quantum computers. It is open source at
+https://github.com/JavaFXpert/qwl. Please set it up in this session and then prove it works.
+
+1. Install it on this session's machine, as a tool of its own so that the machine's other
+   Python packages are left as they are:
+
+   uv tool install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"
+
+   Then run "qwl --version" and tell me what it says.
+
+2. Download this file and read all of it. It is the procedure and the rules for quantum
+   work, and it applies to this whole conversation:
+   https://raw.githubusercontent.com/JavaFXpert/qwl/main/skill/quantum-workload/SKILL.md
+   You have a terminal and no qwl_ tools, so use the qwl command line, as the file's last
+   section describes.
+
+3. Run "qwl card" and read all of it; that is how you learn the language.
+
+4. Test it end to end on the simulator: make a Bell pair and measure it 1000 times.
+   Show me the QWL document, a drawing of the circuit, and the histogram.
+
+5. Run "qwl status" and tell me what it says about simulation and about IBM Quantum.
+
+Rules for this and every later request:
+- Use qwl for quantum work. Do not write Qiskit code by hand instead.
+- Never run anything on a real quantum computer unless I have seen the plan and said yes
+  in this chat.
+- Never ask me to type an IBM API key into the chat, and never write one into a file.
+- Never read, print or search for my IBM key. "qwl status" says whether it is set.
+- Do not commit or push anything unless I ask.
+```
+
+Then, in a session whose environment has the key, the instance and the four
+hosts, after the first message:
+
+```
+My IBM Quantum key and instance are this environment's variables QISKIT_IBM_TOKEN and
+QISKIT_IBM_INSTANCE. Please get ready for real hardware, without running anything on it
+yet.
+
+1. Run "qwl status". Tell me whether the credentials are present and well formed. Do not
+   read or show the key.
+
+2. Run "qwl backends" and show me the machines I can use, with how many jobs are waiting
+   on each and which are ready.
+
+3. For a Bell pair with 100 shots, on the least busy machine that is ready: show me the
+   plan with its approval code, then a dry run with IBM's estimated usage. Then stop and
+   ask me whether to run it.
+```
+
+Claude then waits for a yes, checks the machines again, and runs
+`qwl submit` with the approval code of the plan it showed, and `qwl collect`
+for the result.
 
 ### What has been tried
 
@@ -829,6 +918,35 @@ units, submitted with `qwl submit` and its approval code after the owner's
 yes, and collected 20 seconds later. On `ibm_kingston`, job
 `dc86dkvm9nnc73d8h940`: 0.702, 0.708, 0.690 and −0.718, each ± 0.014, which
 makes S = 2.817 where no ready answers can exceed 2.
+
+On 3 December 2026, for the quick start in `tutorials/quickstart-claude.md`,
+in the session this repository is developed in (an environment with the four
+hosts and the two variables, in Auto mode):
+
+| Tried | Result |
+|---|---|
+| A fresh install with `pip` into a new virtual environment | 19 seconds; `qwl 0.3.0` |
+| The skill file, fetched from `raw.githubusercontent.com` | Arrived, identical to the repository's |
+| A Bell pair, 1000 shots, ideal simulator | 510 `00`, 490 `11` |
+| `qwl backends`, then a plan and a dry run for 100 shots on `ibm_marrakesh` (active, 3 jobs waiting) | Seven machines; the plan and its approval code; 2 seconds of QPU time, 0.028803 resource units. No QPU time was used |
+| A command that went on to try `qwl submit --backend ibm_marrakesh` with no approval code, to show QWL refusing it | Refused by the session's permission check before any of it ran. QWL's own refusal is what the tests cover |
+| The first starter message, then with `pip install`, given as written to a fresh Claude agent inside the session, which was told only which folder to work in and not to contact IBM | Installed in 17 seconds, read the skill and the card, wrote a Bell pair that was valid on the first attempt, drew it, got 494 `00` and 506 `11`, and reported the status. It did not contact IBM |
+| The same message, sent by this session to a new session with no repository in the Default environment | Stopped at step 1. That session's permission check refused the install; Claude there put it down to the message having come from another session and not from a person, did not look for another way, and asked for a person's confirmation. It had downloaded and read the skill by then |
+| `uv tool install` with the same argument | 5 seconds with the downloads already cached. The Bell pair, `FakeManilaV2` and the two Slurm jobs of the course's lesson 18 ran from that copy |
+| A skill file written into `~/.claude/skills/` while the session ran | Not picked up by that session |
+
+Things this showed:
+
+* **`pip` into the machine's own Python changes the machine.** The agent's
+  install replaced `python-dateutil` and `certifi` there, and pip warned that
+  `conan`, which a session's machine comes with, wants the older one. The
+  message now installs QWL as a tool of its own with `uv`.
+* **The skill's command-line section left out `qwl draw`.** The message asks
+  for a drawing; the agent found the command through `qwl --help`. It is
+  listed now.
+* **A session started by another session is not a person.** So the first
+  message in a new session, with or without a repository, has still to be
+  tried by someone pasting it.
 
 Not tried: `execute` through QRMI, a loop interrupted (rather than detached)
 and resumed there, the pipeline's chained jobs with a QPU behind them, and a

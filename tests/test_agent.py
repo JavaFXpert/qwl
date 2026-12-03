@@ -737,4 +737,4 @@ def test_the_skill_and_setup_guide_match_the_server():
     assert "Never submit to a quantum computer on your own initiative" in skill
     assert "--allow-submit" in skill and "--allow-submit" in guide
     for command in re.findall(r"^qwl (\w+)", skill, re.M):
-        assert command in ("card", "status", "validate", "run", "plan", "backends", "submit", "collect"), command
+        assert command in ("card", "status", "validate", "draw", "run", "plan", "backends", "submit", "collect"), command

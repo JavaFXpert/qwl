@@ -144,8 +144,9 @@ and stop.
 
 ```
 qwl card                                   # the language card
-qwl status                                 # what is installed and set up here (no secrets shown)
+qwl status                                 # what is installed and set up here (no secrets shown; contacts nobody)
 qwl validate w.qwl.yaml --json             # errors as data
+qwl draw w.qwl.yaml                        # the circuits, drawn as text
 qwl run w.qwl.yaml --json                  # ideal simulator
 qwl run w.qwl.yaml --simulator FakeManilaV2 --json
 qwl backends --json                        # machines the account can use, least busy first
