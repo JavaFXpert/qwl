@@ -1145,7 +1145,7 @@ function taskFields(doc, verb, name){
   if (ENTRY_KEYS[verb]) f[verb] = {type: 'list', items: {fields: Object.fromEntries(ENTRY_KEYS[verb].map(k => [k, k === 'circuit' ? {type: 'choice', choices: circuits} : f[k] || {type: 'any'}]))}};
   if (verb === 'learn_noise') f.learn_noise = {type: 'list', or_one: true, collapse: true, min_items: 1, items: {type: 'choice', choices: circuits}, msg: 'choose at least one circuit'};
   if (verb === 'minimize'){
-    f.minimize = {type: 'choice', choices: observables}; f.circuit = {type: 'choice', choices: circuits}; f.precision = {...PRECISION, ref: true};
+    f.minimize = {type: 'choice', choices: observables}; f.circuit = {type: 'choice', choices: circuits};
     f.initial = {type: 'any', check: v => initialError(doc, t, v), say: initialHow(doc, t).how};
   }
   if (verb === 'launch'){
