@@ -21,6 +21,9 @@ outputs: {...}        # name -> reference to the values that are the answer
 Names of circuits, observables, tasks and inputs are lowercase identifiers
 (`a-z`, digits, `_`; starting with a letter). Unknown keys are errors.
 
+An input may be written as a constant expression (`angle: pi/3`, `n: 2**10`):
+QWL turns it into that number, here and in `--set angle=pi/6`.
+
 ## Circuits
 
 ```yaml

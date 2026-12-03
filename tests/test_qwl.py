@@ -9,6 +9,7 @@ Nothing here contacts IBM Quantum: cloud behaviour is tested with stand-in jobs.
 import glob
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import py_compile
@@ -314,6 +315,40 @@ def test_set_overrides_and_rejects_unknown(tmp_path):
     assert doc["inputs"]["tol"] == 1e-9 and doc["inputs"]["tag"] == "007"      # 1e-6 is a number, not a string
     assert load(p)["inputs"]["tol"] == 1e-6
     assert "inputs.n: 'x' is not an integer" in "\n".join(analyze(load(p, sets=parse_sets(["n=x"]))).errors)
+
+
+def test_inputs_written_as_expressions_are_numbers(tmp_path):
+    p = tmp_path / "w.yaml"
+    p.write_text(BASE + "inputs: {angle: pi/3, n: 2**3, tag: run, half: {type: number, default: pi/2},\n"
+                        "         k: {type: integer, default: 4/2}, label: {type: text, default: pi/3}}\n")
+    ins = analyze(load(p)).doc["inputs"]
+    assert ins["angle"] == {"type": "number", "default": math.pi / 3}
+    assert ins["n"] == {"type": "integer", "default": 8} and ins["k"] == {"type": "integer", "default": 2}
+    assert ins["half"]["default"] == math.pi / 2
+    assert ins["tag"]["default"] == "run" and ins["label"] == {"type": "text", "default": "pi/3"}   # text stays text
+    p.write_text(BASE + "inputs: {bad: {type: number, default: pie}, safe: '__import__(\"os\")'}\n")
+    a = analyze(load(p))
+    assert "inputs.bad: 'pie' is not a number" in "\n".join(a.errors)
+    assert a.doc["inputs"]["safe"]["type"] == "text"                                # never evaluated as code
+    p.write_text(BASE + "inputs: {tol: 1e-6, angle: pi/3, tag: run}\n")
+    sets = load(p, sets=parse_sets(["tol=pi/4", "angle=pi/6", "tag=pi/3"]))["inputs"]
+    assert sets == {"tol": math.pi / 4, "angle": math.pi / 6, "tag": "pi/3"}
+    with pytest.raises(QwlError, match="expected a number, got 'many'"):
+        load(p, sets=parse_sets(["angle=many"]))
+
+
+@ideal
+def test_generated_script_takes_expressions_for_number_inputs(tmp_path):
+    path = workload(tmp_path, BASE.replace("bind: {theta: 0.1}", 'bind: {theta: "${inputs.angle}"}')
+                    + "inputs: {angle: pi - pi}\noutputs: {counts: '${tasks.s.counts}'}\n")
+    script = build(path, tmp_path)
+    execute(script, tmp_path, ["--set", "angle=pi"])
+    assert set(outputs(tmp_path)["counts"]) == {"11"}                 # ry(pi) then cx: always 11
+    shutil.rmtree(tmp_path / "state")
+    execute(script, tmp_path)
+    assert set(outputs(tmp_path)["counts"]) == {"00"}                 # the default, pi - pi, is 0
+    proc = execute(script, tmp_path, ["--set", "angle=lots"], expect=2)
+    assert "input angle: expected a number, got 'lots'" in proc.stderr and "Traceback" not in proc.stderr
 
 
 def test_tasks_inside_a_repeat_are_ordered_by_reference_too():

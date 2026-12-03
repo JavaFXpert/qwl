@@ -1,0 +1,37 @@
+qwl: "0.3"
+name: ghz-fidelity
+target: {seed: 7}
+circuits:
+  ghz:
+    qubits: 4
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - cx: [2, 3]
+observables:
+  zzii: {paulis: {ZZII: 1.0}}
+  zizi: {paulis: {ZIZI: 1.0}}
+  ziiz: {paulis: {ZIIZ: 1.0}}
+  izzi: {paulis: {IZZI: 1.0}}
+  iziz: {paulis: {IZIZ: 1.0}}
+  iizz: {paulis: {IIZZ: 1.0}}
+  zzzz: {paulis: {ZZZZ: 1.0}}
+  xxxx: {paulis: {XXXX: 1.0}}
+  yyxx: {paulis: {YYXX: 1.0}}
+  yxyx: {paulis: {YXYX: 1.0}}
+  yxxy: {paulis: {YXXY: 1.0}}
+  xyyx: {paulis: {XYYX: 1.0}}
+  xyxy: {paulis: {XYXY: 1.0}}
+  xxyy: {paulis: {XXYY: 1.0}}
+  yyyy: {paulis: {YYYY: 1.0}}
+tasks:
+  stabilizers:
+    estimate: ghz
+    observables: [zzii, zizi, ziiz, izzi, iziz, iizz, zzzz, xxxx, yyxx, yxyx, yxxy, xyyx, xyxy, xxyy, yyyy]
+    precision: 0.02
+    options:
+      resilience_level: 1
+outputs:
+  values: ${tasks.stabilizers.values}
+  std_errors: ${tasks.stabilizers.std_errors}

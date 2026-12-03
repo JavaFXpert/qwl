@@ -12,3 +12,6 @@ build/
 
 # The example C++ solver is built locally
 examples/native/tfim_solver
+
+# Workload previews drawn by tools/bench/preview.js
+*.preview.png

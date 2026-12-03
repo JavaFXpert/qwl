@@ -1,0 +1,51 @@
+qwl: "0.3"
+name: ghz-phase
+inputs: {shots: 2000, readout_phase: 0}
+target: {seed: 7}
+circuits:
+  ghz_phase:
+    qubits: 3
+    parameters: [theta, phi]
+    ops:
+      - ry(theta): 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - rz(phi): [0, 1, 2]
+  ghz_phase_xbasis:
+    qubits: 3
+    parameters: [phi]
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - rz(phi): [0, 1, 2]
+      - h: [0, 1, 2]
+      - measure_all
+observables:
+  xxx: {paulis: {XXX: 1.0}}
+  yyy: {paulis: {YYY: 1.0}}
+  zz_pairs:
+    num_qubits: 3
+    sparse: [[ZZ, [0, 1], 0.5], [ZZ, [1, 2], 0.5]]
+tasks:
+  scan:
+    estimate: ghz_phase
+    observables: [xxx, yyy, zz_pairs]
+    bind:
+      theta: pi/2
+      phi: {from: 0, to: pi, points: 13}
+    precision: 0.02
+    options:
+      resilience_level: 1
+  readout:
+    sample: ghz_phase_xbasis
+    bind:
+      phi: ${inputs.readout_phase}
+    shots: ${inputs.shots}
+    options:
+      twirling: {enable_measure: true}
+outputs:
+  xxx: ${tasks.scan.values.xxx}
+  yyy: ${tasks.scan.values.yyy}
+  pairs: ${tasks.scan.values.zz_pairs}
+  readout_counts: ${tasks.readout.counts}

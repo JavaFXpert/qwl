@@ -165,6 +165,16 @@ An input is changed without editing the document in four ways: a profile,
 managed workflow, `deploy.py --set`. `--set` is checked: a number stays a
 number, and an unknown name is an error.
 
+A number can be written as a constant expression: numbers, `pi`, `+ - * / **`
+and parentheses, as in `angle: pi/3` or `--set angle=pi/6`. QWL turns it into
+the number it stands for when it reads the document, so the validator, the
+generated script and the approval code all see a number. This applies to an
+input in the short form, and to one declared `number` or `integer` (where a
+whole result such as `4/2` becomes the integer 2). An expression can use no
+names other than `pi`, no references and no calls. A value that is not such an
+expression stays text, and an input declared `text` is never evaluated: write
+`label: {type: text, default: pi/3}` to keep the characters as typed.
+
 Inputs can be used anywhere a value is expected, including gate parameters
 (`- rx(${inputs.angle}): 0`) and loop counts in circuits (`- for: ${inputs.rounds}`).
 

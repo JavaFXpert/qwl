@@ -8,6 +8,8 @@ import re
 
 import yaml
 
+from .refs import number_expr
+
 VERBS = ("sample", "estimate", "execute", "learn_noise", "calibrate", "minimize", "compute", "launch",
          "invoke", "repeat")
 
@@ -122,15 +124,22 @@ def parse_sets(pairs):
     return out
 
 
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def _override(name, old, new, text):
-    """The value --set gives an input, checked against the kind of value the workload wrote."""
-    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
-    if isinstance(old, str):
+    """The value --set gives an input, checked against the kind of value the workload wrote.
+    A number input also takes a number written as an expression, such as pi/3."""
+    if isinstance(old, str) and number_expr(old) is None:
         return text if text is not None else str(new)
     if isinstance(old, bool) and not isinstance(new, bool):
         raise QwlError(f"--set {name}: expected true or false, got {new!r}")
-    if number(old) and not number(new):
-        raise QwlError(f"--set {name}: expected a number, got {new!r}")
+    if (_is_number(old) or isinstance(old, str)) and not _is_number(new):
+        value = number_expr(text if text is not None else new)
+        if value is None:
+            raise QwlError(f"--set {name}: expected a number, got {new!r} (an expression such as pi/3 also works)")
+        return value
     return new
 
 
@@ -165,6 +174,20 @@ def load(path, profiles=(), sets=None, backend=None, simulator=None):
 # ---------------------------------------------------------------------------
 # The internal model: one regular shape for the validator and the generator.
 # ---------------------------------------------------------------------------
+def _input_value(value, declared=None):
+    """An input's value as the model holds it: a number written as an expression (pi/3, 2**10)
+    becomes that number, for an input declared integer or number or one with no declared type.
+    A whole number from a division (4/2) is kept as an integer for an integer input."""
+    if not isinstance(value, str) or declared not in (None, "number", "integer"):
+        return value
+    n = number_expr(value)
+    if n is None:
+        return value
+    if declared == "integer" and isinstance(n, float) and n.is_integer():
+        return int(n)
+    return n
+
+
 def _ptype(v):
     for name, t in (("boolean", bool), ("integer", int), ("number", float), ("text", str), ("list", list)):
         if isinstance(v, t):
@@ -256,9 +279,11 @@ def normalize(doc):
     m["inputs"] = {}
     for k, v in (doc.get("inputs") or {}).items():
         if isinstance(v, dict) and "default" in v:
-            m["inputs"][k] = {"type": v.get("type", _ptype(v["default"])), "default": v["default"]}
+            d = _input_value(v["default"], v.get("type"))
+            m["inputs"][k] = {"type": v.get("type", _ptype(d)), "default": d}
         else:
-            m["inputs"][k] = {"type": _ptype(v), "default": v}
+            d = _input_value(v)
+            m["inputs"][k] = {"type": _ptype(d), "default": d}
     target = copy.deepcopy(doc.get("target") or {})
     sim = target.pop("simulator", None)
     if "backend" not in target:
