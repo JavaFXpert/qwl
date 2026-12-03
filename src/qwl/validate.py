@@ -546,7 +546,9 @@ def analyze(surface) -> Analysis:
                 if "randomizations" in item and "shape" in item:
                     E(f"{at(n)}: give 'randomizations' or 'shape', not both")
                 _check_bind(item, info, at(n), a.errors)
-            for v in (opts.get("max_execution_time"), (opts.get("environment") or {}).get("max_execution_time")):
+            env = opts.get("environment") if isinstance(opts, dict) else None
+            for v in (opts.get("max_execution_time") if isinstance(opts, dict) else None,
+                      env.get("max_execution_time") if isinstance(env, dict) else None):
                 if isinstance(v, int) and not 1 <= v <= 10800:
                     E(f"{where}.options: max_execution_time must be within 1..10800 seconds for the Executor")
         elif verb == "learn_noise":

@@ -484,6 +484,13 @@ def test_options_are_type_checked_by_the_installed_client():
     assert check(BASE, FAKE, "tasks: {s: {options: {default_shots: 128}}}").ok
 
 
+def test_misshapen_executor_options_are_reported_not_raised():
+    x = "tasks: {x: {execute: c, shots: 10, bind: {theta: 1}, options: %s}}"
+    assert "expected a mapping of options" in errors(BASE, FAKE, x % "{environment: 5}")
+    assert "is not of type 'object'" in errors(BASE, FAKE, x % "5")
+    assert "max_execution_time must be within 1..10800" in errors(BASE, FAKE, x % "{environment: {max_execution_time: 20000}}")
+
+
 def test_the_ideal_simulator_says_what_it_does_not_apply():
     w = warnings_of(BASE, "tasks: {s: {options: {default_shots: 10}}}")
     assert "'options' and 'precision' are not applied" in w

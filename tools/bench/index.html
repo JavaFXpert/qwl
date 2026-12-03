@@ -123,11 +123,11 @@ pre .ln.chg::before{content:"+";position:absolute;left:14px;color:var(--emerald)
 input.wide{width:min(100%,380px)}
 select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:15px ui-monospace,Menlo,monospace;max-width:100%}
 .grp{border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
-.grp>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;cursor:pointer;font-weight:600;list-style:none}
+.grp>summary{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;min-height:44px;padding:6px 14px;cursor:pointer;font-weight:600;list-style:none}
 .grp>summary::-webkit-details-marker{display:none}
 .grp>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);flex:none}
 .grp[open]>summary::before{transform:rotate(45deg)}
-.grp>summary .count{margin-left:auto;font-size:13px;font-weight:400;color:var(--muted)}
+.grp>summary .count{margin-left:auto;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap}
 .grp>summary .count.on{color:var(--ink);font-weight:600}
 .grp-body{padding:4px 14px 14px}
 .opt{padding:10px 0;border-top:1px solid var(--line)}
@@ -456,6 +456,8 @@ function checks(doc){
   const E = (path, m) => errs.push({tn: '@path', f: JSON.stringify(path), m});
   checkTarget(doc, E);
   checkVerbs(doc, E);
+  checkOptions(doc, E);
+  checkRefs(doc, E);
   for (const [k, v] of Object.entries(doc.inputs || {})) if (v === '' || (typeof v === 'string' && !refName(v) && !Number.isFinite(evalExpr(v)))) errs.push({tn: '@inputs', f: k, m: `Input ${k}: enter a number.`});
   for (const [tn, t] of Object.entries(doc.tasks || {})){
     const v = verbOf(t);
@@ -542,7 +544,52 @@ const NAMES = {
   use_fractional_gates: 'Fractional gates', min_qubits: 'Smallest machine, in qubits', calibration_id: 'Calibration', backend: 'Backend', simulator: 'Simulator',
   skip: 'already compiled: do not transpile', optimization_level: 'how hard to optimise, 0 to 3', seed_transpiler: 'seed for the transpiler', initial_layout: 'physical qubit for each circuit qubit',
   approximation_degree: '1 is exact; lower allows approximation', qubits_initially_zero: 'qubits start in |0⟩',
+  // options of the primitives
+  resilience_level: 'mitigation level: 0 none, 1 readout, 2 readout and ZNE', default_shots: 'shots when a task gives none', default_precision: 'precision when a task gives none',
+  'resilience.measure_mitigation': 'readout error mitigation (TREX)', 'resilience.measure_noise_learning.num_randomizations': 'randomizations used to learn readout noise',
+  'resilience.zne_mitigation': 'zero-noise extrapolation', 'resilience.zne.noise_factors': 'noise amplification factors', 'resilience.zne.extrapolator': 'extrapolators, tried in this order',
+  'resilience.zne.amplifier': 'how noise is amplified', 'resilience.zne.extrapolated_noise_factors': 'factors to extrapolate to',
+  'resilience.pec_mitigation': 'probabilistic error cancellation', 'resilience.pec.max_overhead': 'largest sampling overhead allowed', 'resilience.pec.noise_gain': 'noise left in: 0 removes all, 1 none',
+  'resilience.layer_noise_model': 'learned noise model, from a learn_noise task', 'simulator.layer_noise_model': 'noise model for the simulator',
+  enable_gates: 'twirl two-qubit gates', enable_measure: 'twirl measurements', group: 'twirling group', strategy: 'which qubits are twirled', num_randomizations: 'number of randomizations',
+  shots_per_randomization: 'shots for each randomization', enable: 'switch on', sequence_type: 'pulse sequence', extra_slack_distribution: 'where spare time goes',
+  scheduling_method: 'as late or as soon as possible', skip_reset_qubits: 'leave qubits still in |0⟩ alone', init_qubits: 'reset qubits before each shot', rep_delay: 'delay between shots, in seconds',
+  meas_type: 'what a measurement returns', scheduler_timing: 'return circuit timing', stretch_values: 'return stretch values', job_tags: 'tags on the job', log_level: 'logging level',
+  private: 'private job', image: 'runtime image', experimental: 'experimental options, as JSON', seed_simulator: 'seed for the simulator', layer_pair_depths: 'circuit depths to learn at',
+  x_pulse_type: 'X pulse used', angle_decimals: 'decimals kept for angles', warn_absent: 'warn when a noise model is missing',
 };
+// The catalog's groups of options, in the order the page shows them, with a line on what each is for.
+const GROUPS = {
+  resilience: ['Error mitigation', 'Corrects results for noise. The level switches on a standard set of methods; the other settings adjust them or switch them on one by one.'],
+  twirling: ['Twirling', 'Randomizes gates and measurements with Pauli operations, which turns coherent errors into noise that mitigation can treat.'],
+  dynamical_decoupling: ['Dynamical decoupling', 'Fills idle time on each qubit with pulses that cancel slow errors. It needs gate durations: a fake backend or an IBM backend.'],
+  bit_flip_checks: ['Bit-flip checks', 'Extra checks for bit flips before and after each learning circuit.'],
+  execution: ['Execution', 'How the quantum computer runs each circuit.'],
+  environment: ['Environment', 'How the job is run and labelled on IBM Quantum Platform.'],
+  simulator: ['Simulator', 'Settings that apply when the job runs on a simulator.'],
+};
+// Which top-level options each group of a model holds: [[key, title, note, pick], …]; the options outside any group come first.
+function optionGroups(model){
+  const fields = CAT.options[model], inGroup = k => !!(fields[k] && fields[k].fields) || (k === 'resilience_level' && 'resilience' in fields);
+  const out = [['general', 'General', '', k => !inGroup(k)]];
+  for (const g of Object.keys(GROUPS)) if (fields[g] && fields[g].fields) out.push([g, GROUPS[g][0], GROUPS[g][1], g === 'resilience' ? k => k === g || k === 'resilience_level' : k => k === g]);
+  for (const g of Object.keys(fields)) if (fields[g].fields && !GROUPS[g]) out.push([g, g, '', k => k === g]);
+  return out;
+}
+// The options of one task, or of defaults for one verb: a section for each group, showing what is set, with the rest addable.
+function optionsBlock(model, opts, path, keep, errAt, title, nulls, skip = []){
+  const fields = CAT.options[model], head = `<div class="flabel">Options <span class="pcode">of the ${esc(model.replace('_', ' '))} primitive, qiskit-ibm-runtime ${esc(CAT.qiskit_ibm_runtime)}</span></div>`;
+  if (isRefStr(opts) || (opts !== undefined && !isMap(opts))){ const e = errAt(path);
+    return `<div class="field">${head}<div class="row">${control({type: 'ref'}, opts, path, {bad: !!e, label: `Options of ${title}`})}<button class="icon-btn" data-act="unset" ${pattr(path, keep)} aria-label="Remove the options of ${esc(title)}">Remove</button></div>${e}<div class="hint">Set as a whole by a reference.</div></div>`; }
+  const body = optionGroups(model).map(([g, name, note, pick]) => {
+    const use = k => pick(k) && !skip.includes(k), r = fieldRows(fields, opts, path, keep, errAt, `${title}, ${name}`, use, nulls);
+    if (!r.html) return '';
+    const id = `${path.join('/')}/${g}`, open = S.open[id] === undefined ? r.count > 0 : S.open[id];
+    return `<details class="grp" data-open="${esc(id)}"${open ? ' open' : ''}><summary>${esc(name)}${g !== 'general' && g !== name ? ` <span class="mono pcode">${esc(g)}</span>` : ''}<span class="count${r.count ? ' on' : ''}">${r.count ? r.count + ' set' : 'none set'}</span></summary>
+      <div class="grp-body">${note ? `<p class="note" style="margin:0 0 8px">${esc(note)}</p>` : ''}${r.html}</div></details>`;
+  }).join('');
+  return `<div class="field">${head}${errAt(path)}${body}</div>`;
+}
 const REFWHOLE = /^\s*\$\{[^{}]+\}\s*$/, NUMLIT = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 const isRefStr = v => typeof v === 'string' && REFWHOLE.test(v);
 const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -631,11 +678,12 @@ function say(spec){
     case 'duration': return 'a number of seconds, or a time such as 90s, 30m, 2h or 1d';
     case 'text': return 'some text';
     case 'list': {
-      const one = spec.items.type === 'choice' ? 'any of ' + spec.items.choices.join(', ') : spec.items.type === 'integer' ? `whole numbers${lim(spec.items) ? ' ' + lim(spec.items) : ''}` : spec.items.type === 'number' ? `numbers${lim(spec.items) ? ' ' + lim(spec.items) : ''}` : 'entries';
+      const one = spec.items.type === 'choice' ? 'any of ' + spec.items.choices.join(', ') : spec.items.type === 'integer' ? `whole numbers${lim(spec.items) ? ' ' + lim(spec.items) : ''}` : spec.items.type === 'number' ? `numbers${lim(spec.items) ? ' ' + lim(spec.items) : ''}` : 'pieces of text';
       return `${one}, separated by commas${spec.min_items ? ` (at least ${spec.min_items})` : ''}${or}`;
     }
     case 'mapping': return 'a JSON object, such as {"key": 1}';
     case 'object': case 'ref': return 'a reference to a task result, such as ${tasks.learn.result}';
+    case 'group': return 'a group of settings';
     default: return 'a value';
   }
 }
@@ -677,6 +725,8 @@ function showBy(spec, v){
 // null when the value fits the field, else what to type instead.
 function leafError(spec, v){
   if (isRefStr(v)) return null;                       // references are checked as references
+  if (spec.type === 'group') return 'this is a group of settings: remove it, then add the settings you want';
+  if (v === null) return spec.nullable && spec.type !== 'choice' ? null : `type ${say(spec)}`;
   if (spec.or && spec.or.includes(v)) return null;
   const type = () => `type ${say(spec)}`;
   const inLimits = (s, x) => !((s.min !== undefined && x < s.min) || (s.above !== undefined && x <= s.above) || (s.max !== undefined && x > s.max) || (s.below !== undefined && x >= s.below));
@@ -732,32 +782,43 @@ function setLeaves(fields, obj, prefix = []){
   for (const [k, v] of Object.entries(obj)){
     const s = fields[k];
     if (s && s.fields && isMap(v)) out.push(...setLeaves(s.fields, v, [...prefix, k]));
-    else out.push([[...prefix, k], s ? (s.fields ? (isRefStr(v) ? {type: 'ref'} : null) : s) : null, v]);
+    else out.push([[...prefix, k], s ? (s.fields ? (isRefStr(v) ? {type: 'ref'} : {type: 'group'}) : s) : null, v]);
   }
   return out;
 }
 // "Show what the workload sets, and make anything else addable": the rows for one group of fields.
-function fieldRows(fields, obj, path, keep, errAt, title){
-  const set = setLeaves(fields, obj);
+function fieldRows(fields, obj, path, keep, errAt, title, pick = () => true, nulls = false){
+  const set = setLeaves(fields, obj).filter(([keys]) => pick(keys[0]));
+  const plain = keys => NAMES[keys.join('.')] || NAMES[keys[keys.length - 1]];
   const rows = set.map(([keys, spec, v]) => {
-    const p = [...path, ...keys], name = keys.join('.'), e = errAt(p), sp = spec || {type: 'any'}, what = NAMES[keys[keys.length - 1]];
-    return `<div class="opt"><label for="${pid(p)}"><span class="mono">${esc(name)}</span>${what ? `<span class="what">${esc(what)}</span>` : ''}</label>
-      <div class="row">${control(sp, v, p, {bad: !!e, keep})}<button class="icon-btn" data-act="unset" ${pattr(p, keep)} aria-label="Remove ${esc(name)}">Remove</button></div>
-      ${e || (spec && needsTyping(spec, v) ? `<div class="hint">${isRefStr(v) ? 'Set by a reference.' : 'Type ' + esc(say(spec)) + '.'}</div>` : '')}</div>`;
+    const p = [...path, ...keys], name = keys.join('.'), e = errAt(p), sp = spec || {type: 'any'}, what = plain(keys);
+    const remove = `<button class="icon-btn" data-act="unset" ${pattr(p, keep)} aria-label="Remove ${esc(name)}">Remove</button>`;
+    const head = `<span class="mono">${esc(name)}</span>${what ? `<span class="what">${esc(what)}</span>` : ''}`;
+    if (v === null && (nulls || !spec || spec.nullable)) return `<div class="opt"><div class="olabel">${head}</div><div class="row"><span class="mono">null</span>${remove}</div>${e || `<div class="hint">${nulls ? 'Written as null, which drops the value that defaults gives this option.' : 'Written as null: no value.'}</div>`}</div>`;
+    if (sp.type === 'group') return `<div class="opt"><div class="olabel">${head}</div><div class="row"><span class="mono">${esc(showLoose(v))}</span>${remove}</div>${e}</div>`;
+    return `<div class="opt"><label for="${pid(p)}">${head}</label>
+      <div class="row">${control(sp, v, p, {bad: !!e, keep})}${remove}</div>
+      ${e || (spec && needsTyping(spec, v) ? `<div class="hint">${isRefStr(v) ? 'Set by a reference.' : 'Type ' + esc(say(spec)) + '.'}</div>` : spec && spec.default !== undefined && !same(spec.default, v) ? `<div class="hint">The default is ${esc(spec.type === 'boolean' ? (spec.default ? 'on' : 'off') : showBy(spec, spec.default))}.</div>` : '')}</div>`;
   });
-  const free = leaves(fields).filter(([keys]) => getAt(obj || {}, keys) === undefined);
-  const add = free.length ? `<div class="addrow"><select data-act="add" ${pattr(path, keep)} aria-label="Add a setting to ${esc(title)}"><option value="">Add a setting…</option>${free.map(([keys]) => `<option value="${esc(JSON.stringify(keys))}">${esc(keys.join('.'))}${NAMES[keys[keys.length - 1]] ? ' · ' + esc(NAMES[keys[keys.length - 1]]) : ''}</option>`).join('')}</select></div>` : '';
+  const free = leaves(fields).filter(([keys]) => pick(keys[0]) && getAt(obj || {}, keys) === undefined && !isRefStr(getAt(obj || {}, keys.slice(0, 1))));
+  const add = free.length ? `<div class="addrow"><select data-act="add" ${pattr(path, keep)} aria-label="Add a setting to ${esc(title)}"><option value="">Add a setting…</option>${free.map(([keys]) => `<option value="${esc(JSON.stringify(keys))}">${esc(keys.join('.'))}${plain(keys) ? ' · ' + esc(plain(keys)) : ''}</option>`).join('')}</select></div>` : '';
   return {html: rows.join('') + add, count: set.length};
 }
 // Check every value under a group of fields; `name` starts each message.
-function checkFields(fields, obj, path, E, name){
-  if (isRefStr(obj)) return;
-  if (!isMap(obj)){ E(path, `${name}: expected a group of settings.`); return; }
+// What is wrong under a group of fields: [[keys, message], …], with [] for the group itself.
+function fieldProblems(fields, obj, what = 'a setting QWL has here'){
+  if (isRefStr(obj)) return [];
+  if (!isMap(obj)) return [[[], 'expected a group of settings']];
+  const out = [];
   for (const [keys, spec, v] of setLeaves(fields, obj)){
-    const p = [...path, ...keys], label = `${name} ${keys.join('.')}`;
-    if (!spec){ E(p, `${label} is not a setting QWL has here: remove it.`); continue; }
-    const m = leafError(spec, v); if (m) E(p, `${label}: ${m}.`);
+    if (!spec){ out.push([keys, `is not ${what}: remove it`]); continue; }
+    const m = leafError(spec, v); if (m) out.push([keys, m]);
   }
+  return out;
+}
+// Check every value under a group of fields; `name` starts each message.
+function checkFields(fields, obj, path, E, name){
+  for (const [keys, m] of fieldProblems(fields, obj)) E([...path, ...keys], keys.length ? `${name} ${keys.join('.')}${m.startsWith('is not') ? ' ' : ': '}${m}.` : `${name}: ${m}.`);
 }
 
 // ---------- where the workload runs ----------
@@ -770,6 +831,8 @@ function accessOf(doc){
   const k = simKind(t.simulator);
   return {access: k === 'ideal' ? 'ideal' : 'device', fake: k === 'fake'};
 }
+// Task names are unique in a workload, also inside repeat loops.
+const taskOf = (doc, name) => (allTasks(doc).find(([n]) => n === name) || [])[1];
 function allTasks(doc){
   const out = [];
   const walk = (tasks, path) => { for (const [n, t] of Object.entries(isMap(tasks) ? tasks : {})){ if (!isMap(t)) continue; out.push([n, t, [...path, n]]); if (isMap(t.repeat)) walk(t.repeat, [...path, n, 'repeat']); } };
@@ -829,10 +892,11 @@ function circuitFacts(c){
   return f;
 }
 // Options as QWL applies them to a task: the verb's defaults, with the task's own on top.
+const withoutNulls = v => (isMap(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, withoutNulls(x)])) : Array.isArray(v) ? v.map(withoutNulls) : v);
 function mergeOptions(base, over){
-  if (!isMap(base) || !isMap(over)) return over;
+  if (!isMap(base) || !isMap(over)) return withoutNulls(over);
   const out = {...base};
-  for (const [k, v] of Object.entries(over)){ if (v === null) delete out[k]; else out[k] = k in out ? mergeOptions(out[k], v) : v; }
+  for (const [k, v] of Object.entries(over)){ if (v === null) delete out[k]; else out[k] = k in out ? mergeOptions(out[k], v) : withoutNulls(v); }
   return out;
 }
 const effOptions = (doc, t) => { const d = ((doc.defaults || {})[verbOf(t)] || {}).options; return d === undefined ? t.options : mergeOptions(d, t.options === undefined ? {} : t.options); };
@@ -866,6 +930,178 @@ function checkVerbs(doc, E){
   }
 }
 
+// ---------- references: the grammar of qwl.refs and the rules of qwl.validate ----------
+const ROOTS = ['inputs', 'tasks', 'circuits', 'observables', 'target', 'loop', 'env', 'task'];
+const TASK_OUTPUTS = {sample: ['result', 'counts', 'samples', 'registers', 'job_id'], estimate: ['result', 'values', 'std_errors', 'job_id'], execute: ['result', 'counts', 'job_id'],
+  learn_noise: ['result', 'noise_maps', 'job_id'], calibrate: ['job_id'], minimize: ['parameters', 'value', 'evaluations', 'history'], compute: ['result'], launch: ['result'],
+  invoke: ['result', 'job_id'], repeat: ['iterations', 'state', 'converged']};
+function parseRef(body){
+  const text = '${' + body + '}', b = body.trim(), m = b.match(/^[A-Za-z_][A-Za-z0-9_]*/);
+  if (!m) return {text, error: `${text} is not a reference: write one such as \${inputs.shots} or \${tasks.name.result}`};
+  if (!ROOTS.includes(m[0])) return {text, error: `${text}: a reference starts with one of ${ROOTS.join(', ')}`};
+  const path = [], seg = /\.([A-Za-z_][A-Za-z0-9_]*)|\[(-?\d+)\]|\['([^']*)'\]|\["([^"]*)"\]/y; let pos = m[0].length;
+  while (pos < b.length){
+    seg.lastIndex = pos; const x = seg.exec(b);
+    if (!x) return {text, error: `${text}: after the name, only .name and [index] are allowed`};
+    path.push(x[1] !== undefined ? ['attr', x[1]] : x[2] !== undefined ? ['idx', Number(x[2])] : ['key', x[3] !== undefined ? x[3] : x[4]]); pos = seg.lastIndex;
+  }
+  const r = {root: m[0], path, text, head: path.length ? path[0][1] : undefined}, need = n => (path.length < n ? `${text} is incomplete` : null);
+  const form = {inputs: () => need(1), env: () => need(1), tasks: () => need(2), observables: () => need(1),
+    circuits: () => need(1) || (path.length > 2 || (path.length > 1 && !['logical', 'isa', 'boxed'].includes(path[1][1])) ? `${text}: use \${circuits.name}, .isa or .boxed` : null),
+    target: () => need(1) || (['backend', 'backend_name'].includes(r.head) ? null : `${text}: use \${target.backend} or \${target.backend_name}`),
+    task: () => (path.length === 1 && r.head === 'dir' ? null : `${text}: use \${task.dir}`),
+    loop: () => need(1) || (r.head === 'index' ? null : r.head === 'state' ? need(2) : `${text}: use \${loop.index} or \${loop.state.name}`)}[r.root]();
+  return form ? {text, error: form} : r;
+}
+// Every reference inside a value, with the path of the text that holds it: [[ref, path], …].
+function findRefs(value, path = [], out = []){
+  if (typeof value === 'string'){ for (const m of value.matchAll(/\$\{([^{}]+)\}/g)) out.push([parseRef(m[1]), path]); }
+  else if (Array.isArray(value)) value.forEach((v, i) => findRefs(v, [...path, i], out));
+  else if (isMap(value)) for (const [k, v] of Object.entries(value)){ findRefs(k, path, out); findRefs(v, [...path, k], out); }
+  return out;
+}
+// One entry per circuit a sample, estimate or execute task runs, as QWL reads it.
+function entriesOf(t){
+  const verb = verbOf(t), obj = t[verb], single = !Array.isArray(obj);
+  const keys = {sample: ['bind', 'sweep'], estimate: ['observables', 'bind', 'sweep'], execute: ['as', 'bind', 'sweep', 'randomizations', 'shape', 'samplex_arguments', 'chunk_size']}[verb] || [];
+  const list = (single ? [obj] : obj).map(i => (typeof i === 'string' ? {circuit: i} : isMap(i) ? {...i} : {}));
+  if (single) for (const k of keys) if (k in t) list[0][k] = t[k];
+  for (const e of list) if (typeof e.observables === 'string') e.observables = [e.observables];
+  return {single, list};
+}
+function pointCount(key, value, c){            // 0: one value; n: a sweep of n; null: known only when it runs
+  if (isMap(value)){
+    if (Number.isInteger(value.points)) return value.points;
+    if (['from', 'to', 'step'].every(k => typeof value[k] === 'number') && value.step) return Math.floor((value.to - value.from) / value.step + 1e-9) + 1;
+    return null;
+  }
+  if (Array.isArray(value)){
+    const f = circuitFacts(c); if (!f.known) return null;
+    return paramList(c).some(p => p.name === key && p.len) ? (value.some(Array.isArray) ? value.length : 0) : value.length;
+  }
+  return typeof value === 'string' && isRefStr(value) ? null : 0;
+}
+function sweeps(bind, c){
+  if (bind === undefined || bind === null) return false;
+  if (isRefStr(bind)) return null;
+  let verdict = false;
+  for (const [k, v] of Object.entries(isMap(bind) ? bind : {})){ const n = pointCount(k, v, c); if (isMap(v)) verdict = true; else if (n === null) return null; else if (n) verdict = true; }
+  return verdict;
+}
+// The rules of qwl.validate for references: each must point at something that exists and has that shape.
+function checkRefs(doc, E){
+  const tasks = allTasks(doc), byName = Object.fromEntries(tasks.map(([n, t, tp]) => [n, {t, tp}]));
+  const parentOf = tp => (tp.length > 2 ? tp[tp.length - 3] : null), topOf = n => byName[n].tp[1];
+  const uses = {};
+  const look = (value, path, loop, taskDir) => {
+    const used = new Set();
+    for (const [r, at] of findRefs(value, path)){
+      if (r.error){ E(at, r.error + '.'); continue; }
+      const no = what => E(at, `${r.text}: there is no ${what} named ${r.head}.`);
+      if (r.root === 'inputs'){ if (!(isMap(doc.inputs) && r.head in doc.inputs)) no('input'); }
+      else if (r.root === 'circuits'){
+        if (!(isMap(doc.circuits) && r.head in doc.circuits)) no('circuit');
+        else if (r.path.length > 1 && r.path[1][1] === 'boxed' && !circuitFacts(doc.circuits[r.head]).boxed) E(at, `${r.text}: circuit ${r.head} is not boxed.`);
+      }
+      else if (r.root === 'observables'){ if (!(isMap(doc.observables) && r.head in doc.observables)) no('observable'); }
+      else if (r.root === 'tasks'){
+        if (!byName[r.head]){ no('task'); continue; }
+        const t = byName[r.head].t, verb = verbOf(t), outs = TASK_OUTPUTS[verb] || [], out = r.path[1][1];
+        if (!outs.includes(out)) E(at, `${r.text}: ${verb === 'estimate' || verb === 'execute' || verb === 'invoke' ? 'an' : 'a'} ${verb} task gives ${outs.join(', ')}, not ${out}.`);
+        else { const m = refShape(doc, r, r.head, t); if (m) E(at, m); }
+        used.add(r.head);
+      }
+      else if (r.root === 'task'){ if (!taskDir) E(at, `${r.text}: only a launch task has a task directory.`); }
+      else if (r.root === 'loop'){
+        if (!loop) E(at, `${r.text} only works inside a repeat task.`);
+        else if (r.head === 'state' && !(isMap(loop.state) && r.path[1][1] in loop.state)) E(at, `${r.text}: ${r.path[1][1]} is not declared under the repeat's state.`);
+      }
+    }
+    return used;
+  };
+  for (const [name, t, tp] of tasks){
+    const verb = verbOf(t), outer = parentOf(tp) ? byName[parentOf(tp)].t : null, used = new Set();
+    const add = set => set.forEach(x => used.add(x));
+    for (const [k, v] of Object.entries(t)){
+      if (k === 'needs'){ for (const n of Array.isArray(v) ? v : []){ if (byName[n]) used.add(n); else E([...tp, 'needs'], `${name}: needs names ${n}, which is not a task.`); } continue; }
+      if (verb === 'repeat'){
+        if (k === 'state') add(look(v, [...tp, k], outer));
+        else if (['update', 'until', 'max_iterations'].includes(k)) add(look(v, [...tp, k], t));
+        continue;
+      }
+      add(look(v, [...tp, k], outer, verb === 'launch'));
+    }
+    const dflt = (isMap(doc.defaults) ? doc.defaults[verb] : 0) || {};
+    if (isMap(dflt) && 'options' in dflt && MODEL[verb]) add(look(dflt.options, ['defaults', verb, 'options'], outer, verb === 'launch'));
+    used.delete(name); uses[name] = used;
+  }
+  for (const [cn, c] of Object.entries(isMap(doc.circuits) ? doc.circuits : {})){
+    if (!isMap(c)) continue;
+    const rest = Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'ops'));
+    if (findRefs(c).some(([r]) => r.root === 'tasks')) E(['circuits', cn], `Circuit ${cn} cannot use a task's result: pass the value through the task's bind.`);
+    look(rest, ['circuits', cn]);
+  }
+  for (const [k, v] of Object.entries(isMap(doc.outputs) ? doc.outputs : {})) look(v, ['outputs', k]);
+  for (const [k, v] of Object.entries(isMap(doc.observables) ? doc.observables : {})) look(v, ['observables', k]);
+  // order: a task cannot need its own result, directly or through other tasks
+  const cycle = (names, deps) => { const done = new Set(), path = [];
+    const visit = n => { if (done.has(n)) return null; const i = path.indexOf(n); if (i >= 0) return [...path.slice(i), n];
+      path.push(n); for (const d of names) if (deps[n].has(d)){ const c = visit(d); if (c) return c; } path.pop(); done.add(n); return null; };
+    for (const n of names){ const c = visit(n); if (c) return c; } return null; };
+  const descendants = n => tasks.filter(([, , tp]) => tp.length > byName[n].tp.length && byName[n].tp.every((k, i) => tp[i] === k)).map(([m]) => m);
+  const top = tasks.filter(([, , tp]) => tp.length === 2).map(([n]) => n), deps = {};
+  for (const n of top){ deps[n] = new Set(); for (const m of [n, ...descendants(n)]) for (const u of uses[m]) deps[n].add(topOf(u)); deps[n].delete(n); }
+  const c = cycle(top, deps); if (c) E(['tasks'], `These tasks wait for each other: ${c.join(' → ')}. Remove one of the references.`);
+  for (const [name, t, tp] of tasks){
+    if (verbOf(t) !== 'repeat') continue;
+    const inner = tasks.filter(([, , q]) => q.length === tp.length + 2 && tp.every((k, i) => q[i] === k)).map(([n]) => n);
+    const child = n => { while (n && parentOf(byName[n].tp) !== name) n = parentOf(byName[n].tp); return n || null; };
+    const ideps = Object.fromEntries(inner.map(n => [n, new Set()]));
+    for (const n of descendants(name)) for (const u of uses[n]){ const cn = child(n), cu = child(u); if (cn && cu && cn !== cu) ideps[cn].add(cu); }
+    const ic = cycle(inner, ideps); if (ic) E(tp, `Inside ${name}, these tasks wait for each other: ${ic.join(' → ')}. A value from the previous round is carried in the repeat's state.`);
+    if ('until' in t) for (const [r] of findRefs(t.until)) if (!r.error && r.root === 'tasks' && byName[r.head] && !child(r.head)) E([...tp, 'until'], `${name}: until must use a task inside the repeat.`);
+  }
+}
+// A reference that indexes a task's counts or values the wrong way round (the same checks as qwl.validate).
+function refShape(doc, r, name, t){
+  const verb = verbOf(t), out = r.path[1][1]; let rest = r.path.slice(2);
+  if (!['sample', 'estimate', 'execute'].includes(verb) || !['counts', 'samples', 'registers', 'values', 'std_errors'].includes(out)) return null;
+  const {single, list} = entriesOf(t); let entry;
+  if (!single){
+    if (rest.length && rest[0][0] !== 'idx') return `${r.text}: ${name} runs a list of circuits, so ${out} has one entry for each: index it first, as in \${tasks.${name}.${out}[0]}.`;
+    if (rest.length && !(rest[0][1] >= -list.length && rest[0][1] < list.length)) return `${r.text}: ${name} has ${list.length} circuit${list.length === 1 ? '' : 's'}.`;
+    entry = rest.length ? list[(rest[0][1] + list.length) % list.length] : null; rest = rest.slice(1);
+  } else entry = list[0];
+  if (!entry || !rest.length) return null;
+  if (verb === 'estimate'){
+    const names = Array.isArray(entry.observables) ? entry.observables : [];
+    if (rest[0][0] === 'idx') return `${r.text}: ${out} is keyed by observable name, as in \${tasks.${name}.${out}.${names[0] || 'observable'}}.`;
+    if (!names.includes(rest[0][1])) return `${r.text}: ${name} does not measure ${rest[0][1]}; it measures ${names.join(', ') || 'nothing'}.`;
+  } else if (verb === 'sample' && (out === 'counts' || out === 'samples') && rest[0][0] === 'idx' && sweeps(entry.bind, (doc.circuits || {})[entry.circuit]) === false)
+    return `${r.text}: ${name} runs at one point, so ${out} is ${out === 'counts' ? 'the histogram itself' : 'the samples themselves'}, not a list: remove [${rest[0][1]}].`;
+  return null;
+}
+// QWL merges a task's options over those of defaults, and there a null removes the option.
+const dropsDefaults = (doc, t) => { const d = isMap(doc.defaults) ? doc.defaults[verbOf(t)] : null; return isMap(d) && 'options' in d; };
+// The options each task ends up with (its own over those of defaults): each must be an option of the task's
+// primitive, with a value it takes. A problem is reported where the value is written: in the task, or in defaults.
+function checkOptions(doc, E){
+  const seen = new Set();
+  for (const [name, t, tp] of allTasks(doc)){
+    const verb = verbOf(t), model = MODEL[verb]; if (!model) continue;
+    const own = 'options' in t, shared = dropsDefaults(doc, t);
+    if (!own && !shared) continue;
+    const eff = shared ? mergeOptions(doc.defaults[verb].options, own ? t.options : {}) : t.options;
+    for (const [keys, m] of fieldProblems(CAT.options[model], eff, `an option of the ${model.replace('_', ' ')} primitive`)){
+      const mine = own && (!shared || !isMap(t.options) || getAt(t.options, keys) !== undefined);
+      const path = mine ? [...tp, 'options', ...keys] : ['defaults', verb, 'options', ...keys], id = JSON.stringify(path);
+      if (seen.has(id)) continue; seen.add(id);
+      const who = mine ? name : `defaults for ${verb}`;
+      E(path, keys.length ? `${who} ${keys.join('.')}${m.startsWith('is not') ? ' ' : ': '}${m}.` : `${who}, options: ${m}.`);
+    }
+  }
+}
+
 function lineDiff(a, b){
   const A = a.split('\n'), B = b.split('\n'), n = A.length, m = B.length;
   const L = Array.from({length:n + 1}, () => new Uint16Array(m + 1));
@@ -892,6 +1128,8 @@ function change(fn){
   const base = W().doc;
   orderNew(S.draft, base, TOP);
   orderFields(S.draft.target, base.target, CAT.target);
+  for (const [n, t] of allTasks(S.draft)){ const m = MODEL[verbOf(t)], b = taskOf(base, n);
+    if (m && isMap(t.options)) orderFields(t.options, b && isMap(b.options) ? b.options : undefined, CAT.options[m]); }
   S.msg = null;
   if (same(S.draft, base)) store.del(draftKey()); else store.set(draftKey(), {base_version: W().version, doc: S.draft});
   render();
@@ -926,6 +1164,8 @@ function renderCircuit(){
 }
 function renderSettings(){
   const d = S.draft, errs = checks(d), errFor = (tn, f) => errs.filter(e => e.tn === tn && e.f === f).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const errAt = p => errs.filter(e => e.tn === '@path' && e.f === JSON.stringify(p)).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const {access} = accessOf(d);
   const out = [];
   if (d.inputs && Object.keys(d.inputs).length){
     const uses = inputUses(d);
@@ -937,10 +1177,10 @@ function renderSettings(){
         ${errFor('@inputs', k)}<div class="hint">${uses[k].length ? 'Sets ' + esc(uses[k].join(' and ')) : 'Not used by any task.'}</div></div>`).join('') +
       `<div class="hint">Inputs hold the values meant to change from run to run. You can type an expression such as pi/3 or 2**10. It is saved as you typed it, and QWL works out the number when it reads the workload.</div></div>`);
   }
-  const refField = (tn, f, label) => { const r = refName(d.tasks[tn][f]);
-    return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(showVal(inputVal(d, d.tasks[tn][f])) ?? '—')}</b></span>
+  const refField = (tn, f, label) => { const r = refName(taskOf(d, tn)[f]);
+    return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(showVal(inputVal(d, taskOf(d, tn)[f])) ?? '—')}</b></span>
       <button class="chip-btn" data-act="ref-fix" data-task="${esc(tn)}" data-field="${f}">Use a fixed value here</button></div>${errFor(tn, f)}</div>`; };
-  for (const [tn, t] of Object.entries(d.tasks || {})){
+  for (const [tn, t, tp] of allTasks(d)){
     const v = verbOf(t), rows = [];
     let body = '';
     const [cname, circ] = taskCircuit(d, t), params = paramList(circ);
@@ -970,21 +1210,23 @@ function renderSettings(){
           ${pr !== undefined ? `<button class="chip-btn" data-act="prec-clear" data-task="${esc(tn)}">Default</button>` : ''}</div>
           ${errFor(tn, 'precision')}<div class="hint">${typeof pr === 'number' && pr > 0 ? `About ${Math.round(1 / (pr * pr)).toLocaleString('en-US')} shots per value${n > 1 ? `, at each of ${n} points` : ''}; halving the precision costs four times as much.` : 'Not set: IBM chooses its default.'}</div></div>`;
       }
-      const lvl = (t.options || {}).resilience_level ?? 0;
+      const lvl = isMap(t.options) ? t.options.resilience_level : undefined, dl = (((d.defaults || {}).estimate || {}).options || {}).resilience_level;
       const L = [[0, 'None', 'Raw values from the machine.'], [1, 'Readout mitigation', 'Measurement twirling and readout correction (TREX). Small extra cost.'], [2, 'Readout + zero-noise extrapolation', 'Also corrects gate errors by running amplified-noise copies. Several times the cost and larger error bars.']];
-      body += `<div class="field"><div class="flabel" id="mit-${esc(tn)}">Error mitigation</div><div class="choices" role="radiogroup" aria-labelledby="mit-${esc(tn)}">
-        ${L.map(([n, a, b]) => `<label class="choice"><input type="radio" name="mit-${esc(tn)}" data-act="mitigation" data-task="${esc(tn)}" value="${n}"${lvl === n ? ' checked' : ''}><div><b>${esc(a)}</b><span>${esc(b)} <span class="mono" style="display:inline">resilience_level: ${n}</span></span></div></label>`).join('')}</div></div>`;
+      body += `<div class="field"><div class="flabel" id="mit-${esc(tn)}">Error mitigation level</div><div class="choices" role="radiogroup" aria-labelledby="mit-${esc(tn)}">
+        ${L.map(([n, a, b]) => `<label class="choice"><input type="radio" name="mit-${esc(tn)}" data-act="mitigation" data-task="${esc(tn)}" value="${n}"${lvl === n ? ' checked' : ''}><div><b>${esc(a)}</b><span>${esc(b)} <span class="mono" style="display:inline">resilience_level: ${n}</span></span></div></label>`).join('')}</div>
+        ${errAt([...tp, 'options', 'resilience_level'])}${lvl === undefined ? `<div class="hint">Not set here${dl !== undefined ? `: defaults gives level ${esc(dl)}` : ': the Estimator’s own default is level 1'}.</div>` : `<div class="row" style="margin-top:6px"><button class="chip-btn" data-act="unset" ${pattr([...tp, 'options', 'resilience_level'], tp.length)}>Leave the level unset</button></div>`}</div>`;
       const on = new Set([].concat(t.observables || []));
       body += `<div class="field"><div class="flabel">Observables measured</div>
         ${Object.entries(d.observables || {}).map(([on_, o]) => `<label class="checkrow"><input type="checkbox" data-act="obs-toggle" data-task="${esc(tn)}" value="${esc(on_)}"${on.has(on_) ? ' checked' : ''}><span class="mono oname">${esc(on_)}</span>${chips(obsLabel(o))}</label>`).join('')}
         ${errFor(tn, 'observables')}<div class="hint">Add or remove observables on the Observables tab.</div></div>`;
-      for (const [k, val] of Object.entries(t.options || {})) if (k !== 'resilience_level') rows.push([`options.${k}`, typeof val === 'object' ? JSON.stringify(val) : val]);
     }
+    if (MODEL[v]) body += optionsBlock(MODEL[v], t.options, [...tp, 'options'], tp.length, errAt, tn, dropsDefaults(d, t), v === 'estimate' ? ['resilience_level'] : [])
+      + (access === 'ideal' && 'options' in t ? '<div class="hint" style="margin:-8px 0 12px">On the ideal simulator results are exact, so options are kept in the workload but not applied. Choose a device simulator or a backend on the Target tab to use them.</div>' : '');
     const shown = new Set([v, 'shots', 'precision', 'observables', 'options', 'bind', 'sweep']);
-    rows.unshift([v === 'minimize' ? 'observable' : 'circuit', typeof t[v] === 'object' ? JSON.stringify(t[v]) : t[v]]);
+    rows.unshift(v === 'repeat' ? ['tasks repeated', Object.keys(isMap(t[v]) ? t[v] : {}).join(', ')] : [v === 'minimize' ? 'observable' : ['sample', 'estimate', 'execute', 'learn_noise'].includes(v) ? 'circuit' : v, typeof t[v] === 'object' ? JSON.stringify(t[v]) : t[v]]);
     for (const [k, val] of Object.entries(t)) if (!shown.has(k)) rows.push([k, typeof val === 'object' ? JSON.stringify(val) : val]);
-    if (v !== 'estimate') for (const [k, val] of Object.entries(t.options || {})) rows.push([`options.${k}`, typeof val === 'object' ? JSON.stringify(val) : val]);
-    out.push(`<div class="task"><div class="task-head"><span class="verb">${esc(v)}</span><h3 class="mono">${esc(tn)}</h3></div>${body}
+    if (!MODEL[v] && 'options' in t) rows.push(['options', JSON.stringify(t.options)]);
+    out.push(`<div class="task"><div class="task-head"><span class="verb">${esc(v)}</span><h3 class="mono">${esc(tn)}</h3>${tp.length > 2 ? `<span class="pcode">inside ${esc(tp[tp.length - 3])}</span>` : ''}</div>${body}
       <table class="ro">${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td>${esc(val)}</td></tr>`).join('')}</table>
       ${rows.length > 1 ? '<div class="hint">Ask Claude to change the fields in this table.</div>' : ''}</div>`);
   }
@@ -1197,12 +1439,12 @@ $('#tabs').addEventListener('keydown', e => {
 $('#view').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const tn = b.dataset.task, act = b.dataset.act, p = b.dataset.param;
-  if (act === 'shots-preset') change(d => { d.tasks[tn].shots = Number(b.dataset.v); });
-  else if (act === 'prec-preset') change(d => { d.tasks[tn].precision = Number(b.dataset.v); });
-  else if (act === 'prec-clear') change(d => { delete d.tasks[tn].precision; });
-  else if (act === 'ref-fix') change(d => { const t = d.tasks[tn], f = b.dataset.field, val = inputNum(inputVal(d, t[f])); t[f] = Number.isFinite(val) ? val : (f === 'shots' ? 1000 : 0.02); });
+  if (act === 'shots-preset') change(d => { taskOf(d, tn).shots = Number(b.dataset.v); });
+  else if (act === 'prec-preset') change(d => { taskOf(d, tn).precision = Number(b.dataset.v); });
+  else if (act === 'prec-clear') change(d => { delete taskOf(d, tn).precision; });
+  else if (act === 'ref-fix') change(d => { const t = taskOf(d, tn), f = b.dataset.field, val = inputNum(inputVal(d, t[f])); t[f] = Number.isFinite(val) ? val : (f === 'shots' ? 1000 : 0.02); });
   else if (act === 'bind-mode') change(d => {
-    const t = d.tasks[tn]; t.bind = t.bind || {}; const m = b.dataset.mode, cur = t.bind[p];
+    const t = taskOf(d, tn); t.bind = t.bind || {}; const m = b.dataset.mode, cur = t.bind[p];
     const isRange = cur && typeof cur === 'object' && !Array.isArray(cur);
     const raw = cur === undefined ? 0 : refName(cur) ? (d.inputs || {})[refName(cur)] : Array.isArray(cur) ? cur[0] : isRange ? cur.from : cur;
     if (m === 'single') t.bind[p] = raw ?? 0;
@@ -1215,7 +1457,7 @@ $('#view').addEventListener('click', e => {
       t.bind[p] = '${inputs.' + name + '}';
     }
   });
-  else if (act === 'bind-rangekind') change(d => { const r = d.tasks[tn].bind[p], a = evalExpr(r.from), z = evalExpr(r.to);
+  else if (act === 'bind-rangekind') change(d => { const r = taskOf(d, tn).bind[p], a = evalExpr(r.from), z = evalExpr(r.to);
     if ('step' in r){ const st = evalExpr(r.step); r.points = Math.max(2, Math.round((z - a) / st) + 1); delete r.step; }
     else { const st = (z - a) / Math.max(1, r.points - 1); r.step = exprOf(st) ?? +st.toPrecision(12); delete r.points; } });
   else if (act === 'obs-remove') change(d => { const n = b.value; delete d.observables[n];
@@ -1237,6 +1479,8 @@ $('#view').addEventListener('click', e => {
       .catch(() => { b.textContent = 'Select the text to copy'; });
   }
 });
+// remember which groups of options are open, so a re-render leaves them as they are
+$('#view').addEventListener('toggle', e => { const el = e.target; if (el.dataset && el.dataset.open) S.open[el.dataset.open] = el.open; }, true);
 $('#view').addEventListener('change', e => {
   const el = e.target, act = el.dataset.act, tn = el.dataset.task, p = el.dataset.param; if (!act) return;
   if (act === 'set'){
@@ -1266,20 +1510,20 @@ $('#view').addEventListener('change', e => {
   else if (act === 'backendkind') change(d => { const base = (W().doc.target || {}).backend, t = d.target;
     if (el.value === 'least_busy'){ t.backend = 'least_busy'; delete t.calibration_id; }
     else { t.backend = typeof base === 'string' && base !== 'least_busy' ? base : ''; delete t.min_qubits; } });
-  else if (act === 'shots'){ const v = el.value === '' ? NaN : Number(el.value); change(d => { d.tasks[tn].shots = Number.isFinite(v) ? v : el.value; }); }
-  else if (act === 'precision'){ if (el.value === '') change(d => { delete d.tasks[tn].precision; }); else change(d => { d.tasks[tn].precision = Number(el.value); }); }
-  else if (act === 'mitigation') change(d => { const t = d.tasks[tn]; t.options = t.options || {}; t.options.resilience_level = Number(el.value); });
-  else if (act === 'obs-toggle') change(d => { const t = d.tasks[tn], set = new Set([].concat(t.observables || []));
+  else if (act === 'shots'){ const v = el.value === '' ? NaN : Number(el.value); change(d => { taskOf(d, tn).shots = Number.isFinite(v) ? v : el.value; }); }
+  else if (act === 'precision'){ if (el.value === '') change(d => { delete taskOf(d, tn).precision; }); else change(d => { taskOf(d, tn).precision = Number(el.value); }); }
+  else if (act === 'mitigation') change(d => { const t = taskOf(d, tn); if (!isMap(t.options)) t.options = {}; t.options.resilience_level = Number(el.value); });
+  else if (act === 'obs-toggle') change(d => { const t = taskOf(d, tn), set = new Set([].concat(t.observables || []));
     el.checked ? set.add(el.value) : set.delete(el.value);
     t.observables = Object.keys(d.observables || {}).filter(n => set.has(n)); });
   else if (act === 'input') change(d => { d.inputs[el.dataset.input] = parseVal(el.value); });
-  else if (act === 'bind-single') change(d => { d.tasks[tn].bind[p] = parseVal(el.value); });
-  else if (act === 'bind-list') change(d => { d.tasks[tn].bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
-  else if (act === 'bind-from' || act === 'bind-to' || act === 'bind-step') change(d => { d.tasks[tn].bind[p][act.slice(5)] = parseVal(el.value); });
-  else if (act === 'bind-points') change(d => { d.tasks[tn].bind[p].points = el.value === '' ? el.value : Number(el.value); });
-  else if (act === 'bind-input') change(d => { d.tasks[tn].bind[p] = '${inputs.' + el.value + '}'; });
-  else if (act === 'bind-vec') change(d => { d.tasks[tn].bind[p][Number(el.dataset.i)] = parseVal(el.value); });
-  else if (act === 'sweep-grid') change(d => { if (el.checked) d.tasks[tn].sweep = 'grid'; else delete d.tasks[tn].sweep; });
+  else if (act === 'bind-single') change(d => { taskOf(d, tn).bind[p] = parseVal(el.value); });
+  else if (act === 'bind-list') change(d => { taskOf(d, tn).bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
+  else if (act === 'bind-from' || act === 'bind-to' || act === 'bind-step') change(d => { taskOf(d, tn).bind[p][act.slice(5)] = parseVal(el.value); });
+  else if (act === 'bind-points') change(d => { taskOf(d, tn).bind[p].points = el.value === '' ? el.value : Number(el.value); });
+  else if (act === 'bind-input') change(d => { taskOf(d, tn).bind[p] = '${inputs.' + el.value + '}'; });
+  else if (act === 'bind-vec') change(d => { taskOf(d, tn).bind[p][Number(el.dataset.i)] = parseVal(el.value); });
+  else if (act === 'sweep-grid') change(d => { if (el.checked) taskOf(d, tn).sweep = 'grid'; else delete taskOf(d, tn).sweep; });
 });
 $('#view').addEventListener('submit', e => {
   e.preventDefault(); if (e.target.id !== 'addobs') return;
@@ -1327,7 +1571,7 @@ $('#send').addEventListener('click', async () => {
 
 render();
 connect();
-window.qwlBench = {checks, toYAML};   // for the bench test: the page's own checks and YAML writer
+window.qwlBench = {checks, toYAML, CAT, MODEL, leaves};   // for the bench test: the page's own checks and YAML writer
 }
 </script>
 </body>

@@ -1,7 +1,8 @@
 // Helpers shared by preview.js and the bench test: find a Python that can
 // read YAML, load a workload, and run `qwl validate`.
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 
 // A Python that can import yaml: $QWL_PYTHON, then the interpreter named in
 // the `qwl` command's first line (the environment qwl was installed into),
@@ -41,22 +42,35 @@ function validate(file) {
   }
 }
 
-// `qwl validate` for many files in one Python process: {file: {valid, errors}}. Falls back to one
+// `qwl validate` for many files: {file: {valid, errors}}, from a few Python processes side by side.
+// With `src` (a folder that holds the qwl package), that copy of QWL is used in place of the installed one.
+// A file that makes the validator itself fail is reported with crashed: true. Falls back to one
 // `qwl validate` per file when that Python cannot import qwl.
-function validateMany(py, files) {
-  const code = [
-    'import sys, json, warnings', 'warnings.filterwarnings("ignore")',
-    'from qwl.loader import load, QwlError', 'from qwl.validate import analyze', 'from qwl import report',
-    'out = {}',
-    'for f in json.load(sys.stdin):',
-    '    try:',
-    '        r = report.describe(analyze(load(f)))',
-    '    except QwlError as e:',
-    '        r = report.from_error(e)',
-    '    out[f] = {"valid": r["valid"], "errors": r["errors"]}',
-    'print(json.dumps(out, default=str))'].join('\n');
+const VALIDATE_MANY = [
+  'import sys, json, warnings', 'warnings.filterwarnings("ignore")',
+  'if len(sys.argv) > 1: sys.path.insert(0, sys.argv[1])',
+  'from qwl.loader import load, QwlError', 'from qwl.validate import analyze', 'from qwl import report',
+  'out = {}',
+  'for f in json.load(sys.stdin):',
+  '    try:',
+  '        r = report.describe(analyze(load(f)))',
+  '    except QwlError as e:',
+  '        r = report.from_error(e)',
+  '    except Exception as e:',
+  '        r = {"valid": False, "errors": ["qwl validate failed: %s: %s" % (type(e).__name__, e)], "crashed": True}',
+  '    out[f] = {"valid": r["valid"], "errors": r["errors"], "crashed": r.get("crashed", False)}',
+  'print(json.dumps(out, default=str))'].join('\n');
+async function validateMany(py, files, src, workers = Math.max(1, Math.min(4, os.cpus().length))) {
+  const part = i => files.filter((_, n) => n % workers === i);
+  const one = list => new Promise((resolve, reject) => {
+    const child = execFile(py, ['-I', '-c', VALIDATE_MANY, ...(src ? [src] : [])], { maxBuffer: 1 << 28 }, (err, stdout) => {
+      if (err) return reject(err);
+      try { resolve(JSON.parse(stdout)); } catch (e) { reject(e); }
+    });
+    child.stdin.end(JSON.stringify(list));
+  });
   try {
-    return JSON.parse(execFileSync(py, ['-I', '-c', code], { input: JSON.stringify(files), maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'ignore'] }).toString());
+    return Object.assign({}, ...(await Promise.all(Array.from({ length: workers }, (_, i) => one(part(i))))));
   } catch {
     return Object.fromEntries(files.map(f => [f, validate(f)]));
   }

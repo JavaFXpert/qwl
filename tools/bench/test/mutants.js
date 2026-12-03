@@ -3,6 +3,7 @@
 // tools/bench/index.html (a piece of text swapped for another); run.js is run against the broken
 // copy and must fail with the check named in `fails`. A mutant that run.js lets through means a
 // check is missing or too weak.
+// Each mutant names the part of run.js that should catch it, and only that part is run.
 // Usage: node tools/bench/test/mutants.js [text]    (only the mutants whose name contains text)
 const fs = require('fs');
 const os = require('os');
@@ -65,15 +66,76 @@ const mutants = [
   { name: 'target: noise learning may run on plain Aer',
     from: "if (local && !fake) E(at,", to: "if (false) E(at,",
     fails: /noise learning on plain Aer should be refused/ },
-  { name: 'target: a calibration with least_busy is accepted',
+  { name: 'target: a calibration with least_busy is accepted', part: 'agree',
     from: "if (t.calibration_id && t.backend === 'least_busy') E(", to: "if (false) E(",
     fails: /the page accepts \d+ of \d+ target variants that qwl validate rejects/ },
-  { name: 'target: a simulator and a backend together are accepted',
+  { name: 'target: a simulator and a backend together are accepted', part: 'agree',
     from: "if ('simulator' in t && 'backend' in t) E(", to: "if (false) E(",
     fails: /the page accepts \d+ of \d+ target variants that qwl validate rejects/ },
-  { name: 'target: a sweep set by a reference is refused',
+  { name: 'target: a sweep set by a reference is refused', part: 'agree',
     from: "const n = inputNum(inputVal(doc, v.points));", to: "const n = v.points;",
     fails: /the page refuses \d+ of \d+ target variants that qwl validate accepts/ },
+  // ---- options ----
+  { name: 'options: a group with settings in it starts closed',
+    from: "open = S.open[id] === undefined ? r.count > 0 : S.open[id];", to: "open = S.open[id] === undefined ? false : S.open[id];",
+    fails: /a group with a setting in it should be open/ },
+  { name: 'options: an added option starts empty instead of at its default',
+    from: "if (spec.default !== undefined) return clone(spec.default);", to: "",
+    fails: /an option should start at the default the catalog gives it/ },
+  { name: 'options: a list may be shorter than the primitive allows',
+    from: "Array.isArray(a) && a.length >= (spec.min_items || 0) &&", to: "Array.isArray(a) &&",
+    fails: /zne\.noise_factors: "3" should disable Send/ },
+  { name: 'options: "above" limits are ignored',
+    from: "(s.above !== undefined && x <= s.above) ||", to: "",
+    fails: /pec\.max_overhead: "0" should disable Send/ },
+  { name: 'options: an option that takes a task result accepts any text',
+    from: "case 'object': case 'ref': return 'use ' + say(spec);", to: "case 'object': case 'ref': return null;",
+    fails: /layer_noise_model: "model\.json" should disable Send/ },
+  { name: 'options: a reference to a task that does not exist is accepted',
+    from: "if (!byName[r.head]){ no('task'); continue; }", to: "if (!byName[r.head]) continue;",
+    fails: /layer_noise_model: "\$\{tasks\.nope\.result\}" should disable Send/ },
+  { name: 'options: a reference to a result the task does not give is accepted',
+    from: "if (!outs.includes(out)) E(at,", to: "if (false) E(at,",
+    fails: /layer_noise_model: "\$\{tasks\.readout\.values\}" should disable Send/ },
+  { name: 'options: new options are written in the order they were added',
+    from: "    if (m && isMap(t.options)) orderFields(t.options, b && isMap(b.options) ? b.options : undefined, CAT.options[m]); }", to: "    }",
+    fails: /the mitigation options should be written under options\.resilience, in the catalog's order/ },
+  { name: 'options: removing the last option of a group leaves the group behind',
+    from: "function delAt(o, p, keep = 0){", to: "function delAt(o, p, keep = 0){ keep = p.length - 1;",
+    fails: /removing every option that was added should leave the workload as it was/ },
+  { name: 'options: "auto" is not accepted where the primitive takes it',
+    from: "  if (spec.or && spec.or.includes(v)) return null;", to: "",
+    fails: /an option should start at the default|the page refuses \d+ of \d+ option values/, part: 'options,agree' },
+  { name: 'options: the alternative "auto" is not offered in the message',
+    from: "const or = spec.or ? `, or ${spec.or.join(' or ')}` : '';", to: "const or = '';",
+    fails: /twirling\.num_randomizations: "0" should be refused with what to type instead/ },
+  { name: 'options: a mapping accepts any text',
+    from: "case 'mapping': return isMap(v) ? null : type();", to: "case 'mapping': return null;",
+    fails: /experimental: "x" should disable Send/ },
+  { name: 'options: dynamical decoupling on plain Aer is accepted',
+    from: "if (isMap(opts.dynamical_decoupling) && opts.dynamical_decoupling.enable === true && access === 'device' && !fake)", to: "if (false)",
+    fails: /dynamical decoupling on plain Aer should be refused/ },
+  { name: 'options: the Executor is offered the Sampler\'s options',
+    from: "const MODEL = {sample: 'sampler', estimate: 'estimator', execute: 'executor',", to: "const MODEL = {sample: 'sampler', estimate: 'estimator', execute: 'sampler',",
+    fails: /the Executor has no twirling or mitigation options/ },
+  { name: 'options: the Executor\'s time limit is not checked',
+    from: "if (Number.isInteger(v) && !(v >= 1 && v <= 10800)) E(", to: "if (false) E(",
+    fails: /the Executor's max_execution_time: "20000" should disable Send/ },
+  { name: 'options: a minimize task has no options',
+    from: "learn_noise: 'noise_learner', calibrate: 'calibrate', minimize: 'estimator'};", to: "learn_noise: 'noise_learner', calibrate: 'calibrate'};",
+    fails: /a minimize task should be offered the Estimator's options/ },
+  { name: 'options: an option the primitive does not have is accepted',
+    from: "if (!spec){ out.push([keys, `is not ${what}: remove it`]); continue; }", to: "if (!spec) continue;",
+    fails: /the page accepts \d+ of \d+ option values that qwl validate rejects/, part: 'agree' },
+  { name: 'options: a choice outside the list is accepted',
+    from: "case 'choice': return spec.choices.includes(v) ? null : `choose ${say(spec)}`;", to: "case 'choice': return null;",
+    fails: /the page accepts \d+ of \d+ option values that qwl validate rejects/, part: 'agree' },
+  { name: 'options: a default that every task overrides is refused',
+    from: "const eff = shared ? mergeOptions(doc.defaults[verb].options, own ? t.options : {}) : t.options;", to: "const eff = shared && !own ? doc.defaults[verb].options : shared ? {...doc.defaults[verb].options, ...t.options} : t.options;",
+    fails: /the page (refuses|accepts) \d+ of \d+ option values/, part: 'agree' },
+  { name: 'options: null is accepted for an option that cannot be empty',
+    from: "if (v === null) return spec.nullable && spec.type !== 'choice' ? null : `type ${say(spec)}`;", to: "if (v === null) return null;",
+    fails: /the page accepts \d+ of \d+ option values that qwl validate rejects/, part: 'agree' },
   // ---- the catalog ----
   { name: 'catalog: the embedded catalog is stale',
     from: '"max":4294967295', to: '"max":4294967296',
@@ -90,7 +152,7 @@ function run(m, i) {
     if (n !== 1) return resolve(`${m.name}: the text to break appears ${n} times in index.html, not once`);
     const file = path.join(dir, `mutant-${i}.html`);
     fs.writeFileSync(file, source.replace(m.from, () => m.to));
-    execFile(process.execPath, [path.join(here, 'run.js')], { env: { ...process.env, BENCH_PAGE: file }, maxBuffer: 1 << 26 }, (err, stdout, stderr) => {
+    execFile(process.execPath, [path.join(here, 'run.js')], { env: { ...process.env, BENCH_PAGE: file, BENCH_PARTS: m.part || m.name.split(':')[0] }, maxBuffer: 1 << 26 }, (err, stdout, stderr) => {
       const text = stdout + stderr;
       if (!err) return resolve(`${m.name}: run.js passed on the broken page`);
       if (!m.fails.test(text)) return resolve(`${m.name}: run.js failed, but not with ${m.fails}:\n    ${text.split('\n').slice(0, 6).join('\n    ').slice(0, 900)}`);

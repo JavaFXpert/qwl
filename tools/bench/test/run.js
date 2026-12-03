@@ -25,6 +25,10 @@ const keepAt = process.argv.indexOf('--keep');
 const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), 'qwl-bench-'));
 fs.mkdirSync(out, { recursive: true });
 
+// BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
+// first, target, options, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
+const want = name => !parts || parts.includes(name);
 const failures = [];
 const check = (ok, what, detail) => { if (!ok) failures.push(what + (detail === undefined ? '' : ': ' + JSON.stringify(detail))); };
 
@@ -92,6 +96,12 @@ async function refuses(p, selector, bad, says, what) {
   check(says.test(m), `${what}: ${JSON.stringify(bad)} should be refused with what to type instead`, m);
 }
 
+// Options: open a group of a task's options, and add one of its settings.
+const O = (task, ...keys) => F('tasks', task, 'options', ...keys);
+const openGroup = (p, task, group) => p.$eval(`details[data-open="tasks/${task}/options/${group}"]`, el => { if (!el.open) el.querySelector('summary').click(); });
+const addSetting = (p, title, keys) => p.selectOption(`select[aria-label="Add a setting to ${title}"]`, JSON.stringify(keys));
+const removeSetting = (p, path) => p.click(`button[data-act="unset"][data-path='${JSON.stringify(path)}']`);
+
 async function newPage(browser, viewport, errs, label) {
   const p = await browser.newPage({ viewport });
   p.setDefaultTimeout(10000);
@@ -123,6 +133,7 @@ async function newPage(browser, viewport, errs, label) {
   { input: JSON.stringify(Object.fromEntries(Object.entries(shown).map(([n, y]) => [n, { yaml: y, doc: seed[n].doc }]))) }).toString());
   check(roundTrip.length === 0, 'these workloads changed on the way through the YAML tab', roundTrip);
 
+  if (want('first')) {
   // 2. ghz-fidelity: precision, mitigation, observables, undo, send
   await show(p, 'ghz-fidelity');
   await p.click('#tab-tasks');
@@ -209,7 +220,9 @@ async function newPage(browser, viewport, errs, label) {
   const phase = await yamlOf(p);
   check(/points: 7/.test(phase) && /readout_phase: pi\/3\b/.test(phase) && !/sweep: grid/.test(phase) && /\$\{inputs\.shots\}/.test(phase), 'ghz-phase edits should show in the YAML, with grid dropped once only one parameter sweeps', phase);
   validFile('edited-ghz-phase.qwl.yaml', phase);
+  }
 
+  if (want('target')) {
   // 5. Target: where it runs, how it runs, compilation
   await show(p, 'sweep');
   await p.click('#tab-target');
@@ -303,8 +316,124 @@ async function newPage(browser, viewport, errs, label) {
   await p.selectOption('#simkind', 'aer');
   check(await sendOff(p) && /fake backend/.test(await errText(p)), 'noise learning on plain Aer should be refused', await errText(p));
   await p.click('#undo');
+  }
 
-  // 6. the page's checks against qwl validate: every workload on every kind of target
+  if (want('options')) {
+  // 6. Options, for every kind of task, built from the catalog
+  await show(p, 'ghz-phase');
+  if (!(await p.$eval('#reset', b => b.disabled))) await p.click('#reset');
+  await p.click('#tab-tasks');
+  check(await p.$eval('details[data-open="tasks/readout/options/twirling"]', el => el.open) && /1 set/.test(await p.textContent('details[data-open="tasks/readout/options/twirling"] summary')),
+    'a group with a setting in it should be open and say how many are set');
+  check(!(await p.$eval('details[data-open="tasks/readout/options/environment"]', el => el.open)), 'a group with nothing set should be closed');
+  await openGroup(p, 'scan', 'resilience');
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'zne_mitigation']);
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'zne', 'noise_factors']);
+  check((await p.inputValue(O('scan', 'resilience', 'zne', 'noise_factors'))) === 'auto', 'an option should start at the default the catalog gives it', await p.inputValue(O('scan', 'resilience', 'zne', 'noise_factors')));
+  await refuses(p, O('scan', 'resilience', 'zne', 'noise_factors'), '3', /at least 2/, 'zne.noise_factors');
+  await refuses(p, O('scan', 'resilience', 'zne', 'noise_factors'), '0.5, 1', /at least 1/, 'zne.noise_factors');
+  await type(p, O('scan', 'resilience', 'zne', 'noise_factors'), '1, 3, 5');
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'zne', 'extrapolator']);
+  await p.click(`button[data-act="item"][data-path='${JSON.stringify(['tasks', 'scan', 'options', 'resilience', 'zne', 'extrapolator'])}']:has-text("polynomial_degree_2")`);
+  await p.click(`button[data-act="item"][data-path='${JSON.stringify(['tasks', 'scan', 'options', 'resilience', 'zne', 'extrapolator'])}']:has-text("exponential"):not(:has-text("double"))`);
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'pec', 'max_overhead']);
+  await refuses(p, O('scan', 'resilience', 'pec', 'max_overhead'), '0', /above 0/, 'pec.max_overhead');
+  await type(p, O('scan', 'resilience', 'pec', 'max_overhead'), '50');
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'pec_mitigation']);
+  await p.selectOption(O('scan', 'resilience', 'pec_mitigation'), { label: 'on' });
+  await addSetting(p, 'scan, Error mitigation', ['resilience', 'layer_noise_model']);
+  check(await sendOff(p), 'an option added with no value yet should disable Send');
+  await refuses(p, O('scan', 'resilience', 'layer_noise_model'), 'model.json', /reference/, 'layer_noise_model');
+  await refuses(p, O('scan', 'resilience', 'layer_noise_model'), '${tasks.nope.result}', /no task named nope/, 'layer_noise_model');
+  await refuses(p, O('scan', 'resilience', 'layer_noise_model'), '${tasks.readout.values}', /sample task gives/, 'layer_noise_model');
+  await type(p, O('scan', 'resilience', 'layer_noise_model'), '${tasks.readout.result}');
+  let o = await yamlNow(p, 'tasks');
+  check(/^    options:\n      resilience:\n        layer_noise_model: \$\{tasks\.readout\.result\}\n        pec: \{max_overhead: 50\}\n        pec_mitigation: true\n        zne:\n          extrapolator: \[linear, polynomial_degree_2\]\n          noise_factors: \[1, 3, 5\]\n        zne_mitigation: true\n      resilience_level: 1$/m.test(o.y) && !(await sendOff(p)),
+    'the mitigation options should be written under options.resilience, in the catalog\'s order', o.y);
+  validFile('options-estimate.qwl.yaml', o.y);
+  if (keepAt > 0) await p.screenshot({ path: path.join(out, 'options.png'), fullPage: true });
+  for (const keys of [['layer_noise_model'], ['pec', 'max_overhead'], ['pec_mitigation'], ['zne', 'extrapolator'], ['zne', 'noise_factors'], ['zne_mitigation']])
+    await removeSetting(p, ['tasks', 'scan', 'options', 'resilience', ...keys]);
+  o = await yamlNow(p, 'tasks');
+  check(o.marked === 0, 'removing every option that was added should leave the workload as it was', o.y);
+  await p.click(`button[data-act="unset"][data-path='${JSON.stringify(['tasks', 'scan', 'options', 'resilience_level'])}']`);
+  o = await yamlNow(p, 'tasks');
+  check(!/resilience_level/.test(o.y) && !/precision: 0\.02\n    options/.test(o.y), 'leaving the level unset should remove resilience_level and the empty options with it', o.y);
+  await p.click('#undo');
+  // a sample task: twirling, dynamical decoupling, environment, general
+  await addSetting(p, 'readout, Twirling', ['twirling', 'num_randomizations']);
+  await refuses(p, O('readout', 'twirling', 'num_randomizations'), '0', /at least 1, or auto/, 'twirling.num_randomizations');
+  await type(p, O('readout', 'twirling', 'num_randomizations'), '32');
+  await addSetting(p, 'readout, Twirling', ['twirling', 'strategy']);
+  await p.selectOption(O('readout', 'twirling', 'strategy'), { label: 'all' });
+  await openGroup(p, 'readout', 'dynamical_decoupling');
+  await addSetting(p, 'readout, Dynamical decoupling', ['dynamical_decoupling', 'enable']);
+  await p.selectOption(O('readout', 'dynamical_decoupling', 'enable'), { label: 'on' });
+  await addSetting(p, 'readout, Dynamical decoupling', ['dynamical_decoupling', 'sequence_type']);
+  await p.selectOption(O('readout', 'dynamical_decoupling', 'sequence_type'), { label: 'XY4' });
+  await openGroup(p, 'readout', 'environment');
+  await addSetting(p, 'readout, Environment', ['environment', 'job_tags']);
+  await type(p, O('readout', 'environment', 'job_tags'), 'bench, demo');
+  await addSetting(p, 'readout, Environment', ['environment', 'log_level']);
+  await p.selectOption(O('readout', 'environment', 'log_level'), { label: 'INFO' });
+  await openGroup(p, 'readout', 'execution');
+  await addSetting(p, 'readout, Execution', ['execution', 'rep_delay']);
+  await refuses(p, O('readout', 'execution', 'rep_delay'), 'fast', /a number/, 'execution.rep_delay');
+  await type(p, O('readout', 'execution', 'rep_delay'), '0.0005');
+  await openGroup(p, 'readout', 'general');
+  await addSetting(p, 'readout, General', ['experimental']);
+  await refuses(p, O('readout', 'experimental'), 'x', /JSON/, 'experimental');
+  await type(p, O('readout', 'experimental'), '{"a": 1}');
+  await addSetting(p, 'readout, General', ['max_execution_time']);
+  await refuses(p, O('readout', 'max_execution_time'), 'long', /whole number/, 'max_execution_time');
+  await type(p, O('readout', 'max_execution_time'), '600');
+  o = await yamlNow(p, 'tasks');
+  check(/^    options:\n      dynamical_decoupling: \{enable: true, sequence_type: XY4\}\n      environment: \{job_tags: \[bench, demo\], log_level: INFO\}\n      execution: \{rep_delay: 0\.0005\}\n      experimental: \{a: 1\}\n      max_execution_time: 600\n      twirling: \{enable_measure: true, num_randomizations: 32, strategy: all\}$/m.test(o.y) && !(await sendOff(p)),
+    'a sample task\'s options should be written in the catalog\'s groups', o.y);
+  validFile('options-sample.qwl.yaml', o.y);
+  // dynamical decoupling needs a device with gate durations
+  await p.click('#tab-target');
+  await p.click('input[data-act="where"][value="sim"]');
+  await p.selectOption('#simkind', 'aer');
+  check(await sendOff(p) && /gate durations/.test(await errText(p)), 'dynamical decoupling on plain Aer should be refused', await errText(p));
+  await p.selectOption('#simkind', 'fake');
+  check(!(await sendOff(p)), 'dynamical decoupling on a fake backend should be accepted', await errText(p));
+  // execute, learn_noise and minimize have their own options
+  await show(p, 'directed-execution');
+  await p.click('#tab-tasks');
+  check((await p.inputValue(O('run', 'environment', 'job_tags'))) === 'qwl, twirled-ghz', 'the options a workload sets should be shown', await p.inputValue(O('run', 'environment', 'job_tags')));
+  check((await p.$$('details[data-open="tasks/run/options/twirling"], details[data-open="tasks/run/options/resilience"]')).length === 0, 'the Executor has no twirling or mitigation options, so none should be offered');
+  await openGroup(p, 'run', 'general');
+  await addSetting(p, 'run, General', ['max_execution_time']);
+  await refuses(p, O('run', 'max_execution_time'), '20000', /1 to 10800/, 'the Executor\'s max_execution_time');
+  await type(p, O('run', 'max_execution_time'), '900');
+  o = await yamlNow(p, 'tasks');
+  check(/^      max_execution_time: 900$/m.test(o.y) && !(await sendOff(p)), 'the Executor\'s time limit should be written', o.y);
+  validFile('options-execute.qwl.yaml', o.y);
+  await show(p, 'noise-learning');
+  await p.click('#tab-tasks');
+  await refuses(p, O('learn', 'layer_pair_depths'), '-1, 2', /at least 0/, 'layer_pair_depths');
+  await type(p, O('learn', 'layer_pair_depths'), '0, 1, 2');
+  await openGroup(p, 'learn', 'bit_flip_checks');
+  await addSetting(p, 'learn, Bit-flip checks', ['bit_flip_checks', 'pre_circuit', 'enable']);
+  await p.selectOption(O('learn', 'bit_flip_checks', 'pre_circuit', 'enable'), { label: 'on' });
+  o = await yamlNow(p, 'tasks');
+  check(/^      bit_flip_checks: \{pre_circuit: \{enable: true\}\}\n      num_randomizations: 32\n      shots_per_randomization: 128\n      layer_pair_depths: \[0, 1, 2\]$/m.test(o.y) && !(await sendOff(p)), 'the noise learner\'s options should be written', o.y);
+  validFile('options-learn-noise.qwl.yaml', o.y);
+  await show(p, 'vqe');
+  await p.click('#tab-tasks');
+  check((await p.$('details[data-open="tasks/search/options/resilience"]')) !== null, 'a minimize task should be offered the Estimator\'s options');
+  await openGroup(p, 'search', 'resilience');
+  await addSetting(p, 'search, Error mitigation', ['resilience_level']);
+  check((await p.$eval(O('search', 'resilience_level'), el => el.selectedOptions[0].textContent)) === '1', 'resilience_level should start at the Estimator\'s default, 1');
+  await p.selectOption(O('search', 'resilience_level'), { label: '2' });
+  o = await yamlNow(p, 'tasks');
+  check(/^    options: \{resilience_level: 2\}$/m.test(o.y) && !(await sendOff(p)), 'a minimize task should take the Estimator\'s options', o.y);
+  validFile('options-minimize.qwl.yaml', o.y);
+  }
+
+  if (want('agree')) {
+  // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
   for (const where of [{}, { simulator: 'ideal' }, { simulator: 'aer' }, { simulator: 'FakeManilaV2' }, { simulator: { aer: { method: 'statevector' } } },
     { backend: 'least_busy', min_qubits: 5 }, { backend: 'ibm_kingston' }, { backend: 'least_busy', calibration_id: 'c1' }, { simulator: 'FakeManilaV2', backend: 'ibm_kingston' }])
@@ -325,7 +454,7 @@ async function newPage(browser, viewport, errs, label) {
   const dir = path.join(out, 'variants');
   fs.mkdirSync(dir, { recursive: true });
   for (const v of made) fs.writeFileSync(path.join(dir, v.id + '.qwl.yaml'), v.yaml);
-  const verdicts = validateMany(py, made.map(v => path.join(dir, v.id + '.qwl.yaml')));
+  const verdicts = await validateMany(py, made.map(v => path.join(dir, v.id + '.qwl.yaml')), path.join(repo, 'src'));
   const loose = [], strict = [];
   for (const v of made) {
     const q = verdicts[path.join(dir, v.id + '.qwl.yaml')];
@@ -337,11 +466,82 @@ async function newPage(browser, viewport, errs, label) {
     Object.entries(strict.reduce((a, v) => { (a[v.page[0]] = a[v.page[0]] || []).push(v.id); return a; }, {})).map(([m, ids]) => `${m} (${ids.length}: ${ids.slice(0, 3).join(', ')})`));
   check(made.filter(v => v.errors.length).length > 20, 'some target variants should be refused, or this comparison tests nothing');
 
-  // 7. the embedded catalog is the repository's
+  // the same for options: every option of every primitive, with values it takes and values it does not
+  const hosts = { sample: ['bell', 'readout'], estimate: ['estimate', 'energy'], execute: ['directed-execution', 'run'], learn_noise: ['noise-learning', 'learn'], minimize: ['vqe', 'search'] };
+  const tried = await p.evaluate(({ seed, hosts }) => {
+    const { CAT, MODEL, leaves, checks, toYAML } = window.qwlBench, out = [];
+    const good = s => {
+      const v = [];
+      if (s.default !== undefined) v.push(s.default);
+      if (s.or) v.push(...s.or);
+      if (s.nullable && s.type !== 'choice') v.push(null);
+      const num = (t, whole) => { const lo = t.min !== undefined ? t.min : t.above !== undefined ? t.above + (whole ? 1 : 0.5) : 1; return [lo, ...(t.max !== undefined ? [t.max] : [lo + 2])]; };
+      if (s.type === 'boolean') v.push(true, false);
+      else if (s.type === 'choice') v.push(...s.choices);
+      else if (s.type === 'integer') v.push(...num(s, true));
+      else if (s.type === 'number') v.push(...num(s, false), 0.75 + (s.min || s.above || 0));
+      else if (s.type === 'text') v.push(s.pattern ? 'repo/image:1.0' : 'abc');
+      else if (s.type === 'mapping') v.push({ a: 1 }, {});
+      else if (s.type === 'list'){ const one = good(s.items).filter(x => x !== null); v.push(one.slice(0, 2).length >= (s.min_items || 0) ? one.slice(0, 2) : [one[0], one[0] + 1, one[0] + 2]); if (s.or_one) v.push(one[0]); }
+      return v;
+    };
+    const bad = s => {
+      const v = [];
+      if (s.type === 'boolean') v.push('maybe', 3);
+      else if (s.type === 'choice') v.push('nope', 99);
+      else if (s.type === 'integer'){ v.push('x', 1.5); if (s.min !== undefined) v.push(s.min - 1); if (s.above !== undefined) v.push(s.above); if (s.max !== undefined) v.push(s.max + 1); }
+      else if (s.type === 'number'){ v.push('x'); if (s.min !== undefined) v.push(s.min - 0.5); if (s.above !== undefined) v.push(s.above); }
+      else if (s.type === 'text'){ v.push(5, ['a']); if (s.pattern) v.push('not an image!'); }
+      else if (s.type === 'mapping') v.push(5, 'x');
+      else if (s.type === 'object') v.push(5, 'model.json');
+      else if (s.type === 'list'){ v.push(5, { a: 1 }, bad(s.items).slice(0, 1)); if (s.min_items) v.push(good(s.items).filter(x => x !== null).slice(0, s.min_items - 1)); }
+      if (!s.nullable) v.push(null);
+      return v;
+    };
+    const nest = (keys, v) => keys.reduceRight((x, k) => ({ [k]: x }), v);
+    for (const [verb, [wl, task]] of Object.entries(hosts)){
+      const fields = CAT.options[MODEL[verb]];
+      const cases = [[['not_an_option'], 1, false], [['twirlin'], { enable_gates: true }, false]];
+      for (const [keys, spec] of leaves(fields)){
+        for (const v of good(spec)) cases.push([keys, v, true]);
+        for (const v of bad(spec)) cases.push([keys, v, false]);
+        if (keys.length > 1) cases.push([[...keys.slice(0, -1), 'nope'], 1, false], [keys.slice(0, 1), 5, false]);
+      }
+      cases.forEach(([keys, v, ok], i) => {
+        // each value in the task's own options; every fourth one in defaults as well (minimize shares the Estimator's options, so a third of them do)
+        if (verb === 'minimize' && i % 3) return;
+        for (const place of i % 4 ? ['task'] : ['task', 'defaults']){
+          const doc = JSON.parse(JSON.stringify(seed[wl].doc));
+          if (place === 'task') doc.tasks[task].options = nest(keys, v); else doc.defaults = { [verb]: { options: nest(keys, v) } };
+          out.push({ id: `${verb}-${place}-${i}`, what: `${verb} ${place} ${keys.join('.')} = ${JSON.stringify(v)}`, expect: ok, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) });
+        }
+      });
+    }
+    return out;
+  }, { seed, hosts });
+  for (const v of tried) fs.writeFileSync(path.join(dir, 'opt-' + v.id + '.qwl.yaml'), v.yaml);
+  const optVerdicts = await validateMany(py, tried.map(v => path.join(dir, 'opt-' + v.id + '.qwl.yaml')), path.join(repo, 'src'));
+  const optLoose = [], optStrict = [];
+  for (const v of tried) {
+    const q = optVerdicts[path.join(dir, 'opt-' + v.id + '.qwl.yaml')];
+    if (!v.errors.length && !q.valid) optLoose.push(`${v.what}: qwl says ${q.errors[0]}`);
+    if (v.errors.length && q.valid) optStrict.push(`${v.what}: the page says ${v.errors[0]}`);
+  }
+  const crashed = [...Object.entries(verdicts), ...Object.entries(optVerdicts)].filter(([, q]) => q.crashed).map(([f, q]) => `${path.basename(f)}: ${q.errors[0]}`);
+  check(crashed.length === 0, `qwl validate itself failed on ${crashed.length} workloads`, crashed.slice(0, 5));
+  check(optLoose.length === 0, `the page accepts ${optLoose.length} of ${tried.length} option values that qwl validate rejects`, optLoose.slice(0, 12));
+  check(optStrict.length === 0, `the page refuses ${optStrict.length} of ${tried.length} option values that qwl validate accepts`, optStrict.slice(0, 12));
+  check(tried.filter(v => v.errors.length).length > 200 && tried.filter(v => !v.errors.length).length > 200, 'the option values tried should include many good and many bad ones', tried.length);
+  }
+
+  if (want('catalog')) {
+  // 8. the embedded catalog is the repository's
   try { execFileSync(process.execPath, [path.join(here, '../catalog.js'), '--check', '--page', page.replace('file://', '')], { stdio: 'pipe' }); }
   catch (e) { check(false, 'the catalog in index.html should match schema/ and options.json', String(e.stderr)); }
+  }
 
-  // 8. phone width, light and dark
+  if (want('phone')) {
+  // 9. phone width, light and dark
   const m = await newPage(browser, { width: 390, height: 844 }, errs, 'phone: ');
   await m.goto(page + '#ghz-phase');
   await m.waitForSelector('#picker a');
@@ -357,6 +557,11 @@ async function newPage(browser, viewport, errs, label) {
         if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`); } }
     return bad; });
   check(small.length === 0, 'phone: every control should be at least 44px tall and labelled', small.slice(0, 8));
+  await m.click('#tab-tasks');
+  await openGroup(m, 'readout', 'environment');
+  await addSetting(m, 'readout, Environment', ['environment', 'job_tags']);
+  check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: an open group of options should not scroll sideways');
+  if (keepAt > 0) await (await m.$('.task:has(#shots-readout), .task:has([data-open="tasks/readout/options/twirling"])')).screenshot({ path: path.join(out, 'options-phone.png') });
   await m.goto(page + '#sweep');
   await m.waitForFunction(() => document.querySelector('#wname').textContent === 'sweep');
   await m.click('#tab-target');
@@ -365,6 +570,7 @@ async function newPage(browser, viewport, errs, label) {
   if (keepAt > 0) await m.screenshot({ path: path.join(out, 'target-phone-dark.png'), fullPage: true });
   await m.click('#tab-circuit');
   if (keepAt > 0) await m.screenshot({ path: path.join(out, 'phone-dark.png'), fullPage: true });
+  }
 
   check(errs.length === 0, 'the page should have no script errors', errs);
   await browser.close();
@@ -374,7 +580,7 @@ async function newPage(browser, viewport, errs, label) {
     console.error(`FAIL: ${failures.length} check(s) failed\n- ` + failures.join('\n- '));
     process.exit(1);
   }
-  console.log(`ok: ${n} workloads read back unchanged; editors, Send and phone layout checked${keepAt > 0 ? '; files in ' + out : ''}`);
+  console.log(`ok: ${n} workloads read back unchanged; ${parts ? 'checked ' + parts.join(', ') : 'editors, Send and phone layout checked'}${keepAt > 0 ? '; files in ' + out : ''}`);
 })().catch(e => {   // a step could not be done at all: say which checks had already failed, then why it stopped
   if (failures.length) console.error(`FAIL: ${failures.length} check(s) failed before the test stopped\n- ` + failures.join('\n- '));
   console.error(e);

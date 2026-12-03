@@ -67,15 +67,28 @@ cannot be sent, and each problem says what to type instead.
 
 | Tab | Settings |
 |---|---|
-| Tasks | shots, precision, mitigation level, parameter values and sweeps, run inputs |
+| Tasks | shots, precision, parameter values and sweeps, run inputs, and every option of the task's primitive (see below) |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Observables | add and remove Pauli observables |
 
 Choosing an IBM backend on the Target tab only writes its name into the
 workload. Nothing on the page submits a job.
 
+Every sample, estimate, execute, learn_noise and minimize task has an
+**Options** section with the options of its primitive, in the groups the
+catalog has them in: error mitigation (`resilience_level` and `resilience`:
+measurement mitigation, ZNE noise factors and extrapolators, PEC, a learned
+noise model), twirling, dynamical decoupling, execution, environment and
+simulator, with the ungrouped ones under General. A group that has something
+set is open and says how many.
+
+An option that takes a Python object, such as `resilience.layer_noise_model`,
+is set by a reference to a task's result (`${tasks.learn.result}`). Learning
+the noise is the `learn_noise` verb: qiskit-ibm-runtime 0.52 has no
+layer-noise-learning options on the Estimator.
+
 The page shows what the workload sets and offers everything else under **Add a
-setting**. A setting you add is written where the schema puts it, and one you
+setting**. An option you add starts at the primitive's own default. A setting you add is written where the schema puts it, and one you
 remove leaves no empty section behind.
 
 ### The catalog
@@ -128,13 +141,16 @@ and checks these things:
 - the page has no script errors; on a phone-width screen nothing scrolls
   sideways, and every control is labelled and at least 44 px tall;
 - the page's own checks agree with `qwl validate`: every workload is tried on
-  every kind of target, and whatever the page lets you send must validate
-  (and whatever validates, the page must let you send);
+  every kind of target, and every option of every primitive with values it
+  takes and values it does not. Whatever the page lets you send must validate,
+  and whatever validates, the page must let you send. This comparison uses the
+  QWL in this repository (`src/`), not the installed one;
 - the catalog inside `index.html` matches the schema and the options snapshot.
 
 ```
-node tools/bench/test/mutants.js            # a few minutes
+node tools/bench/test/mutants.js            # several minutes
 node tools/bench/test/mutants.js target     # only the mutants named "target…"
+BENCH_PARTS=target,options node tools/bench/test/run.js    # only those parts of the test
 ```
 
 `mutants.js` holds one small break of the page for each check in `run.js`:
