@@ -37,6 +37,7 @@ function field(s) {
   if (s.type === 'integer' || s.type === 'number') {
     out.type = s.type;
     if ('minimum' in s) out.min = s.minimum;
+    if ('exclusiveMinimum' in s) out.above = s.exclusiveMinimum;
     if ('maximum' in s) out.max = s.maximum;
     return out;
   }

@@ -42,16 +42,18 @@ const docs = loadYAML(py, files);
 const seed = {};
 for (const f of files) {
   const doc = docs[f];
-  seed[doc.name] = { name: doc.name, file: path.relative(repo, f), version: 1, doc, yaml: fs.readFileSync(f, 'utf8'),
+  seed[doc.name] = { name: doc.name, file: path.relative(repo, f), version: 1, doc, doc_json: JSON.stringify(doc), yaml: fs.readFileSync(f, 'utf8'),
     validation: { valid: true, errors: [], warnings: [] }, updated_at: '2026-01-01T00:00:00Z' };
 }
 
 // A stand-in for the artifact runtime: an in-memory db, comments and user.
+// Like the real database, it gives a document back with its keys in alphabetical order.
 const fakeRuntime = (seedData) => {
+  const sorted = o => (Array.isArray(o) ? o.map(sorted) : o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map(k => [k, sorted(o[k])])) : o);
   const data = { workloads: {}, edits: {} };
   for (const [k, v] of Object.entries(seedData)) data.workloads[k] = v;
   const listeners = { workloads: [], edits: [] };
-  const snap = col => ({ metadata: { fromCache: false, hasPendingWrites: false }, docs: Object.entries(data[col]).map(([id, v]) => ({ id, exists: true, data: () => v, metadata: {} })) });
+  const snap = col => ({ metadata: { fromCache: false, hasPendingWrites: false }, docs: Object.entries(data[col]).map(([id, v]) => ({ id, exists: true, data: () => sorted(v), metadata: {} })) });
   const fire = col => setTimeout(() => listeners[col].forEach(f => f(snap(col))), 0);
   window.__db = data;
   const db = {
@@ -141,6 +143,15 @@ async function newPage(browser, viewport, errs, label) {
     'import sys,json,yaml\nd=json.load(sys.stdin)\nprint(json.dumps([n for n,v in d.items() if yaml.safe_load(v["yaml"])!=v["doc"]]))'],
   { input: JSON.stringify(Object.fromEntries(Object.entries(shown).map(([n, y]) => [n, { yaml: y, doc: seed[n].doc }]))) }).toString());
   check(roundTrip.length === 0, 'these workloads changed on the way through the YAML tab', roundTrip);
+  // the order of the keys is the file's, though the database gives the document back with its keys sorted
+  const reordered = JSON.parse(execFileSync(py, ['-I', '-c',
+    'import sys,json,yaml\ndef order(o):\n  return [[k, order(v)] for k, v in o.items()] if isinstance(o, dict) else [order(x) for x in o] if isinstance(o, list) else None\n'
+    + 'd=json.load(sys.stdin)\nprint(json.dumps([n for n,v in d.items() if order(yaml.safe_load(v["yaml"]))!=order(yaml.safe_load(v["file"]))]))'],
+  { input: JSON.stringify(Object.fromEntries(Object.entries(shown).map(([n, y]) => [n, { yaml: y, file: seed[n].yaml }]))) }).toString());
+  check(reordered.length === 0, 'these workloads came back with their keys in another order', reordered);
+  const stored = await p.evaluate(() => { const { storedDoc } = window.qwlBench, keys = v => { const d = storedDoc(v); return d && Object.keys(d).join(); };
+    return [keys({ doc: { a: 2, b: 1 }, doc_json: '{"b":1,"a":2}' }), keys({ doc: { a: 2, b: 1 } }), keys({ doc: { a: 2, b: 1 }, doc_json: 'not JSON' }), keys({ doc: { a: 2, b: 1 }, doc_json: '[1]' }), keys({ yaml: 'a: 1' })]; });
+  check(JSON.stringify(stored) === JSON.stringify(['b,a', 'a,b', 'a,b', 'a,b', null]), 'a workload should be read from doc_json when it has one, and from doc when it has none or it cannot be read', stored);
 
   if (want('first')) {
   // 2. ghz-fidelity: precision, mitigation, observables, undo, send
@@ -177,6 +188,10 @@ async function newPage(browser, viewport, errs, label) {
   await p.waitForFunction(() => /Sent to Claude/.test(document.querySelector('#status').textContent));
   const sent = await p.evaluate(() => window.__sent);
   check(sent.length === 1 && /ghz-fidelity/.test(JSON.stringify(sent[0])), 'with a session, Send should send one comment naming the workload', sent);
+  // back at what was sent, after a change and its undoing: the page knows it, though the database gave the edit back with its keys sorted
+  await p.click('button[data-act="prec-preset"][data-v="0.01"]');
+  await p.click('button[data-act="prec-preset"][data-v="0.02"]');
+  check(/Sent\. Waiting for Claude/.test(await p.textContent('#status')) && await sendOff(p), 'a draft that is what was sent should say so, and Send should be off', await p.textContent('#status'));
   if (keepAt > 0) await p.screenshot({ path: path.join(out, 'sent.png'), fullPage: true });
 
   // 3. bell: an invalid shot count blocks Send; a preset fixes it
@@ -1087,10 +1102,12 @@ async function newPage(browser, viewport, errs, label) {
         }
       });
     }
-    // defaults: shots and precision, and what defaults cannot hold (values the page refuses by its own rule, such as 0 shots, are not compared)
+    // defaults: shots and precision with their limits, written there or given by an input, and what defaults cannot hold
+    const spare = { spare_n: 3, spare_zero: 0, spare_half: 0.5, spare_text: 'abc', spare_expr: '2**4', spare_none: null, spare_list: [1, 2], spare_on: true };
     for (const [verb, [wl]] of Object.entries(hosts)){
-      const sets = [{ shots: 100 }, { precision: 0.1 }, { shots: 1.5 }, { shots: 'x' }, { shots: null }, { shots: '${inputs.nope}' }, { shots: '${tasks.nope.counts}' }, { precision: 'x' }, { precision: [1] }, { depth: 3 }, { options: 5 }];
-      sets.forEach((v, i) => { const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { [verb]: v };
+      const sets = [{ shots: 100 }, { precision: 0.1 }, { shots: 0 }, { shots: -5 }, { shots: 1 }, { precision: 0 }, { precision: 1 }, { precision: 1.5 }, { precision: -0.1 },
+        ...Object.keys(spare).flatMap(k => [{ shots: '${inputs.' + k + '}' }, { precision: '${inputs.' + k + '}' }]), { shots: 1.5 }, { shots: 'x' }, { shots: null }, { shots: '${inputs.nope}' }, { shots: '${tasks.nope.counts}' }, { precision: 'x' }, { precision: [1] }, { depth: 3 }, { options: 5 }];
+      sets.forEach((v, i) => { const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { [verb]: v }; doc.inputs = { ...(doc.inputs || {}), ...spare };
         out.push({ id: `${verb}-dflt-${i}`, what: `defaults ${verb} = ${JSON.stringify(v)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
       const doc = JSON.parse(JSON.stringify(seed[wl].doc)); doc.defaults = { compute: { shots: 1 } };
       out.push({ id: `${verb}-dflt-verb`, what: 'defaults compute', errors: checks(doc).map(e => e.m), yaml: toYAML(doc) });
@@ -1142,16 +1159,16 @@ async function newPage(browser, viewport, errs, label) {
     withInputs('input-sweep-long', 'a list input in the long form that sweeps a parameter', doc => { doc.inputs.readout_phase = { type: 'list', default: [0, 'pi/2'] }; });
     withInputs('input-long-used', 'long-form inputs that set shots and a parameter', doc => { doc.inputs = { shots: { type: 'integer', default: '2**10', description: 'd' }, readout_phase: { type: 'number', default: 'pi/3' } }; });
     // the fields of each task: values the catalog says they take and values it does not, references, fields of other verbs, and each field removed
-    // (values the page refuses by its own rule, such as 0 randomizations or a precision of 5, are not compared)
+    // a count or a precision is also tried at its limits, and given by inputs whose values suit it and do not
     const { taskFields, OWN } = window.qwlBench, copy = x => JSON.parse(JSON.stringify(x));
     const put = (obj, keys, v) => { let o = obj; keys.slice(0, -1).forEach(k => { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; o = o[k]; }); o[keys[keys.length - 1]] = v; };
-    const withDoc = (name, id, what, change) => { const doc = copy(seed[name].doc); doc.inputs = { ...(doc.inputs || {}), spare_n: 3 }; change(doc); out.push({ id, what, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); };
-    const pageOnly = ['randomizations', 'chunk_size', 'max_iterations', 'precision'];
+    const withDoc = (name, id, what, change) => { const doc = copy(seed[name].doc); doc.inputs = { ...(doc.inputs || {}), ...spare }; change(doc); out.push({ id, what, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); };
     const valuesFor = (fields, skip) => { const cases = [];
       for (const [keys, spec] of leaves(fields)){
         if (skip.includes(keys[0])) continue;
-        for (const v of spec.check ? [] : [...good(spec), ...bad(spec)]) if (v !== '' && !(pageOnly.includes(keys[keys.length - 1]) && typeof v === 'number')) cases.push([keys, v]);
-        if (!pageOnly.includes(keys[keys.length - 1])) cases.push([keys, '${inputs.spare_n}']);
+        for (const v of spec.check ? [] : [...good(spec), ...bad(spec)]) if (v !== '') cases.push([keys, v]);
+        cases.push([keys, '${inputs.spare_n}']);
+        if (spec.ref && ['integer', 'number'].includes(spec.type)) for (const k of Object.keys(spare)) cases.push([keys, '${inputs.' + k + '}']);
         cases.push([keys, '${tasks.nope.result}']);
         if (keys.length > 1) cases.push([[...keys.slice(0, -1), 'nope'], 1], [keys.slice(0, 1), 5], [keys.slice(0, 1), '${inputs.spare_n}']);
       }
@@ -1172,15 +1189,21 @@ async function newPage(browser, viewport, errs, label) {
     }
     let handN = 0;
     const hand = (name, cases) => cases.forEach(([what, change]) => withDoc(name, `hand-${name}-${handN++}`, `${name}: ${what}`, change));
+    // shots and precision of a task, which have their own controls
+    const amounts = (key, values) => [...values, ...Object.keys(spare).map(k => '${inputs.' + k + '}')].map(v => [key, v]);
+    for (const [name, task, key, values] of [['bell', 'readout', 'shots', [0, -1, 1, 1.5]], ['calibrated', 'run', 'shots', [0, -1, 1]], ['estimate', 'energy', 'precision', [0, 1, 1.5, -0.1, 0.001]], ['vqe', 'search', 'precision', [0, 1, 1.5, -0.1]]])
+      hand(name, amounts(key, values).map(([k, v]) => [`${task} ${k} ${JSON.stringify(v)}`, doc => { doc.tasks[task][k] = v; }]));
     hand('vqe', [[0, 0, 0, 0], ['pi/2', 0, 0, 0], [0.1], [true, 0, 0, 0], [[0], 0, 0, 0], [], 5, null, { random: {} }, { random: { seed: 1 } }, { random: { low: '-pi', high: 'pi' } }, { random: { seed: 1, x: 1 } }, { random: { seed: 1.5 } },
-      { random: 5 }, { random: {}, x: 1 }, '${inputs.spare_n}', '${tasks.confirm.values.hamiltonian}'].map(v => [`initial ${JSON.stringify(v)}`, doc => { doc.tasks.search.initial = v; }]));
+      { random: 5 }, { random: {}, x: 1 }, '${inputs.spare_n}', '${tasks.confirm.values.hamiltonian}',
+      ['abc', 0, 0, 0], ['some text', 0, 0, 0], ['2*${inputs.spare_n}', 0, 0, 0], ['${inputs.spare_n}', 0, 0, 0], ['2*${inputs.spare_text}', 0, 0, 0], ['${inputs.spare_text}', 0, 0, 0], ['2*${tasks.confirm.values.hamiltonian}', 0, 0, 0], ['1/0', 0, 0, 0],
+      { random: { low: 'abc' } }, { random: { low: 'some text', high: 1 } }, { random: { low: '${inputs.spare_n}' } }, { random: { low: '-${inputs.spare_n}', high: '${inputs.spare_n}' } }, { random: { low: true } }].map(v => [`initial ${JSON.stringify(v)}`, doc => { doc.tasks.search.initial = v; }]));
     hand('vqe', [['a circuit with no parameters', doc => { doc.circuits.flat = { qubits: 2, ops: [{ h: 0 }] }; doc.tasks.search.circuit = 'flat'; doc.tasks.search.initial = []; }],
       ['a circuit with a loop', doc => { doc.circuits.ansatz.ops.push({ for: 2, do: [{ h: 0 }] }); }], ['a circuit with box ops', doc => { doc.circuits.ansatz.ops.push({ box: [{ h: 0 }] }); }],
       ['a task with no verb', doc => { doc.tasks.extra = { shots: 5 }; }], ['a task with two verbs', doc => { doc.tasks.confirm.sample = 'ansatz'; }]]);
     const until = (v, also) => [`until ${JSON.stringify(v)}`, doc => { if (v === undefined) delete doc.tasks.search.until; else doc.tasks.search.until = v; if (also) also(doc); }], err = '${tasks.narrow.result.error}';
     hand('feedback-search', [until(err), until({ value: err }), until({ value: err, below: 1, above: 0 }), until({ change_in: err, above: 1 }), until({ change_in: err, below: 1 }), until({ change_in: err, value: err }), until({ below: 1, above: 0 }),
       until({ value: 3, below: 1 }), until({ value: err, equals: 'done' }), until({ value: err, below: '${loop.index}' }), until({ value: err, below: 'x' }), until({ value: err, nope: 1 }), until(undefined), until({}), until(5),
-      until({ value: '${tasks.nope.result}', below: 1 }),
+      until({ value: '${tasks.nope.result}', below: 1 }), until({ value: err, below: '${inputs.spare_n}' }), until({ value: err, at_least: '${inputs.spare_text}' }), until({ change_in: err, below: '${inputs.spare_none}' }), until({ value: err, above: '${inputs.spare_expr}' }),
       ['update of something state does not declare', doc => { doc.tasks.search.update.extra = 1; }], ['no state', doc => { delete doc.tasks.search.state; }], ['a state entry named Bad', doc => { doc.tasks.search.state.Bad = 1; }],
       ['max_iterations from the loop index', doc => { doc.tasks.search.max_iterations = '${loop.index}'; }], ['a state entry more', doc => { doc.tasks.search.state.step = 'pi/8'; }]]);
     hand('native-solver', [[], ['a'], ['a', 5], 'prog', ['${inputs.j}'], null, ['prog', '--n=${inputs.spare_n}']].map(v => [`launch ${JSON.stringify(v)}`, doc => { doc.tasks.solve.launch = v; }]));
@@ -1206,6 +1229,18 @@ async function newPage(browser, viewport, errs, label) {
       ['samplex for a circuit without boxes', doc => { doc.tasks.run.execute[1] = { circuit: 'plain', as: 'samplex' }; }], ['bind on a task that runs a list', doc => { doc.tasks.run.bind = {}; }]]);
     hand('noise-learning', [['boxing that injects no noise', doc => { doc.circuits.ghz.boxing.inject_noise_targets = 'none'; }], ['two circuits', doc => { doc.circuits.more = copy(doc.circuits.ghz); doc.tasks.learn.learn_noise = ['ghz', 'more']; }],
       ['no circuits', doc => { doc.tasks.learn.learn_noise = []; }], ['the server-side learner', doc => { doc.tasks.learn.implementation = 'server'; }]]);
+    // parameter values: numbers, expressions and inputs that work out and that do not; lists; ranges by points and by step
+    hand('ghz-phase', ['1/0', '2*${inputs.spare_text}', '${inputs.spare_text}', '${inputs.spare_list}', [], [0, 'abc'], [0, 1], [0, '1/0'], 'abc', '${inputs.spare_none}', '${inputs.spare_on}', '${inputs.spare_expr}', '2*${inputs.spare_n}', '2**100', '2**2000', true, null, { a: 1 }]
+      .map(v => [`scan theta ${JSON.stringify(v)}`, doc => { doc.tasks.scan.bind.theta = v; if (Array.isArray(v) || /list/.test(String(v))) doc.tasks.scan.sweep = 'grid'; }]));
+    hand('ghz-phase', [{ from: 0, to: 'pi', points: 1 }, { from: 0, to: 1, points: 1000 }, { from: 0, to: 1, points: 0 }, { from: 0, to: 1, points: -3 }, { from: 0, to: 1, points: 2.5 }, { from: 0, to: 1, points: '${inputs.spare_n}' },
+      { from: 0, to: 1, points: '${inputs.spare_text}' }, { from: 0, to: 1, points: '${inputs.spare_zero}' }, { from: 0, to: 1, points: '2*4' }, { from: 0, to: 1, step: 0 }, { from: 0, to: 1, step: -1 }, { from: 1, to: 0, step: 0.1 }, { from: 1, to: 0, step: -0.1 },
+      { from: 0, to: 1, step: 0.25 }, { from: 'abc', to: 1, points: 3 }, { from: 0, to: 1, points: 3, spacing: 'log' }, { from: 1, to: 10, points: 3, spacing: 'log' }, { from: '1/0', to: 1, points: 3 }, { from: '${inputs.spare_text}', to: 1, points: 3 },
+      { from: 0, to: 1, step: '${inputs.spare_half}' }, { from: 0, to: 1, step: '${inputs.spare_zero}' }, { from: 1, to: 1, points: 3 }, { from: 0, to: 0, step: 0.1 }, { from: 0, to: 1 }, { from: 0, to: 1, points: 3, step: 0.5 }, { from: 0, to: 1, points: 3, extra: 1 },
+      { from: 0, to: 1, points: 3, spacing: 'cubic' }, { from: 1, to: 2, step: 0.5, spacing: 'log' }, { to: 1, points: 3 }, { from: 0, to: 1, points: 3, spacing: 'even' }]
+      .map(v => [`scan phi ${JSON.stringify(v)}`, doc => { doc.tasks.scan.bind.phi = v; }]));
+    // a vector of parameters: a value for each entry, or a list of such lists
+    hand('estimate', [[0.1, 0.2], [0.1], [0.1, 0.2, 0.3], ['pi/2', '2*${inputs.points}'], ['abc', 0], [[0.1, 0.2], [0.3, 0.4]], [[0.1, 0.2], [0.3]], [[0.1, 0.2], ['abc', 0.4]], [[0.1, 0.2], 0.3], [], 0.5, 'pi', '${tasks.nope.result}', '${inputs.spare_list}', '${inputs.spare_n}', '${inputs.spare_text}', { from: 0, to: 1, points: 3 }]
+      .map(v => [`energy phi ${JSON.stringify(v)}`, doc => { doc.tasks.energy.bind.phi = v; doc.tasks.energy.sweep = 'grid'; }]));
     hand('bell', [['a dry run of one task on the ideal simulator', doc => { doc.tasks.readout.dry_run = true; }], ['a description', doc => { doc.tasks.readout.description = 'Read the Bell pair out'; }]]);
     return out;
   }, { seed, hosts });

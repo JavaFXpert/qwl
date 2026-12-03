@@ -45,15 +45,22 @@ Two collections, one document per workload, keyed by the workload's `name`:
   | `name`, `file` | the workload's name and its file path |
   | `version` | counts up by one each time Claude writes the workload |
   | `doc` | the workload as JSON (the parsed YAML) |
+  | `doc_json` | the same workload as one piece of JSON text, with its keys in the order of the file |
   | `yaml` | the YAML text as written |
   | `validation` | the result of `qwl validate --json` |
   | `updated_at` | when Claude wrote it |
+
+  The database gives `doc` back with its keys in alphabetical order, and in a
+  workload the order of some keys matters: named registers
+  (`qubits: {msg: 1, link: 2}`) and the parameters of a grid sweep. So the page
+  reads the workload from `doc_json`, and falls back to `doc` for a workload
+  written without it. Whoever writes a workload writes both.
 
 - `edits/<name>`: what you sent from the page.
 
   | Field | Meaning |
   |---|---|
-  | `doc`, `yaml` | your edited workload |
+  | `doc`, `yaml` | your edited workload; `yaml` has the keys in order, `doc` comes back sorted |
   | `base_version` | the version you edited |
   | `status` | `pending`, then `applied` or `rejected` |
   | `applied_version` | the version Claude wrote for it |
@@ -109,7 +116,7 @@ input renames every reference to it, including one inside a circuit. An input
 that something uses cannot be removed until that place has its own value.
 
 The page refuses an input whose value does not suit the place that uses it,
-such as text for shots. `qwl validate` does not check that.
+such as text for shots, as `qwl validate` does.
 
 The Outputs tab offers, for each task, the values that kind of task produces:
 a histogram for a sample task, a value and a standard error for each
@@ -161,10 +168,11 @@ comparison, an `update` of something `state` does not declare, a catalog
 function with no provider, a dry run of one task where the target cannot price
 it, and so on. A reference is taken only where the schema takes one.
 
-The page also refuses a few values that `qwl validate` accepts: 0 or fewer
-`randomizations`, `chunk_size` or `max_iterations`; a `precision` outside 0 to
-1; a starting value or a random-start limit that is not a number or an
-expression; and a number field set by an input whose value does not suit it.
+The page is stricter than `qwl validate` in two places. It draws every point
+of a sweep, so a range takes at most 1000 points; QWL has no such limit. And
+it does not take a text field with nothing in it (`description: ""`): remove
+the field instead. Otherwise the two refuse the same things, and the test
+compares them.
 
 **Defaults for tasks**, at the top of the Tasks tab, holds what every task of
 one verb takes unless it sets its own. It offers only what QWL uses: shots and
@@ -174,9 +182,10 @@ minimize, options for learn_noise. (The schema also accepts, say,
 card says which tasks take each default, and a task says what defaults gives
 it.
 
-The page refuses 0 shots and a precision outside 0 to 1, in a task and in
-defaults. `qwl validate` itself has no such limits. A setting you add is written where the schema puts it, and one you
-remove leaves no empty section behind.
+Shots are a whole number of at least 1 and a precision is above 0 and at most
+1, in a task and in defaults; the limits come from the schema. A setting you
+add is written where the schema puts it, and one you remove leaves no empty
+section behind.
 
 ### The catalog
 
@@ -220,7 +229,9 @@ node tools/bench/test/run.js --keep /tmp/bench    # also keep the edited YAML an
 The test loads the page in Chromium with a stand-in for the artifact runtime
 and checks these things:
 
-- every workload reads back from the YAML tab as the same document;
+- every workload reads back from the YAML tab as the same document, with its
+  keys in the order of the file (the stand-in database sorts keys, as the real
+  one does);
 - edits made with the controls produce YAML that `qwl validate` accepts, and
   bad values are refused;
 - Send saves the edit, and sends a comment only when a conversation is
@@ -229,8 +240,9 @@ and checks these things:
   sideways, and every control is labelled and at least 44 px tall;
 - the page's own checks agree with `qwl validate`: every workload is tried on
   every kind of target, every option of every primitive and every field of
-  every verb with values it takes and values it does not, and every form of
-  observable, input and output. Whatever the page lets you send must validate,
+  every verb with values it takes and values it does not, counts and
+  precisions at their limits and given by inputs that suit them and do not,
+  parameter values and ranges, and every form of observable, input and output. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
 - the catalog inside `index.html` matches the schema and the options snapshot.
