@@ -841,7 +841,7 @@ async function newPage(browser, viewport, errs, label) {
   check(!/optimizer/.test(vy.y) && !(await sendOff(p)), 'removing every optimizer setting should remove the optimizer section', vy.y);
   validFile('verbs-minimize-bare.qwl.yaml', vy.y);
   check(/has no parameters to vary/.test(await says('vqe', "doc.circuits.flat = {qubits: 2, ops: [{h: 0}]}; doc.tasks.search.circuit = 'flat'; doc.tasks.search.initial = [];")), 'minimize: a circuit with no parameters should be refused');
-  check(/uses for or while loops/.test(await says('vqe', "doc.circuits.ansatz.ops.push({for: 2, do: [{h: 0}]});")), 'minimize: a circuit with loops should be refused');
+  check(/(^| \| )search: circuit ansatz uses for or while loops/.test(await says('vqe', "doc.circuits.ansatz.ops.push({for: 2, do: [{h: 0}]});")), 'minimize: a circuit with loops should be refused');
   check(/a minimize task needs initial/.test(await says('vqe', 'delete doc.tasks.search.initial;')), 'minimize: a task without initial should be refused');
   check(/search, shots is not a field QWL has here/.test(await says('vqe', 'doc.tasks.search.shots = 100;')), 'a field of another verb should be refused');
   check(/a task has one of sample, estimate/.test(await says('vqe', "doc.tasks.confirm.sample = 'ansatz';")), 'a task with two verbs should be refused');
