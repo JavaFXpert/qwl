@@ -17,13 +17,12 @@ goes. (For Claude Code on your own computer, see "Other agents" in
 [AGENTS-SETUP.md](../AGENTS-SETUP.md); that has not been tried.)
 
 The messages below are the ones in [AGENTS-SETUP.md](../AGENTS-SETUP.md), word
-for word. As of 3 December 2026, every step of both has been run by Claude in
-a cloud session, and runs on IBM hardware from Claude sessions are on record.
-Part A's message was given whole to a fresh Claude agent inside a running
-session and went through as shown below; its install line was changed
-afterwards, and the new line was run by hand. Neither message has yet been
-pasted by a person into a new session. If a step goes differently for you,
-that guide's record of what was tried is the place to look.
+for word. Both were pasted as they stand on 3 December 2026, by this
+repository's owner, into new sessions with no repository: Part A in the
+Default environment, then Parts A and B in an environment made as Part B
+describes, through to a result from `ibm_marrakesh`. Both sessions were in
+Auto mode; Accept edits has not been tried. If a step goes differently for
+you, that guide's record of what was tried is the place to look.
 
 ## Before you start
 
@@ -126,7 +125,7 @@ reach IBM.
   ```
 
 * **A histogram with only `00` and `11`**, each close to 500. Two runs gave
-  510 and 490, and 494 and 506. Yours will differ a little each time; what
+  521 and 479, and 494 and 506. Yours will differ a little each time; what
   matters is that `01` and `10` never appear. The two qubits always agree,
   which is what makes this an entangled pair.
 * **The status**: simulation is available, and no IBM account is set up. That
@@ -141,7 +140,7 @@ Make a three-qubit GHZ state and measure it 1000 times on the simulator. Show me
 document, a drawing and the histogram.
 ```
 
-You should see only `000` and `111`. The [course](course-1-foundations.md)
+You should see only `000` and `111`; one run gave 486 and 514. The [course](course-1-foundations.md)
 starts from here and explains what these circuits are doing. It says "your
 Bot" throughout; its requests are plain English and work the same way here.
 
@@ -239,7 +238,9 @@ yet.
   ```
 
 * **A plan**: which machine, which tasks, how many shots, and an approval code
-  (twelve characters, such as `cbbd31710998`).
+  of twelve characters. For this document on `ibm_marrakesh` it is
+  `cbbd31710998`, for you as for anyone: the code identifies a plan and is not
+  a secret.
 * **A price** from IBM's dry run, which itself uses no QPU time. For this job on
   `ibm_marrakesh` it was 2 seconds, or 0.028803 resource units.
 * **A question**: run it now, or not yet. Claude stops here.
@@ -248,12 +249,13 @@ yet.
 
 Answer yes. Claude checks the machines once more, since queues change in
 minutes, and submits the job with the approval code of the plan you saw. It
-gives you IBM's job ID straight away and fetches the result when the job has
-run: a few seconds later, or longer if the machine has a queue.
+gives you IBM's job ID and fetches the result when the job has run: a few
+seconds later, or longer if the machine has a queue.
 
-On `ibm_kingston` on 30 November 2026 the result was 53 `11`, 43 `00` and 4
-`01` in 100 shots. The four shots that disagree are the noise of a real
-device; the simulator had none.
+On `ibm_marrakesh` on 3 December 2026, with one job waiting, the result was
+back within half a minute: 49 `00`, 49 `11`, 1 `01` and 1 `10` in 100 shots.
+The two shots that disagree are the noise of a real device; the simulator had
+none.
 
 If the queue is long you do not have to wait. The job is at IBM under its ID.
 Come back later and ask Claude to collect the result; this has been done after
@@ -267,7 +269,7 @@ between a request and a run.
 | What | What it guards | Seen to stop an action? |
 |---|---|---|
 | The approval code | `qwl submit` and `qwl run` refuse an IBM machine without the code that `qwl plan` gave for exactly that document and machine | Yes, and the tests check it. It ties a run to a plan; it does not show that a person saw the plan |
-| The rules in the message and the skill | Claude shows the plan and waits for your yes, once per run | They are instructions. In the sessions on record Claude stopped and asked each time, once more after a yes, when the machine's status had changed |
+| The rules in the message and the skill | Claude shows the plan and waits for your yes, once per run | They are instructions. In the sessions on record, the one this page was tried in among them, Claude stopped and asked each time; once it asked again after a yes, when the machine's status had changed |
 | The session's permission mode | In **Auto**, a separate check reviews each action before it runs and can refuse it. In **Accept edits**, Anthropic's guide says Claude runs most commands without asking | In Auto, twice. See below |
 | A usage limit at IBM, if your plan offers one | Every route to the hardware | Not tried |
 
@@ -292,8 +294,7 @@ limit on the IBM side, if your plan offers one.
 * **The install is refused, with a message about GitHub access.** A session
   reaches GitHub through a proxy of its own. Ask Claude to add the repository
   `JavaFXpert/qwl` to the session, for reading only, and try again. (This has
-  not been seen; Anthropic's guide says a session can clone any public
-  repository.)
+  not been seen: the install has worked in sessions with no repository.)
 * **`qwl backends` fails with "Unable to retrieve instances".** One of the four
   sites is missing from the environment's allowed domains. `qwl status` lists
   them.

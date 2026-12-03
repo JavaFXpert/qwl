@@ -662,12 +662,11 @@ above), when you want real hardware.
 A session's machine is new each time, so the first message goes into every new
 session unless the environment's setup script does the install.
 
-Every step of both has been run by Claude in a cloud session. The first was
-given whole to a fresh Claude agent inside a running session on 3 December
-2026, with `pip install` where it now says `uv tool install`, and went
-through; the new line was then run by hand. Neither has yet been pasted by a
-person into a new session, and the second has not been given whole to a fresh
-agent (see "What has been tried").
+Both were pasted as they stand on 3 December 2026, by this repository's owner,
+into new sessions with no repository: the first in the Default environment,
+then both in an environment with the key, the instance and the four hosts,
+through to a result from `ibm_marrakesh` (see "What has been tried"). Both
+sessions were in Auto mode.
 
 ```
 I want you to be able to define, build and run quantum circuits for me using QWL, a
@@ -944,9 +943,29 @@ Things this showed:
 * **The skill's command-line section left out `qwl draw`.** The message asks
   for a drawing; the agent found the command through `qwl --help`. It is
   listed now.
-* **A session started by another session is not a person.** So the first
-  message in a new session, with or without a repository, has still to be
-  tried by someone pasting it.
+* **A session started by another session is not a person.** The same message
+  pasted by a person an hour later went through, as follows.
+
+Later that day the repository's owner pasted the two starter messages as they
+stand, at claude.ai/code, into new sessions with no repository, in Auto mode.
+
+| Tried | Result reported |
+|---|---|
+| The first message, in the Default environment | Worked. A three-qubit GHZ state asked for afterwards in plain words gave 486 `000` and 514 `111` |
+| The first message again, in the environment with the key, the instance and the four hosts | `uv tool install` gave `qwl 0.3.0`; the skill and the card were read; a Bell pair that validated, was drawn with `qwl draw`, and gave 521 `00` and 479 `11`; the status showed both credentials "set and well formed". Claude noted that nothing had contacted IBM |
+| The second message | The status again; seven machines, six of them ready; a 100-shot simulation first (40 `00`, 60 `11`); the plan for `ibm_marrakesh` (1 job waiting) with approval code `cbbd31710998`; a dry run at 2 seconds and 0.028803 resource units. Then Claude stopped and asked |
+| "Yes, run it on ibm_marrakesh" | Claude listed the machines again, found the same queue, and submitted with that code. Job `dc8l22muqakc73dqj8hg`, back within half a minute: 49 `00`, 49 `11`, 1 `01`, 1 `10`. Reported as a hardware result with no mitigation, and with the remark that the yes covered this one run |
+
+Things this showed:
+
+* **Both messages work as written**, from a session that starts with nothing
+  to a result from a quantum computer, in two pastes and a yes.
+* **The approval code was the one in the quick start.** The same document on
+  the same machine gives the same code in any session, on any machine. It
+  identifies a plan; it is not a secret, and it is not used up.
+* **On the command line a plan carries no queue figure.** `qwl_plan` adds one;
+  `qwl plan` contacts nobody. Claude said so and gave the figure from
+  `qwl backends`.
 
 Not tried: `execute` through QRMI, a loop interrupted (rather than detached)
 and resumed there, the pipeline's chained jobs with a QPU behind them, and a
