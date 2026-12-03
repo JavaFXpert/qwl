@@ -26,7 +26,7 @@ const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync
 fs.mkdirSync(out, { recursive: true });
 
 // BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
-// first, target, options, defaults, observables, inputs, outputs, verbs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+// first, target, options, defaults, observables, inputs, outputs, verbs, circuits, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
 const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
 const want = name => !parts || parts.includes(name);
 const failures = [];
@@ -1014,6 +1014,206 @@ async function newPage(browser, viewport, errs, label) {
   check(!(await sendOff(p)), 'a dry run switched off should be accepted', await errText(p));
   }
 
+  if (want('circuits')) {
+  // The settings of a circuit: its sizes and registers, description, measure_all, compilation and boxing, and the source of a circuit that comes from elsewhere
+  const C = (...keys) => F('circuits', ...keys);
+  const cRemove = keys => `button[data-act="unset"][data-path='${JSON.stringify(['circuits', ...keys])}']`;
+  const cAdd = (cn, keys) => p.selectOption(`select[aria-label="Add a setting to circuit ${cn}"]`, JSON.stringify(keys));
+  const cOffered = cn => p.$$eval(`select[aria-label="Add a setting to circuit ${cn}"] option`, os => os.map(o => o.value));
+  const regForm = keys => `button[data-act="reg-form"][data-path='${JSON.stringify(['circuits', ...keys])}']`;
+  const regAdd = async (keys, text) => { const f = `form[data-act="row-add"][data-path='${JSON.stringify(['circuits', ...keys])}']`; await p.fill(f + ' input', text); await p.click(f + ' button[type=submit]');
+    return p.$eval(f, el => el.nextElementSibling.textContent); };
+  const drawn = cn => p.evaluate(n => { const el = document.querySelector(`[data-circuit="${n}"]`);
+    return { svg: !!el.querySelector('svg'), rows: [...el.querySelectorAll('svg .qname')].map(t => t.textContent), meas: el.querySelectorAll('svg .meas').length, facts: el.querySelector('.facts-inline').textContent, text: el.textContent }; }, cn);
+  const has = selector => p.evaluate(s => !!document.querySelector(s), selector);
+  const says = (name, change) => p.evaluate(({ doc, change }) => { new Function('doc', change)(doc); return window.qwlBench.checks(doc).map(e => e.m).join(' | '); }, { doc: JSON.parse(JSON.stringify(seed[name].doc)), change });
+  const fact = label => p.evaluate(l => { const dt = [...document.querySelectorAll('#facts dt')].find(x => x.textContent === l); return dt ? dt.nextElementSibling.textContent : null; }, label);
+
+  // every setting of every circuit is on its card
+  for (const name of Object.keys(seed)) {
+    await fresh(p, name, 'circuit');
+    const missing = await p.evaluate(doc => {
+      const out = [], id = keys => 'f-' + keys.join('-').replace(/[^A-Za-z0-9_-]/g, '_');
+      for (const [cn, c] of Object.entries(doc.circuits || {})) for (const [k, v] of Object.entries(c)) {
+        if (k === 'ops' || k === 'parameters') continue;
+        const paths = v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).map(x => ['circuits', cn, k, x]) : [['circuits', cn, k]];
+        for (const path of paths) if (!document.getElementById(id(path))) out.push(path.join('.'));
+      }
+      return out;
+    }, seed[name].doc);
+    check(missing.length === 0, `${name}: every setting of every circuit should have a control`, missing);
+    check((await p.$$('#view .circ')).length === Object.keys(seed[name].doc.circuits || {}).length, `${name}: every circuit should have its card`);
+  }
+
+  // the number of qubits: one number
+  await fresh(p, 'bell', 'circuit');
+  let d0 = await drawn('bell');
+  check(d0.svg && d0.rows.length === 2 && d0.meas === 2 && /^2 qubits · /.test(d0.facts) && /Run by readout\./.test(d0.text), 'bell: the card should draw the circuit, say its size and which task runs it', d0);
+  check((await cOffered('bell')).join(' ') === ['', '["description"]', '["clbits"]', '["measure_all"]', ...Object.keys(await p.evaluate(() => window.qwlBench.CAT.circuit.transpile.fields)).map(k => `["transpile","${k}"]`),
+    ...Object.keys(await p.evaluate(() => window.qwlBench.CAT.circuit.boxing.fields)).map(k => `["boxing","${k}"]`)].join(' '), 'bell: a circuit written as gates should be offered description, clbits, measure_all, and every compilation and boxing setting', await cOffered('bell'));
+  check((await p.$(cRemove(['bell', 'qubits']))) === null, 'bell: qubits should have no Remove button');
+  await type(p, C('bell', 'qubits'), '3');
+  let cy = await yamlNow(p, 'circuit');
+  d0 = await drawn('bell');
+  check(/^  bell:\n    qubits: 3\n/m.test(cy.y) && cy.marked === 1 && d0.rows.length === 3 && d0.meas === 3 && (await fact('Qubits')) === '3', 'bell: typing 3 qubits should write it, draw three wires and measure all three', [cy.y, d0]);
+  validFile('circuit-qubits.qwl.yaml', cy.y);
+  await refuses(p, C('bell', 'qubits'), '0', /a whole number of at least 1/, 'bell qubits');
+  await refuses(p, C('bell', 'qubits'), 'two', /a whole number of at least 1/, 'bell qubits');
+  await type(p, C('bell', 'qubits'), '1');
+  d0 = await drawn('bell');
+  check(await sendOff(p), 'bell: fewer qubits than the gates use should disable Send');
+  check(!d0.svg && /operation 2: it uses qubit 1, and the circuit has only qubit 0: give qubits at least 2, or ask Claude to change the gates\./.test(d0.text) && /The drawing comes back/.test(d0.text), 'bell: fewer qubits than the gates use should say which gate, and what to type', d0.text);
+  await type(p, C('bell', 'qubits'), '5000');
+  d0 = await drawn('bell');
+  check(!d0.svg && /too large to draw/.test(d0.text) && (await fact('Qubits')) === '5000' && !(await sendOff(p)), 'bell: a very large circuit should be described, not drawn', d0.text);
+  await type(p, C('bell', 'qubits'), '2');
+
+  // named registers
+  await p.click(regForm(['bell', 'qubits']));
+  cy = await yamlNow(p, 'circuit');
+  d0 = await drawn('bell');
+  check(/^    qubits: \{q: 2\}$/m.test(cy.y) && d0.svg && d0.rows.join(' ') === 'q[0] q[1]' && await has(C('bell', 'qubits', 'q')), 'bell: naming the registers should write one register named q, and keep the drawing', [cy.y, d0.rows]);
+  validFile('circuit-named.qwl.yaml', cy.y);
+  check(/starts with a small letter/.test(await regAdd(['bell', 'qubits'], 'Anc')), 'a register name with a capital should be refused, with the rule');
+  await regAdd(['bell', 'qubits'], 'anc');
+  cy = await yamlNow(p, 'circuit');
+  d0 = await drawn('bell');
+  check(/^    qubits: \{q: 2, anc: 1\}$/m.test(cy.y) && d0.rows.join(' ') === 'q[0] q[1] anc[0]' && d0.meas === 3, 'bell: a new register should start with one qubit, and be drawn', [cy.y, d0.rows]);
+  validFile('circuit-registers.qwl.yaml', cy.y);
+  await refuses(p, C('bell', 'qubits', 'anc'), '0', /the register anc needs a whole number of at least 1/, 'a register of no qubits');
+  await type(p, C('bell', 'qubits', 'anc'), '2');
+  check((await p.textContent(regForm(['bell', 'qubits']))).trim() === 'Use one number: 4 qubits', 'named registers whose gates use numbers should offer one number instead', await p.textContent(regForm(['bell', 'qubits'])));
+  await p.click(cRemove(['bell', 'qubits', 'q']));
+  await p.click(cRemove(['bell', 'qubits', 'anc']));
+  check(await sendOff(p) && /add at least one register, or use one number instead/.test(await p.textContent('[data-circuit="bell"]')), 'bell: no registers at all should be refused, with what to do');
+  await p.click('#undo'); await p.click('#undo');
+  await p.click(regForm(['bell', 'qubits']));
+  cy = await yamlNow(p, 'circuit');
+  check(/^    qubits: 4$/m.test(cy.y), 'bell: going back to one number should write the total', cy.y);
+
+  // registers the gates name
+  await fresh(p, 'feedforward', 'circuit');
+  check(!(await has(regForm(['teleport', 'qubits']))) && /The gates use these register names, so the qubits stay in named registers\./.test(await p.textContent('[data-circuit="teleport"]')), 'teleport: registers the gates name cannot be turned into one number, and the card should say why');
+  await type(p, C('teleport', 'qubits', 'link'), '1');
+  check(await sendOff(p) && /it uses link\[1\], and the register link has 1 bit: give link at least 2, or ask Claude to change the gates\./.test(await p.textContent('[data-circuit="teleport"]')), 'teleport: a register smaller than the gates need should be refused, with what to type', await p.textContent('#errs'));
+  await type(p, C('teleport', 'qubits', 'link'), '3');
+  cy = await yamlNow(p, 'circuit');
+  d0 = await drawn('teleport');
+  check(/^    qubits: \{msg: 1, link: 3\}$/m.test(cy.y) && d0.rows.join(' ') === 'msg[0] link[0] link[1] link[2]' && !(await sendOff(p)), 'teleport: a larger register should be written and drawn', [cy.y, d0.rows]);
+  validFile('circuit-teleport.qwl.yaml', cy.y);
+  await p.click(cRemove(['teleport', 'qubits', 'msg']));
+  check(await sendOff(p) && /it uses the register msg, and qubits has link: add a register named msg to qubits, or ask Claude to change the gates\./.test(await p.textContent('#errs')), 'teleport: removing a register the gates use should be refused, with what to do', await p.textContent('#errs'));
+  await p.click('#undo');
+  await p.click(cRemove(['teleport', 'clbits']));
+  check(await sendOff(p) && /it measures into classical bits, and the circuit has none: add clbits/.test(await p.textContent('#errs')), 'teleport: removing the classical bits its measurements use should be refused', await p.textContent('#errs'));
+  await p.click('#undo');
+  await type(p, C('teleport', 'clbits', 'out'), '2');
+  cy = await yamlNow(p, 'circuit');
+  validFile('circuit-clbits.qwl.yaml', cy.y);
+
+  // OpenQASM text
+  check(await p.$eval(C('ghz', 'qasm3'), el => el.tagName === 'TEXTAREA' && el.value.startsWith('OPENQASM 3.0;\n')) && (await p.$(cRemove(['ghz', 'qasm3']))) === null, 'a circuit written as OpenQASM should show its program in a box of several lines, with no Remove button');
+  check(/not drawn here/.test((await drawn('ghz')).text) && !(await cOffered('ghz')).some(v => ['["qubits"]', '["clbits"]', '["args"]', '["index"]'].includes(v)), 'a circuit written as OpenQASM is not drawn, and is not offered qubits, classical bits, arguments or an index', await cOffered('ghz'));
+  await p.fill(C('ghz', 'qasm3'), 'OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nc = measure q;');
+  await p.dispatchEvent(C('ghz', 'qasm3'), 'change');
+  cy = await yamlNow(p, 'circuit');
+  check(cy.y.includes('qasm3: "OPENQASM 3.0;\\ninclude \\"stdgates.inc\\";\\nqubit[2] q;\\nbit[2] c;\\nh q[0];\\ncx q[0], q[1];\\nc = measure q;\\n"'), 'an edited OpenQASM program should be written with its lines', cy.y);
+  validFile('circuit-qasm.qwl.yaml', cy.y);
+  await p.fill(C('ghz', 'qasm3'), '  ');
+  await p.dispatchEvent(C('ghz', 'qasm3'), 'change');
+  check(await sendOff(p) && /type an OpenQASM 3 program/.test(await p.textContent('[data-circuit="ghz"]')), 'an empty OpenQASM program should be refused');
+
+  // classical bits, a description and measure_all, added and removed
+  await fresh(p, 'estimate', 'circuit');
+  await cAdd('ansatz', ['clbits']);
+  await cAdd('ansatz', ['description']);
+  check(await sendOff(p) && /type a line on what the circuit is for/.test(await errAt(p, C('ansatz', 'description'))), 'a new description should have to be typed before it is sent');
+  await type(p, C('ansatz', 'description'), 'Two layers of rotations');
+  await cAdd('ansatz', ['measure_all']);
+  cy = await yamlNow(p, 'circuit');
+  d0 = await drawn('ansatz');
+  check(/^  ansatz:\n    description: Two layers of rotations\n    qubits: 4\n    clbits: 1\n    parameters:\n/m.test(cy.y) && /\n    measure_all: true\n/.test(cy.y) && d0.meas === 4, 'new settings of a circuit should be written where a person would put them, and measure_all drawn', [cy.y, d0.meas]);
+  validFile('circuit-settings.qwl.yaml', cy.y);
+  await p.selectOption(C('ansatz', 'measure_all'), { label: 'off' });
+  cy = await yamlNow(p, 'circuit');
+  check(/measure_all: false/.test(cy.y) && (await drawn('ansatz')).meas === 0, 'measure_all switched off should be written, and the measurements not drawn', cy.y);
+  for (const k of ['measure_all', 'clbits', 'description']) await p.click(cRemove(['ansatz', k]));
+  check(await p.$eval('#reset', b => b.disabled), 'removing the settings that were added should leave the circuit as it was');
+  check(/measures nothing, so sampling it returns nothing: switch on measure_all/.test(await says('bell', 'doc.circuits.bell.ops.pop();')), 'a sampled circuit that measures nothing should be refused, with what to switch on');
+  check((await says('bell', 'doc.circuits.bell.ops.pop(); doc.circuits.bell.measure_all = true;')) === '', 'measure_all should count as a measurement');
+
+  // compilation
+  await fresh(p, 'bell', 'circuit');
+  await cAdd('bell', ['transpile', 'optimization_level']);
+  await p.selectOption(C('bell', 'transpile', 'optimization_level'), { label: '3' });
+  await cAdd('bell', ['transpile', 'initial_layout']);
+  await refuses(p, C('bell', 'transpile', 'initial_layout'), 'a, b', /whole numbers, separated by commas/, 'circuit initial_layout');
+  await type(p, C('bell', 'transpile', 'initial_layout'), '1, 0');
+  await cAdd('bell', ['transpile', 'approximation_degree']);
+  await refuses(p, C('bell', 'transpile', 'approximation_degree'), '2', /a number of at least 0 and at most 1/, 'circuit approximation_degree');
+  await type(p, C('bell', 'transpile', 'approximation_degree'), '0.9');
+  await cAdd('bell', ['transpile', 'skip']);
+  cy = await yamlNow(p, 'circuit');
+  check(/\n    transpile:\n      skip: true\n      optimization_level: 3\n      initial_layout: \[1, 0\]\n      approximation_degree: 0\.9\n/.test(cy.y), 'compilation settings of a circuit should be written in the order of the catalog', cy.y);
+  validFile('circuit-transpile.qwl.yaml', cy.y);
+  for (const k of ['skip', 'optimization_level', 'initial_layout', 'approximation_degree']) await p.click(cRemove(['bell', 'transpile', k]));
+  check(await p.$eval('#reset', b => b.disabled), 'removing every compilation setting should remove the section');
+
+  // boxing, and the tasks that need it
+  await fresh(p, 'directed-execution', 'circuit');
+  await cAdd('plain', ['boxing', 'remove_barriers']);
+  await p.selectOption(C('plain', 'boxing', 'remove_barriers'), { label: 'never' });
+  await cAdd('plain', ['boxing', 'enable_gates']);
+  cy = await yamlNow(p, 'circuit');
+  check(/\n    boxing: \{enable_gates: true, remove_barriers: never\}\n/.test(cy.y), 'boxing settings should be written, in the order of the catalog', cy.y);
+  validFile('circuit-boxing.qwl.yaml', cy.y);
+  for (const k of ['enable_gates', 'enable_measures', 'twirling_group']) await p.click(cRemove(['ghz', 'boxing', k]));
+  check(await sendOff(p) && /run, circuit 1: randomizations only applies to a boxed circuit/.test(await p.textContent('#errs')), 'removing the boxing of a circuit that a task runs with randomizations should be refused', await p.textContent('#errs'));
+  await fresh(p, 'noise-learning', 'circuit');
+  await p.selectOption(C('ghz', 'boxing', 'inject_noise_targets'), { label: 'none' });
+  check(await sendOff(p) && /inject_noise_targets: none, so there is no noise to learn/.test(await p.textContent('#errs')), 'boxing that marks no noise should be refused for a circuit whose noise is learned', await p.textContent('#errs'));
+
+  // a circuit built by a Python function
+  await fresh(p, 'diagonalization', 'circuit');
+  check(/built by a Python function, so it is not drawn here/.test((await drawn('evolve')).text) && (await p.$(cRemove(['evolve', 'python']))) === null, 'a circuit from Python is not drawn, and its function has no Remove button');
+  check(!(await cOffered('evolve')).some(v => ['["qubits"]', '["clbits"]', '["index"]'].includes(v)) && (await cOffered('evolve')).includes('["measure_all"]'), 'a circuit from Python is not offered qubits, classical bits or an index', await cOffered('evolve'));
+  await refuses(p, C('evolve', 'python'), 'build', /a Python function as module:function/, 'circuit python');
+  await type(p, C('evolve', 'python'), 'lib.ising:other_circuit');
+  await type(p, C('evolve', 'args', 'sites'), '6');
+  await regAdd(['evolve', 'args'], 'depth');
+  await type(p, C('evolve', 'args', 'depth'), '2');
+  cy = await yamlNow(p, 'circuit');
+  check(/\n    python: lib\.ising:other_circuit\n    args: \{sites: 6, j: "\$\{inputs\.j\}", h: "\$\{inputs\.h\}", depth: 2\}\n/.test(cy.y), 'the function and arguments of a Python circuit should be written', cy.y);
+  validFile('circuit-python.qwl.yaml', cy.y);
+
+  // rules no control can break on its own
+  check(/is written in more than one way \(ops and qasm3\): keep one/.test(await says('bell', "doc.circuits.bell.qasm3 = 'OPENQASM 3.0;';")), 'a circuit written in two ways should be refused');
+  check(/only a circuit written as gates has qubits, and this one is built by a Python function: remove it/.test(await says('diagonalization', 'doc.circuits.evolve.qubits = 2;')), 'qubits on a circuit from Python should be refused');
+  check(/args does not apply to a circuit written as gates: remove it/.test(await says('bell', 'doc.circuits.bell.args = {a: 1};')), 'arguments on a circuit written as gates should be refused');
+  check(/operation 2: cnot is not a gate QWL has/.test(await says('bell', 'doc.circuits.bell.ops[1] = {cnot: [0, 1]};')), 'a gate QWL does not have should be refused');
+  check(/the gate cx is given the same qubit twice/.test(await says('bell', 'doc.circuits.bell.ops[1] = {cx: [0, 0]};')), 'a gate on the same qubit twice should be refused');
+  check(/the gate rz takes 1 angle, and here it has 0/.test(await says('bell', 'doc.circuits.bell.ops[1] = {rz: 0};')), 'a gate with too few angles should be refused');
+  check(/theta is not a parameter of this circuit: add it to the circuit's parameters/.test(await says('bell', "doc.circuits.bell.ops[1] = {'rz(theta)': 0};")), 'an angle that uses an undeclared parameter should be refused');
+  check(/pi pi cannot be read as an angle/.test(await says('bell', "doc.circuits.bell.ops[1] = {'rz(pi pi)': 0};")), 'an angle that is not an expression should be refused');
+  check((await says('bell', "doc.circuits.bell.ops[1] = {'rz(2 * (pi + 1) / 3 - 0.5 ** 2)': 0};")) === '', 'an angle written with numbers, pi, operators and brackets should be accepted');
+  check(/phi\[2\] does not exist: phi has 2 parameters, phi\[0\] to phi\[1\]/.test(await says('estimate', "doc.circuits.ansatz.ops[3] = {'rzz(phi[2])': [1, 2]};")), 'an entry beyond the end of a vector should be refused');
+  check(/no gate uses the parameter extra, so a run cannot give it a value: remove it/.test(await says('estimate', "doc.circuits.ansatz.parameters.push('extra'); doc.tasks.energy.bind.extra = 0.1;")), 'a parameter no gate uses should be refused');
+  check(/no gate uses phi\[2\], and a run gives a value to each parameter of phi/.test(await says('estimate', 'doc.circuits.ansatz.parameters[1].length = 3; doc.tasks.energy.bind.phi = [0.4, 0.8, 0.1];')), 'a vector longer than the gates use should be refused');
+  check(/its gates use input nope, which does not exist: add it on the Inputs tab/.test(await says('bell', "doc.circuits.bell.ops[1] = {'rz(${inputs.nope})': 0};")), 'a gate that uses an input that is not there should be refused');
+  check(/an angle takes a number, and input word is abc/.test(await says('bell', "doc.inputs = {word: 'abc'}; doc.circuits.bell.ops[1] = {'rz(${inputs.word})': 0};")), 'an angle from a text input should be refused');
+  check(/for takes a whole number of rounds, and input rounds is 2\.5/.test(await says('active-correction', 'doc.inputs.rounds = 2.5;')), 'a loop count from an input that is not a whole number should be refused');
+  check(/Circuits bell → twin → bell use each other in a circle/.test(await says('bell', "doc.circuits.twin = {qubits: '${circuits.bell}', ops: [{h: 0}]}; doc.circuits.bell.qubits = '${circuits.twin}';")), 'circuits that use each other in a circle should be refused');
+  const condSays = await says('bell', "doc.circuits.bell.clbits = 1; doc.circuits.bell.ops.splice(1, 0, {if: 'c[0] = 1', then: [{x: 1}]});");
+  check(/the condition c\[0\] = 1 must look like c\[0\] == 1/.test(condSays), 'a condition that cannot be read should be refused', condSays);
+  check(/operation 2, then 1: it uses qubit 7/.test(await says('bell', "doc.circuits.bell.clbits = 1; doc.circuits.bell.ops.splice(1, 0, {if: 'c[0] == 1', then: [{x: 7}]});")), 'a gate inside a branch should be checked, and its place given');
+  check(/is written with box operations, which only execute and learn_noise run/.test(await says('bell', 'doc.circuits.bell.ops = [{box: [{h: 0}]}, "measure_all"];')), 'a sampled circuit written with boxes should be refused');
+  check(/uses for or while loops, which only sample and execute run/.test(await says('estimate', 'doc.circuits.ansatz.ops = [{for: 2, do: doc.circuits.ansatz.ops}];')), 'an estimated circuit with a loop should be refused');
+  // the qubits of a measurement, written as numbers, stay numbers in the YAML
+  const my = await p.evaluate(doc => { const c = doc.circuits.bell; c.clbits = 2; c.ops = [{ h: 0 }, { measure: { 0: 0, 1: 1 } }]; return { y: window.qwlBench.toYAML(doc), errs: window.qwlBench.checks(doc).length }; }, JSON.parse(JSON.stringify(seed.bell.doc)));
+  check(/- measure: \{0: 0, 1: 1\}/.test(my.y) && my.errs === 0, 'the qubits of a measurement written as numbers should stay numbers in the YAML', my.y);
+  validFile('circuit-measure.qwl.yaml', my.y);
+  }
+
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
@@ -1242,6 +1442,92 @@ async function newPage(browser, viewport, errs, label) {
     hand('estimate', [[0.1, 0.2], [0.1], [0.1, 0.2, 0.3], ['pi/2', '2*${inputs.points}'], ['abc', 0], [[0.1, 0.2], [0.3, 0.4]], [[0.1, 0.2], [0.3]], [[0.1, 0.2], ['abc', 0.4]], [[0.1, 0.2], 0.3], [], 0.5, 'pi', '${tasks.nope.result}', '${inputs.spare_list}', '${inputs.spare_n}', '${inputs.spare_text}', { from: 0, to: 1, points: 3 }]
       .map(v => [`energy phi ${JSON.stringify(v)}`, doc => { doc.tasks.energy.bind.phi = v; doc.tasks.energy.sweep = 'grid'; }]));
     hand('bell', [['a dry run of one task on the ideal simulator', doc => { doc.tasks.readout.dry_run = true; }], ['a description', doc => { doc.tasks.readout.description = 'Read the Bell pair out'; }]]);
+    // circuits: every setting with values it takes and values it does not, on a circuit of each kind
+    let circN = 0;
+    const circ = (name, cases) => cases.forEach(([what, change]) => withDoc(name, `circ-${name}-${circN++}`, `${name}: ${what}`, change));
+    for (const [wl, cn] of [['bell', 'bell'], ['directed-execution', 'ghz'], ['feedforward', 'teleport'], ['feedforward', 'ghz'], ['diagonalization', 'evolve']]){
+      const cases = valuesFor(Object.fromEntries(Object.entries(CAT.circuit).filter(([k]) => k !== 'ops')), []);
+      cases.push([['nope'], 1], [['transpile'], {}], [['boxing'], {}], [['library'], { name: 'QFT', args: { num_qubits: 3 } }], [['python'], 'lib.mod:build'], [['qasm_file'], 'ghz.qasm'], [['qpy_file'], 'ghz.qpy']);
+      circ(wl, cases.map(([keys, v]) => [`circuit ${cn} ${keys.join('.')} = ${JSON.stringify(v)}`, doc => put(doc.circuits[cn], keys, v)]));
+      circ(wl, Object.keys(seed[wl].doc.circuits[cn]).map(k => [`circuit ${cn} without ${k}`, doc => { delete doc.circuits[cn][k]; }]));
+    }
+    // the sizes of a circuit: one number, named registers, an input; and gates that then fit or do not
+    const sizes = [0, 1, 2, 3, 1000, -1, 2.5, '2', true, null, ...Object.keys(spare).map(k => '${inputs.' + k + '}'), '${inputs.nope}', '${tasks.readout.counts}', '${env.N}', '${circuits.bell}',
+      { q: 2 }, { q: 1 }, { a: 1, b: 1 }, { a: 2 }, { a: 3, b: 4 }, {}, { A: 2 }, { a: 0 }, { a: '2' }, { a: 1.5 }, { '9a': 2 }, { a: '${inputs.spare_n}' }];
+    for (const key of ['qubits', 'clbits']) circ('bell', sizes.map(v => [`bell ${key} = ${JSON.stringify(v)}`, doc => { doc.circuits.bell[key] = v; }]));
+    circ('bell', sizes.map(v => [`bell clbits = ${JSON.stringify(v)}, with a measurement into them`, doc => { const c = doc.circuits.bell; c.clbits = v; c.ops = [{ h: 0 }, { measure: { 0: 0, 1: 1 } }]; }]));
+    circ('estimate', sizes.map(v => [`estimate ansatz qubits = ${JSON.stringify(v)}`, doc => { doc.circuits.ansatz.qubits = v; }]));
+    circ('feedforward', [['teleport with a smaller register', c => { c.qubits.link = 1; }], ['teleport with a larger register', c => { c.qubits.link = 5; }], ['teleport without a register the gates use', c => { delete c.qubits.msg; }],
+      ['teleport with a spare register', c => { c.qubits.spare = 2; }], ['teleport with one number of qubits', c => { c.qubits = 3; }], ['teleport with one number of classical bits', c => { c.clbits = 3; }], ['teleport with no classical bits', c => { delete c.clbits; }],
+      ['teleport with a smaller classical register', c => { c.clbits.bell = 1; }], ['teleport without its classical output', c => { delete c.clbits.out; }], ['teleport with registers in another order', c => { c.qubits = { link: 2, msg: 1 }; }],
+      ['teleport with sizes from an input', c => { c.qubits = '${inputs.spare_n}'; }], ['teleport with classical sizes from an input', c => { c.clbits = '${inputs.spare_n}'; }]]
+      .map(([what, f]) => [what, doc => f(doc.circuits.teleport)]));
+    // one operation at a time, in a circuit that otherwise samples: what a gate, a measurement, a branch, a loop and a box may hold
+    const op = (v, more) => [`bell with ${JSON.stringify(v)}${more ? ' and ' + JSON.stringify(more) : ''}`, doc => { const c = doc.circuits.bell; Object.assign(c, more || {}); c.ops = [{ h: 0 }, v, 'measure_all'];
+      if (Array.isArray(c.parameters)) doc.tasks.readout.bind = Object.fromEntries(c.parameters.filter(p => typeof p === 'string' || (p && typeof p.vector === 'string' && p.length > 0)).map(p => (typeof p === 'string' ? [p, 0.1] : [p.vector, Array(p.length).fill(0.1)]))); }];
+    const TH = { parameters: ['theta'] }, PH = { parameters: [{ vector: 'phi', length: 2 }] }, CL = { clbits: 2 }, CR = { clbits: { c: 1, d: 1 } };
+    circ('bell', [0, 1, 2, -1, 1.5, true, null, 'q', 'q[0]', 'q[1]', 'q[2]', 'q[01]', 'r', 'r[0]', 'Q[0]', '0', 'q[0', [0, 1], [0, 5], ['q', 1], [], { a: 1 }, [[0]]].map(v => op({ h: v })));
+    circ('bell', [[0, 1], [1, 0], [0, 0], [0], 0, [0, 1, 0], ['q[0]', 'q[1]'], ['q[0]', 'q[0]'], ['q[0]', 0], ['q', 'q[1]'], ['q[0]', 'q[2]'], [0, 2], [0, 'r[0]'], 'q', [0, null], [0, 1.5]].map(v => op({ cx: v })));
+    circ('bell', [op({ ccx: [0, 1, 0] }), op({ ccx: [0, 1, 2] }, { qubits: 3 }), op({ swap: [1, 0] }), op({ cnot: [0, 1] }), op({ toffoli: [0, 1, 1] }), op({ CX: [0, 1] }), op({ h: 0, x: 1 }), op({}), op(5), op(null), op([{ h: 0 }]), op('barrier'), op('measure_all'), op('nope'), op('h'),
+      op({ reset: 0 }), op({ reset: [0, 1] }), op({ reset: 'q' }), op({ reset: 5 }), op({ barrier: [0, 1] }), op({ barrier: 'q' }), op({ barrier: 7 }), op({ barrier: [] }), op({ 'reset(1)': 0 }), op({ 'h h': 0 }), op({ '9h': 0 }), op({ 'h(': 0 }),
+      op({ delay: { duration: 10, qubits: 0 } }), op({ delay: { duration: 10, qubits: [0, 1], unit: 'ns' } }), op({ delay: { duration: 10, qubits: 0, unit: 'years' } }), op({ delay: { duration: 10 } }), op({ delay: { qubits: 0 } }), op({ delay: 10 }), op({ delay: { duration: 10, qubits: [0, 5] } }),
+      op({ delay: { duration: 'x', qubits: 0 } }), op({ delay: { duration: 10, qubits: 'q', unit: null } }),
+      op({ instruction: { python: 'lib.gates:Custom', qubits: [0] } }), op({ instruction: { python: 'Custom', qubits: [0] } }), op({ instruction: { python: 'lib.gates:Custom' } }), op({ instruction: { qubits: [0] } }), op({ instruction: 5 }),
+      op({ instruction: { python: 'lib.gates:Custom', qubits: [0, 9] } }), op({ instruction: { python: 'lib.gates:Custom', qubits: [0], clbits: [0] } }), op({ instruction: { python: 'lib.gates:Custom', qubits: [0], clbits: [0] } }, CL),
+      op({ instruction: { python: 'lib.gates:Custom', qubits: [0], clbits: [5] } }, CL), op({ instruction: { python: 'lib.gates:Custom', qubits: 'q', clbits: null, args: { a: 1 } } })]);
+    circ('bell', [[{ 0: 0 }], [{ 0: 0 }, CL], [{ 0: 0, 1: 1 }, CL], [{ 0: 2 }, CL], [{ 2: 0 }, CL], [{ 'q[0]': 'c[0]' }, CL], [{ 'q[0]': 'c[0]' }, CR], [{ 'q[0]': 'd[0]' }, CR], [{ 'q[0]': 'd[1]' }, CR], [{ q: 'c' }, CL], [{ q: 'd' }, CL], [{ r: 'c' }, CL],
+      [{}, CL], [5, CL], [[0, 0], CL], [{ 0: 'c' }, CL], [{ 0: null }, CL], [{ 0: 0 }, { clbits: '${inputs.spare_n}' }], [{ 0: 9 }, { clbits: '${inputs.spare_n}' }], [{ 'q[0]': 'zz[4]' }, { clbits: '${inputs.spare_n}' }], [{ 0: 0 }, { qubits: '${inputs.spare_n}', clbits: 1 }],
+      [{ 9: 0 }, { qubits: '${inputs.spare_n}', clbits: 1 }], [{ '-1': 0 }, CL], [{ 1.5: 0 }, CL]].map(([v, more]) => op({ measure: v }, more)));
+    circ('bell', ['rz', 'rz()', 'rz(0.1)', 'rz(0.1, 0.2)', 'h(0.1)', 'rz(pi/2)', 'rz(2*pi)', 'rz(-pi)', 'rz(+pi)', 'rz(2**-1)', 'rz(1e-3)', 'rz(.5)', 'rz(5.)', 'rz(2pi)', 'rz(pi pi)', 'rz((pi))', 'rz((pi)', 'rz(pi))', 'rz(sin(pi))', 'rz(pi//2)', 'rz(pi % 2)', 'rz(pi,)', 'rz(,)',
+      'rz(a.b)', 'rz("x")', 'RZ(pi)', 'rz(pi', 'rz (pi)', ' rz( pi ) ', 'rz(Pi)', 'rz(theta)', 'rz(1/0)', 'rz(2 * (pi + 1) / 3 - 0.5)', 'rz(pi[0])', 'rz(1[0])', 'rz(${inputs.spare_n})', 'rz(2*${inputs.spare_half})', 'rz(${inputs.spare_text})', 'rz(${inputs.nope})',
+      'rz(${tasks.readout.counts})', 'rz(${env.X})', 'rz(${inputs})', 'rz(2${inputs.spare_n})', 'rz(${inputs.spare_n}${inputs.spare_n})', 'u(0.1, 0.2, 0.3)', 'u(0.1, 0.2)', 'u(pi, (1, 2), 3)', 'u(pi, [1, 2], 3)', 'p(pi)', 'rz(1 if 1 else 2)', 'rz(~1)', 'rz(1j)', 'rz(- - 1)', 'rz(2 ** 3 ** 2)',
+      'rz(1 +)', 'rz(* 1)', 'rz(1 2)', 'rz(1..2)', 'rz(1e)', 'rz(e1)'].map(k => op({ [k]: 0 })));
+    circ('bell', [['rz(theta)', TH], ['rz(2*theta + pi)', TH], ['rz(-theta**2)', TH], ['rz(theta[0])', TH], ['rz(Theta)', TH], ['rz(thet)', TH], ['rz(theta theta)', TH], ['rz(0.5)', TH], ['rz(phi[0])', PH], ['rz(phi[1])', PH], ['rz(phi[2])', PH], ['rz(phi)', PH], ['rz(phi[-1])', PH],
+      ['rz(phi[1.0])', PH], ['rz(phi[0][0])', PH], ['rz((phi)[0])', PH], ['rz(phi[0] + phi[1])', PH], ['rz(phi[0] + phi[1.0])', PH], ['rz(phi[0] + phi[2 - 1])', PH], ['rz(phi[0] + (phi)[1])', PH], ['rz(phi[1 - 1])', PH], ['rz(phi[ 1 ])', PH], ['rz(phi [1])', PH], ['rz(phi[theta])', PH], ['rz(phi[])', PH], ['rz(2*phi[0]/pi)', PH],
+      ['rz(theta + phi[0])', { parameters: ['theta', { vector: 'phi', length: 2 }] }], ['rz(theta)', { parameters: ['theta', 'theta'] }], ['rz(Theta)', { parameters: ['Theta'] }], ['rz(a) ', { parameters: ['a', 'a'] }], ['rz(theta)', { parameters: [{ vector: 'theta', length: 2 }, 'theta'] }], ['rz(pi)', { parameters: ['pi'] }], ['rz(a)', { parameters: ['A'] }],
+      ['rz(v[0])', { parameters: [{ vector: 'v', length: 0 }] }], ['rz(v[0])', { parameters: [{ vector: 'v' }] }], ['rz(v[0])', { parameters: [{ vector: 'v', length: 2, more: 1 }] }], ['rz(v[0])', { parameters: [{ vector: 'v', length: '2' }] }], ['rz(a)', { parameters: [5] }], ['rz(a)', { parameters: 'a' }],
+      ['rz(a)', { parameters: [null] }], ['rz(a)', { parameters: ['a', 'b'] }], ['rz(a)', { parameters: [] }], ['rz(0.1)', { parameters: [] }], ['rz(a_1)', { parameters: ['a_1'] }], ['rz(a)', { parameters: ['${inputs.spare_n}'] }], ['rz(v[1])', { parameters: [{ vector: 'v', length: 1 }] }]]
+      .map(([k, more]) => op({ [k]: 0 }, more)));
+    const M = { measure: { 0: 0 } }, X = [{ x: 1 }];
+    circ('bell', [[{ if: 'c[0] == 1', then: X }, CL], [{ if: 'c[0] == 1', then: X }], [{ if: 'c == 1', then: X }, CL], [{ if: 'c == 3', then: X, else: [{ h: 1 }] }, CL], [{ if: '0 == 1', then: X }, CL], [{ if: '5 == 1', then: X }, CL], [{ if: 'c[0] = 1', then: X }, CL], [{ if: 'c[0] == x', then: X }, CL],
+      [{ if: 'd[0] == 1', then: X }, CR], [{ if: 'e[0] == 1', then: X }, CR], [{ if: 'c[1] == 1', then: X }, CR], [{ if: 'c[0] == 1' }, CL], [{ if: 'c[0] == 1', then: [] }, CL], [{ if: 'c[0] == 1', then: X, else: [] }, CL], [{ if: 'c[0] == 1', then: X, more: 1 }, CL], [{ if: 'c[0] == 1', then: [{ h: 9 }] }, CL],
+      [{ if: 'c[0] == 1', then: X, else: [{ h: 9 }] }, CL], [{ if: 1, then: X }, CL], [{ if: 'c[0] == 1', then: 'x' }, CL], [{ if: ' c[0]==1 ', then: X }, CL], [{ if: 'c[0] == 1', then: [{ if: 'c[1] == 0', then: [{ cx: [0, 0] }] }] }, CL],
+      [{ for: 3, do: X }], [{ for: 0, do: X }], [{ for: -1, do: X }], [{ for: '3', do: X }], [{ for: 2.5, do: X }], [{ for: true, do: X }], [{ for: '${inputs.spare_n}', do: X }], [{ for: '${inputs.nope}', do: X }], [{ for: '${tasks.readout.counts}', do: X }], [{ for: 3 }], [{ for: 3, do: [] }], [{ for: 3, do: X, more: 1 }],
+      [{ for: 3, do: [{ h: 9 }] }], [{ for: 3, then: X }], [{ while: 'c[0] == 0', do: X }, CL], [{ while: 'c[0] == 0', do: X }], [{ while: 'nope', do: X }, CL], [{ while: 'c[0] == 0' }, CL], [{ for: 2, while: 'c[0] == 0', do: X }, CL], [{ for: 2, do: [{ for: 2, do: [{ rz: 0 }] }] }],
+      [{ box: X }], [{ box: [] }], [{ box: X, annotations: ['twirl'] }], [{ box: X, annotations: [{ twirl: { group: 'pauli' } }] }], [{ box: X, annotations: [{ twirl: { nope: 1 } }] }], [{ box: X, annotations: ['nope'] }], [{ box: X, annotations: [{ inject_noise: {} }] }], [{ box: X, annotations: [{ inject_noise: { ref: 'r' } }] }],
+      [{ box: X, annotations: [{ change_basis: { mode: 'measure' } }, 'twirl'] }], [{ box: X, annotations: [{ twirl: 5 }] }], [{ box: X, annotations: [{ twirl: {}, inject_noise: { ref: 'r' } }] }], [{ box: X, annotations: [] }], [{ box: X, annotations: null }], [{ box: X, annotations: [5] }], [{ box: X, more: 1 }], [{ box: [{ h: 9 }] }],
+      [{ if: 'c[0] == 1', then: X, for: 2, do: X }, CL], [{ box: X, for: 2, do: X }]].map(([v, more]) => op(v, more)));
+    circ('bell', [['no operations', doc => { doc.circuits.bell.ops = []; }], ['operations that are not a list', doc => { doc.circuits.bell.ops = 'h'; }], ['no measurement', doc => { doc.circuits.bell.ops = [{ h: 0 }]; }], ['no measurement, with measure_all on', doc => { const c = doc.circuits.bell; c.ops = [{ h: 0 }]; c.measure_all = true; }],
+      ['no measurement, with measure_all off', doc => { const c = doc.circuits.bell; c.ops = [{ h: 0 }]; c.measure_all = false; }], ['a measurement inside a branch only', doc => { const c = doc.circuits.bell; c.clbits = 2; c.ops = [M, { if: 'c[0] == 1', then: X }]; }],
+      ['an instruction with classical bits as its only measurement', doc => { const c = doc.circuits.bell; c.clbits = 2; c.ops = [{ instruction: { python: 'lib.g:M', qubits: [0], clbits: [0] } }]; }],
+      ['two ways of writing it', doc => { doc.circuits.bell.qasm3 = 'OPENQASM 3.0;'; }], ['arguments, which a Python source takes', doc => { doc.circuits.bell.args = { a: 1 }; }], ['an index, which a QPY file takes', doc => { doc.circuits.bell.index = 0; }],
+      ['a parameter no gate uses', doc => { doc.circuits.bell.parameters = ['theta']; doc.tasks.readout.bind = { theta: 0.1 }; }], ['a parameter no gate uses and no task sets', doc => { doc.circuits.bell.parameters = ['theta']; }],
+      ['a circuit that is a number', doc => { doc.circuits.bell = 5; }], ['a second circuit nothing runs', doc => { doc.circuits.spare = { qubits: 1, ops: [{ h: 0 }] }; }], ['a second circuit with a bad gate', doc => { doc.circuits.spare = { qubits: 1, ops: [{ h: 3 }] }; }]]);
+    // circuits that come from elsewhere: only their source and what it takes
+    circ('diagonalization', [['qubits', c => { c.qubits = 2; }], ['classical bits', c => { c.clbits = 2; }], ['parameters', c => { c.parameters = ['k']; }], ['an index', c => { c.index = 0; }], ['measure_all', c => { c.measure_all = true; }], ['no arguments', c => { delete c.args; }],
+      ['arguments that are a list', c => { c.args = [1]; }], ['a function with no module', c => { c.python = 'build'; }], ['a function in a package', c => { c.python = 'a.b.c:d.e'; }], ['a library circuit', c => { delete c.python; delete c.args; c.library = { name: 'QFT', args: { num_qubits: 3 } }; }],
+      ['a library circuit with no arguments', c => { delete c.python; delete c.args; c.library = { name: 'QFT' }; }], ['a library circuit with no name', c => { delete c.python; delete c.args; c.library = { args: {} }; }], ['a library name with a space', c => { delete c.python; delete c.args; c.library = { name: 'Q FT' }; }],
+      ['a library name that is a number', c => { delete c.python; delete c.args; c.library = { name: 5 }; }], ['a library circuit with something else', c => { delete c.python; delete c.args; c.library = { name: 'QFT', more: 1 }; }], ['a library that is text', c => { delete c.python; delete c.args; c.library = 'QFT'; }],
+      ['a QPY file', c => { delete c.python; delete c.args; c.qpy_file = 'c.qpy'; }], ['the second circuit of a QPY file', c => { delete c.python; delete c.args; c.qpy_file = 'c.qpy'; c.index = 1; }], ['a QPY index below 0', c => { delete c.python; delete c.args; c.qpy_file = 'c.qpy'; c.index = -1; }],
+      ['an OpenQASM file', c => { delete c.python; delete c.args; c.qasm_file = 'c.qasm'; }], ['OpenQASM text', c => { delete c.python; delete c.args; c.qasm3 = 'OPENQASM 3.0;\nqubit q;\nbit c;\nc = measure q;\n'; }], ['OpenQASM text that measures nothing', c => { delete c.python; delete c.args; c.qasm3 = 'OPENQASM 3.0;\nqubit q;\nh q;\n'; }],
+      ['OpenQASM text that measures nothing, with measure_all', c => { delete c.python; delete c.args; c.qasm3 = 'OPENQASM 3.0;\nqubit q;\nh q;\n'; c.measure_all = true; }], ['no source at all', c => { delete c.python; delete c.args; }], ['two sources', c => { c.qasm_file = 'c.qasm'; }]]
+      .map(([what, f]) => [`evolve with ${what}`, doc => f(doc.circuits.evolve)]));
+    // what a task needs of the circuit it runs, when the circuit's settings change
+    circ('noise-learning', [['no boxing', c => { delete c.boxing; }], ['empty boxing', c => { c.boxing = {}; }], ['boxing that injects noise at measurements', c => { c.boxing.inject_noise_targets = 'measures'; }], ['boxes written by hand', c => { delete c.boxing; c.ops = [{ box: c.ops.slice(0, -1) }, 'measure_all']; }]]
+      .map(([what, f]) => [`ghz with ${what}`, doc => f(doc.circuits.ghz)]));
+    circ('directed-execution', [['no boxing', c => { delete c.boxing; }], ['empty boxing', c => { c.boxing = {}; }], ['boxes written by hand', c => { delete c.boxing; c.ops = [{ box: c.ops.slice(0, -1) }, 'measure_all']; }], ['no measurement', c => { c.ops = c.ops.slice(0, -1); }], ['a loop', c => { c.ops = [{ for: 2, do: c.ops.slice(0, -1) }, 'measure_all']; }]]
+      .map(([what, f]) => [`ghz with ${what}`, doc => f(doc.circuits.ghz)]));
+    // boxes written by hand, in a circuit the Executor runs: what an annotation may be
+    circ('directed-execution', [undefined, ['twirl'], [{ twirl: { group: 'pauli' } }], [{ twirl: { nope: 1 } }], ['nope'], [{ inject_noise: {} }], [{ inject_noise: { ref: 'r' } }], [{ inject_noise: { ref: 'r', site: 'before', nope: 1 } }], [{ change_basis: { mode: 'measure' } }, 'twirl'],
+      [{ twirl: 5 }], [{ twirl: {}, inject_noise: { ref: 'r' } }], [], null, [5], 'twirl', { twirl: {} }, { nope: {} }, [null], [['twirl']]]
+      .map(a => [`plain as a box with the annotations ${JSON.stringify(a)}`, doc => { const c = doc.circuits.plain; c.ops = [{ box: c.ops.slice(0, -1), ...(a === undefined ? {} : { annotations: a }) }, 'measure_all']; }]));
+    for (const wl of ['estimate', 'vqe', 'feedback-search', 'bell']){ const cn = Object.keys(seed[wl].doc.circuits)[0];
+      circ(wl, [['a loop', c => { c.ops = [{ for: 2, do: c.ops.filter(o => o !== 'measure_all') }]; }], ['a branch', c => { c.clbits = 1; c.ops = [...c.ops.filter(o => o !== 'measure_all'), { measure: { 0: 0 } }, { if: 'c[0] == 1', then: [{ x: 0 }] }]; }],
+        ['a box', c => { c.ops = [{ box: c.ops.filter(o => o !== 'measure_all') }]; }], ['boxing', c => { c.boxing = { enable_gates: true }; }], ['measure_all', c => { c.measure_all = true; }], ['no parameters', c => { delete c.parameters; }], ['one more qubit', c => { c.qubits += 1; }],
+        ['named registers', c => { c.qubits = { a: 1, b: c.qubits - 1 || 1 }; }], ['a parameter more', c => { c.parameters = [...(c.parameters || []), 'extra']; }], ['a longer vector', c => { c.parameters = (c.parameters || []).map(p => (typeof p === 'string' ? p : { ...p, length: p.length + 1 })); }],
+        ['a shorter vector', c => { c.parameters = (c.parameters || []).map(p => (typeof p === 'string' ? p : { ...p, length: p.length - 1 })); }], ['its scalar parameters as vectors', c => { c.parameters = (c.parameters || []).map(p => (typeof p === 'string' ? { vector: p, length: 1 } : p)); }]]
+        .map(([what, f]) => [`${cn} with ${what}`, doc => f(doc.circuits[cn])]));
+    }
     return out;
   }, { seed, hosts });
   check(new Set(tried.map(v => v.id)).size === tried.length, 'every case compared with qwl validate needs its own name', tried.map(v => v.id).filter((id, i, all) => all.indexOf(id) !== i));
@@ -1258,6 +1544,9 @@ async function newPage(browser, viewport, errs, label) {
   check(optLoose.length === 0, `the page accepts ${optLoose.length} of ${tried.length} option values that qwl validate rejects`, optLoose.slice(0, 12));
   check(optStrict.length === 0, `the page refuses ${optStrict.length} of ${tried.length} option values that qwl validate accepts`, optStrict.slice(0, 12));
   check(tried.filter(v => v.errors.length).length > 200 && tried.filter(v => !v.errors.length).length > 200, 'the option values tried should include many good and many bad ones', tried.length);
+  const ofCircuits = tried.filter(v => /^circ-/.test(v.id));
+  check(ofCircuits.filter(v => v.errors.length).length > 300 && ofCircuits.filter(v => !v.errors.length).length > 300, 'the circuits tried should include many that are good and many that are not', [ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length]);
+  if (process.env.BENCH_COUNTS) console.log('circuit cases accepted, refused:', ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length);
   const ofTasks = tried.filter(v => /^(task|entry|hand)-/.test(v.id));
   check(ofTasks.filter(v => v.errors.length).length > 150 && ofTasks.filter(v => !v.errors.length).length > 150, 'the task fields tried should include many good and many bad values', [ofTasks.filter(v => !v.errors.length).length, ofTasks.filter(v => v.errors.length).length]);
   }
@@ -1281,7 +1570,7 @@ async function newPage(browser, viewport, errs, label) {
   await m.click('details[data-open="defaults"] > summary');
   check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: the open defaults card should not scroll sideways');
   const small = await m.evaluate(() => { const bad = [];
-    for (const tab of ['tasks', 'target', 'inputs', 'observables', 'outputs']){ document.querySelector('#tab-' + tab).click();
+    for (const tab of ['circuit', 'tasks', 'target', 'inputs', 'observables', 'outputs']){ document.querySelector('#tab-' + tab).click();
       for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view label.choice, #view label.checkrow, #view summary')){
         const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
       for (const el of document.querySelectorAll('#view input, #view select')){
@@ -1305,6 +1594,19 @@ async function newPage(browser, viewport, errs, label) {
       return bad; });
     check(poor.length === 0, `phone: every control of the tasks of ${name} should be at least 44px tall and labelled`, poor.slice(0, 8));
     if (keepAt > 0) await m.screenshot({ path: path.join(out, `tasks-${name}-phone.png`), fullPage: true });
+  }
+  // the settings of circuits: named registers, a program in OpenQASM, boxing, a Python function with arguments
+  for (const name of ['feedforward', 'directed-execution', 'diagonalization', 'estimate']) {
+    await m.goto(page + '#' + name);
+    await m.waitForFunction(n => document.querySelector('#wname').textContent === n, name);
+    await m.click('#tab-circuit');
+    check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the circuits of ${name} should not scroll sideways`);
+    const poor = await m.evaluate(() => { const bad = [];
+      for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view textarea')){ const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
+      for (const el of document.querySelectorAll('#view input, #view select, #view textarea')) if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`);
+      return bad; });
+    check(poor.length === 0, `phone: every control of the circuits of ${name} should be at least 44px tall and labelled`, poor.slice(0, 8));
+    if (keepAt > 0) await m.screenshot({ path: path.join(out, `circuits-${name}-phone.png`), fullPage: true });
   }
   await m.goto(page + '#sweep');
   await m.waitForFunction(() => document.querySelector('#wname').textContent === 'sweep');

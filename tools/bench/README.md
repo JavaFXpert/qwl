@@ -74,6 +74,7 @@ cannot be sent, and each problem says what to type instead.
 
 | Tab | Settings |
 |---|---|
+| Circuit | the settings of each circuit (see "The settings of a circuit"): qubits and classical bits as one number or as named registers, `description`, `measure_all`, `transpile`, `boxing`; for a circuit that is not written as gates, its source and what the source takes |
 | Tasks | shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
@@ -82,6 +83,32 @@ cannot be sent, and each problem says what to type instead.
 
 Choosing an IBM backend on the Target tab only writes its name into the
 workload. Nothing on the page submits a job.
+
+#### The settings of a circuit
+
+The Circuit tab draws each circuit that is written as gates, and under it has a
+card with the circuit's settings. The gates themselves are not edited on the
+page: ask Claude to change them.
+
+- **Qubits and classical bits.** One number, or named registers with a size
+  each. "Name the registers" turns a number into one register (`q` or `c`,
+  the names QWL gives them); "Use one number" turns registers back into their
+  total, and is offered only when the gates do not use the register names. A
+  register can be added, resized and removed. The page checks the gates
+  against the sizes as `qwl validate` does, so a size that leaves a gate
+  without its qubit is refused, with the gate and the size it needs. While a
+  circuit has such a problem it is not drawn.
+- **`description`, `measure_all`, `transpile` and `boxing`**, added from "Add
+  a setting" and removed with Remove. `measure_all` is drawn. Removing the
+  boxing of a circuit that a task runs with `randomizations`, or learns the
+  noise of, is refused, with the task named.
+- **A circuit that is not written as gates** (OpenQASM text, an OpenQASM or
+  QPY file, the Qiskit circuit library, a Python function) shows its source
+  as text, with `args` for a Python function and `index` for a QPY file. It is
+  not drawn, and it has no qubits, classical bits or parameters to set, since
+  QWL takes those from the source.
+
+A circuit of more than 128 qubits is described, not drawn.
 
 Every sample, estimate, execute, learn_noise and minimize task has an
 **Options** section with the options of its primitive, in the groups the
@@ -191,10 +218,11 @@ section behind.
 
 The page does not list QWL's fields or the primitives' options by hand. They
 are in a catalog inside `index.html`, which `catalog.js` builds from the
-schema and from the options snapshot:
+schema, from the options snapshot, and from the table of gates in
+`src/qwl/gates.py`:
 
 ```
-node tools/bench/catalog.js            # after changing the schema or the snapshot
+node tools/bench/catalog.js            # after changing the schema, the snapshot or the gates
 node tools/bench/catalog.js --check    # exit 1 if index.html is out of date
 ```
 
@@ -242,7 +270,10 @@ and checks these things:
   every kind of target, every option of every primitive and every field of
   every verb with values it takes and values it does not, counts and
   precisions at their limits and given by inputs that suit them and do not,
-  parameter values and ranges, and every form of observable, input and output. Whatever the page lets you send must validate,
+  parameter values and ranges, every form of observable, input and output,
+  and circuits: every setting, sizes and registers, and each kind of operation
+  (gates and their angles, measurements, branches, loops, boxes) written well
+  and badly. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
 - the catalog inside `index.html` matches the schema and the options snapshot.

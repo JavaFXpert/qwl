@@ -92,7 +92,7 @@ BOXING = {
     },
 }
 
-REGISTERS = {"anyOf": [INT, {"type": "object", "minProperties": 1, "propertyNames": IDENT,
+REGISTERS = {"anyOf": [COUNT, {"type": "object", "minProperties": 1, "propertyNames": IDENT,
                              "additionalProperties": {"type": "integer", "minimum": 1}}]}
 
 CIRCUIT = {

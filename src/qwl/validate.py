@@ -122,6 +122,9 @@ def _schema_errors(doc):
         elif e.validator == "anyOf" and where and where[-1] in COUNTS + ("precision",) and not isinstance(e.instance, dict):
             kind = "precision" if where[-1] == "precision" else "count"
             msg = f"{e.instance!r} is not {_TAKES[kind]}, or a reference such as ${{inputs.{where[-1]}}}"
+        elif e.validator == "anyOf" and len(where) == 3 and where[0] == "circuits" and where[-1] in ("qubits", "clbits"):
+            msg = (f"{e.instance!r} is not a whole number of at least 1, named registers such as "
+                   "{data: 3, ancilla: 1}, or a reference")
         elif e.validator == "oneOf":
             keys = [s["required"][0] for s in e.validator_value if "required" in s]
             present = [k for k in keys if isinstance(e.instance, dict) and k in e.instance]
@@ -319,6 +322,43 @@ _SUITS = {"count": lambda v: _is_number(v) and float(v).is_integer() and v >= 1,
           "number": _is_number}
 
 
+def _check_ops_inputs(where, ops, inputs, E):
+    """The inputs the gates of a circuit use: each has to exist; one inside an angle has to be a number,
+    and one that counts the rounds of a 'for' a whole number."""
+    def suits(ref, kind, at):
+        if ref.root != "inputs" or len(ref.path) != 1 or ref.head not in inputs:
+            return
+        value = inputs[ref.head]["default"]
+        whole = _is_number(value) and float(value).is_integer()
+        if not (whole if kind == "for" else _is_number(value)):
+            E(f"{at}: input '{ref.head}' is {value!r}, and "
+              + ("'for' takes a whole number of rounds" if kind == "for" else "an angle takes a number"))
+
+    def walk(ops, at):
+        for n, op in enumerate(ops if isinstance(ops, list) else []):
+            if not isinstance(op, dict):
+                continue
+            here = f"{at}[{n}]"
+            for key in op:
+                if key in ("if", "then", "else", "for", "while", "do", "box", "annotations"):
+                    continue
+                for ref in find_refs(str(key)):
+                    suits(ref, "angle", here)
+            if "for" in op and whole_ref(op["for"]) is not None:
+                suits(whole_ref(op["for"]), "for", here)
+            for body in ("then", "else", "do", "box"):
+                if body in op:
+                    walk(op[body], f"{here}.{body}")
+
+    try:
+        refs = find_refs(ops)
+    except RefError:
+        return                      # a reference that cannot be read is reported where the gates are checked
+    for head in sorted({r.head for r in refs if r.root == "inputs" and r.head not in inputs}, key=str):
+        E(f"{where}: ${{inputs.{head}}} - no input '{head}'")
+    walk(ops, where)
+
+
 def _check_input_numbers(surface, inputs, E):
     """A count, a precision or a threshold given by ${inputs.name}: the input's value has to be one.
     The schema checks a number written in place; this checks the one a run is given."""
@@ -349,6 +389,10 @@ def _check_input_numbers(surface, inputs, E):
                 walk(t["repeat"])
 
     walk(surface["tasks"])
+    for name, c in (surface.get("circuits") or {}).items():
+        for key in ("qubits", "clbits"):
+            look(c, key, "count", f"circuits.{name}")
+        _check_ops_inputs(f"circuits.{name}.ops", c.get("ops"), inputs, E)
     for verb, d in (surface.get("defaults") or {}).items():
         look(d, "shots", "count", f"defaults.{verb}")
         look(d, "precision", "precision", f"defaults.{verb}")

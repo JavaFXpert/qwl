@@ -31,14 +31,14 @@ circuits:
   mycircuit:
     qubits: 3                      # or named registers: {data: 3, anc: 1}
     clbits: 2                      # optional; or {syn: 2, out: 1}. measure_all needs none
-    parameters: [theta, {vector: phi, length: 2}]     # only if the circuit has free parameters
+    parameters: [theta, {vector: phi, length: 2}]     # only if the circuit has free parameters; a gate must use each one
     ops:
       - h: 0                       # gate: qubit
       - h: [0, 1, 2]               # a one-qubit gate on several qubits
       - cx: [0, 1]                 # two-qubit gate: [control, target]
       - rz(theta): 0               # gate parameters in parentheses
       - rx(phi[0] / 2): 1          # expressions: numbers, pi, + - * / **, declared parameters
-      - ry(pi/4): 2
+      - ry(phi[1] + pi/4): 2
       - barrier
       - measure: {0: 0, 1: 1}      # qubit -> classical bit
       - reset: 0

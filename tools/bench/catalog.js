@@ -3,7 +3,8 @@
 // It is built from two files of this repository and written into index.html between the
 // catalog markers, so the page's editors follow the language instead of listing fields by hand:
 //   src/qwl/data/options.json     every primitive option per kind of task (type, choices, limits, default)
-//   schema/qwl-0.3.schema.json    the fields of target, of each verb and of defaults
+//   schema/qwl-0.3.schema.json    the fields of target, of a circuit, of each verb and of defaults
+//   src/qwl/gates.py              the gates QWL has, with how many parameters and qubits each takes
 // Usage: node tools/bench/catalog.js          rewrite the catalog in index.html
 //        node tools/bench/catalog.js --check  exit 1 if index.html's catalog is out of date
 //        (--page FILE works on another copy of the page)
@@ -64,11 +65,19 @@ function build() {
     verbs[verb] = Object.fromEntries(Object.entries(rule.then.properties).map(([k, v]) => [k, field(v)]));
     required[verb] = rule.then.required.filter(k => k !== verb);
   }
+  // GATES = {"ccx": (0, 3), ...}: name -> [parameters, qubits]
+  const py = fs.readFileSync(path.join(repo, 'src/qwl/gates.py'), 'utf8');
+  const body = (py.match(/^GATES = \{([^}]*)\}/m) || [])[1];
+  if (!body) throw new Error('src/qwl/gates.py has no GATES table the catalog can read');
+  const gates = Object.fromEntries([...body.matchAll(/"([a-z0-9_]+)":\s*\((\d+),\s*(\d+)\)/g)].map(m => [m[1], [Number(m[2]), Number(m[3])]]));
+  if (Object.keys(gates).length < 10) throw new Error('src/qwl/gates.py: too few gates were read');
   return {
     qiskit_ibm_runtime: options.qiskit_ibm_runtime,
     options: options.models,
     target: field(schema.properties.target).fields,
     defaults: field(schema.properties.defaults).fields,
+    circuit: field(schema.properties.circuits.additionalProperties).fields,
+    gates,
     verbs, required,
   };
 }

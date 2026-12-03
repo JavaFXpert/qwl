@@ -180,8 +180,12 @@ Inputs can be used anywhere a value is expected, including gate parameters
 
 An input's value has to suit the place that uses it. `shots: ${inputs.shots}`
 needs `shots` to be a whole number of at least 1, and a parameter given by an
-input needs a number or a list of numbers. The validator checks this with the
-values the run has, so `--set shots=0` is refused before anything runs.
+input needs a number or a list of numbers. An input inside a gate's parameter
+expression has to be a number, an input that counts the rounds of a `for` a
+whole number, and an input that sets `qubits` or `clbits` a whole number of at
+least 1. The validator checks this with the values the run has, so
+`--set shots=0` is refused before anything runs. An input that a gate uses has
+to exist, like any other.
 
 ## 5. Target
 
@@ -383,6 +387,10 @@ circuits:
 A **bit** is an integer (index in circuit order), `"reg[i]"`, or `"reg"` for a
 whole register where a list of bits is accepted.
 
+`qubits` and `clbits` are whole numbers of at least 1, or named registers with
+at least one bit each. Either may be a reference such as `${inputs.sites}`; the
+input then has to be a whole number of at least 1.
+
 An **op** is one of:
 
 | Form | Meaning |
@@ -413,6 +421,11 @@ A **parameter expression** may contain numbers, `pi`, declared parameters,
 `vector[i]`, `+ - * / **`, parentheses and `${inputs.*}` references. Function
 calls and attribute access are rejected. Every name must be declared under
 `parameters`.
+
+Every declared parameter, and every element of a declared vector, has to be
+used by at least one gate. A run gives a value to each parameter of the circuit
+it built, and a parameter no gate uses is not in that circuit, so the validator
+refuses it instead of letting the run fail.
 
 A **condition** compares one clbit or one classical register with an integer:
 `"bell[0] == 1"`, `"syn == 3"`.
@@ -1102,7 +1115,9 @@ get a suggestion.
 * every reference resolves, to an output that the verb publishes, indexed the
   way that output is shaped (8.2, 8.3);
 * gates exist and have the right number of parameters and qubits; bit indices
-  and register names are in range; expressions use declared parameters;
+  and register names are in range; expressions use declared parameters, and
+  every declared parameter is used by a gate; the inputs a gate uses exist and
+  are numbers;
 * `bind` covers exactly the circuit's parameters, when they are known; ranges
   and number expressions are well formed; parameters swept together have the
   same number of points;

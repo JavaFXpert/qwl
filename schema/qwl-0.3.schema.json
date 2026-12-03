@@ -736,7 +736,8 @@
               {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",
@@ -763,7 +764,8 @@
               {
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1
                   },
                   {
                     "type": "string",

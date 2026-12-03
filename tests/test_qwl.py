@@ -797,6 +797,37 @@ def test_counts_and_precision_have_limits():
     assert check(BASE, loop % 3).ok
 
 
+def test_a_circuit_has_at_least_one_qubit():
+    assert "circuits.c.qubits: 0 is not a whole number of at least 1" in errors(BASE, "circuits: {c: {qubits: 0}}")
+    assert "circuits.c.clbits: -1 is not a whole number of at least 1" in errors(BASE, "circuits: {c: {clbits: -1}}")
+    assert "circuits.c.qubits: input 'n' is 0, and qubits takes a whole number of at least 1" in \
+        errors(BASE, "inputs: {n: 0}", "circuits: {c: {qubits: '${inputs.n}'}}")
+    assert check(BASE, "inputs: {n: 2}", "circuits: {c: {qubits: '${inputs.n}'}}").ok
+    assert check(BASE, "circuits: {c: {qubits: {a: 1, b: 1}}}").ok
+
+
+def test_every_parameter_of_a_circuit_is_used_by_a_gate():
+    idle = "circuits: {c: {parameters: [theta, extra], ops: [{'rz(theta)': 0}]}}"
+    assert "circuits.c.parameters: no gate uses 'extra'; remove it, since a run cannot give it a value" in errors(BASE, idle)
+    vec = "circuits: {c: {parameters: [{vector: v, length: 3}], ops: [{'rz(v[1])': 0}]}}"
+    assert ("circuits.c.parameters: no gate uses v[0], v[2]; a run gives a value to each element of 'v', "
+            "so every one has to be used") in errors(BASE, vec)
+    used = ("circuits: {c: {clbits: 1, parameters: [theta, {vector: v, length: 2}], "
+            "ops: [{'rz(theta + v[0])': 0}, {if: 'c[0] == 1', then: [{'rx(v[1])': 0}]}]}}")
+    assert "no gate uses" not in errors(BASE, used)
+
+
+def test_the_inputs_a_gate_uses_exist_and_are_numbers():
+    gate = "circuits: {c: {ops: [{'ry(theta)': 0}, {'rz(${inputs.%s})': 0}, measure_all]}}"
+    assert "circuits.c.ops: ${inputs.nope} - no input 'nope'" in errors(BASE, gate % "nope")
+    assert "circuits.c.ops[1]: input 'word' is 'abc', and an angle takes a number" in errors(BASE, "inputs: {word: abc}", gate % "word")
+    assert check(BASE, "inputs: {angle: pi/3}", gate % "angle").ok
+    loop = "circuits: {c: {ops: [{for: '${inputs.%s}', do: [{'ry(theta)': 0}]}, measure_all]}}"
+    assert "circuits.c.ops[0]: input 'half' is 0.5, and 'for' takes a whole number of rounds" in errors(BASE, "inputs: {half: 0.5}", loop % "half")
+    assert "circuits.c.ops: ${inputs.nope} - no input 'nope'" in errors(BASE, loop % "nope")
+    assert check(BASE, "inputs: {rounds: 3}", loop % "rounds").ok
+
+
 def test_an_input_has_to_suit_the_place_that_uses_it():
     use = ("tasks: {s: {shots: '${inputs.n}'}}", EST % "'${inputs.p}'")
     assert check(BASE, "inputs: {n: '2**10', p: 0.02}", *use).ok
