@@ -67,8 +67,9 @@ cannot be sent, and each problem says what to type instead.
 
 | Tab | Settings |
 |---|---|
-| Tasks | shots, precision, parameter values and sweeps, run inputs, and every option of the task's primitive (see below); `defaults`: shots, precision and options for all tasks of one verb |
+| Tasks | shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
+| Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
 | Observables | each observable's name, its terms (Pauli labels with coefficients, or the `sparse` form: letters, qubits, coefficient, with `num_qubits`), its description; add and remove terms and observables; switch between full labels and sparse terms |
 
 Choosing an IBM backend on the Target tab only writes its name into the
@@ -96,6 +97,18 @@ Removing one takes it out of the tasks that measure it and removes the outputs
 that show it; the card says so beforehand. An observable that a minimize task
 minimizes cannot be removed. Observables given by `file` or `python` are shown
 as text fields; the page never opens the file or runs the function.
+
+An input's value is saved as you type it: `pi/3` stays `pi/3`, and the page
+shows the number QWL will work it out to. An input with a type or a
+description is written in the long form (`type`, `default`, `description`);
+with neither it goes back to the short form. The page follows QWL's reading of
+a value: an input with no declared type, or declared `integer` or `number`, is
+worked out when it is an expression; one declared `text` never is. Renaming an
+input renames every reference to it, including one inside a circuit. An input
+that something uses cannot be removed until that place has its own value.
+
+The page refuses an input whose value does not suit the place that uses it,
+such as text for shots. `qwl validate` does not check that.
 
 **Defaults for tasks**, at the top of the Tasks tab, holds what every task of
 one verb takes unless it sets its own. It offers only what QWL uses: shots and
@@ -159,8 +172,8 @@ and checks these things:
 - the page has no script errors; on a phone-width screen nothing scrolls
   sideways, and every control is labelled and at least 44 px tall;
 - the page's own checks agree with `qwl validate`: every workload is tried on
-  every kind of target, and every option of every primitive with values it
-  takes and values it does not. Whatever the page lets you send must validate,
+  every kind of target, every option of every primitive with values it
+  takes and values it does not, and every form of observable and of input. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
 - the catalog inside `index.html` matches the schema and the options snapshot.

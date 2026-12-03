@@ -26,7 +26,7 @@ const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync
 fs.mkdirSync(out, { recursive: true });
 
 // BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
-// first, target, options, defaults, observables, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+// first, target, options, defaults, observables, inputs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
 const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
 const want = name => !parts || parts.includes(name);
 const failures = [];
@@ -197,6 +197,7 @@ async function newPage(browser, viewport, errs, label) {
   await p.fill(sel('bind-points', 'phi', 'scan'), '7');
   await p.press(sel('bind-points', 'phi', 'scan'), 'Enter');
   check((await p.$$eval('.bind .preview span', els => els.map(e => e.textContent))).some(t => /^7 points:/.test(t)), 'a 7-point sweep should preview its points');
+  await p.click('#tab-inputs');
   await p.fill('#in-readout_phase', 'pi/3');
   await p.press('#in-readout_phase', 'Enter');
   check((await p.inputValue('#in-readout_phase')) === 'pi/3', 'an input typed as pi/3 should still read pi/3', await p.inputValue('#in-readout_phase'));
@@ -204,6 +205,7 @@ async function newPage(browser, viewport, errs, label) {
   await p.press('#in-shots', 'Enter');
   check((await p.inputValue('#in-shots')) === '2**10' && (await errText(p)).trim() === '' && !(await p.$eval('#send', b => b.disabled)),
     'shots set by an input written as 2**10 should be accepted as typed', await errText(p));
+  await p.click('#tab-tasks');
   check(/2\*\*10 = 1024/.test(await p.textContent('.task:has(#shots-readout), .task:has([data-field="shots"])')), 'the task should show what the shots input works out to');
   await p.click('#undo');
   await p.click(sel('bind-rangekind', 'phi', 'scan'));
@@ -556,6 +558,142 @@ async function newPage(browser, viewport, errs, label) {
   validFile('observables-vqe.qwl.yaml', ob.y);
   }
 
+  if (want('inputs')) {
+  // Inputs: values saved as typed, the long form, names, what uses each input, add and remove
+  await fresh(p, 'ghz-phase', 'inputs');
+  const card = k => `[data-input-card="${k}"]`;
+  check(/readout shots/.test(await p.textContent(card('shots') + ' .uselist')) && /readout φ/.test(await p.textContent(card('readout_phase') + ' .uselist')), 'an input should list the places that use it', await p.textContent(card('shots')));
+  await refuses(p, '#in-shots', 'abc', /shots must be a whole number/, 'an input that sets shots');
+  await refuses(p, '#in-shots', '2.5', /shots must be a whole number/, 'an input that sets shots');
+  await refuses(p, '#in-shots', '0', /shots must be a whole number/, 'an input that sets shots');
+  await refuses(p, '#in-readout_phase', 'abc', /readout_phase is not a number/, 'an input that sets a parameter');
+  await type(p, '#in-shots', '4000');
+  await type(p, '#in-readout_phase', 'pi/3');
+  let iv = await yamlNow(p, 'inputs');
+  check(/^inputs: \{shots: 4000, readout_phase: pi\/3\}$/m.test(iv.y) && !(await sendOff(p)), 'a number should be saved as a number and an expression as typed', iv.y);
+  check(/=\s*1\.0472/.test(await p.textContent(card('readout_phase'))), 'an input written as an expression should show what it works out to', await p.textContent(card('readout_phase')));
+  validFile('inputs-values.qwl.yaml', iv.y);
+  // the long form: type, default, description
+  await p.selectOption('#inp-shots-type', 'integer');
+  await type(p, '#in-shots', '4/2');
+  await type(p, '#inp-shots-description', 'Shots for the readout');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  shots:\n    type: integer\n    default: 4\/2\n    description: Shots for the readout\n  readout_phase: pi\/3$/m.test(iv.y) && !(await sendOff(p)),
+    'a type and a description should be written in the long form, as type, default, description', iv.y);
+  validFile('inputs-long.qwl.yaml', iv.y);
+  await type(p, '#inp-readout_phase-description', 'Phase');
+  await p.selectOption('#inp-readout_phase-type', 'number');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  readout_phase: \{type: number, default: pi\/3, description: Phase\}$/m.test(iv.y) && !(await sendOff(p)), 'the long form should be written as type, default, description whichever was set first', iv.y);
+  await p.selectOption('#inp-readout_phase-type', '');
+  await type(p, '#inp-readout_phase-description', '');
+  await refuses(p, '#in-shots', '10/4', /declared integer: type a whole number/, 'an input declared integer');
+  await type(p, '#in-shots', '2**10');
+  await p.selectOption('#inp-shots-type', 'text');
+  check(await sendOff(p) && /shots must be a whole number/.test(await errAt(p, '#in-shots')), 'an input declared text is never worked out, so it cannot set shots', await errAt(p, '#in-shots'));
+  await p.selectOption('#inp-shots-type', 'integer');
+  check(!(await sendOff(p)) && (await p.inputValue('#in-shots')) === '2**10', 'changing the type should keep the value as typed', await p.inputValue('#in-shots'));
+  await type(p, '#inp-shots-description', '');
+  await p.selectOption('#inp-shots-type', '');
+  iv = await yamlNow(p, 'inputs');
+  check(/^inputs: \{shots: 2\*\*10, readout_phase: pi\/3\}$/m.test(iv.y), 'an input with no type and no description should go back to the short form', iv.y);
+  // each type: its control, what it takes and what it refuses
+  const add = async name => { await p.fill('#newinput', name); await p.click('#addinput button[type=submit]'); };
+  await add('Bad name');
+  check(/small letter/.test(await p.textContent('#inputerr')), 'a new input needs a valid name', await p.textContent('#inputerr'));
+  await add('shots');
+  check(/already exists/.test(await p.textContent('#inputerr')), 'a new input cannot take a name that is in use', await p.textContent('#inputerr'));
+  await add('flag');
+  check(await p.$eval('#in-flag', el => el.value === '0' && document.activeElement === el), 'a new input should start at 0, ready to type over');
+  check(await p.$eval(card('flag') + ' button[data-act="inp-remove"]', b => !b.disabled) && /Nothing yet/.test(await p.textContent(card('flag'))), 'an input that nothing uses should say so and be removable');
+  await p.selectOption('#inp-flag-type', 'boolean');
+  check(await p.$eval('#in-flag', el => el.tagName === 'SELECT' && el.value === 'false'), 'a boolean input should be chosen, not typed: 0 becomes off');
+  await p.selectOption('#in-flag', 'true');
+  await add('angles');
+  await p.selectOption('#inp-angles-type', 'list');
+  await refuses(p, '#in-angles', '[0.1, 0.2', /declared list: type a list/, 'an input declared list');
+  await type(p, '#in-angles', '0.1, 0.2');
+  await add('label');
+  await p.selectOption('#inp-label-type', 'text');
+  check((await p.inputValue('#in-label')) === '0' && !(await sendOff(p)), 'declaring a number as text should keep its characters, as text', await errText(p));
+  await type(p, '#in-label', '2000');
+  await add('extra');
+  await p.selectOption('#inp-extra-type', 'any');
+  await type(p, '#in-extra', '{"a": [1, 2]}');
+  await add('note');
+  await type(p, '#in-note', 'run A');
+  await add('on_off');
+  await type(p, '#in-on_off', 'true');
+  await add('points');
+  await type(p, '#in-points', '[1, 2, 3]');
+  await add('empty');
+  await type(p, '#in-empty', '');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  flag: \{type: boolean, default: true\}$/m.test(iv.y) && /^  angles: \{type: list, default: \[0\.1, 0\.2\]\}$/m.test(iv.y) && /^  label: \{type: text, default: "2000"\}$/m.test(iv.y)
+    && /^  extra: \{type: any, default: \{a: \[1, 2\]\}\}$/m.test(iv.y) && /^  note: run A$/m.test(iv.y) && /^  on_off: true$/m.test(iv.y) && /^  points: \[1, 2, 3\]$/m.test(iv.y) && /^  empty: null$/m.test(iv.y) && !(await sendOff(p)),
+    'each kind of input should be written as QWL reads it', iv.y);
+  check(/read as text/.test(await p.$eval('#inp-note-type', el => el.selectedOptions[0].textContent)) && /read as on or off/.test(await p.$eval('#inp-on_off-type', el => el.selectedOptions[0].textContent))
+    && /read as a list/.test(await p.$eval('#inp-points-type', el => el.selectedOptions[0].textContent)), 'an input with no declared type should say how its value is read');
+  validFile('inputs-types.qwl.yaml', iv.y);
+  await p.selectOption('#inp-extra-type', '');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  extra: \{default: \{a: \[1, 2\]\}\}$/m.test(iv.y) && !(await sendOff(p)), 'a mapping stays in the long form when its type is taken away', iv.y);
+  validFile('inputs-mapping.qwl.yaml', iv.y);
+  // names
+  await declines(p, '#inp-shots-name', 'Shots!', /small letter/, 'an input name');
+  await declines(p, '#inp-shots-name', 'flag', /already exists/, 'an input name');
+  await type(p, '#inp-shots-name', 'shots_per_point');
+  iv = await yamlNow(p, 'inputs');
+  check(/^  shots_per_point: 2\*\*10\n  readout_phase: pi\/3$/m.test(iv.y) && /^    shots: \$\{inputs\.shots_per_point\}$/m.test(iv.y) && !/inputs\.shots\}/.test(iv.y) && !(await sendOff(p)),
+    'renaming an input should keep its place and rename it where it is used', iv.y);
+  validFile('inputs-renamed.qwl.yaml', iv.y);
+  const inKey = await p.evaluate(() => { const d = { inputs: { angle: 0.5 }, circuits: { c: { qubits: 1, ops: [{ 'rx(${inputs.angle})': 0 }, { for: '${inputs.angle}' }] } } };
+    window.qwlBench.renameInput(d, 'angle', 'tilt'); return { yaml: JSON.stringify(d), uses: window.qwlBench.inputUses(d).tilt.map(u => u.label) }; });
+  check(/"rx\(\$\{inputs\.tilt\}\)":0/.test(inKey.yaml) && /"for":"\$\{inputs\.tilt\}"/.test(inKey.yaml) && inKey.uses.join() === 'circuit c', 'renaming should reach a gate written with the input, and the input should say the circuit uses it', inKey);
+  // remove, and the Tasks tab's side of it
+  check(await p.$eval(card('shots_per_point') + ' button[data-act="inp-remove"]', b => b.disabled) && /cannot be removed while something uses it/.test(await p.textContent(card('shots_per_point'))),
+    'an input that is used cannot be removed, and should say why');
+  for (const k of ['flag', 'angles', 'label', 'extra', 'note', 'on_off', 'points', 'empty']) await p.click(card(k) + ' button[data-act="inp-remove"]');
+  await p.click('#tab-tasks');
+  check(/2\*\*10 = 1024/.test(await p.textContent('.task:has([data-act="ref-fix"][data-field="shots"])')), 'a task should show what its input works out to');
+  await p.click('[data-act="ref-fix"][data-task="readout"][data-field="shots"]');
+  const offered = await p.$$eval('select[data-act="ref-use"][data-task="readout"][data-field="shots"] option', os => os.map(o => o.value));
+  check(offered.join() === ',shots_per_point', 'shots should offer only the inputs that hold a whole number of at least 1', offered);
+  await p.click('#tab-inputs');
+  await p.click(card('shots_per_point') + ' button[data-act="inp-remove"]');
+  iv = await yamlNow(p, 'tasks');
+  check(/^inputs: \{readout_phase: pi\/3\}$/m.test(iv.y) && /^    shots: 1024$/m.test(iv.y) && !(await sendOff(p)), 'an input freed from its task should be removable', iv.y);
+  validFile('inputs-removed.qwl.yaml', iv.y);
+  await p.click('#undo');
+  await p.selectOption('select[data-act="ref-use"][data-task="readout"][data-field="shots"]', 'shots_per_point');
+  await p.click('[data-act="goto-input"][data-input="shots_per_point"]');
+  check(await p.evaluate(() => { const el = document.querySelector('#in-shots_per_point'); return !!el && document.activeElement === el; }) && (await p.getAttribute('#tab-inputs', 'aria-selected')) === 'true', '"Change the input" should open the Inputs tab at that input');
+  iv = await yamlNow(p, 'tasks');
+  check(/^    shots: \$\{inputs\.shots_per_point\}$/m.test(iv.y), 'choosing an input for shots should write the reference', iv.y);
+  await p.click('#tab-tasks');
+  // an expression in a task may use an input
+  await type(p, sel('bind-single', 'theta', 'scan'), '2*${inputs.readout_phase}');
+  check(!(await sendOff(p)) && /2π\/3/.test(await p.textContent('.task:has(' + sel('bind-single', 'theta', 'scan') + ')')), 'a parameter may be an expression that uses an input', await errText(p));
+  validFile('inputs-expression.qwl.yaml', (await yamlNow(p, 'tasks')).y);
+  await type(p, sel('bind-single', 'theta', 'scan'), '2*${inputs.nope}');
+  check(await sendOff(p), 'an expression that uses an input that does not exist should disable Send');
+  // a workload with no inputs, and one whose input is a mapping
+  await fresh(p, 'bell', 'inputs');
+  check(/No inputs/.test(await p.textContent('#view')), 'a workload with no inputs should say so');
+  await add('shots');
+  await type(p, '#in-shots', '500');
+  iv = await yamlNow(p, 'inputs');
+  check(/^inputs: \{shots: 500\}\n(target|circuits):/m.test(iv.y) && !(await sendOff(p)), 'the first input should add the inputs section before the target and circuits', iv.y);
+  validFile('inputs-first.qwl.yaml', iv.y);
+  await fresh(p, 'catalog-function', 'inputs');
+  check(/solve args\.problem/.test(await p.textContent(card('problem') + ' .uselist')) && /^\{"\(\)": -3, /.test(await p.inputValue('#in-problem')), 'an input of type any should show its mapping as JSON and where it is used', await p.inputValue('#in-problem'));
+  await type(p, '#in-problem', '{"()": 1.5, "(0,)": 2}');
+  iv = await yamlNow(p, 'inputs');
+  check(/\{\(\): 1\.5, "\(0,\)": 2\}/.test(iv.y) && !(await sendOff(p)), 'a mapping typed as JSON should be saved as a mapping', iv.y);
+  validFile('inputs-any.qwl.yaml', iv.y);
+  if (keepAt > 0){ await fresh(p, 'ghz-phase', 'inputs'); await p.selectOption('#inp-shots-type', 'integer'); await type(p, '#in-readout_phase', 'abc'); await p.screenshot({ path: path.join(out, 'inputs.png'), fullPage: true }); }
+  }
+
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
   const variants = [];
@@ -665,6 +803,26 @@ async function newPage(browser, viewport, errs, label) {
       out.push({ id: `obs-task-${i}`, what: `scan observables ${JSON.stringify(names)}`, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); });
     { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); doc.observables.Bad = { paulis: { XXX: 1 } };
       out.push({ id: 'obs-name', what: 'an observable named Bad', errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); }
+    // inputs: the forms an input takes, with a value nothing uses (QWL does not check that the value suits the place it is used; the page does)
+    const I = [5, 0.5, 'abc', 'pi/3', '1/0', true, null, [1, 2], '', { a: 1 }, {}, { default: 5 }, { default: { a: 1 } }, { default: 5, description: 'd' }, { description: 'd' }, { type: 'integer' },
+      { default: 5, extra: 1 }, { default: 5, type: 'float' }, { default: 5, description: 5 },
+      { type: 'integer', default: 5 }, { type: 'integer', default: '2**10' }, { type: 'integer', default: '4/2' }, { type: 'integer', default: '10/4' }, { type: 'integer', default: 0.5 }, { type: 'integer', default: true }, { type: 'integer', default: 'abc' }, { type: 'integer', default: [1] },
+      { type: 'number', default: 0.5 }, { type: 'number', default: 'pi/3' }, { type: 'number', default: true }, { type: 'number', default: 'x' },
+      { type: 'text', default: 'pi/3' }, { type: 'text', default: '' }, { type: 'text', default: 3 }, { type: 'text', default: false },
+      { type: 'boolean', default: false }, { type: 'boolean', default: 1 }, { type: 'boolean', default: 'true' },
+      { type: 'list', default: [1, 'a'] }, { type: 'list', default: [] }, { type: 'list', default: 'a' }, { type: 'list', default: 5 },
+      { type: 'any', default: { a: 1 } }, { type: 'any', default: 'abc' }, { type: 'any', default: [1] },
+      ...['integer', 'number', 'text', 'boolean', 'list', 'any'].map(type => ({ type, default: null }))];
+    const withInputs = (id, what, change) => { const doc = JSON.parse(JSON.stringify(seed['ghz-phase'].doc)); change(doc); out.push({ id, what, errors: checks(doc).map(e => e.m), yaml: toYAML(doc) }); };
+    I.forEach((v, i) => withInputs(`input-${i}`, `an input holding ${JSON.stringify(v)}`, doc => { doc.inputs.spare = v; }));
+    ['Spare', '1a', 'a-b', 'a1_b', 'tasks'].forEach((name, i) => withInputs(`input-name-${i}`, `an input named ${name}`, doc => { doc.inputs[name] = 1; }));
+    withInputs('input-gone', 'an input that is used, removed', doc => { delete doc.inputs.shots; });
+    withInputs('input-none', 'inputs: 5', doc => { doc.inputs = 5; });
+    withInputs('input-expr', 'a parameter written with an input', doc => { doc.tasks.scan.bind.theta = '2*${inputs.readout_phase} + pi/4'; });
+    withInputs('input-expr-range', 'a range written with an input', doc => { doc.tasks.scan.bind.phi = { from: '${inputs.readout_phase}', to: '${inputs.readout_phase} + pi', points: 5 }; });
+    withInputs('input-sweep', 'a list input that sweeps a parameter', doc => { doc.inputs.readout_phase = [0, 0.5, 1]; });
+    withInputs('input-sweep-long', 'a list input in the long form that sweeps a parameter', doc => { doc.inputs.readout_phase = { type: 'list', default: [0, 'pi/2'] }; });
+    withInputs('input-long-used', 'long-form inputs that set shots and a parameter', doc => { doc.inputs = { shots: { type: 'integer', default: '2**10', description: 'd' }, readout_phase: { type: 'number', default: 'pi/3' } }; });
     return out;
   }, { seed, hosts });
   for (const v of tried) fs.writeFileSync(path.join(dir, 'opt-' + v.id + '.qwl.yaml'), v.yaml);
@@ -693,7 +851,7 @@ async function newPage(browser, viewport, errs, label) {
   const m = await newPage(browser, { width: 390, height: 844 }, errs, 'phone: ');
   await m.goto(page + '#ghz-phase');
   await m.waitForSelector('#picker a');
-  for (const tab of ["circuit", "tasks", "target", "observables", "yaml"]) {
+  for (const tab of ["circuit", "tasks", "target", "inputs", "observables", "yaml"]) {
     await m.click('#tab-' + tab);
     check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the ${tab} tab should not scroll sideways`);
   }
@@ -701,7 +859,7 @@ async function newPage(browser, viewport, errs, label) {
   await m.click('details[data-open="defaults"] > summary');
   check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'phone: the open defaults card should not scroll sideways');
   const small = await m.evaluate(() => { const bad = [];
-    for (const tab of ['tasks', 'target', 'observables']){ document.querySelector('#tab-' + tab).click();
+    for (const tab of ['tasks', 'target', 'inputs', 'observables']){ document.querySelector('#tab-' + tab).click();
       for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view label.choice, #view label.checkrow, #view summary')){
         const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
       for (const el of document.querySelectorAll('#view input, #view select')){

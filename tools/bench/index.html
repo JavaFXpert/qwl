@@ -86,6 +86,8 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--err)}
 .p-X{border-color:var(--px)}.p-Y{border-color:var(--py)}.p-Z{border-color:var(--pz)}.p-I{color:var(--muted)}
 .uses{font-size:13px;color:var(--muted);margin-left:auto}
 .icon-btn{min-height:44px;min-width:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:14px;padding:0 12px}
+.uselist{margin:0;padding-left:18px;font-size:14px}.uselist li{margin:2px 0;overflow-wrap:anywhere}
+select.from-input{min-height:44px;max-width:100%}
 .addform{margin-top:18px;padding:16px;border:1px dashed var(--line);border-radius:12px}
 .checkrow{display:flex;gap:8px;align-items:center;min-height:44px}
 .checkrow input{width:18px;height:18px;accent-color:var(--emerald)}
@@ -151,7 +153,7 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
 .circ .ro{max-width:560px;margin-top:6px}
 [hidden]{display:none!important}
 @media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.panel{border-right:0}.label{border-left:0;border-top:1px solid var(--pink-line)}}
-@media(max-width:600px){.band .state{margin-left:0;width:100%}input[type=number],input[type=text]{width:120px}}
+@media(max-width:600px){.band .state{margin-left:0;width:100%}input[type=number],input[type=text]{width:120px}input.wide{width:100%}}
 @media(prefers-reduced-motion:no-preference){.ln.chg{transition:background .4s}}
 </style>
 </head>
@@ -169,6 +171,7 @@ select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius
       <button role="tab" id="tab-circuit" data-tab="circuit" aria-controls="view">Circuit</button>
       <button role="tab" id="tab-tasks" data-tab="tasks" aria-controls="view">Tasks</button>
       <button role="tab" id="tab-target" data-tab="target" aria-controls="view">Target</button>
+      <button role="tab" id="tab-inputs" data-tab="inputs" aria-controls="view">Inputs</button>
       <button role="tab" id="tab-observables" data-tab="observables" aria-controls="view">Observables</button>
       <button role="tab" id="tab-yaml" data-tab="yaml" aria-controls="view">YAML</button>
     </div>
@@ -343,7 +346,19 @@ function chips(terms){
 // ---------- parameters, inputs and expressions ----------
 const REF = /^\$\{inputs\.([a-z][a-z0-9_]*)\}$/;
 const refName = v => typeof v === 'string' ? (v.match(REF) || [])[1] : undefined;
-const inputVal = (doc, v) => { const r = refName(v); return r ? (doc.inputs || {})[r] : v; };
+// An input as QWL reads it. The short form is the value itself; the long form is {type, default, description}.
+// A number written as an expression (pi/3, 2**10) becomes that number, unless the input is declared text, boolean, list or any.
+const INPUT_TYPES = ['integer', 'number', 'text', 'boolean', 'list', 'any'];
+const isLong = v => isMap(v) && ('default' in v || (Object.keys(v).length > 0 && Object.keys(v).every(k => k === 'type' || k === 'description')));
+function inputOf(v){
+  const long = isLong(v), declared = long && INPUT_TYPES.includes(v.type) ? v.type : undefined, raw = long ? v.default : v;
+  let value = raw;
+  if (typeof raw === 'string' && (!long || !('type' in v) || v.type === 'number' || v.type === 'integer')){ const n = evalExpr(raw); if (Number.isFinite(n)) value = n; }
+  const type = declared || (typeof value === 'boolean' ? 'boolean' : Number.isInteger(value) ? 'integer' : typeof value === 'number' ? 'number' : typeof value === 'string' ? 'text' : Array.isArray(value) ? 'list' : 'any');
+  return {long, declared, raw, value, type};
+}
+// The value behind "${inputs.name}", or the value itself when it is not such a reference.
+const inputVal = (doc, v) => { const r = refName(v); return r ? (isMap(doc.inputs) && r in doc.inputs ? inputOf(doc.inputs[r]).value : undefined) : v; };
 function evalExpr(x){
   if (typeof x === 'number') return x;
   if (typeof x !== 'string') return NaN;
@@ -387,7 +402,22 @@ function exprOf(x){
 }
 // The number an input holds: QWL works out an input written as an expression (pi/3, 2**10).
 const inputNum = v => (typeof v === 'string' && !refName(v) ? evalExpr(v) : v);
-const showVal = v => { const n = inputNum(v); return typeof v === 'string' && Number.isFinite(n) ? `${v} = ${fmtNum(n)}` : exprOf(v) ? fmtNum(v) : v; };
+// The number a setting holds, whether it is written there or comes from an input.
+const numOf = (doc, x) => (refName(x) ? inputVal(doc, x) : inputNum(x));
+// An input's value in words: "2**10 = 1024", "π/3", "abc".
+function inputShow(doc, name){
+  if (!isMap(doc.inputs) || !(name in doc.inputs)) return '—';
+  const i = inputOf(doc.inputs[name]);
+  if (typeof i.value === 'number') return typeof i.raw === 'string' ? `${i.raw} = ${fmtNum(i.value)}` : exprOf(i.value) ? fmtNum(i.value) : String(i.value);
+  return i.value === null || i.value === undefined ? 'no value' : showLoose(i.value);
+}
+// An expression that may use inputs, such as 2*${inputs.angle}: the number it works out to, or NaN.
+function evalIn(doc, x){
+  if (typeof x !== 'string' || !x.includes('${')) return evalExpr(x);
+  let ok = true;
+  const s = x.replace(/\$\{inputs\.([a-z][a-z0-9_]*)\}/g, (all, name) => { const v = inputVal(doc, all); if (typeof v !== 'number'){ ok = false; return '0'; } return `(${v})`; });
+  return ok && !s.includes('${') ? evalExpr(s) : NaN;
+}
 const parseVal = s => { s = String(s).trim(); return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s) ? Number(s) : s; };
 const paramList = c => (c && c.parameters || []).map(p => typeof p === 'string' ? {name: p, len: null} : {name: p.vector, len: p.length});
 function taskCircuit(doc, t){
@@ -398,33 +428,35 @@ function taskCircuit(doc, t){
 function bindPoints(doc, v, len){
   const r = refName(v);
   if (r){
-    if (!doc.inputs || !(r in doc.inputs)) return {error: `input ${r} does not exist`};
-    const n = evalExpr(doc.inputs[r]);
-    return Number.isFinite(n) ? {kind: 'input', input: r, points: [n], sweep: false} : {error: `input ${r} is not a number`};
+    if (!isMap(doc.inputs) || !(r in doc.inputs)) return {error: `input ${r} does not exist`};
+    const val = inputVal(doc, v);                    // a number, or a list of numbers: a sweep
+    if (typeof val !== 'number' && !Array.isArray(val)) return {error: `input ${r} is not a number`};
+    const got = bindPoints(doc, val, len);
+    return got.error ? {error: `input ${r}: ${got.error}`} : {...got, kind: 'input', input: r};
   }
   if (typeof v === 'string' && /^\s*\$\{[^{}]+\}\s*$/.test(v)) return {kind: 'ref', points: [], sweep: false};   // a task's result, known when it runs
   if (len){
     if (Array.isArray(v) && v.length === len && v.every(x => !Array.isArray(x))){
-      const p = v.map(evalExpr); return p.every(Number.isFinite) ? {kind: 'vector', points: [p], sweep: false} : {error: 'each entry must be a number or an expression such as pi/2'};
+      const p = v.map(x => evalIn(doc, x)); return p.every(Number.isFinite) ? {kind: 'vector', points: [p], sweep: false} : {error: 'each entry must be a number or an expression such as pi/2'};
     }
     if (Array.isArray(v) && v.length && v.every(Array.isArray)) return {kind: 'vector-sweep', points: v, sweep: true};
     return {error: `give ${len} values, one for each entry of the vector`};
   }
   if (Array.isArray(v)){
     if (!v.length) return {error: 'the list is empty'};
-    const p = v.map(evalExpr); return p.every(Number.isFinite) ? {kind: 'list', points: p, sweep: true} : {error: 'every entry must be a number or an expression such as pi/2'};
+    const p = v.map(x => evalIn(doc, x)); return p.every(Number.isFinite) ? {kind: 'list', points: p, sweep: true} : {error: 'every entry must be a number or an expression such as pi/2'};
   }
   if (v && typeof v === 'object'){
-    const a = evalExpr(v.from), b = evalExpr(v.to);
+    const a = evalIn(doc, v.from), b = evalIn(doc, v.to);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return {error: 'from and to must be numbers or expressions such as pi'};
     if ('points' in v){
-      const n = inputNum(inputVal(doc, v.points));
+      const n = numOf(doc, v.points);
       if (!Number.isInteger(n) || n < 2) return {error: 'points must be a whole number of at least 2'};
       if (n > 1000) return {error: 'use at most 1000 points'};
       return {kind: 'range', points: Array.from({length: n}, (_, k) => a + (b - a) * k / (n - 1)), sweep: true};
     }
     if ('step' in v){
-      const st = evalExpr(v.step);
+      const st = evalIn(doc, v.step);
       if (!(st > 0)) return {error: 'step must be above 0'};
       if (b < a) return {error: 'to must be at least from'};
       const p = []; for (let x = a; x <= b + st * 1e-9; x += st){ p.push(x); if (p.length > 1000) return {error: 'that step gives more than 1000 points'}; }
@@ -432,7 +464,7 @@ function bindPoints(doc, v, len){
     }
     return {error: 'a range needs from, to, and points or step'};
   }
-  const n = evalExpr(v);
+  const n = evalIn(doc, v);
   return Number.isFinite(n) ? {kind: 'single', points: [n], sweep: false} : {error: 'enter a number or an expression such as pi/2'};
 }
 function describeBind(doc, v, len){
@@ -442,7 +474,7 @@ function describeBind(doc, v, len){
   const n = r.points.length;
   if (r.kind === 'ref') return 'from ' + v.trim().slice(2, -1);
   if (r.kind === 'single') return fmtNum(r.points[0]);
-  if (r.kind === 'input') return `input ${r.input} = ${fmtNum(r.points[0])}`;
+  if (r.kind === 'input') return r.sweep ? `input ${r.input}: sweep of ${n} values` : `input ${r.input} = ${Array.isArray(r.points[0]) ? '[' + r.points[0].map(fmtNum).join(', ') + ']' : fmtNum(r.points[0])}`;
   if (r.kind === 'vector') return '[' + r.points[0].map(fmtNum).join(', ') + ']';
   if (r.kind === 'vector-sweep') return `sweep of ${n} vectors`;
   if (r.kind === 'list') return `sweep of ${n} values: ${r.points.slice(0, 4).map(fmtNum).join(', ')}${n > 4 ? ', …' : ''}`;
@@ -454,13 +486,83 @@ function sweepSize(doc, t){
   if (!sizes.length) return 1;
   return t.sweep === 'grid' ? sizes.reduce((a, b) => a * b, 1) : Math.max(...sizes);
 }
+// Every place that uses an input, by input: [{label, tn, f}, …]; tn and f name the check that covers that place.
 function inputUses(doc){
-  const u = {}; for (const k of Object.keys(doc.inputs || {})) u[k] = [];
-  for (const [tn, t] of Object.entries(doc.tasks || {})){
-    for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && u[r]) u[r].push(`${tn} ${f}`); }
-    for (const [p, v] of Object.entries(t.bind || {})){ const r = refName(v); if (r && u[r]) u[r].push(`${tn} ${pretty(p)}`); }
+  const u = {}; for (const k of Object.keys(isMap(doc.inputs) ? doc.inputs : {})) u[k] = [];
+  const dotted = p => p.map((k, i) => (typeof k === 'number' ? `[${k}]` : (i ? '.' : '') + k)).join('');
+  const add = (value, label, key) => { for (const [r, path] of findRefs(value)){
+    if (r.error || r.root !== 'inputs' || !u[r.head]) continue;
+    const l = label(path); if (!u[r.head].some(x => x.label === l)) u[r.head].push({label: l, ...key(path)}); } };
+  for (const [tn, t, tp] of allTasks(doc)){
+    const own = Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'repeat' || !isMap(t.repeat)));
+    const plain = p => p[0] === 'shots' || p[0] === 'precision', bound = p => p[0] === 'bind' && p.length > 1;
+    add(own, p => (plain(p) ? `${tn} ${p[0]}` : bound(p) ? `${tn} ${pretty(p[1])}${p.length > 2 ? ' ' + dotted(p.slice(2)) : ''}` : `${tn} ${dotted(p)}`),
+      p => (plain(p) ? {tn, f: p[0]} : bound(p) ? {tn, f: 'bind:' + p[1]} : {tn: '@path', f: JSON.stringify([...tp, ...p])}));
   }
+  for (const [sec, word] of [['defaults', 'defaults for'], ['outputs', 'output'], ['observables', 'observable'], ['circuits', 'circuit'], ['target', 'target'], ['runtime', 'runtime']])
+    if (isMap(doc[sec])) add(doc[sec], p => `${word} ${sec === 'defaults' ? p[0] + ' ' + dotted(p.slice(1)) : p[0]}`, p => ({tn: '@path', f: JSON.stringify([sec, ...p])}));
   return u;
+}
+const INPUT_SAY = {integer: 'type a whole number, or an expression that works out to one, such as 2**10', number: 'type a number, or an expression such as pi/3',
+  text: 'type some text', boolean: 'choose on or off', list: 'type a list, such as [1, 2, 3]'};
+// QWL's check of a declared input. An input with no value (null) fits any type.
+const inputFits = (type, v) => v === null || {integer: Number.isInteger(v), number: typeof v === 'number', text: typeof v === 'string', boolean: typeof v === 'boolean', list: Array.isArray(v), any: true}[type];
+function checkInputs(doc, E){
+  if (!('inputs' in doc)) return;
+  if (!isMap(doc.inputs)) return E(['inputs'], 'Inputs: expected named values.');
+  for (const [k, v] of Object.entries(doc.inputs)){
+    const at = ['inputs', k];
+    if (!IDENT.test(k)) E([...at, '@name'], `Input ${k}: a name starts with a small letter and has only small letters, digits and _, such as shots_per_point.`);
+    if (!isMap(v)) continue;                       // the short form: a number, text, true or false, a list, or nothing
+    if (!isLong(v)){ E(at, `Input ${k}: a mapping needs the long form. Choose the type "any".`); continue; }
+    for (const x of Object.keys(v)) if (!['type', 'default', 'description'].includes(x)) E([...at, x], `Input ${k}: "${x}" is not part of an input. Remove it.`);
+    if ('type' in v && !INPUT_TYPES.includes(v.type)) E([...at, 'type'], `Input ${k}: choose one of ${INPUT_TYPES.join(', ')}.`);
+    if ('description' in v && typeof v.description !== 'string') E([...at, 'description'], `Input ${k}: type some text for the description.`);
+    if (!('default' in v)){ E(at, `Input ${k}: give it a value.`); continue; }
+    const i = inputOf(v);
+    if (i.declared && !inputFits(i.declared, i.value)) E(at, `Input ${k} is declared ${i.declared}: ${INPUT_SAY[i.declared]}.`);
+  }
+}
+// Text typed for an input -> the value to save. A number is saved as a number and anything else as typed, so pi/3 stays pi/3.
+function parseInput(declared, text){
+  const s = String(text).trim();
+  if (declared === 'text') return s;
+  if (s === '') return null;
+  if (declared === 'any') return parseLoose(s);
+  if (declared === 'list'){ if (s[0] === '['){ try { return JSON.parse(s); } catch { return s; } } return s.split(',').map(x => parseLoose(x.trim())); }
+  if (NUMLIT.test(s)) return Number(s);
+  if (declared === 'boolean') return s === 'true' || s === 'on' ? true : s === 'false' || s === 'off' ? false : s;
+  if (declared === undefined){
+    if (s === 'true') return true; if (s === 'false') return false;
+    if (s[0] === '['){ try { const a = JSON.parse(s); if (Array.isArray(a)) return a; } catch {} }
+  }
+  return s;
+}
+const flowJSON = v => (Array.isArray(v) ? '[' + v.map(flowJSON).join(', ') + ']' : isMap(v) ? '{' + Object.entries(v).map(([k, x]) => JSON.stringify(k) + ': ' + flowJSON(x)).join(', ') + '}' : JSON.stringify(v));
+function inputText(i){                             // what the value box shows
+  const v = i.raw;
+  if (v === null || v === undefined) return '';
+  if (i.declared === 'any') return typeof v === 'object' ? flowJSON(v) : showLoose(v);
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number') return i.declared === 'text' ? String(v) : exprOf(v) ?? String(v);
+  return typeof v === 'boolean' ? String(v) : flowJSON(v);
+}
+// An input with one more key, written in the order a person would: type, default, description.
+function inputWith(cur, more){
+  const all = {...(isLong(cur) ? cur : {}), ...more}, out = {};
+  if (isLong(cur) && Object.keys(more).every(k => k in cur)){ Object.assign(cur, more); return cur; }
+  for (const k of ['type', 'default', 'description', ...Object.keys(all)]) if (k in all && all[k] !== undefined && !(k in out)) out[k] = all[k];
+  return out;
+}
+// The long form without one key: back to the short form when only the value is left.
+function inputWithout(cur, key){
+  const rest = Object.fromEntries(Object.entries(cur).filter(([k]) => k !== key)), keys = Object.keys(rest);
+  return !keys.length ? null : keys.length === 1 && 'default' in rest && !isMap(rest.default) ? rest.default : rest;
+}
+function renameInput(d, from, to){
+  const fix = r => (r.root === 'inputs' && r.head === from ? r.path.map((x, j) => (j ? x : [x[0], to])) : null);
+  for (const k of Object.keys(d)) if (k !== 'inputs') d[k] = rewriteRefs(d[k], fix);
+  d.inputs = renameKey(d.inputs, from, to);
 }
 // Problems that stop a draft from being sent. Each has a key (a task and field, or a path) and a message saying what to do.
 function checks(doc){
@@ -472,11 +574,11 @@ function checks(doc){
   checkDefaults(doc, E);
   checkOptions(doc, E);
   checkRefs(doc, E);
-  for (const [k, v] of Object.entries(doc.inputs || {})) if (v === '' || (typeof v === 'string' && !refName(v) && !Number.isFinite(evalExpr(v)))) errs.push({tn: '@inputs', f: k, m: `Input ${k}: enter a number.`});
+  checkInputs(doc, E);
   for (const [tn, t] of allTasks(doc)){
     const v = verbOf(t);
-    for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && !(doc.inputs && r in doc.inputs)) errs.push({tn, f, m: `${tn}: ${f} uses input ${r}, which does not exist.`}); }
-    const shots = inputNum(inputVal(doc, t.shots)), prec = inputNum(inputVal(doc, t.precision));
+    for (const f of ['shots', 'precision']){ const r = refName(t[f]); if (r && !(isMap(doc.inputs) && r in doc.inputs)) errs.push({tn, f, m: `${tn}: ${f} uses input ${r}, which does not exist.`}); }
+    const shots = numOf(doc, t.shots), prec = numOf(doc, t.precision);
     if ('shots' in t && !(Number.isInteger(shots) && shots >= 1)) errs.push({tn, f: 'shots', m: `${tn}: shots must be a whole number of at least 1.`});
     if ('precision' in t && !(typeof prec === 'number' && prec > 0 && prec <= 1)) errs.push({tn, f: 'precision', m: `${tn}: precision must be above 0 and at most 1.`});
     const [, c] = taskCircuit(doc, t), sizes = [];
@@ -516,8 +618,8 @@ function bindEditor(d, tn, t, p, errFor){
       `<button class="chip-btn" ${A('bind-rangekind')}>${byStep ? 'Set points instead' : 'Set step instead'}</button></div>`;
   }
   else if (mode === 'input'){
-    const names = Object.keys(d.inputs || {});
-    h += `<div class="row"><select ${A('bind-input')} aria-label="Input that sets ${esc(p.name)}">${names.map(n => `<option value="${esc(n)}"${refName(v) === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint" style="margin:0">Change its value under Run inputs.</span></div>`;
+    const names = Object.keys(isMap(d.inputs) ? d.inputs : {});
+    h += `<div class="row"><select ${A('bind-input')} aria-label="Input that sets ${esc(p.name)}">${names.map(n => `<option value="${esc(n)}"${refName(v) === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="hint" style="margin:0">= ${esc(inputShow(d, refName(v)))}</span><button class="chip-btn" data-act="goto-input" data-input="${esc(refName(v))}">Change the input</button></div>`;
   }
   else if (mode === 'ref') h += `<div class="row">${txt('bind-single', v, `Reference that sets ${p.name}`, 'wide')}</div><div class="hint">Set by a reference to another task’s result, so its value is known when the workload runs.</div>`;
   else if (mode === 'vector'){
@@ -1156,7 +1258,7 @@ const refText = (root, path) => '${' + root + path.map(([k, v]) => (k === 'attr'
 function rewriteRefs(value, fn){
   if (typeof value === 'string') return value.replace(/\$\{([^{}]+)\}/g, (all, body) => { const r = parseRef(body); if (r.error) return all; const np = fn(r); return np ? refText(r.root, np) : all; });
   if (Array.isArray(value)) return value.map(v => rewriteRefs(v, fn));
-  if (isMap(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewriteRefs(v, fn)]));
+  if (isMap(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [rewriteRefs(k, fn), rewriteRefs(v, fn)]));
   return value;
 }
 // Where a reference names an observable: the index of that step in its path, or -1.
@@ -1224,7 +1326,7 @@ function checkDefaults(doc, E){
       const p = ['defaults', verb, k];
       if (k === 'options'){ if (!isMap(x)) E(p, `Defaults for ${verb}, options: expected a group of settings, not ${isRefStr(x) ? 'one reference' : 'a single value'}.`); }
       else if (k === 'shots' || k === 'precision'){
-        const spec = k === 'shots' ? SHOTS : PRECISION, val = isRefStr(x) && refName(x) ? inputNum(inputVal(doc, x)) : x;
+        const spec = k === 'shots' ? SHOTS : PRECISION, val = isRefStr(x) && refName(x) ? inputVal(doc, x) : x;
         if (isRefStr(x) && (!refName(x) || val === undefined)) continue;   // reported as a reference
         const m = leafError(spec, val); if (m) E(p, `Defaults for ${verb}, ${k}: ${m}${isRefStr(x) ? ` (input ${refName(x)} is ${JSON.stringify(val)})` : ''}.`);
       }
@@ -1327,20 +1429,15 @@ function renderSettings(){
   const errAt = p => errs.filter(e => e.tn === '@path' && e.f === JSON.stringify(p)).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
   const {access} = accessOf(d);
   const out = [];
-  if (d.inputs && Object.keys(d.inputs).length){
-    const uses = inputUses(d);
-    out.push(`<div class="task"><div class="task-head"><span class="verb">inputs</span><h3>Run inputs</h3></div>` +
-      Object.entries(d.inputs).map(([k, val]) => `<div class="field"><label for="in-${esc(k)}" class="mono">${esc(k)}</label><div class="row">
-        <input type="text" class="mono" id="in-${esc(k)}" data-act="input" data-input="${esc(k)}" value="${esc(exprOf(val) ?? val)}" spellcheck="false" autocomplete="off"${errFor('@inputs', k) ? ' aria-invalid="true"' : ''}>
-        ${typeof val === 'string' && Number.isFinite(inputNum(val)) && String(+inputNum(val).toPrecision(6)) !== val ? `<span class="hint" style="margin:0">= ${esc(+inputNum(val).toPrecision(6))}</span>` : ''}
-        ${typeof val === 'number' && !exprOf(val) && /π/.test(fmtNum(val)) ? `<span class="hint" style="margin:0">≈ ${esc(fmtNum(val))}: type ${esc(fmtNum(val).replace('π', 'pi').replace('−', '-'))} for the exact value</span>` : ''}</div>
-        ${errFor('@inputs', k)}<div class="hint">${uses[k].length ? 'Sets ' + esc(uses[k].join(' and ')) : 'Not used by any task.'}</div></div>`).join('') +
-      `<div class="hint">Inputs hold the values meant to change from run to run. You can type an expression such as pi/3 or 2**10. It is saved as you typed it, and QWL works out the number when it reads the workload.</div></div>`);
-  }
   out.push(renderDefaults(d, errAt));
   const refField = (tn, f, label) => { const r = refName(taskOf(d, tn)[f]);
-    return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(showVal(inputVal(d, taskOf(d, tn)[f])) ?? '—')}</b></span>
+    return `<div class="field"><div class="flabel">${label}</div><div class="row"><span>Set by input <span class="mono">${esc(r)}</span>: <b>${esc(inputShow(d, r))}</b></span>
+      <button class="chip-btn" data-act="goto-input" data-input="${esc(r)}">Change the input</button>
       <button class="chip-btn" data-act="ref-fix" data-task="${esc(tn)}" data-field="${f}">Use a fixed value here</button></div>${errFor(tn, f)}</div>`; };
+  // inputs that could set a task's shots or precision
+  const fitting = ok => Object.keys(isMap(d.inputs) ? d.inputs : {}).filter(k => { const x = inputOf(d.inputs[k]).value; return typeof x === 'number' && ok(x); });
+  const fromInput = (tn, f, names) => (names.length ? `<select class="from-input" data-act="ref-use" data-task="${esc(tn)}" data-field="${f}" aria-label="Set the ${f} of ${esc(tn)} from an input"><option value="" selected>From an input…</option>${names.map(k => `<option value="${esc(k)}">${esc(k)} = ${esc(inputShow(d, k))}</option>`).join('')}</select>` : '');
+  const shotInputs = fitting(x => Number.isInteger(x) && x >= 1), precInputs = fitting(x => x > 0 && x <= 1);
   for (const [tn, t, tp] of allTasks(d)){
     const v = verbOf(t), rows = [];
     const given = k => (DEFAULTS_USED[v] || []).includes(k) && isMap(d.defaults) && isMap(d.defaults[v]) ? d.defaults[v][k] : undefined;
@@ -1359,7 +1456,7 @@ function renderSettings(){
       const sh = t.shots;
       body += `<div class="field"><label for="shots-${esc(tn)}">Shots</label><div class="row">
         <input type="number" id="shots-${esc(tn)}" data-act="shots" data-task="${esc(tn)}" min="1" step="1" value="${esc(sh ?? '')}"${errFor(tn, 'shots') ? ' aria-invalid="true"' : ''}>
-        ${[100, 1000, 4000, 10000].map(p => `<button class="chip-btn" data-act="shots-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${sh === p}">${p.toLocaleString('en-US')}</button>`).join('')}</div>
+        ${[100, 1000, 4000, 10000].map(p => `<button class="chip-btn" data-act="shots-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${sh === p}">${p.toLocaleString('en-US')}</button>`).join('')}${fromInput(tn, 'shots', shotInputs)}</div>
         ${errFor(tn, 'shots')}<div class="hint">${sh === undefined && given('shots') !== undefined ? `Not set here: defaults gives ${esc(showLoose(given('shots')))}. ` : ''}Times the circuit is run${sweepSize(d, t) > 1 ? ' at each parameter point' : ''}. More shots give smoother counts and cost more QPU time.</div></div>`;
     }
     if (v === 'estimate'){
@@ -1369,7 +1466,7 @@ function renderSettings(){
         body += `<div class="field"><label for="prec-${esc(tn)}">Target precision</label><div class="row">
           <input type="number" id="prec-${esc(tn)}" data-act="precision" data-task="${esc(tn)}" min="0.001" max="1" step="0.001" value="${esc(pr ?? '')}"${errFor(tn, 'precision') ? ' aria-invalid="true"' : ''}>
           ${[0.05, 0.02, 0.01].map(p => `<button class="chip-btn" data-act="prec-preset" data-task="${esc(tn)}" data-v="${p}" aria-pressed="${pr === p}">${p}</button>`).join('')}
-          ${pr !== undefined ? `<button class="chip-btn" data-act="prec-clear" data-task="${esc(tn)}">Default</button>` : ''}</div>
+          ${pr !== undefined ? `<button class="chip-btn" data-act="prec-clear" data-task="${esc(tn)}">Default</button>` : ''}${fromInput(tn, 'precision', precInputs)}</div>
           ${errFor(tn, 'precision')}<div class="hint">${typeof pr === 'number' && pr > 0 ? `About ${Math.round(1 / (pr * pr)).toLocaleString('en-US')} shots per value${n > 1 ? `, at each of ${n} points` : ''}; halving the precision costs four times as much.` : given('precision') !== undefined ? `Not set here: defaults gives ${esc(showLoose(given('precision')))}.` : 'Not set: IBM chooses its default.'}</div></div>`;
       }
       const lvl = isMap(t.options) ? t.options.resilience_level : undefined, dl = (((d.defaults || {}).estimate || {}).options || {}).resilience_level;
@@ -1410,7 +1507,7 @@ function renderDefaults(d, errAt){
       const takers = mine.filter(([, t]) => !(k in t)).map(([n]) => n);
       const hint = !used ? `Not used: ${an(verb)} task takes ${DEFAULTS_USED[verb].join(' and ')} from defaults. Empty it to remove it.`
         : !(k in v) ? `Leave it empty for none. ${what}`
-        : isRefStr(v[k]) && refName(v[k]) ? `Set by input ${esc(refName(v[k]))}: ${esc(showVal(inputVal(d, v[k])) ?? '—')}.`
+        : isRefStr(v[k]) && refName(v[k]) ? `Set by input ${esc(refName(v[k]))}: ${esc(inputShow(d, refName(v[k])))}.`
         : takers.length ? `Used by ${esc(takers.join(', '))}.` : names.length ? `Every ${esc(verb)} task sets its own ${k}, so this is not used now.` : `No ${esc(verb)} task uses it yet.`;
       return `<div class="field"><label for="${pid(p)}">${label} <span class="mono pcode">${k}</span></label><div class="row">${control(spec, v[k], p, {optional: true, bad: !!e, keep: 0})}</div>${e}<div class="hint">${hint}</div></div>`;
     };
@@ -1549,6 +1646,47 @@ function renderObservables(){
     <div class="hint">${nq ? `${nq} letters from I, X, Y, Z, for example ${esc('X'.repeat(nq))}.` : 'Letters from I, X, Y, Z, one for each qubit.'} ${single.length ? `It is added to ${esc(single.join(', '))}.` : 'No task measures it until you choose it on the Tasks tab.'} You can rename it and give it more terms afterwards.</div><div class="fielderr" id="obserr"></div></div></form>`;
   return h;
 }
+function renderInputs(){
+  const d = S.draft, errs = checks(d), ins = isMap(d.inputs) ? d.inputs : {}, uses = inputUses(d);
+  const errAt = p => errs.filter(e => e.tn === '@path' && e.f === JSON.stringify(p)).map(e => `<div class="fielderr">${esc(e.m)}</div>`).join('');
+  const WORD = {integer: 'a whole number', number: 'a number', text: 'text', boolean: 'on or off', list: 'a list', any: 'any value'};
+  const cards = Object.entries(ins).map(([k, v]) => {
+    const at = ['inputs', k], i = inputOf(v), id = esc(k), used = uses[k] || [];
+    const typed = isLong(v) && 'type' in v ? v.type : undefined, e = errAt(at);
+    const useErrs = [...new Set(used.flatMap(x => errs.filter(q => q.tn === x.tn && q.f === x.f).map(q => q.m)))].map(m => `<div class="fielderr">${esc(m)}</div>`).join('');
+    const bad = e || useErrs ? ' aria-invalid="true"' : '';
+    const choose = typed === 'boolean';
+    const box = choose ? `<select id="in-${id}" data-act="input" data-input="${id}"${bad}>${typeof i.raw === 'boolean' ? '' : `<option value="" selected>${i.raw === null || i.raw === undefined ? 'no value' : esc(showLoose(i.raw))}</option>`}<option value="true"${i.raw === true ? ' selected' : ''}>on</option><option value="false"${i.raw === false ? ' selected' : ''}>off</option></select>`
+      : `<input type="text" class="mono${['list', 'any', 'text'].includes(i.type) || typeof i.raw === 'string' ? ' wide' : ''}" id="in-${id}" data-act="input" data-input="${id}" value="${esc(inputText(i))}" spellcheck="false" autocomplete="off" autocapitalize="off"${bad}>`;
+    const worked = typeof i.raw === 'string' && typeof i.value === 'number' && String(+i.value.toPrecision(6)) !== i.raw.trim() ? `<span class="hint" style="margin:0">= ${esc(+i.value.toPrecision(6))}</span>`
+      : typeof i.raw === 'number' && !exprOf(i.raw) && /π/.test(fmtNum(i.raw)) ? `<span class="hint" style="margin:0">≈ ${esc(fmtNum(i.raw))}: type ${esc(fmtNum(i.raw).replace('π', 'pi').replace('−', '-'))} for the exact value</span>` : '';
+    const how = choose ? '' : typed === 'text' ? 'Kept as typed and never worked out.' : typed && INPUT_SAY[typed] ? INPUT_SAY[typed][0].toUpperCase() + INPUT_SAY[typed].slice(1) + '.' : typed === 'any' ? 'A number, text, true or false, or JSON for a list or a mapping.'
+      : 'A number, an expression such as pi/3 or 2**10, text, true or false, or a list such as [1, 2]. It is saved as you type it.';
+    const extra = isLong(v) ? Object.keys(v).filter(x => !['type', 'default', 'description'].includes(x)) : [];
+    return `<div class="task" data-input-card="${id}"><div class="task-head"><span class="verb">input</span><h3 class="mono">${id}</h3><span class="uses">${esc(inputShow(d, k).length > 40 ? inputShow(d, k).slice(0, 39) + '…' : inputShow(d, k))}</span></div>
+      <div class="field"><label for="inp-${id}-name">Name</label><div class="row"><input type="text" class="mono wide" id="inp-${id}-name" data-act="inp-name" data-input="${id}" value="${id}" spellcheck="false" autocomplete="off" autocapitalize="off"${errAt([...at, '@name']) ? ' aria-invalid="true"' : ''}></div>
+        ${errAt([...at, '@name'])}<div class="fielderr live"></div><div class="hint">Renaming it also renames it everywhere it is used.</div></div>
+      <div class="field"><label for="in-${id}">Value${isLong(v) ? ' <span class="mono pcode">default</span>' : ''}</label><div class="row">${box}${worked}</div>
+        ${e}${useErrs}${how ? `<div class="hint">${esc(how)}</div>` : ''}</div>
+      <div class="field"><label for="inp-${id}-type">Type</label><div class="row"><select id="inp-${id}-type" data-act="inp-type" data-input="${id}"${errAt([...at, 'type']) ? ' aria-invalid="true"' : ''}>
+        ${typed !== undefined && !INPUT_TYPES.includes(typed) ? `<option value="${esc(showLoose(typed))}" selected disabled>${esc(showLoose(typed))}</option>` : ''}
+        <option value=""${typed === undefined ? ' selected' : ''}>not declared${typed === undefined ? `: read as ${i.value === null || i.value === undefined ? 'no value' : WORD[i.type]}` : ''}</option>
+        ${INPUT_TYPES.map(t => `<option value="${t}"${typed === t ? ' selected' : ''}>${t}: ${WORD[t]}</option>`).join('')}</select></div>${errAt([...at, 'type'])}</div>
+      <div class="field"><label for="inp-${id}-description">Description <span class="pcode">optional</span></label><div class="row"><input type="text" class="wide" id="inp-${id}-description" data-act="inp-description" data-input="${id}" value="${esc(isLong(v) && typeof v.description === 'string' ? v.description : isLong(v) && 'description' in v ? showLoose(v.description) : '')}" autocomplete="off"${errAt([...at, 'description']) ? ' aria-invalid="true"' : ''}></div>${errAt([...at, 'description'])}
+        <div class="hint">${isLong(v) ? 'Written in the long form: type, default, description.' : 'With a type or a description it is written in the long form.'}</div></div>
+      ${extra.map(x => `<div class="field"><div class="flabel mono">${esc(x)}</div><div class="row"><span class="mono">${esc(showLoose(v[x]))}</span><button class="icon-btn" data-act="unset" ${pattr([...at, x], 2)} aria-label="Remove ${esc(x)} from ${id}">Remove</button></div>${errAt([...at, x])}</div>`).join('')}
+      <div class="field"><div class="flabel">Used by</div>${used.length ? `<ul class="uselist">${used.map(x => `<li>${esc(x.label)}</li>`).join('')}</ul>` : '<div class="hint" style="margin:0">Nothing yet. On the Tasks tab, choose “From input” for a parameter, or “From an input…” next to shots or precision.</div>'}</div>
+      <div class="row"><button class="icon-btn" data-act="inp-remove" value="${id}" aria-label="Remove ${id}"${used.length ? ' disabled' : ''}>Remove input</button></div>
+      ${used.length ? `<div class="hint">It cannot be removed while something uses it. Give ${used.length === 1 ? 'that place its own value' : 'those places their own values'} first.</div>` : ''}</div>`;
+  });
+  let h = `<h2>Inputs are the values meant to change from run to run. A run can set them without editing the workload.</h2>` + errAt(['inputs']) + cards.join('');
+  if (!cards.length) h += `<p class="note" style="margin-top:0">No inputs.</p>`;
+  h += `<form class="addform" id="addinput" novalidate><div class="field" style="margin:0"><label for="newinput">Add an input</label><div class="row">
+    <input type="text" id="newinput" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="shots" maxlength="64">
+    <button class="chip-btn" type="submit">Add</button></div>
+    <div class="hint">A name in small letters, digits and _. It starts at 0: give it a value, then use it from the Tasks tab.</div><div class="fielderr" id="inputerr"></div></div></form>`;
+  return h;
+}
 function renderYAML(){
   const base = toYAML(W().doc), now = toYAML(S.draft), diff = lineDiff(base, now);
   const lines = now.replace(/\n$/, '').split('\n');
@@ -1609,7 +1747,7 @@ function render(){
   if (keep){ const el = [...document.querySelectorAll('#view ' + keep.tag)].find(x => focusKey(x).key === keep.key); if (el) el.focus({preventScroll: true}); }
   renderLabel();
 }
-const VIEWS = {circuit: renderCircuit, tasks: renderSettings, target: renderTarget, observables: renderObservables, yaml: renderYAML};
+const VIEWS = {circuit: renderCircuit, tasks: renderSettings, target: renderTarget, inputs: renderInputs, observables: renderObservables, yaml: renderYAML};
 // What identifies a control across a re-render, so the keyboard focus can be put back on it.
 function focusKey(el){
   if (!el || !el.closest || !el.closest('#view')) return null;
@@ -1681,17 +1819,20 @@ $('#view').addEventListener('click', e => {
   if (act === 'shots-preset') change(d => { taskOf(d, tn).shots = Number(b.dataset.v); });
   else if (act === 'prec-preset') change(d => { taskOf(d, tn).precision = Number(b.dataset.v); });
   else if (act === 'prec-clear') change(d => { delete taskOf(d, tn).precision; });
-  else if (act === 'ref-fix') change(d => { const t = taskOf(d, tn), f = b.dataset.field, val = inputNum(inputVal(d, t[f])); t[f] = Number.isFinite(val) ? val : (f === 'shots' ? 1000 : 0.02); });
+  else if (act === 'ref-fix') change(d => { const t = taskOf(d, tn), f = b.dataset.field, val = numOf(d, t[f]); t[f] = Number.isFinite(val) ? val : (f === 'shots' ? 1000 : 0.02); });
+  else if (act === 'goto-input'){ S.tab = 'inputs'; store.set('qwl-tab', S.tab); render(); const el = document.getElementById('in-' + b.dataset.input); if (el) el.focus(); }
+  else if (act === 'inp-remove') change(d => { delete d.inputs[b.value]; if (!Object.keys(d.inputs).length) delete d.inputs; });
   else if (act === 'bind-mode') change(d => {
     const t = taskOf(d, tn); t.bind = t.bind || {}; const m = b.dataset.mode, cur = t.bind[p];
     const isRange = cur && typeof cur === 'object' && !Array.isArray(cur);
-    const raw = cur === undefined ? 0 : refName(cur) ? (d.inputs || {})[refName(cur)] : Array.isArray(cur) ? cur[0] : isRange ? cur.from : cur;
+    const held = refName(cur) && isMap(d.inputs) && refName(cur) in d.inputs ? inputOf(d.inputs[refName(cur)]).raw : undefined;
+    const raw = cur === undefined ? 0 : refName(cur) ? (Array.isArray(held) ? held[0] : held) : Array.isArray(cur) ? cur[0] : isRange ? cur.from : cur;
     if (m === 'single') t.bind[p] = raw ?? 0;
     else if (m === 'list') t.bind[p] = Array.isArray(cur) ? cur : isRange ? [cur.from, cur.to] : [raw ?? 0, 'pi'];
     else if (m === 'range') t.bind[p] = isRange ? cur : Array.isArray(cur) ? {from: cur[0], to: cur[cur.length - 1], points: Math.max(2, cur.length)} : {from: raw ?? 0, to: 'pi', points: 9};
     else if (m === 'input'){
-      d.inputs = d.inputs || {};
-      const name = refName(cur) || (p in d.inputs ? p : p);
+      if (!isMap(d.inputs)) d.inputs = {};
+      const name = refName(cur) || p;
       if (!(name in d.inputs)) d.inputs[name] = Number.isFinite(evalExpr(raw)) ? raw : 0;
       t.bind[p] = '${inputs.' + name + '}';
     }
@@ -1801,7 +1942,26 @@ $('#view').addEventListener('change', e => {
   else if (act === 'obs-toggle') change(d => { const t = taskOf(d, tn), set = new Set([].concat(t.observables || []));
     el.checked ? set.add(el.value) : set.delete(el.value);
     t.observables = Object.keys(d.observables || {}).filter(n => set.has(n)); });
-  else if (act === 'input') change(d => { d.inputs[el.dataset.input] = parseVal(el.value); });
+  else if (act === 'input') change(d => { const k = el.dataset.input, cur = d.inputs[k];
+    const v = el.tagName === 'SELECT' ? (el.value === '' ? null : el.value === 'true') : parseInput(isLong(cur) && 'type' in cur ? cur.type : undefined, el.value);
+    d.inputs[k] = isLong(cur) ? inputWith(cur, {default: v}) : v; });
+  else if (act === 'inp-type') change(d => { const k = el.dataset.input, cur = d.inputs[k], t = el.value;
+    if (t === ''){ if (isLong(cur)) d.inputs[k] = inputWithout(cur, 'type'); return; }
+    let v = isLong(cur) ? cur.default : cur;
+    if (t === 'text' && v !== null && v !== undefined && typeof v !== 'string') v = isScalar(v) ? String(v) : flowJSON(v);
+    if (t === 'boolean' && v !== null && v !== undefined && typeof v !== 'boolean') v = v === 1 || v === 'true' || v === 'on';
+    d.inputs[k] = inputWith(cur, v === undefined ? {type: t} : {type: t, default: v}); });
+  else if (act === 'inp-description') change(d => { const k = el.dataset.input, cur = d.inputs[k], text = el.value.trim();
+    if (text === ''){ if (isLong(cur)) d.inputs[k] = inputWithout(cur, 'description'); return; }
+    d.inputs[k] = isLong(cur) ? inputWith(cur, {description: text}) : {default: cur, description: text}; });
+  else if (act === 'inp-name'){
+    const from = el.dataset.input, to = el.value.trim(), say = m => { el.closest('.field').querySelector('.fielderr.live').textContent = m; el.setAttribute('aria-invalid', 'true'); };
+    if (to === from) return;
+    if (!IDENT.test(to)) return say('A name starts with a small letter and has only small letters, digits and _, such as shots_per_point.');
+    if (to in S.draft.inputs) return say(`${to} already exists.`);
+    change(d => renameInput(d, from, to));
+  }
+  else if (act === 'ref-use'){ if (el.value !== '') change(d => { taskOf(d, tn)[el.dataset.field] = '${inputs.' + el.value + '}'; }); }
   else if (act === 'bind-single') change(d => { taskOf(d, tn).bind[p] = parseVal(el.value); });
   else if (act === 'bind-list') change(d => { taskOf(d, tn).bind[p] = el.value.split(',').map(s => s.trim()).filter(s => s !== '').map(parseVal); });
   else if (act === 'bind-from' || act === 'bind-to' || act === 'bind-step') change(d => { taskOf(d, tn).bind[p][act.slice(5)] = parseVal(el.value); });
@@ -1811,7 +1971,16 @@ $('#view').addEventListener('change', e => {
   else if (act === 'sweep-grid') change(d => { if (el.checked) taskOf(d, tn).sweep = 'grid'; else delete taskOf(d, tn).sweep; });
 });
 $('#view').addEventListener('submit', e => {
-  e.preventDefault(); if (e.target.id !== 'addobs') return;
+  e.preventDefault();
+  if (e.target.id === 'addinput'){
+    const name = $('#newinput').value.trim(), err = $('#inputerr');
+    if (!IDENT.test(name)){ err.textContent = 'A name starts with a small letter and has only small letters, digits and _, such as shots_per_point.'; return; }
+    if (isMap(S.draft.inputs) && name in S.draft.inputs){ err.textContent = `${name} already exists.`; return; }
+    change(d => { if (!isMap(d.inputs)) d.inputs = {}; d.inputs[name] = 0; });
+    const made = document.getElementById('in-' + name); if (made){ made.focus(); made.select(); }
+    return;
+  }
+  if (e.target.id !== 'addobs') return;
   const inp = $('#newobs'), label = inp.value.trim().toUpperCase(), d = S.draft;
   const users = observableUses(d), first = users.find(u => typeof u.circuit === 'string' && qubitsOf(d, u.circuit)), nq = first ? qubitsOf(d, first.circuit) : null;
   let name = label.toLowerCase(); const err = $('#obserr');
@@ -1856,7 +2025,7 @@ $('#send').addEventListener('click', async () => {
 
 render();
 connect();
-window.qwlBench = {checks, toYAML, CAT, MODEL, leaves};   // for the bench test: the page's own checks and YAML writer
+window.qwlBench = {checks, toYAML, CAT, MODEL, leaves, renameInput, inputUses};   // for the bench test: the page's own checks and YAML writer
 }
 </script>
 </body>
