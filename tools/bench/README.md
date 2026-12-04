@@ -65,6 +65,7 @@ Two collections, one document per workload, keyed by the workload's `name`:
   | `status` | `pending`, then `applied` or `rejected` |
   | `applied_version` | the version Claude wrote for it |
   | `message` | Claude's note on the result |
+  | `name`, `file`, `sent_at` | the workload's name and file, and when you sent the edit |
 
 The page never runs anything. It changes values in a draft, keeps the draft in
 the browser until you send it, and checks it as you go. A draft with problems
@@ -359,6 +360,11 @@ qiskit-ibm-runtime, run `python tools/snapshot_options.py` and then
    and simulates the workload.
 4. Claude saves the new version to `workloads/<name>` and marks the edit
    `applied` (or `rejected`, with the reason). It also replies on the page.
+
+Any Claude session that has the QWL skill can do steps 3 and 4, since the
+skill carries them (`skill/quantum-workload/SKILL.md`, "The workload bench").
+Only the conversation that made the bench is woken by Send. In another one,
+say "apply my edit".
 
 Sending an edit only changes the file and runs the simulator. Running on a
 quantum computer still goes through the usual QWL steps in
