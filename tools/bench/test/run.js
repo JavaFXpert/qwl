@@ -26,7 +26,7 @@ const out = keepAt > 0 ? path.resolve(process.argv[keepAt + 1]) : fs.mkdtempSync
 fs.mkdirSync(out, { recursive: true });
 
 // BENCH_PARTS=target,options runs only those parts (reading every workload back is always done):
-// first, target, options, defaults, observables, inputs, outputs, verbs, circuits, runs, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
+// first, target, options, defaults, observables, inputs, outputs, verbs, circuits, runs, gates, agree, catalog, phone. mutants.js uses it to rerun just the part a break belongs to.
 const parts = process.env.BENCH_PARTS ? process.env.BENCH_PARTS.split(',') : null;
 const want = name => !parts || parts.includes(name);
 const failures = [];
@@ -1341,6 +1341,89 @@ async function newPage(browser, viewport, errs, label) {
   check(await sendOff(p) && !(await has(parRemove('ansatz', 0))), 'while a gate cannot be read, no parameter should be offered for removal');
   await fresh(p, 'estimate', 'circuit');
   check(/lambda is a word of Python.*rename it, for example to lambda_/.test(await says('sweep', "doc.circuits.rotate.parameters = ['lambda']; doc.circuits.rotate.ops[0] = {'ry(lambda)': 0}; doc.tasks.scan.bind = {lambda: 1};")), 'a parameter named with a word of Python should be refused, with a name to use instead');
+
+  // a whole register of qubits is measured into a register of its size
+  await fresh(p, 'active-correction', 'circuit');
+  await type(p, C('bitflip', 'clbits', 'final'), '2');
+  let fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('Circuit bitflip, operation 3: it measures the register data, which has 3 qubits, into the register final, which has 2 classical bits: a register is read into a register of the same size, '
+    + 'so give the two the same size, or ask Claude to measure one qubit at a time, such as data[0] into final[0].'), 'active-correction: a register measured into a smaller one should be refused, with what to do', fit);
+  check((await p.textContent('[data-circuit="bitflip"]')).includes('it measures the register data, which has 3 qubits, into the register final'), 'active-correction: the card of the circuit should say which measurement does not fit');
+  await type(p, C('bitflip', 'clbits', 'final'), '3');
+  check((await p.textContent('#errs')).trim() === '', 'active-correction: registers of the same size again should leave no problem', await p.textContent('#errs'));
+  await type(p, C('bitflip', 'clbits', 'final'), '1');
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('into the register final, which has 1 classical bit: a register'), 'active-correction: a register of one classical bit should be counted as one bit', fit);
+  const measured = (measure, more) => arrives('bell', 'circuit', doc => { Object.assign(doc.circuits.bell, more); doc.circuits.bell.ops = [{ h: 0 }, { measure }]; });
+  await measured({ q: 0 }, { clbits: 2 });
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('Circuit bell, operation 2: it measures the register q, which has 2 qubits, into the single classical bit 0: a register is read into a register of the same size, so ask Claude to measure one qubit at a time, such as q[0] into 0.'),
+    'a register measured into a single bit should be refused, with what to do', fit);
+  await measured({ q: 'c[1]' }, { clbits: 2 });
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('into the single classical bit c[1]: a register is read into a register of the same size, so ask Claude to measure one qubit at a time, such as q[0] into c[1].'), 'a register measured into one bit of a register should be refused', fit);
+  for (const [measure, more, what] of [[{ q: 'c' }, { clbits: 2 }, 'a register into one of its size'], [{ 'q[1]': 'c' }, { clbits: 3 }, 'one qubit into a whole register'], [{ q: 'c' }, { qubits: 1, clbits: 3 }, 'a register of one qubit into a larger register'],
+    [{ a: 'c', b: 'c' }, { qubits: { a: 2, b: 1 }, clbits: 2 }, 'two registers into one, when each fits'], [{ q: 'c' }, { qubits: '${inputs.n}', clbits: 2, inputs: 2 }, 'a size from an input that fits'],
+    [{ q: 'c' }, { qubits: '${inputs.n}', clbits: '${inputs.n}', inputs: 5 }, 'both sizes from one input'], [{ q: 'c' }, { qubits: '${inputs.n}', clbits: 2, inputs: 'two' }, 'a size from an input that is not a number, which is said of the size'],
+    [{ q: 'c' }, { qubits: '${inputs.n}', clbits: 2, inputs: 0 }, 'a size from an input that holds 0, which is said of the size']]) {
+    await arrives('bell', 'circuit', doc => { const { inputs, ...rest } = more; if (inputs !== undefined) doc.inputs = { n: inputs }; Object.assign(doc.circuits.bell, rest); doc.circuits.bell.ops = [{ h: 0 }, { measure }]; });
+    check(!(await p.textContent('#errs')).includes('it measures the register'), `${what} should not be refused as a measurement`, await p.textContent('#errs'));
+    if (more.inputs === undefined || more.inputs >= 1) check(!(await sendOff(p)), `${what} should be accepted`, await p.textContent('#errs'));
+    else check(await sendOff(p), `${what} should still be refused`);
+  }
+  const sizedBy = async (n, more, measure = { q: 'c' }) => { await arrives('bell', 'circuit', doc => { doc.inputs = { n, m: 2 }; Object.assign(doc.circuits.bell, more); doc.circuits.bell.ops = [{ h: 0 }, { measure }]; }); return p.textContent('#errs'); };
+  fit = await sizedBy(3, { qubits: '${inputs.n}', clbits: 2 });
+  check(await sendOff(p) && fit.includes('Circuit bell, operation 2: with input n at 3, it measures the register q, which has 3 qubits, into the register c, which has 2 classical bits: a register'), 'a size that an input sets should be the size the input holds, and the input named', fit);
+  fit = await sizedBy(3, { qubits: 2, clbits: '${inputs.n}' });
+  check(await sendOff(p) && fit.includes('with input n at 3, it measures the register q, which has 2 qubits, into the register c, which has 3 classical bits'), 'classical bits that an input sets should be counted too', fit);
+  fit = await sizedBy(3, { qubits: '${inputs.n}', clbits: '${inputs.m}' });
+  check(await sendOff(p) && fit.includes('with input n at 3 and input m at 2, it measures the register q, which has 3 qubits, into the register c, which has 2 classical bits'), 'two sizes from two inputs should both be named', fit);
+  fit = await sizedBy(3, { qubits: { a: 2, b: 1 }, clbits: '${inputs.n}' }, { a: 0 });
+  check(await sendOff(p) && fit.includes('operation 2: it measures the register a, which has 2 qubits, into the single classical bit 0') && !fit.includes('with input'), 'an input that does not decide should not be named', fit);
+  // changing the input changes the verdict
+  await sizedBy(2, { qubits: '${inputs.n}', clbits: 2 });
+  check(!(await sendOff(p)), 'a size from an input that fits should be accepted', await p.textContent('#errs'));
+  await p.click('#tab-inputs');
+  await type(p, '#in-n', '4');
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('with input n at 4, it measures the register q, which has 4 qubits, into the register c, which has 2 classical bits'), 'changing the input that sets a size should be checked against the measurements', fit);
+
+  // the operations of a circuit fit the size an input gives it
+  const sizedOps = async (n, more, ...ops) => { await arrives('bell', 'circuit', doc => { doc.inputs = { n, m: 2 }; Object.assign(doc.circuits.bell, more); doc.circuits.bell.ops = [{ h: 0 }, ...ops, 'measure_all']; }); return p.textContent('#errs'); };
+  const QN = { qubits: '${inputs.n}' }, CN = { clbits: '${inputs.n}' };
+  fit = await sizedOps(2, QN, { cx: [0, 5] });
+  check(await sendOff(p) && fit.includes('Circuit bell, operation 2: with input n at 2, it uses qubit 5, and the circuit has qubits 0 to 1: give qubits at least 6, or ask Claude to change the gates.'), 'a gate on a qubit past the size an input holds should be refused, with the input', fit);
+  check((await p.textContent('[data-circuit="bell"]')).includes('with input n at 2, it uses qubit 5'), 'the card of the circuit should say which gate does not fit the input');
+  fit = await sizedOps(6, QN, { cx: [0, 5] });
+  check(!(await sendOff(p)) && fit.trim() === '', 'a gate inside the size an input holds should be accepted', fit);
+  fit = await sizedOps(2, QN, { h: 'q[2]' });
+  check(await sendOff(p) && fit.includes('operation 2: with input n at 2, it uses q[2], and the register q has 2 bits: give q at least 3'), 'a qubit past the end of the register an input sizes should be refused', fit);
+  fit = await sizedOps(2, QN, { h: 'data[0]' });
+  check(await sendOff(p) && fit.includes('operation 2: with input n at 2, it uses the register data, and qubits has q: '), 'a register that a circuit sized by an input has not should be refused', fit);
+  fit = await sizedOps(2, QN, { for: 2, do: [{ x: 1 }, { reset: 3 }] });
+  check(await sendOff(p) && fit.includes('operation 2, do 2: with input n at 2, it uses qubit 3'), 'a qubit past the size an input holds should be refused inside a loop too', fit);
+  fit = await sizedOps(2, CN, { measure: { 0: 2 } });
+  check(await sendOff(p) && fit.includes('operation 2: with input n at 2, it uses classical bit 2, and the circuit has classical bits 0 to 1: give clbits at least 3'), 'a classical bit past the size an input holds should be refused', fit);
+  fit = await sizedOps(2, CN, { measure: { 0: 0 } }, { if: 'c[3] == 1', then: [{ x: 1 }] });
+  check(await sendOff(p) && fit.includes('operation 3: with input n at 2, it uses c[3], and the register c has 2 bits'), 'a condition on a classical bit past the size an input holds should be refused', fit);
+  fit = await sizedOps(3, CN, { measure: { 0: 2, 1: 'c[1]' } }, { if: 'c == 5', then: [{ x: 1 }] });
+  check(!(await sendOff(p)) && fit.trim() === '', 'classical bits inside the size an input holds should be accepted', fit);
+  fit = await sizedOps(3, { qubits: '${inputs.n}', clbits: '${inputs.m}' }, { h: 4 }, { measure: { 0: 5 } });
+  check(fit.includes('operation 2: with input n at 3, it uses qubit 4') && fit.includes('operation 3: with input m at 2, it uses classical bit 5') && !fit.includes('input n at 3 and input m at 2'), 'of two inputs that set sizes, the one that decides should be named', fit);
+  fit = await sizedOps(3, QN, { cx: [0, 0] });
+  check(await sendOff(p) && fit.includes('operation 2: the gate cx is given the same qubit twice') && !fit.includes('with input'), 'what is wrong at any size should be said without the input, and once', fit);
+  check(fit.split('the same qubit twice').length === 2, 'what is wrong at any size should be said once', fit);
+  for (const bad of [0, 2.5, 'two']) {
+    fit = await sizedOps(bad, QN, { h: 7 });
+    check(await sendOff(p) && !fit.includes('it uses qubit 7') && /Circuit bell, qubits: /.test(fit), `an input holding ${JSON.stringify(bad)} should be refused as a size, not for the gates`, fit);
+  }
+  await sizedOps(6, QN, { cx: [0, 5] });
+  await p.click('#tab-inputs');
+  await type(p, '#in-n', '4');
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('with input n at 4, it uses qubit 5, and the circuit has qubits 0 to 3'), 'making the input that sets a size smaller should be checked against the gates', fit);
+  await type(p, '#in-n', '8');
+  check(!(await sendOff(p)), 'making the input that sets a size larger should be accepted', await p.textContent('#errs'));
   }
 
   if (want('runs')) {
@@ -1523,6 +1606,402 @@ async function newPage(browser, viewport, errs, label) {
   const shifted = await onPage(seed['directed-execution'].doc, "doc.tasks.run.execute.push('plain', 'plain'); doc.outputs = {a: '${tasks.run.counts[0][0]}', b: '${tasks.run.counts[1]}', c: '${tasks.run.counts[3]}', d: '${tasks.run.job_id}', e: '${tasks.other.counts[3]}'}; B.removeEntry(doc, 'run', 2); return doc.outputs;");
   check(JSON.stringify(shifted.out) === '{"a":"${tasks.run.counts[0][0]}","b":"${tasks.run.counts[1]}","c":"${tasks.run.counts[2]}","d":"${tasks.run.job_id}","e":"${tasks.other.counts[3]}"}', 'removing a circuit should renumber only the references to the circuits after it, in that task', shifted.out);
   }
+
+  if (want('gates')) {
+  // The operations of a circuit written as gates: change a gate, its qubits and its angles, move it, remove it
+  const has = selector => p.evaluate(s => !!document.querySelector(s), selector);
+  const CAT = { gates: await p.evaluate(() => window.qwlBench.CAT.gates) };
+  const row = (cn, i) => `[data-ops="${cn}"] button[data-act="op-open"][data-i="${i}"]`;
+  const open = async (cn, i) => { if (!(await has(`[data-ops="${cn}"] .oprow.open > button[data-i="${i}"]`))) await p.click(row(cn, i)); };
+  const G = (cn, i, part) => `#op-${cn}-${i}-${part}`;
+  const live = cn => p.evaluate(n => { const el = document.querySelector(`[data-ops="${n}"] .opedit .fielderr.live`); return el ? el.textContent : ''; }, cn);
+  const rows = cn => p.$$eval(`[data-ops="${cn}"] .op-open .mono`, els => els.map(e => e.textContent));
+  const options = selector => p.$$eval(selector + ' option', os => os.map(o => ({ v: o.value, t: o.textContent, off: o.disabled, on: o.selected })));
+  const chosen = selector => p.$eval(selector, el => el.options[el.selectedIndex].textContent);
+  const pick = (selector, label) => p.selectOption(selector, { label });
+  const act = (cn, name, extra = '') => `[data-ops="${cn}"] .opedit button[data-act="${name}"]${extra}`;
+  const editorText = cn => p.$eval(`[data-ops="${cn}"] .opedit`, e => e.textContent);
+  const arrives = async (name, tab, change) => { await fresh(p, name, tab); const doc = JSON.parse(JSON.stringify(seed[name].doc)); change(doc);
+    await p.evaluate(({ name, doc }) => localStorage.setItem('qwl-draft:' + name, JSON.stringify({ base_version: 1, doc })), { name, doc });
+    await show(p, Object.keys(seed).find(n => n !== name)); await show(p, name); await p.click('#tab-' + tab); };
+  const yamlHas = async (re, what, file) => { const y = await yamlNow(p, 'circuit'); check(re.test(y.y) && !(await sendOff(p)), what, y.y); if (file) validFile(file, y.y); return y.y; };
+
+  // every operation of every circuit written as gates has its row, and opening one changes nothing
+  for (const name of Object.keys(seed)) {
+    await fresh(p, name, 'circuit');
+    for (const [cn, c] of Object.entries(seed[name].doc.circuits || {})) {
+      if (!Array.isArray(c.ops)) { check(!(await has(`[data-ops="${cn}"]`)), `${name}: circuit ${cn} is not written as gates, so it should have no list of operations`); continue; }
+      const texts = await rows(cn);
+      check(texts.length === c.ops.length && texts.every(t => t.trim() !== ''), `${name}: every operation of ${cn} should have its row`, texts);
+      for (let i = 0; i < c.ops.length; i++) {
+        await p.click(row(cn, i));
+        const ed = await p.evaluate(n => { const el = document.querySelector(`[data-ops="${n}"] .opedit`); return el ? { earlier: !!el.querySelector('[data-by="-1"]'), later: !!el.querySelector('[data-by="1"]'), remove: !!el.querySelector('[data-act="op-remove"]'), n: document.querySelectorAll(`[data-ops="${n}"] .opedit`).length } : null; }, cn);
+        check(ed && ed.n === 1 && ed.earlier === (i > 0) && ed.later === (i < c.ops.length - 1) && ed.remove === (c.ops.length > 1), `${name}: operation ${i + 1} of ${cn} should open, alone, with the ways to move and remove it that apply`, ed);
+        const drawn = await p.evaluate(n => { const el = document.querySelector(`.circ[data-circuit="${n}"] svg`); return el ? el.querySelectorAll('.sel').length : null; }, cn);
+        check(drawn === null || drawn >= 1, `${name}: the open operation ${i + 1} of ${cn} should be marked in the drawing`, drawn);
+      }
+      await p.click(row(cn, c.ops.length - 1));
+      check(!(await has(`[data-ops="${cn}"] .opedit`)) && !(await has(`.circ[data-circuit="${cn}"] svg .sel`)), `${name}: choosing the open operation again should close it`);
+    }
+    check((await yamlNow(p, 'circuit')).marked === 0 && await p.$eval('#reset', b => b.disabled), `${name}: opening operations should change nothing`);
+  }
+
+  // the rows say what each operation is
+  await fresh(p, 'bell', 'circuit');
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['h on q0', 'cx on q0, q1', 'measure all qubits']), 'bell: the rows should name the gates and their qubits', await rows('bell'));
+  await fresh(p, 'feedforward', 'circuit');
+  check(JSON.stringify((await rows('teleport')).slice(5, 7)) === JSON.stringify(['measure msg[0] → bell[0], link[0] → bell[1]', 'if bell[1] == 1 · 1 operation inside']), 'feedforward: a measurement and an if should be described', await rows('teleport'));
+  await fresh(p, 'estimate', 'circuit');
+  check((await rows('ansatz'))[4] === 'rx(φ[1] / 2) on q0, q1, q2, q3', 'estimate: a gate with an angle on several qubits should be described', await rows('ansatz'));
+
+  // the qubits of a gate
+  await fresh(p, 'bell', 'circuit');
+  await open('bell', 1);
+  check(await chosen(G('bell', 1, 'q0')) === 'q0' && await chosen(G('bell', 1, 'q1')) === 'q1' && /control/.test(await editorText('bell')) && /target/.test(await editorText('bell')), 'bell: cx should show its control and its target');
+  check(await p.$eval(G('bell', 1, 'q0'), el => el.getAttribute('aria-label')) === 'Control of operation 2 of bell' && await p.$eval(G('bell', 1, 'q1'), el => el.getAttribute('aria-label')) === 'Target of operation 2 of bell', 'bell: the qubits of cx should be labelled by what they are to the gate');
+  await p.focus(G('bell', 1, 'q1'));
+  await pick(G('bell', 1, 'q1'), 'q0');
+  check((await rows('bell'))[1] === 'cx on q1, q0', 'bell: choosing the control as the target should exchange the two', await rows('bell'));
+  check(await has(`${G('bell', 1, 'q0')}`) && await p.evaluate(() => document.activeElement && document.activeElement.id) === 'op-bell-1-q1', 'bell: the list that was changed should keep the keyboard focus');
+  await yamlHas(/^    ops:\n      - h: 0\n      - cx: \[1, 0\]\n      - measure_all$/m, 'bell: the exchanged qubits should be written', 'gates-bell-swap.qwl.yaml');
+  // a gate that takes one qubit can act on several
+  await open('bell', 0);
+  check(JSON.stringify((await options(G('bell', 0, 'qadd'))).map(o => o.t)) === JSON.stringify(['also on…', 'q1']) && !(await has(act('bell', 'op-qubit-drop'))), 'bell: h on one qubit should offer the other qubit, and no way to take its only qubit out');
+  await pick(G('bell', 0, 'qadd'), 'q1');
+  check((await rows('bell'))[0] === 'h on q0, q1' && !(await has(G('bell', 0, 'qadd'))) && (await p.$$(act('bell', 'op-qubit-drop'))).length === 2, 'bell: one more qubit should be added to h', await rows('bell'));
+  await pick(G('bell', 0, 'q0'), 'q1');
+  check((await rows('bell'))[0] === 'h on q1, q0', 'bell: choosing a qubit the gate already acts on should exchange the two', await rows('bell'));
+  await yamlHas(/^    ops:\n      - h: \[1, 0\]\n      - cx: \[1, 0\]\n      - measure_all$/m, 'bell: the list of qubits should be written', 'gates-bell-many.qwl.yaml');
+  await p.click(act('bell', 'op-qubit-drop', '[data-k="0"]'));
+  check((await rows('bell'))[0] === 'h on q0', 'bell: a qubit should be taken out of h', await rows('bell'));
+  await yamlHas(/^    ops:\n      - h: 0\n      - cx: \[1, 0\]\n      - measure_all$/m, 'bell: one qubit left should be written alone');
+
+  // another gate in its place
+  await fresh(p, 'bell', 'circuit');
+  await open('bell', 1);
+  const gateOpts = await options(G('bell', 1, 'gate'));
+  check(gateOpts.length === Object.keys(CAT.gates).length && gateOpts.find(o => o.v === 'cx').on && gateOpts.filter(o => o.off).map(o => o.v).sort().join() === Object.keys(CAT.gates).filter(g => CAT.gates[g][1] > 2).sort().join(),
+    'bell: every gate QWL has should be offered, and those that need more qubits than the circuit has should be off', gateOpts.filter(o => o.off).map(o => o.v));
+  check(gateOpts.find(o => o.v === 'rz').t === 'rz (1 angle)' && gateOpts.find(o => o.v === 'cu').t === 'cu (4 angles)' && gateOpts.find(o => o.v === 'h').t === 'h', 'the list of gates should say how many angles each takes');
+  await p.selectOption(G('bell', 1, 'gate'), 'cz');
+  check((await rows('bell'))[1] === 'cz on q0, q1', 'bell: cx should become cz on the same qubits', await rows('bell'));
+  await p.selectOption(G('bell', 1, 'gate'), 'rzz');
+  check((await rows('bell'))[1] === 'rzz(π/2) on q0, q1' && await p.inputValue(G('bell', 1, 'a0')) === 'pi/2', 'bell: a gate with an angle should start at pi/2', await rows('bell'));
+  await p.selectOption(G('bell', 1, 'gate'), 'h');
+  check((await rows('bell'))[1] === 'h on q0' && !(await has(G('bell', 1, 'a0'))), 'bell: a gate on one qubit should keep the first qubit and drop the angle', await rows('bell'));
+  await p.selectOption(G('bell', 1, 'gate'), 'u');
+  check((await rows('bell'))[1] === 'u(π/2, π/2, π/2) on q0' && (await p.$$(`[data-ops="bell"] .opedit input[data-act="op-angle"]`)).length === 3, 'bell: u should have three angles', await rows('bell'));
+  await p.selectOption(G('bell', 1, 'gate'), 'cx');
+  check((await rows('bell'))[1] === 'cx on q0, q1', 'bell: a gate on two qubits should take the first qubit it does not use yet', await rows('bell'));
+  check((await yamlNow(p, 'circuit')).marked === 0, 'bell: back to the gate it had, nothing should be marked as changed');
+  await fresh(p, 'sweep', 'circuit');
+  await open('rotate', 0);
+  check((await options(G('rotate', 0, 'gate'))).filter(o => !o.off).every(o => CAT.gates[o.v][1] === 1), 'sweep: a circuit of one qubit should offer only gates on one qubit');
+  await p.selectOption(G('rotate', 0, 'gate'), 'rx');
+  await yamlHas(/^    ops:\n      - rx\(theta\): 0\n      - measure_all$/m, 'sweep: another gate should keep the angle', 'gates-sweep-rx.qwl.yaml');
+  await fresh(p, 'directed-execution', 'circuit');
+  await open('ghz', 1);
+  await p.selectOption(G('ghz', 1, 'gate'), 'ccx');
+  check((await rows('ghz'))[1] === 'ccx on q0, q1, q2' && await p.$eval(G('ghz', 1, 'q1'), el => el.getAttribute('aria-label')) === 'Control 2 of operation 2 of ghz' && await p.$eval(G('ghz', 1, 'q2'), el => el.getAttribute('aria-label')) === 'Target of operation 2 of ghz',
+    'directed-execution: ccx should take a third qubit and name its controls and its target', await rows('ghz'));
+  await pick(G('ghz', 1, 'q2'), 'q0');
+  await yamlHas(/^    ops:\n      - h: 0\n      - ccx: \[2, 1, 0\]\n      - cx: \[1, 2\]\n      - measure_all$/m, 'directed-execution: the qubits of ccx should be exchanged and written', 'gates-ghz-ccx.qwl.yaml');
+  await p.selectOption(G('ghz', 1, 'gate'), 'swap');
+  check((await rows('ghz'))[1] === 'swap on q2, q1' && await p.$eval(G('ghz', 1, 'q0'), el => el.getAttribute('aria-label')) === 'Qubit 1 of operation 2 of ghz', 'directed-execution: swap should keep the first two qubits, which are not a control and a target', await rows('ghz'));
+
+  await fresh(p, 'bell', 'circuit');
+  await open('bell', 0);
+  await p.selectOption(G('bell', 0, 'gate'), 'u');
+  await type(p, G('bell', 0, 'a1'), '0.1');
+  check((await rows('bell'))[0] === 'u(π/2, 0.1, π/2) on q0' && await p.$eval(G('bell', 0, 'a1'), el => el.getAttribute('aria-label')) === 'Angle 2 of operation 1 of bell', 'bell: the second angle of u should be the one changed', await rows('bell'));
+  await yamlHas(/^      - u\(pi\/2, 0\.1, pi\/2\): 0$/m, 'bell: a gate with several angles should be written', 'gates-bell-u.qwl.yaml');
+  await fresh(p, 'feedforward', 'circuit');
+  await open('teleport', 2);
+  check(await chosen(G('teleport', 2, 'q0')) === 'link[0]' && await chosen(G('teleport', 2, 'q1')) === 'link[1]', 'feedforward: the qubits of a gate on named registers should be shown');
+  await arrives('bell', 'circuit', doc => { doc.circuits.bell.qubits = 300; });
+  await open('bell', 1);
+  check(await p.$eval(G('bell', 1, 'q0'), el => el.tagName) === 'INPUT', 'a circuit with more qubits than a list can show should take its qubits typed');
+  await arrives('bell', 'circuit', doc => { doc.circuits.bell.ops[1] = { cx: 0 }; });
+  await open('bell', 1);
+  check((await rows('bell'))[1] === '{"cx": 0}' && !(await has(`[data-ops="bell"] .opedit select`)) && /This operation can be moved and removed here; to change it, ask Claude in the chat\./.test(await editorText('bell')), 'bell: a gate that is not written as QWL reads it should be shown as written, with no controls for its parts', [await rows('bell'), await editorText('bell')]);
+
+  // angles
+  await fresh(p, 'ghz-phase', 'circuit');
+  await open('ghz_phase', 3);
+  await p.selectOption(G('ghz_phase', 3, 'gate'), 'rx');
+  check((await rows('ghz_phase'))[3] === 'rx(φ) on q0, q1, q2', 'ghz-phase: another gate on one qubit should keep every qubit the gate acts on', await rows('ghz_phase'));
+  await p.selectOption(G('ghz_phase', 3, 'gate'), 'rz');
+  check(await p.inputValue(G('ghz_phase', 3, 'a0')) === 'phi', 'ghz-phase: the angle of rz should be shown as it is written');
+  await type(p, G('ghz_phase', 3, 'a0'), 'phi/2 + theta');
+  check((await rows('ghz_phase'))[3] === 'rz(φ/2 + θ) on q0, q1, q2', 'ghz-phase: an angle made of two parameters should be taken', await rows('ghz_phase'));
+  await yamlHas(/^      - rz\(phi\/2 \+ theta\): \[0, 1, 2\]$/m, 'ghz-phase: the angle should be written as typed', 'gates-phase-angle.qwl.yaml');
+  for (const [bad, says] of [['Nope', /Nope is not a parameter of this circuit\./], ['', /An empty angle cannot be read as an angle/], ['phi/', /cannot be read as an angle/], ['phi, 2', /cannot be read as an angle/], ['sin(phi)', /cannot be read as an angle/],
+    ['${tasks.scan.values}', /inside an angle only an input can be used/i], ['2*${inputs.readout_phase}', null]]) {
+    await p.fill(G('ghz_phase', 3, 'a0'), bad); await p.press(G('ghz_phase', 3, 'a0'), 'Enter');
+    if (says) check(says.test(await live('ghz_phase')) && await p.getAttribute(G('ghz_phase', 3, 'a0'), 'aria-invalid') === 'true' && await p.inputValue(G('ghz_phase', 3, 'a0')) === bad && (await rows('ghz_phase'))[3] === 'rz(φ/2 + θ) on q0, q1, q2',
+      `ghz-phase: the angle ${JSON.stringify(bad)} should be refused where it is typed, and the gate left as it was`, [await live('ghz_phase'), await rows('ghz_phase')]);
+    else check((await rows('ghz_phase'))[3] === 'rz(2*${inputs.readout_phase}) on q0, q1, q2', 'ghz-phase: an angle may use an input', await rows('ghz_phase'));
+  }
+
+  // a parameter that the change leaves without a gate goes, with the values tasks give it
+  await fresh(p, 'feedforward', 'circuit');
+  await open('teleport', 0);
+  check(/No other operation uses α\. If this one stops using it, or is removed, the parameter and the values tasks give it are removed too\./.test((await editorText('teleport')).replace('alpha', 'α')), 'feedforward: the only gate that uses alpha should say what removing it takes along', await editorText('teleport'));
+  await open('teleport', 1);
+  check(!/No other operation uses/.test(await editorText('teleport')), 'feedforward: a gate without parameters should not warn about any');
+  await fresh(p, 'native-solver', 'circuit');
+  await open('evolve', 0);
+  check(!/No other operation uses/.test(await editorText('evolve')), 'native-solver: a gate whose parameters other gates use too should not warn about any', await editorText('evolve'));
+  // a parameter that no gate used before the change is left alone
+  await arrives('ghz-phase', 'circuit', doc => { doc.circuits.ghz_phase.parameters.push('spare'); doc.tasks.scan.bind.spare = 0.3; });
+  await open('ghz_phase', 1);
+  await pick(G('ghz_phase', 1, 'q1'), 'q2');
+  const spared = await yamlNow(p, 'circuit');
+  check(/^    parameters: \[theta, phi, spare\]$/m.test(spared.y) && /spare: 0\.3/.test(spared.y) && /^      - cx: \[0, 2\]$/m.test(spared.y), 'ghz-phase: a parameter that no gate used before should stay when another gate is changed', spared.y);
+  await fresh(p, 'feedforward', 'circuit');
+  await open('teleport', 0);
+  await p.click(act('teleport', 'op-remove'));
+  check((await rows('teleport')).length === 8 && !(await has(`[data-ops="teleport"] .opedit`)) && !(await has('[data-params="teleport"]')), 'feedforward: removing the gate should close its editor and take the parameter along', await rows('teleport'));
+  const ffy = await yamlHas(/^    ops:\n      - h: "link\[0\]"$/m, 'feedforward: the gate should be gone from the YAML', 'gates-ff-removed.qwl.yaml');
+  check(!/parameters|alpha|bind/.test(ffy), 'feedforward: the parameter and the value the task gave it should be gone', ffy);
+  await p.click('#undo');
+  check((await rows('teleport')).length === 9 && (await yamlNow(p, 'circuit')).marked === 0, 'feedforward: Undo should bring the gate, the parameter and its value back');
+  await open('teleport', 0);
+  await type(p, G('teleport', 0, 'a0'), 'pi/4');
+  const ffa = await yamlHas(/^      - ry\(pi\/4\): "msg\[0\]"$/m, 'feedforward: an angle that no longer uses alpha should be written', 'gates-ff-angle.qwl.yaml');
+  check(!/parameters|alpha|bind/.test(ffa), 'feedforward: an angle that stops using alpha should take the parameter along', ffa);
+  // a vector that would be left with a gap is not touched: the change is refused
+  await fresh(p, 'vqe', 'circuit');
+  await open('ansatz', 4);
+  await p.click(act('ansatz', 'op-remove'));
+  check(/^Not changed, since that would leave a problem\. Circuit ansatz: no gate uses t\[3\]/.test(await live('ansatz')) && (await rows('ansatz')).length === 5 && (await yamlNow(p, 'circuit')).marked === 0,
+    'vqe: removing the only gate that uses one of a vector of parameters should be refused, with the reason', await live('ansatz'));
+  await type(p, G('ansatz', 4, 'a0'), 't[2]');
+  check(/no gate uses t\[3\]/.test(await live('ansatz')) && await p.inputValue(G('ansatz', 4, 'a0')) === 't[2]' && (await rows('ansatz'))[4] === 'ry(t[3]) on q1', 'vqe: an angle that leaves one of a vector unused should be refused where it is typed', await live('ansatz'));
+  await type(p, G('ansatz', 4, 'a0'), 't[3]');
+  check(await live('ansatz') === '' && await p.getAttribute(G('ansatz', 4, 'a0'), 'aria-invalid') === null, 'vqe: typing the angle the gate has should clear the message');
+  await type(p, G('ansatz', 4, 'a0'), 't[4]');
+  check(/T\[4\] does not exist: t has 4 parameters, t\[0\] to t\[3\]/.test(await live('ansatz')), 'vqe: an angle past the end of a vector should be refused', await live('ansatz'));
+  // a change that would break a task is refused with what the task needs
+  await fresh(p, 'sweep', 'circuit');
+  await open('rotate', 0);
+  await type(p, G('rotate', 0, 'a0'), '0.3');
+  check(/^Not changed, since that would leave a problem\. \$\{tasks\.scan\.counts\[2\]\}: scan runs at one point/.test(await live('rotate')) && await p.inputValue(G('rotate', 0, 'a0')) === '0.3' && (await yamlNow(p, 'circuit')).marked === 0, 'sweep: an angle that takes away the swept parameter should be refused while an output shows one point of the sweep', await live('rotate'));
+  await open('rotate', 1);
+  await p.click(act('rotate', 'op-remove'));
+  check(/Not changed, since that would leave a problem\. scan: circuit rotate measures nothing, so sampling it returns nothing/.test(await live('rotate')) && (await rows('rotate')).length === 2, 'sweep: removing the measurement of a circuit that is sampled should be refused', await live('rotate'));
+  await fresh(p, 'feedback-search', 'circuit');
+  await open('probe', 0);
+  check(!(await has(act('probe', 'op-remove'))) && !(await has(act('probe', 'op-move'))) && /A circuit needs at least one operation, so this one cannot be removed\./.test(await editorText('probe')), 'feedback-search: the only operation of a circuit should not be removable');
+
+  // moving
+  await fresh(p, 'bell', 'circuit');
+  await open('bell', 0);
+  await p.click(act('bell', 'op-move', '[data-by="1"]'));
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['cx on q0, q1', 'h on q0', 'measure all qubits']) && await has(`[data-ops="bell"] .oprow.open > button[data-i="1"]`), 'bell: Move later should move the gate and keep it open', await rows('bell'));
+  check(await p.evaluate(() => { const a = document.activeElement; return a && a.dataset.act === 'op-move' && a.dataset.by === '1' && a.dataset.i === '1'; }), 'bell: the keyboard focus should follow the gate that moved');
+  await p.click(act('bell', 'op-move', '[data-by="1"]'));
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['cx on q0, q1', 'measure all qubits', 'h on q0']) && !(await has(act('bell', 'op-move', '[data-by="1"]'))) && await p.evaluate(() => document.activeElement && document.activeElement.dataset.act === 'op-open'), 'bell: at the end there should be no way to move later', await rows('bell'));
+  await yamlHas(/^    ops:\n      - cx: \[0, 1\]\n      - measure_all\n      - h: 0$/m, 'bell: the new order should be written', 'gates-bell-moved.qwl.yaml');
+  await p.click(act('bell', 'op-move', '[data-by="-1"]')); await p.click(act('bell', 'op-move', '[data-by="-1"]'));
+  check((await yamlNow(p, 'circuit')).marked === 0 && !(await has(act('bell', 'op-move', '[data-by="-1"]'))), 'bell: moved back, nothing should be marked as changed');
+  // removing
+  await p.click(act('bell', 'op-remove'));
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['cx on q0, q1', 'measure all qubits']) && await p.evaluate(() => { const a = document.activeElement; return a && a.dataset.act === 'op-open' && a.dataset.i === '0'; }), 'bell: Remove should take the gate out and put the focus on the one now in its place', await rows('bell'));
+  await yamlHas(/^    ops:\n      - cx: \[0, 1\]\n      - measure_all$/m, 'bell: the gate should be gone from the YAML', 'gates-bell-removed.qwl.yaml');
+
+  // measurements
+  await fresh(p, 'feedforward', 'circuit');
+  await open('teleport', 5);
+  check(await chosen(G('teleport', 5, 'mq0')) === 'msg[0]' && await chosen(G('teleport', 5, 'mc1')) === 'bell[1]' && (await options(G('teleport', 5, 'madd'))).map(o => o.t).join() === 'also measure…,link[1]', 'feedforward: a measurement should show each qubit and its classical bit, and offer the qubit not yet measured');
+  await pick(G('teleport', 5, 'mq0'), 'link[0]');
+  check(/link\[0\] is already measured by this operation: choose another qubit\./.test(await live('teleport')) && await chosen(G('teleport', 5, 'mq0')) === 'msg[0]', 'feedforward: a qubit that the operation already measures should be refused, and the list put back', await live('teleport'));
+  await pick(G('teleport', 5, 'madd'), 'link[1]');
+  check((await rows('teleport'))[5] === 'measure msg[0] → bell[0], link[0] → bell[1], link[1] → out[0]', 'feedforward: one more qubit should be read into the first classical bit the operation does not write', await rows('teleport'));
+  await pick(G('teleport', 5, 'mc0'), 'out[0]');
+  await yamlHas(/^      - measure: \{"msg\[0\]": "out\[0\]", "link\[0\]": "bell\[1\]", "link\[1\]": "out\[0\]"\}$/m, 'feedforward: the measurement should be written', 'gates-ff-measure.qwl.yaml');
+  await p.click(act('teleport', 'op-meas-drop', '[data-k="1"]'));
+  check((await rows('teleport'))[5] === 'measure msg[0] → out[0], link[1] → out[0]', 'feedforward: one measurement should be taken out', await rows('teleport'));
+  await p.click(act('teleport', 'op-meas-drop', '[data-k="0"]'));
+  check(!(await has(act('teleport', 'op-meas-drop'))), 'feedforward: the last measurement of the operation should not be removable on its own');
+  // qubits written as numbers stay numbers
+  await arrives('bell', 'circuit', doc => { doc.circuits.bell.clbits = 2; doc.circuits.bell.ops[2] = { measure: { 0: 0, 1: 1 } }; });
+  check((await rows('bell'))[2] === 'measure q0 → c0, q1 → c1', 'bell: a measurement of numbered qubits should be described', await rows('bell'));
+  await open('bell', 2);
+  await pick(G('bell', 2, 'mc0'), 'c1');
+  await yamlHas(/^    ops:\n      - h: 0\n      - cx: \[0, 1\]\n      - measure: \{0: 1, 1: 1\}$/m, 'bell: the qubits of a measurement should stay numbers in the YAML', 'gates-bell-measure.qwl.yaml');
+  await p.click(act('bell', 'op-meas-drop', '[data-k="0"]'));
+  await pick(G('bell', 2, 'madd'), 'q0');
+  await yamlHas(/^      - measure: \{0: 0, 1: 1\}$/m, 'bell: a qubit measured again should be read into the free classical bit', 'gates-bell-measure2.qwl.yaml');
+  // whole registers are shown, not changed
+  await arrives('active-correction', 'circuit', doc => { doc.circuits.bitflip.ops.push({ measure: { data: 'final' } }); });
+  const lastOp = seed['active-correction'].doc.circuits.bitflip.ops.length;
+  await open('bitflip', lastOp);
+  check(/data → final/.test(await editorText('bitflip')) && /whole registers: to change this, ask Claude in the chat/.test(await editorText('bitflip')) && !(await has(G('bitflip', lastOp, 'mq0'))), 'active-correction: a measurement of a whole register should be shown, not changed', await editorText('bitflip'));
+  await open('bitflip', 0);
+  check(await chosen(G('bitflip', 0, 'q0')) === 'all of data' && await p.getAttribute(G('bitflip', 0, 'q0'), 'aria-invalid') === null, 'active-correction: a gate on a whole register should say so');
+  await pick(G('bitflip', 0, 'q0'), 'data[1]');
+  check((await rows('bitflip'))[0] === 'x on data[1]', 'active-correction: a gate on a whole register can be put on one qubit', await rows('bitflip'));
+
+  // reset, barrier and delay
+  await arrives('directed-execution', 'circuit', doc => { doc.circuits.ghz.ops = [{ h: 0 }, { reset: [1, 2] }, { barrier: [0, 1] }, 'barrier', { delay: { duration: 16, qubits: [0] } }, { cx: [0, 1] }, { cx: [1, 2] }, 'measure_all']; });
+  check(JSON.stringify((await rows('ghz')).slice(1, 5)) === JSON.stringify(['reset q1, q2', 'barrier on q0, q1', 'barrier on all qubits', 'delay 16 dt on q0']), 'reset, barrier and delay should be described', await rows('ghz'));
+  await open('ghz', 1);
+  await p.click(act('ghz', 'op-qubit-drop', '[data-k="0"]'));
+  await open('ghz', 2);
+  await pick(G('ghz', 2, 'qadd'), 'q2');
+  await open('ghz', 3);
+  check(!(await has(`[data-ops="ghz"] .opedit select`)) && !(await has(`[data-ops="ghz"] .opedit input`)) && await has(act('ghz', 'op-remove')), 'a barrier on all qubits should only be moved or removed');
+  await open('ghz', 4);
+  for (const [bad, says] of [['16.5', /A delay counted in dt lasts a whole number: give a whole number, or choose a unit such as ns\./], ['-1', /A delay cannot last less than 0\./], ['long', /Type a number such as 16, or a reference to an input such as \$\{inputs\.wait\}\./],
+    ['${inputs.wait}', /Not changed, since that would leave a problem\. Circuit ghz: its gates use input wait, which does not exist/]]) {
+    await p.fill(G('ghz', 4, 'dur'), bad); await p.press(G('ghz', 4, 'dur'), 'Enter');
+    check(says.test(await live('ghz')) && (await rows('ghz'))[4] === 'delay 16 dt on q0', `a delay of ${bad} should be refused`, await live('ghz'));
+  }
+  await type(p, G('ghz', 4, 'dur'), '32');
+  await p.selectOption(G('ghz', 4, 'unit'), 'ns');
+  await type(p, G('ghz', 4, 'dur'), '16.5');
+  check((await rows('ghz'))[4] === 'delay 16.5 ns on q0', 'a delay in ns may last a number that is not whole', await rows('ghz'));
+  await p.selectOption(G('ghz', 4, 'unit'), 'dt');
+  check(/Not changed, since that would leave a problem\. Circuit ghz, operation 5: the duration 16\.5 does not do: a delay counted in dt lasts a whole number/.test(await live('ghz')) && await chosen(G('ghz', 4, 'unit')) === 'ns', 'a unit that does not suit the duration should be refused, and the list put back', await live('ghz'));
+  await pick(G('ghz', 4, 'qadd'), 'q2');
+  await yamlHas(/^      - reset: 2\n      - barrier: \[0, 1, 2\]\n      - barrier\n      - delay: \{duration: 16\.5, unit: ns, qubits: \[0, 2\]\}$/m, 'reset, barrier and delay should be written as changed', 'gates-ghz-others.qwl.yaml');
+
+  // an if, a loop or a box: moved and removed whole, not changed inside
+  await fresh(p, 'feedforward', 'circuit');
+  await open('teleport', 6);
+  check(await has('.circ[data-circuit="teleport"] svg rect.sel'), 'feedforward: the frame of the open if should be marked in the drawing');
+  check(!(await has(`[data-ops="teleport"] .opedit select`)) && /This is an if, with operations inside\. It can be moved and removed here; to change what is inside, ask Claude in the chat\./.test(await editorText('teleport')), 'feedforward: an if should say that what is inside is not changed here', await editorText('teleport'));
+  await p.click(act('teleport', 'op-move', '[data-by="1"]'));
+  await yamlHas(/^      - if: "bell\[0\] == 1"\n        then:\n          - z: "link\[1\]"\n      - if: "bell\[1\] == 1"\n        then:\n          - x: "link\[1\]"$/m, 'feedforward: an if should move whole', 'gates-ff-if-moved.qwl.yaml');
+  await p.click(act('teleport', 'op-remove'));
+  await yamlHas(/^      - if: "bell\[0\] == 1"\n        then:\n          - z: "link\[1\]"\n      - measure: \{"link\[1\]": "out\[0\]"\}$/m, 'feedforward: an if should be removed whole', 'gates-ff-if-removed.qwl.yaml');
+  await fresh(p, 'active-correction', 'circuit');
+  await open('bitflip', 1);
+  check(/This is a for loop, with operations inside\./.test(await editorText('bitflip')) && /^repeat \$\{inputs\.rounds\} times · \d+ operations inside$/.test((await rows('bitflip'))[1]), 'active-correction: a loop should be described and not changed inside', await rows('bitflip'));
+
+  // a circuit whose size only a run can tell: qubits are typed
+  await arrives('bell', 'circuit', doc => { doc.inputs = { n: 2 }; doc.circuits.bell.qubits = '${inputs.n}'; });
+  await open('bell', 1);
+  check(await p.$eval(G('bell', 1, 'q0'), el => el.tagName) === 'INPUT' && await p.inputValue(G('bell', 1, 'q1')) === '1' && !(await has(G('bell', 0, 'qadd'))), 'a circuit sized by an input should take its qubits typed');
+  await type(p, G('bell', 1, 'q1'), '0');
+  check((await rows('bell'))[1] === 'cx on q1, q0', 'a typed qubit that the gate already uses should change places', await rows('bell'));
+  await p.fill(G('bell', 1, 'q0'), 'q'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check(/^Not changed, since that would leave a problem\. Circuit bell, operation 2: q names a whole register, and a single qubit is needed here/.test(await live('bell')) && (await rows('bell'))[1] === 'cx on q1, q0', 'a whole register typed where one qubit is needed should be refused', [await rows('bell'), await live('bell')]);
+  // the input that sets the size holds 2, so the circuit has qubits 0 and 1 and the register q
+  await p.fill(G('bell', 1, 'q0'), '5'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check((await live('bell')) === 'Not changed, since that would leave a problem. Circuit bell, operation 2: with input n at 2, it uses qubit 5, and the circuit has qubits 0 to 1: give qubits at least 6, or ask Claude to change the gates.' && (await rows('bell'))[1] === 'cx on q1, q0',
+    'a typed qubit past the size the input holds should be refused, with the input', [await rows('bell'), await live('bell')]);
+  await p.fill(G('bell', 1, 'q0'), 'q[2]'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check(/^Not changed, since that would leave a problem\. Circuit bell, operation 2: with input n at 2, it uses q\[2\], and the register q has 2 bits: give q at least 3/.test(await live('bell')), 'a typed qubit past the end of the register the input sizes should be refused', await live('bell'));
+  await p.fill(G('bell', 1, 'q0'), 'first[0]'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check(/^Not changed, since that would leave a problem\. Circuit bell, operation 2: with input n at 2, it uses the register first, and qubits has q: /.test(await live('bell')), 'a register the circuit has not, when an input sets its size, should be refused', await live('bell'));
+  await type(p, G('bell', 1, 'q0'), 'q[0]'); await type(p, G('bell', 1, 'q1'), 'q[1]');
+  check((await rows('bell'))[1] === 'cx on q[0], q[1]' && (await live('bell')) === '', 'typed qubits inside the size the input holds should be taken', [await rows('bell'), await live('bell')]);
+  await p.fill(G('bell', 1, 'q0'), 'the first'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check(/Type a qubit: a number such as 0, or a register and a number such as q\[0\]\./.test(await live('bell')), 'text that is not a qubit should be refused', await live('bell'));
+  check(JSON.stringify((await options(G('bell', 1, 'gate'))).filter(o => o.off)) === '[]', 'a circuit sized by an input should offer every gate');
+
+  // a circuit that arrives with a problem can still be changed, and put right
+  await arrives('bell', 'circuit', doc => { doc.circuits.bell.ops[1] = { cx: [0, 5] }; });
+  check(await sendOff(p) && /operation 2: it uses qubit 5/.test(await p.$eval('.circ[data-circuit="bell"]', el => el.textContent)), 'bell: a gate on a qubit the circuit has not should be reported');
+  await open('bell', 0);
+  await p.click(act('bell', 'op-move', '[data-by="1"]'));
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['cx on q0, q5', 'h on q0', 'measure all qubits']) && /operation 1: it uses qubit 5/.test(await p.$eval('.circ[data-circuit="bell"]', el => el.textContent)), 'bell: a problem that was there already should not stop another change', await rows('bell'));
+  await open('bell', 2);
+  await p.click(act('bell', 'op-remove'));
+  check(/^Not changed, since that would leave a problem\. readout: circuit bell measures nothing/.test(await live('bell')) && (await rows('bell')).length === 3, 'bell: a change that adds a problem should still be refused', await live('bell'));
+  await open('bell', 0);
+  check(await p.getAttribute(G('bell', 0, 'q1'), 'aria-invalid') === 'true' && await chosen(G('bell', 0, 'q1')) === 'q5', 'bell: the qubit that does not exist should be shown as it is written, and marked');
+  await pick(G('bell', 0, 'q1'), 'q1');
+  check(!(await sendOff(p)) && (await rows('bell'))[0] === 'cx on q0, q1', 'bell: choosing a qubit the circuit has should put the gate right', await rows('bell'));
+
+  // Reset closes the open operation
+  await fresh(p, 'bell', 'circuit');
+  await open('bell', 0);
+  await p.selectOption(G('bell', 0, 'gate'), 'x');
+  await p.click('#reset');
+  check(!(await has(`[data-ops="bell"] .opedit`)) && (await rows('bell'))[0] === 'h on q0', 'bell: Reset should close the open operation and bring the gate back');
+
+  // adding an operation
+  const ADD = cn => `#opadd-${cn}`, addLive = cn => p.$eval(`[data-ops="${cn}"] .addlive`, e => e.textContent), paramsText = cn => p.evaluate(n => { const el = document.querySelector(`[data-params="${n}"]`); return el ? [...el.querySelectorAll('input')].map(x => x.value).join(',') : null; }, cn);
+  const newBtn = cn => `[data-ops="${cn}"] .opedit button[data-act="op-param-new"]`;
+  await fresh(p, 'bell', 'circuit');
+  const addOpts = await options(ADD('bell'));
+  check(addOpts[0].t === 'Add an operation at the end…' && addOpts[0].v === '' && addOpts.length === 1 + Object.keys(CAT.gates).length + 6 && addOpts.filter(o => o.off).map(o => o.v).sort().join() === Object.keys(CAT.gates).filter(g => CAT.gates[g][1] > 2).sort().join()
+    && addOpts.slice(-6).map(o => o.t).join('|') === 'measure|measure all qubits|reset|barrier on all qubits|barrier on some qubits|delay', 'bell: every gate and every other operation should be offered for adding, and gates too large for the circuit should be off', addOpts.slice(-7));
+  await p.selectOption(ADD('bell'), 'rx');
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['h on q0', 'cx on q0, q1', 'measure all qubits', 'rx(π/2) on q0']) && await has(`[data-ops="bell"] .oprow.open > button[data-i="3"]`), 'bell: a gate should be added at the end and opened', await rows('bell'));
+  check(await p.evaluate(() => { const a = document.activeElement; return a && a.dataset.act === 'op-open' && a.dataset.i === '3'; }), 'bell: the keyboard focus should go to the operation that was added');
+  await open('bell', 0);
+  check((await options(ADD('bell')))[0].t === 'Add an operation after operation 1…' && await p.getAttribute(ADD('bell'), 'aria-label') === 'Add an operation to bell, after operation 1', 'bell: with an operation open, the list should say where the new operation goes');
+  await p.selectOption(ADD('bell'), 'cz');
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['h on q0', 'cz on q0, q1', 'cx on q0, q1', 'measure all qubits', 'rx(π/2) on q0']) && await has(`[data-ops="bell"] .oprow.open > button[data-i="1"]`), 'bell: a new operation should go after the open operation', await rows('bell'));
+  await yamlHas(/^    ops:\n      - h: 0\n      - cz: \[0, 1\]\n      - cx: \[0, 1\]\n      - measure_all\n      - rx\(pi\/2\): 0$/m, 'bell: the added gates should be written', 'gates-bell-added.qwl.yaml');
+  // each other kind of operation, as it starts
+  await fresh(p, 'directed-execution', 'circuit');
+  await p.selectOption(ADD('ghz'), 'measure');
+  check(/^Not changed, since that would leave a problem\. Circuit ghz, operation 5: it measures into classical bits, and the circuit has none: add clbits/.test(await addLive('ghz')) && (await rows('ghz')).length === 4 && await p.$eval(ADD('ghz'), el => el.value) === '',
+    'directed-execution: a measurement in a circuit without classical bits should be refused, with the reason under the list', await addLive('ghz'));
+  await arrives('directed-execution', 'circuit', doc => { doc.circuits.ghz.clbits = 2; });
+  for (const [what, says] of [['measure', 'measure q0 → c0'], ['measure_all', 'measure all qubits'], ['reset', 'reset q0'], ['barrier', 'barrier on all qubits'], ['barrier_some', 'barrier on q0, q1'], ['delay', 'delay 16 dt on q0'], ['ccx', 'ccx on q0, q1, q2'], ['u', 'u(π/2, π/2, π/2) on q0']]) {
+    const before = (await rows('ghz')).length;
+    await p.selectOption(ADD('ghz'), what);
+    const now = await rows('ghz'), at = before === 4 ? 4 : before;      // the first goes at the end, the next ones after the one just added, which is open
+    check(now.length === before + 1 && now[at] === says, `directed-execution: a new ${what} should start as "${says}"`, now);
+  }
+  await yamlHas(/^      - measure_all\n      - measure: \{0: 0\}\n      - measure_all\n      - reset: 0\n      - barrier\n      - barrier: \[0, 1\]\n      - delay: \{duration: 16, qubits: 0\}\n      - ccx: \[0, 1, 2\]\n      - u\(pi\/2, pi\/2, pi\/2\): 0$/m, 'directed-execution: each new operation should be written as QWL reads it', 'gates-ghz-added.qwl.yaml');
+  await arrives('bell', 'circuit', doc => { doc.inputs = { n: 2 }; doc.circuits.bell.qubits = '${inputs.n}'; });
+  await p.selectOption(ADD('bell'), 'cx');
+  check((await rows('bell'))[3] === 'cx on q0, q1', 'a gate added to a circuit sized by an input should take the first qubits', await rows('bell'));
+
+  // a name typed in an angle that is not a parameter yet
+  await fresh(p, 'bell', 'circuit');
+  await p.selectOption(ADD('bell'), 'rx');
+  await p.fill(G('bell', 3, 'a0'), 'theta/2'); await p.press(G('bell', 3, 'a0'), 'Enter');
+  check(/^theta is not a parameter of this circuit yet\. As a parameter it starts at 0 in every task that runs the circuit\. Make theta a parameter$/.test((await live('bell')).trim()) && await has(newBtn('bell')) && (await rows('bell'))[3] === 'rx(π/2) on q0' && await paramsText('bell') === null,
+    'bell: an angle with a new name should offer to make it a parameter, and change nothing yet', await live('bell'));
+  await p.click(newBtn('bell'));
+  check((await rows('bell'))[3] === 'rx(θ/2) on q0' && await paramsText('bell') === 'theta', 'bell: making the name a parameter should add it to the circuit and set the angle', [await rows('bell'), await paramsText('bell')]);
+  const made = await yamlHas(/^    parameters: \[theta\]\n    ops:\n      - h: 0\n      - cx: \[0, 1\]\n      - measure_all\n      - rx\(theta\/2\): 0$/m, 'bell: the new parameter should be written before the gates', 'gates-bell-param.qwl.yaml');
+  check(/^  readout: \{sample: bell, bind: \{theta: 0\}, shots: 1024\}$/m.test(made), 'bell: the task that runs the circuit should give the new parameter 0', made);
+  check(/A parameter is added by typing a new name in the angle of a gate, and goes when no gate uses it any more\./.test(await p.$eval('[data-params="bell"]', el => el.textContent)), 'the parameters of a circuit should say how one is added');
+  for (const [text, says] of [['Theta', /^Theta is not a parameter of this circuit\.$/], ['lambda', /^Lambda is not a parameter of this circuit\.$/], ['theta + ', /cannot be read as an angle/], ['nope[0]', /only a vector of parameters can be followed by \[ \]/]]) {
+    await p.fill(G('bell', 3, 'a0'), text); await p.press(G('bell', 3, 'a0'), 'Enter');
+    check(says.test((await live('bell')).trim()) && !(await has(newBtn('bell'))), `bell: the angle ${JSON.stringify(text)} should be refused without an offer to make a parameter`, await live('bell'));
+  }
+  await p.fill(G('bell', 3, 'a0'), 'theta + a*b'); await p.press(G('bell', 3, 'a0'), 'Enter');
+  check(/^a and b are not parameters of this circuit yet\. As parameters they start at 0 in every task that runs the circuit\. Make a and b parameters$/.test((await live('bell')).trim()), 'bell: two new names in one angle should be offered together', await live('bell'));
+  await p.click(newBtn('bell'));
+  const two = await yamlHas(/^    parameters: \[theta, a, b\]$/m, 'bell: both names should become parameters', 'gates-bell-params.qwl.yaml');
+  check(/bind: \{theta: 0, a: 0, b: 0\}/.test(two), 'bell: the task should give each new parameter 0', two);
+  // the values of a task that runs a list of circuits, and the starting point of a minimize
+  await fresh(p, 'feedforward', 'circuit');
+  await open('teleport', 0);
+  await p.fill(G('teleport', 0, 'a0'), 'alpha + beta'); await p.press(G('teleport', 0, 'a0'), 'Enter');
+  await p.click(newBtn('teleport'));
+  const ffn = await yamlHas(/^    parameters: \[alpha, beta\]$/m, 'feedforward: the new name should become a parameter', 'gates-ff-param.qwl.yaml');
+  check(/^      - circuit: teleport\n        bind:\n          alpha: \[0, pi\/2, pi\]\n          beta: 0$/m.test(ffn) || /bind: \{alpha: \[0, pi\/2, pi\], beta: 0\}/.test(ffn), 'feedforward: the circuit in the task\'s list should give the new parameter 0, after the values it had', ffn);
+  await fresh(p, 'directed-execution', 'circuit');
+  await p.selectOption(ADD('plain'), 'rz');
+  await p.fill(G('plain', 4, 'a0'), 'lam'); await p.press(G('plain', 4, 'a0'), 'Enter');
+  await p.click(newBtn('plain'));
+  const den = await yamlHas(/^    parameters: \[lam\]$/m, 'directed-execution: the new name should become a parameter', 'gates-de-param.qwl.yaml');
+  check(/^      - circuit: plain\n        bind: \{lam: 0\}$/m.test(den) || /\{circuit: plain, bind: \{lam: 0\}\}/.test(den), 'directed-execution: a circuit named alone in a list should get a value for the new parameter', den);
+  await arrives('vqe', 'circuit', doc => { doc.tasks.search.initial = [0, 0.1, 0.2, 0.3]; });
+  await open('ansatz', 0);
+  await p.fill(G('ansatz', 0, 'a0'), 't[0] + shift'); await p.press(G('ansatz', 0, 'a0'), 'Enter');
+  await p.click(newBtn('ansatz'));
+  const vqn = await yamlHas(/^    initial: \[0, 0\.1, 0\.2, 0\.3, 0\]$/m, 'vqe: the starting point of the search should get a value for the new parameter', 'gates-vqe-param.qwl.yaml');
+  check(/^    parameters:\n      - vector: t\n        length: 4\n      - shift$/m.test(vqn) || /parameters: \[\{vector: t, length: 4\}, shift\]/.test(vqn), 'vqe: the new parameter should come after the vector', vqn);
+  // a new parameter in the place of the one a sweep runs over: refused, since an output shows one point of the sweep
+  await fresh(p, 'sweep', 'circuit');
+  await open('rotate', 0);
+  await p.fill(G('rotate', 0, 'a0'), 'phi'); await p.press(G('rotate', 0, 'a0'), 'Enter');
+  await p.click(newBtn('rotate'));
+  check(/^Not changed, since that would leave a problem\./.test(await live('rotate')) && (await rows('rotate'))[0] === 'ry(θ) on q0' && (await yamlNow(p, 'circuit')).marked === 0, 'sweep: a new parameter that takes the place of the swept one should be refused while an output shows one point of the sweep', await live('rotate'));
+  }
+
 
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
@@ -1788,6 +2267,28 @@ async function newPage(browser, viewport, errs, label) {
     circ('bell', [[{ 0: 0 }], [{ 0: 0 }, CL], [{ 0: 0, 1: 1 }, CL], [{ 0: 2 }, CL], [{ 2: 0 }, CL], [{ 'q[0]': 'c[0]' }, CL], [{ 'q[0]': 'c[0]' }, CR], [{ 'q[0]': 'd[0]' }, CR], [{ 'q[0]': 'd[1]' }, CR], [{ q: 'c' }, CL], [{ q: 'd' }, CL], [{ r: 'c' }, CL],
       [{}, CL], [5, CL], [[0, 0], CL], [{ 0: 'c' }, CL], [{ 0: null }, CL], [{ 0: 0 }, { clbits: '${inputs.spare_n}' }], [{ 0: 9 }, { clbits: '${inputs.spare_n}' }], [{ 'q[0]': 'zz[4]' }, { clbits: '${inputs.spare_n}' }], [{ 0: 0 }, { qubits: '${inputs.spare_n}', clbits: 1 }],
       [{ 9: 0 }, { qubits: '${inputs.spare_n}', clbits: 1 }], [{ '-1': 0 }, CL], [{ 1.5: 0 }, CL]].map(([v, more]) => op({ measure: v }, more)));
+    // a whole register is measured into a register of its size; one qubit may go into every bit of a register
+    const QR = { qubits: { a: 2, b: 1 } }, N = '${inputs.spare_n}', inLoop = m => ({ for: 2, do: [{ measure: m }] });
+    circ('bell', [[{ q: 'c' }, { clbits: 3 }], [{ q: 'c' }, { clbits: 1 }], [{ q: 'c' }, CR], [{ q: 'd' }, { clbits: { c: 1, d: 2 } }], [{ q: 'd' }, { clbits: { c: 2, d: 3 } }], [{ q: 0 }, CL], [{ q: 1 }, CL], [{ q: 'c[1]' }, CL], [{ q: 'c[0]' }, { clbits: 1 }],
+      [{ 'q[1]': 'c' }, { clbits: 3 }], [{ 1: 'c' }, { clbits: 3 }], [{ q: 'c' }, { qubits: 1, clbits: 3 }], [{ q: 0 }, { qubits: 1, clbits: 3 }], [{ q: 'c' }, { qubits: 1, clbits: 1 }], [{ q: 'c' }, { qubits: 3, clbits: 3 }], [{ q: 'c' }, { qubits: 3, clbits: 2 }],
+      [{ a: 'c', b: 'c' }, { ...QR, clbits: 2 }], [{ a: 'c' }, { ...QR, clbits: 3 }], [{ b: 'c' }, { ...QR, clbits: 3 }], [{ a: 'c[0]' }, { ...QR, clbits: 2 }], [{ b: 'c[0]' }, { ...QR, clbits: 2 }], [{ 2: 'c' }, { ...QR, clbits: 3 }], [{ a: 'c', b: 2 }, { ...QR, clbits: 3 }],
+      [{ a: 'x', b: 'y' }, { ...QR, clbits: { x: 2, y: 1 } }], [{ a: 'y', b: 'x' }, { ...QR, clbits: { x: 2, y: 1 } }], [{ 'a[0]': 'x', 'a[1]': 'y' }, { ...QR, clbits: { x: 2, y: 1 } }], [{ 0: 0, a: 'y' }, { ...QR, clbits: { x: 2, y: 1 } }],
+      [{ q: 'c' }, { qubits: N, clbits: 3 }], [{ q: 'c' }, { qubits: N, clbits: 2 }], [{ q: 'c' }, { qubits: N, clbits: N }], [{ q: 'c' }, { qubits: 3, clbits: N }], [{ q: 'c' }, { qubits: 2, clbits: N }], [{ q: 'c' }, { qubits: 1, clbits: N }], [{ q: 0 }, { qubits: N, clbits: 1 }],
+      [{ q: 'c[0]' }, { qubits: N, clbits: 3 }], [{ 'q[0]': 'c' }, { qubits: N, clbits: 2 }], [{ 0: 'c' }, { qubits: 2, clbits: N }], [{ q: 'x' }, { qubits: N, clbits: { x: 3 } }], [{ q: 'x' }, { qubits: N, clbits: { x: 2, y: 1 } }], [{ a: 'c' }, { ...QR, clbits: N }],
+      [{ b: 'c' }, { ...QR, clbits: N }], [{ a: 0 }, { ...QR, clbits: N }], [{ q: 'c' }, { qubits: N, clbits: '${inputs.spare_half}' }], [{ q: 'c' }, { qubits: '${inputs.spare_zero}', clbits: 3 }]]
+      .map(([v, more]) => { const [what, change] = op({ measure: v }, more); return ['a measured register: ' + what, change]; }));
+    circ('bell', [[inLoop({ q: 'c' }), CL], [inLoop({ q: 'c' }), { clbits: 3 }], [inLoop({ q: 'c' }), { qubits: N, clbits: 2 }], [inLoop({ q: 'c' }), { qubits: N, clbits: N }], [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }] }, { clbits: 3 }], [{ if: 'c[0] == 1', then: [{ x: 1 }], else: [{ measure: { q: 1 } }] }, CL],
+      [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }], else: [{ measure: { q: 'c' } }] }, CL], [{ for: 2, do: [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }] }] }, { clbits: 1 }], [{ while: 'c[0] == 0', do: [{ measure: { q: 0 } }] }, { qubits: N, clbits: 1 }], [{ while: 'c[0] == 0', do: [{ measure: { 'q[0]': 0 } }] }, { qubits: N, clbits: 1 }]]
+      .map(([v, more]) => { const [what, change] = op(v, more); return ['a measured register, inside: ' + what, change]; }));
+    // an input sets the size (spare_n holds 3): the operations fit that many qubits, or classical bits
+    const QS = { qubits: N }, CS = { clbits: N }, sized = (v, more) => { const [what, change] = op(v, more); return ['sized by an input: ' + what, change]; };
+    circ('bell', [...[0, 2, 3, 7, 'q[2]', 'q[3]', 'q', 'r[0]', [0, 2], [0, 3]].map(v => sized({ h: v }, QS)), ...[[0, 2], [2, 0], [0, 3], ['q[0]', 'q[2]'], ['q[0]', 'q[3]'], [0, 'r[0]']].map(v => sized({ cx: v }, QS)),
+      sized({ ccx: [0, 1, 2] }, QS), sized({ ccx: [0, 1, 3] }, QS), sized({ reset: 2 }, QS), sized({ reset: 3 }, QS), sized({ barrier: [0, 2] }, QS), sized({ barrier: [0, 3] }, QS), sized({ delay: { duration: 8, qubits: [2] } }, QS), sized({ delay: { duration: 8, qubits: [3] } }, QS),
+      sized({ instruction: { python: 'lib.g:G', qubits: [2] } }, QS), sized({ instruction: { python: 'lib.g:G', qubits: [3] } }, QS), sized({ for: 2, do: [{ x: 2 }] }, QS), sized({ for: 2, do: [{ x: 3 }] }, QS), sized({ for: 2, do: [{ for: 2, do: [{ cx: [3, 0] }] }] }, QS),
+      ...[{ 0: 2 }, { 0: 3 }, { 0: 'c[2]' }, { 0: 'c[3]' }, { 0: 'd[0]' }, { 1: 'c' }, { 0: 0, 1: 4 }].map(v => sized({ measure: v }, CS)), sized({ if: 'c[2] == 1', then: [{ x: 1 }] }, CS), sized({ if: 'c[3] == 1', then: [{ x: 1 }] }, CS), sized({ if: 'c == 7', then: [{ x: 1 }] }, CS),
+      sized({ if: 'd == 1', then: [{ x: 1 }] }, CS), sized({ if: '2 == 1', then: [{ x: 1 }] }, CS), sized({ if: '3 == 1', then: [{ x: 1 }] }, CS), sized({ while: 'c[3] == 0', do: [{ x: 1 }] }, CS), sized({ while: 'c[2] == 0', do: [{ x: 1 }] }, CS),
+      sized({ instruction: { python: 'lib.g:G', qubits: [0], clbits: [2] } }, CS), sized({ instruction: { python: 'lib.g:G', qubits: [0], clbits: [3] } }, CS), sized({ measure: { 2: 2 } }, { qubits: N, clbits: N }), sized({ measure: { 3: 0 } }, { qubits: N, clbits: N }),
+      sized({ measure: { 0: 3 } }, { qubits: N, clbits: N }), sized({ h: 7 }, { qubits: '${inputs.spare_zero}' }), sized({ h: 7 }, { qubits: '${inputs.spare_half}' }), sized({ h: 7 }, { qubits: '${inputs.spare_text}' }), sized({ h: 7 }, { qubits: '${inputs.nope}' })]);
     circ('bell', ['rz', 'rz()', 'rz(0.1)', 'rz(0.1, 0.2)', 'h(0.1)', 'rz(pi/2)', 'rz(2*pi)', 'rz(-pi)', 'rz(+pi)', 'rz(2**-1)', 'rz(1e-3)', 'rz(.5)', 'rz(5.)', 'rz(2pi)', 'rz(pi pi)', 'rz((pi))', 'rz((pi)', 'rz(pi))', 'rz(sin(pi))', 'rz(pi//2)', 'rz(pi % 2)', 'rz(pi,)', 'rz(,)',
       'rz(a.b)', 'rz("x")', 'RZ(pi)', 'rz(pi', 'rz (pi)', ' rz( pi ) ', 'rz(Pi)', 'rz(theta)', 'rz(1/0)', 'rz(2 * (pi + 1) / 3 - 0.5)', 'rz(pi[0])', 'rz(1[0])', 'rz(${inputs.spare_n})', 'rz(2*${inputs.spare_half})', 'rz(${inputs.spare_text})', 'rz(${inputs.nope})',
       'rz(${tasks.readout.counts})', 'rz(${env.X})', 'rz(${inputs})', 'rz(2${inputs.spare_n})', 'rz(${inputs.spare_n}${inputs.spare_n})', 'u(0.1, 0.2, 0.3)', 'u(0.1, 0.2)', 'u(pi, (1, 2), 3)', 'u(pi, [1, 2], 3)', 'p(pi)', 'rz(1 if 1 else 2)', 'rz(~1)', 'rz(1j)', 'rz(- - 1)', 'rz(2 ** 3 ** 2)',
@@ -1883,6 +2384,52 @@ async function newPage(browser, viewport, errs, label) {
       for (const to of ['zz_new', 'e3', 'rz']) withDoc(name, `par-ren-${parN++}`, `${name}: parameter ${i + 1} of ${cn} renamed to ${to}`, doc => renameParam(doc, cn, i, to));
       withDoc(name, `par-cut-${parN++}`, `${name}: parameter ${i + 1} of ${cn} removed while a gate uses it`, doc => removeParam(doc, cn, i));
     });
+    // gates: every operation of every circuit removed, moved, given another gate, other qubits and other angles, the way the page's editor does each
+    const B = window.qwlBench; let opN = 0;
+    const gated = (name, kind, what, change) => withDoc(name, `opg-${kind}-${opN++}`, what, change);
+    const opsOf = (doc, cn) => doc.circuits[cn].ops;
+    const editAll = (name, cn, c, pre = () => {}) => (Array.isArray(c.ops) ? c.ops : []).forEach((op, i) => {
+      const k = B.opKind(op), n = c.ops.length, tag = `${name}: operation ${i + 1} of ${cn}`, set = (doc, next) => B.setOp(doc, cn, i, next);
+      gated(name, 'del', `${tag} removed`, doc => { pre(doc); B.removeOp(doc, cn, i); });
+      if (i < n - 1) gated(name, 'mov', `${tag} moved later`, doc => { pre(doc); B.moveOp(doc, cn, i, 1); });
+      if (i > 1) gated(name, 'mov', `${tag} moved to the start`, doc => { pre(doc); B.moveOp(doc, cn, i, -i); });
+      const ch = B.bitChoices(c, 'q') || [], cch = B.bitChoices(c, 'c') || [];
+      if (k.kind === 'gate'){
+        for (const g of ['h', 'rz', 'r', 'u', 'cx', 'rzz', 'cu', 'ccx', 'cswap', 'rcccx']) if (g !== k.name) gated(name, 'gate', `${tag} made ${g}`, doc => { pre(doc); set(doc, B.regate(doc.circuits[cn], opsOf(doc, cn)[i], g)); });
+        k.args.forEach((a, j) => { for (const text of ['0.5', 'pi/2', `-(${a})`, `2*(${a}) + \${inputs.spare_half}`, 'nope', '', 'pi/', a + ', 1', ...(Array.isArray(c.parameters) ? c.parameters : []).map(q => (typeof q === 'string' ? q : `${q.vector}[0]`))])
+          gated(name, 'ang', `${tag}: angle ${j + 1} set to ${JSON.stringify(text)}`, doc => { pre(doc); set(doc, B.opWithAngle(opsOf(doc, cn)[i], j, text)); }); });
+      }
+      if (['gate', 'reset', 'barrier', 'delay'].includes(k.kind)){
+        const qs = B.opQubits(k), any = !(k.kind === 'gate' && CAT.gates[k.name][1] > 1);
+        qs.forEach((_, j) => ch.forEach(o => gated(name, 'qub', `${tag}: qubit ${j + 1} set to ${o.t}`, doc => { pre(doc); set(doc, B.opWithQubit(doc.circuits[cn], opsOf(doc, cn)[i], j, o.v)); })));
+        if (any) ch.forEach(o => gated(name, 'qub', `${tag}: also on ${o.t}`, doc => { pre(doc); set(doc, B.opWithMore(opsOf(doc, cn)[i], o.v)); }));
+        if (any) qs.forEach((_, j) => gated(name, 'qub', `${tag}: without qubit ${j + 1}`, doc => { pre(doc); set(doc, B.opWithout(opsOf(doc, cn)[i], j)); }));
+      }
+      if (k.kind === 'measure'){
+        Object.keys(k.val).forEach((_, j) => {
+          for (const [side, list] of [['q', ch], ['c', cch]]) list.forEach(o => gated(name, 'mea', `${tag}: ${side} of measurement ${j + 1} set to ${o.t}`, doc => { pre(doc); const next = B.measWith(doc.circuits[cn], opsOf(doc, cn)[i], j, side, o.v); if (!next.error) set(doc, next); }));
+          gated(name, 'mea', `${tag}: without measurement ${j + 1}`, doc => { pre(doc); set(doc, B.measWithout(opsOf(doc, cn)[i], j)); });
+        });
+        ch.forEach(o => gated(name, 'mea', `${tag}: also measures ${o.t}`, doc => { pre(doc); set(doc, B.measMore(doc.circuits[cn], opsOf(doc, cn)[i], o.v)); }));
+      }
+      if (k.kind === 'delay') for (const [f, v] of [['duration', 0], ['duration', 16.5], ['duration', -1], ['duration', 1e-7], ['duration', 'long'], ['duration', '${inputs.spare_n}'], ['duration', '${inputs.spare_half}'], ['duration', '${inputs.spare_text}'], ['duration', '${inputs.nope}'],
+        ['duration', '${tasks.run.result}'], ['duration', true], ['duration', null], ['unit', 'ns'], ['unit', 's'], ['unit', 'dt'], ['unit', 'years']])
+        for (const unit of [undefined, 'us']) gated(name, 'dly', `${tag}: ${f} set to ${JSON.stringify(v)}${unit ? ' in us' : ''}`, doc => { pre(doc); if (unit) set(doc, B.delayWith(opsOf(doc, cn)[i], 'unit', unit)); set(doc, B.delayWith(opsOf(doc, cn)[i], f, v)); });
+    });
+    for (const name of Object.keys(seed)) for (const [cn, c] of Object.entries(seed[name].doc.circuits || {})) editAll(name, cn, c);
+    // every kind of operation added, at the end and at the start; and a new parameter made from the angle of each gate that has one
+    for (const name of Object.keys(seed)) for (const [cn, c] of Object.entries(seed[name].doc.circuits || {})){ if (!Array.isArray(c.ops)) continue;
+      for (const what of ['h', 'rz', 'u', 'cx', 'rzz', 'cu', 'ccx', 'rcccx', 'measure', 'measure_all', 'reset', 'barrier', 'barrier_some', 'delay']) for (const at of [c.ops.length, 0])
+        gated(name, 'add', `${name}: a new ${what} in ${cn} at ${at}`, doc => B.addOp(doc, cn, at, B.newOp(doc.circuits[cn], what)));
+      c.ops.forEach((op, i) => { const k = B.opKind(op); if (k.kind !== 'gate') return;
+        k.args.forEach((a, j) => { for (const [text, names] of [[`(${a}) + zz_new`, ['zz_new']], ['zz_new', ['zz_new']], ['zz_a * zz_b', ['zz_a', 'zz_b']]])
+          gated(name, 'new', `${name}: angle ${j + 1} of operation ${i + 1} of ${cn} set to ${text}, with new parameters`, doc => B.angleWithNew(doc, cn, i, j, text, names)); });
+        if (!k.args.length && i < 2) gated(name, 'new', `${name}: operation ${i + 1} of ${cn} made rz with a new parameter`, doc => { B.setOp(doc, cn, i, B.regate(doc.circuits[cn], doc.circuits[cn].ops[i], 'rz')); B.angleWithNew(doc, cn, i, 0, 'zz_new', ['zz_new']); });
+      });
+    }
+    // the operations no example has: reset, barrier, delay, and a measurement of numbered qubits
+    const others = [{ h: 0 }, { reset: [1, 2] }, { barrier: [0, 1] }, 'barrier', { delay: { duration: 16, qubits: [0, 2] } }, { cx: [0, 1] }, { measure: { 0: 0, 2: 1 } }, { cx: [1, 2] }, 'measure_all'];
+    editAll('directed-execution', 'ghz', { ...seed['directed-execution'].doc.circuits.ghz, clbits: 2, ops: others }, doc => { doc.circuits.ghz.clbits = 2; doc.circuits.ghz.ops = copy(others); });
     // the names a parameter cannot have, and names close to them
     for (const to of [...words, 'pi', 'Theta', 'match', 'case', 'lambda_', 'pi_2', 'print', 'none', 'true'])
       withDoc('sweep', `par-word-${to}`, `sweep: theta renamed to ${to}`, doc => renameParam(doc, 'rotate', 0, to));
@@ -1904,6 +2451,18 @@ async function newPage(browser, viewport, errs, label) {
   check(tried.filter(v => v.errors.length).length > 200 && tried.filter(v => !v.errors.length).length > 200, 'the option values tried should include many good and many bad ones', tried.length);
   const ofCircuits = tried.filter(v => /^circ-/.test(v.id));
   check(ofCircuits.filter(v => v.errors.length).length > 300 && ofCircuits.filter(v => !v.errors.length).length > 300, 'the circuits tried should include many that are good and many that are not', [ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length]);
+  const ofSizes = tried.filter(v => v.what.includes('a measured register'));
+  check(ofSizes.filter(v => !v.errors.length).length >= 20 && ofSizes.filter(v => v.errors.length).length >= 20, 'the measurements of whole registers tried should include enough that fit and enough that do not', [ofSizes.filter(v => !v.errors.length).length, ofSizes.filter(v => v.errors.length).length]);
+  const offSize = ofSizes.filter(v => v.errors.length && !/spare_half|spare_zero/.test(v.what));
+  check(offSize.every(v => v.errors.length === 1 && /it measures the register [a-z], which has \d qubits, into .*a register is read into a register of the same size/.test(v.errors[0])), 'a register measured into another size should be refused for that, and once',
+    offSize.filter(v => !(v.errors.length === 1 && /a register is read into a register of the same size/.test(v.errors[0]))).map(v => `${v.what}: ${v.errors.join(' | ')}`).slice(0, 5));
+  check(ofSizes.filter(v => /with input spare_n at 3, it measures/.test(v.errors[0] || '')).length >= 6 && !ofSizes.some(v => /"q":0\},\{"qubits":2|"a":0/.test(v.what) && /with input/.test(v.errors[0] || '')),
+    'a size that an input sets should be named with the input, and only when the input decides', ofSizes.filter(v => /with input/.test(v.errors[0] || '')).map(v => v.what));
+  const bySize = tried.filter(v => v.what.includes('sized by an input: ')), offEnd = bySize.filter(v => v.errors.length && !/spare_zero|spare_half|spare_text|nope/.test(v.what));
+  check(bySize.filter(v => !v.errors.length).length >= 18 && offEnd.length >= 24, 'the operations tried on a circuit sized by an input should include enough that fit and enough that do not', [bySize.filter(v => !v.errors.length).length, offEnd.length]);
+  check(offEnd.every(v => v.errors.length === 1 && / with input spare_n at 3, it uses /.test(v.errors[0])), 'an operation past the size an input holds should be refused for that, once, with the input', offEnd.filter(v => !(v.errors.length === 1 && / with input spare_n at 3, it uses /.test(v.errors[0]))).map(v => `${v.what}: ${v.errors.join(' | ')}`).slice(0, 5));
+  if (process.env.BENCH_COUNTS) console.log('sized by an input accepted, refused:', bySize.filter(v => !v.errors.length).length, bySize.filter(v => v.errors.length).length);
+  if (process.env.BENCH_COUNTS) console.log('measured registers accepted, refused:', ofSizes.filter(v => !v.errors.length).length, ofSizes.filter(v => v.errors.length).length);
   if (process.env.BENCH_COUNTS) console.log('circuit cases accepted, refused:', ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length);
   const qwlSays = v => optVerdicts[path.join(dir, 'opt-' + v.id + '.qwl.yaml')].valid;
   const renamed = tried.filter(v => /^par-ren-/.test(v.id)), cut = tried.filter(v => /^par-cut-/.test(v.id)), worded = tried.filter(v => /^par-word-/.test(v.id));
@@ -1912,6 +2471,10 @@ async function newPage(browser, viewport, errs, label) {
   const fine = ['match', 'case', 'lambda_', 'pi_2', 'print', 'none', 'true'];
   check(worded.length === PY_WORDS.length + 9 && worded.every(v => !v.errors.length === fine.includes(v.id.slice(9)) && qwlSays(v) === fine.includes(v.id.slice(9))), 'a word of Python, pi and a name with a capital should be refused as the name of a parameter, and nothing else',
     worded.filter(v => !v.errors.length !== fine.includes(v.id.slice(9)) || qwlSays(v) !== fine.includes(v.id.slice(9))).map(v => v.what));
+  const ofGates = kind => tried.filter(v => v.id.startsWith(`opg-${kind}-`)), split = list => [list.filter(v => !v.errors.length).length, list.filter(v => v.errors.length).length];
+  for (const [kind, good, bad] of [['del', 50, 10], ['mov', 80, 0], ['gate', 300, 60], ['ang', 80, 80], ['qub', 300, 0], ['mea', 40, 1], ['dly', 12, 12], ['add', 200, 20], ['new', 20, 3]])
+    check(split(ofGates(kind))[0] >= good && split(ofGates(kind))[1] >= bad, `the gate edits tried (${kind}) should include enough that are accepted and enough that are refused`, split(ofGates(kind)));
+  if (process.env.BENCH_COUNTS) console.log('gate edits accepted, refused:', Object.fromEntries(['del', 'mov', 'gate', 'ang', 'qub', 'mea', 'dly', 'add', 'new'].map(k => [k, split(ofGates(k))])));
   const ofRuns = tried.filter(v => /^runc-/.test(v.id));
   check(ofRuns.filter(v => v.errors.length).length >= 5 && ofRuns.filter(v => !v.errors.length).length >= 15, 'the circuits given to tasks should include some that fit and some that do not', [ofRuns.filter(v => !v.errors.length).length, ofRuns.filter(v => v.errors.length).length]);
   const ofBinds = tried.filter(v => /^bindc-/.test(v.id));
@@ -1977,6 +2540,28 @@ async function newPage(browser, viewport, errs, label) {
     check(poor.length === 0, `phone: every control of the circuits of ${name} should be at least 44px tall and labelled`, poor.slice(0, 8));
     if (keepAt > 0) await m.screenshot({ path: path.join(out, `circuits-${name}-phone.png`), fullPage: true });
   }
+  // the editor of one operation: a measurement, a gate on several qubits, a gate with a control, a delay
+  const others = JSON.parse(JSON.stringify(seed['directed-execution'].doc));
+  others.circuits.plain.ops = [{ h: 0 }, { delay: { duration: 16, unit: 'ns', qubits: [0, 1] } }, { reset: [1, 2] }, { 'cu(pi/2, pi/4, 0, 0)': [0, 1] }, { cx: [1, 2] }, 'measure_all'];
+  await m.evaluate(doc => localStorage.setItem('qwl-draft:directed-execution', JSON.stringify({ base_version: 1, doc })), others);
+  for (const [name, cn, i] of [['feedforward', 'teleport', 5], ['feedforward', 'teleport', 8], ['estimate', 'ansatz', 4], ['directed-execution', 'ghz', 1], ['directed-execution', 'plain', 1], ['directed-execution', 'plain', 3]]) {
+    await m.goto(page + '#' + name);
+    await m.waitForFunction(n => document.querySelector('#wname').textContent === n, name);
+    await m.click('#tab-circuit');
+    await m.click(`[data-ops="${cn}"] button[data-act="op-open"][data-i="${i}"]`);
+    check(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `phone: the open operation ${i + 1} of ${cn} should not make the page scroll sideways`);
+    const poor = await m.evaluate(n => { const bad = [], box = document.querySelector(`[data-ops="${n}"]`);
+      for (const el of box.querySelectorAll('button, select, input')){ const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`);
+        if (r.right > window.innerWidth || r.left < 0) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} runs off the page`); }
+      for (const el of box.querySelectorAll('input, select')) if (!el.getAttribute('aria-label')) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`);
+      return bad; }, cn);
+    check(poor.length === 0, `phone: every control of operation ${i + 1} of ${cn} should be at least 44px tall, labelled and on the page`, poor.slice(0, 8));
+    if (name === 'feedforward' && i === 8) check(await m.evaluate(() => document.querySelector('.circ[data-circuit="teleport"] .scroll').scrollLeft > 0), 'phone: the drawing should move to show the open operation when it is off to the side');
+    if (keepAt > 0) await m.screenshot({ path: path.join(out, `op-${cn}-${i}-phone.png`), fullPage: true });
+  }
+  await m.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  if (keepAt > 0) await m.screenshot({ path: path.join(out, 'op-plain-3-phone-dark.png'), fullPage: true });
+  await m.evaluate(() => { document.documentElement.removeAttribute('data-theme'); localStorage.removeItem('qwl-draft:directed-execution'); });
   await m.goto(page + '#sweep');
   await m.waitForFunction(() => document.querySelector('#wname').textContent === 'sweep');
   await m.click('#tab-target');

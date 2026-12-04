@@ -389,7 +389,8 @@ whole register where a list of bits is accepted.
 
 `qubits` and `clbits` are whole numbers of at least 1, or named registers with
 at least one bit each. Either may be a reference such as `${inputs.sites}`; the
-input then has to be a whole number of at least 1.
+input then has to be a whole number of at least 1, and the operations have to
+fit the number it holds (the register is then named `q`, or `c`).
 
 An **op** is one of:
 
@@ -398,11 +399,11 @@ An **op** is one of:
 | `- h: 0` | Gate on a qubit. A one-qubit gate given a list broadcasts: `- h: [0, 1, 2]`. |
 | `- cx: [0, 1]` | Multi-qubit gate; the list has exactly as many qubits as the gate. |
 | `- rz(theta/2): 0` | Gate parameters go in parentheses, as in OpenQASM. |
-| `- measure: {0: 0, "q[1]": "c[1]"}` | Mapping of qubit to clbit. Registers map whole: `{data: final}`. |
+| `- measure: {0: 0, "q[1]": "c[1]"}` | Mapping of qubit to clbit. Registers map whole: `{data: final}`; the two registers have the same size. One qubit may be read into a whole register, and each of its bits then holds the result. |
 | `- measure_all` | Measure every qubit into a new register `meas`. |
 | `- reset: [0, 1]` | Reset. |
 | `- barrier` / `- barrier: [0, 1]` | Barrier on all or some qubits. |
-| `- delay: {duration: 16, unit: dt, qubits: [1]}` | Delay; units `dt`, `s`, `ms`, `us`, `ns`, `ps`. |
+| `- delay: {duration: 16, unit: dt, qubits: [1]}` | Delay; units `dt`, `s`, `ms`, `us`, `ns`, `ps`. The duration is a number of at least 0, a whole number when the unit is `dt`, or a reference to an input that holds one. |
 | `- if: "c[0] == 1"` with `then:` and optional `else:` | Feed-forward within the shot. |
 | `- for: 25` with `do:` | Run the body that many times, kept as a loop on hardware. The count may be a reference. |
 | `- while: "c == 3"` with `do:` | While loop. |
@@ -1118,7 +1119,9 @@ get a suggestion.
 * every reference resolves, to an output that the verb publishes, indexed the
   way that output is shaped (8.2, 8.3);
 * gates exist and have the right number of parameters and qubits; bit indices
-  and register names are in range; expressions use declared parameters, and
+  and register names are in range, also when an input sets the size; a
+  register of qubits is measured into a register of the same size;
+  expressions use declared parameters, and
   every declared parameter is used by a gate; the inputs a gate uses exist and
   are numbers;
 * `bind` covers exactly the circuit's parameters, when they are known; ranges
@@ -1142,6 +1145,16 @@ get a suggestion.
 Circuits from external sources (`qasm3`, files, `library`, `python`) are not
 inspected, so checks that need their parameters or width apply only to `ops`
 circuits.
+
+Four things are not checked yet, and fail when the workload is built
+([issue 45](https://github.com/JavaFXpert/qwl/issues/45)):
+
+* an observable against a circuit whose number of qubits an input sets;
+* a `sparse` observable whose `num_qubits` an input sets, against its circuit;
+* a term of a `sparse` observable that names a qubit past `num_qubits`, or one
+  qubit twice;
+* `initial_layout`: it needs one entry for each qubit of the circuit, each of
+  at least 0 and none twice.
 
 ## 14. Command line
 

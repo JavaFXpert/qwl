@@ -931,6 +931,123 @@ def test_one_parameter_does_not_take_a_list_of_lists():
     assert "input 'a': 'theta' is one parameter" in said("${inputs.a}", a=[[0.1, 0.2]])
 
 
+def test_a_delay_lasts_a_time_qiskit_takes():
+    doc = yaml.safe_load(BASE)
+
+    def said(duration, unit=None, **inputs):
+        delay = {"duration": duration, "qubits": [0]}
+        if unit:
+            delay["unit"] = unit
+        doc["circuits"]["c"]["ops"] = [{"rx(theta)": 0}, {"delay": delay}, "measure_all"]
+        doc["inputs"] = inputs
+        return "\n".join(analyze(copy.deepcopy(doc)).errors)
+
+    assert said(16) == "" and said(0) == "" and said(1.5e-7, "s") == "" and said(2.5, "ns") == ""
+    assert said("${inputs.wait}", wait=32) == "" and said("${inputs.wait}", "us", wait=0.5) == ""
+    assert "a delay counted in dt lasts a whole number" in said(16.5)
+    assert "a delay counted in dt lasts a whole number" in said(16.5, "dt")
+    assert "a delay cannot last less than 0" in said(-1) and "a delay cannot last less than 0" in said(-0.5, "ns")
+    for bad in ("long", True, None, [16]):
+        assert "a delay lasts a number" in said(bad), bad
+    assert "input 'wait' is 16.5, and a delay counted in dt lasts a whole number" in said("${inputs.wait}", wait=16.5)
+    assert "input 'wait' is 'long', and a delay lasts a number" in said("${inputs.wait}", "ns", wait="long")
+    assert "no input 'wait'" in said("${inputs.wait}")
+
+
+def test_a_register_is_measured_into_one_of_its_size():
+    doc = yaml.safe_load(BASE)
+
+    def said(qubits, clbits, measure, ops=None, **inputs):
+        doc["circuits"]["c"].update(qubits=qubits, clbits=clbits)
+        doc["circuits"]["c"]["ops"] = [{"rx(theta)": 0}] + (ops or [{"measure": measure}])
+        doc["inputs"] = inputs
+        return "\n".join(analyze(copy.deepcopy(doc)).errors)
+
+    regs = {"data": 3, "anc": 1}
+    # what Qiskit takes: sizes that agree, single bits, and one qubit read into every bit of a register
+    for clbits, measure in [({"final": 3}, {"data": "final"}), ({"final": 3}, {"data[0]": "final[2]", 3: 0}),
+                            ({"final": 3}, {"anc": "final"}), ({"final": 3}, {"anc[0]": "final"}),
+                            ({"final": 3}, {"anc": 1}), ({"one": 1}, {"anc": "one"}), (3, {"data": "c"}), (3, {0: "c"})]:
+        assert said(regs, clbits, measure) == "", measure
+    assert said(3, 3, {"q": "c"}) == "" and said(1, 2, {"q": "c"}) == ""
+    # what it refuses, with its "register size error"
+    assert ("ops[1]: measure: register 'data' has 3 qubits and register 'final' has 2 bits; measure a register into a "
+            "register of the same size, or one qubit at a time, such as {'data[0]': 0}") in said(regs, {"final": 2}, {"data": "final"})
+    assert "register 'data' has 3 qubits and register 'final' has 4 bits" in said(regs, {"final": 4}, {"data": "final"})
+    assert "register 'data' has 3 qubits and register 'one' has 1 bit;" in said(regs, {"one": 1}, {"data": "one"})
+    assert "register 'data' has 3 qubits and 0 is a single classical bit" in said(regs, 3, {"data": 0})
+    assert "register 'data' has 3 qubits and 'final[1]' is a single classical bit" in said(regs, {"final": 3}, {"data": "final[1]"})
+    assert "register 'q' has 3 qubits and register 'c' has 2 bits" in said(3, 2, {"q": "c"})
+    # also inside an if, a loop and a box
+    for body in ({"if": "final[0] == 1", "then": [{"measure": {"data": "final"}}]}, {"for": 2, "do": [{"measure": {"data": "final"}}]},
+                 {"box": [{"measure": {"data": "final"}}]}):
+        assert "register 'data' has 3 qubits and register 'final' has 2 bits" in said(regs, {"final": 2}, None, ops=[body]), body
+    # a size an input sets is the size the input holds
+    ref = "${inputs.n}"
+    assert said(ref, ref, {"q": "c"}, n=3) == "" and said(ref, 3, {"q": "c"}, n=3) == "" and said(ref, 3, {"q[0]": "c"}, n=5) == ""
+    assert said(ref, 3, {"q": "c"}, n=1) == "" and said(regs, ref, {"data": "c"}, n=3) == ""
+    assert ("ops[1]: with input 'n' at 4, measure: register 'q' has 4 qubits and register 'c' has 3 bits; "
+            "measure a register into") in said(ref, 3, {"q": "c"}, n=4)
+    assert "with input 'n' at 2, measure: register 'data' has 3 qubits and register 'c' has 2 bits" in said(regs, ref, {"data": "c"}, n=2)
+    assert ("with input 'n' at 4 and input 'm' at 2, measure: register 'q' has 4 qubits and register 'c' has 2 bits"
+            in said(ref, "${inputs.m}", {"q": "c"}, n=4, m=2))
+    assert "with input 'n' at 4, measure: register 'q' has 4 qubits and 0 is a single classical bit" in said(ref, 2, {"q": 0}, n=4)
+    assert "with input 'n' at 4, measure: register 'q' has 4 qubits" in said(ref, 4, None, ops=[{"for": 2, "do": [{"measure": {"q": "c[0]"}}]}], n=4)
+    # said once, and with the input only when the input is what decides it
+    both = said(regs, ref, {"data": 0}, n=2)
+    assert both.count("register 'data'") == 1 and "with input" not in both
+
+
+def test_gates_fit_the_size_an_input_gives_a_circuit():
+    doc = yaml.safe_load(BASE)
+
+    def said(qubits, clbits, *ops, **inputs):
+        c = doc["circuits"]["c"]
+        c.update(qubits=qubits, clbits=clbits, ops=[{"rx(theta)": 0}, *ops, {"measure": {0: 0}}])
+        if clbits is None:
+            del c["clbits"]
+            c["ops"][-1] = "measure_all"
+        doc["inputs"] = inputs
+        return "\n".join(analyze(copy.deepcopy(doc)).errors)
+
+    n, m = "${inputs.n}", "${inputs.m}"
+    # what fits the size the input holds
+    assert said(n, 2, {"h": 2}, {"cx": [0, 2]}, {"h": "q[2]"}, {"h": "q"}, {"barrier": [0, 1, 2]}, {"reset": 2}, n=3) == ""
+    assert said(3, n, {"measure": {1: 1, "q[2]": "c[1]"}}, {"if": "c[1] == 1", "then": [{"x": 0}]}, {"if": "c == 3", "then": [{"x": 0}]}, n=2) == ""
+    assert said(n, n, {"measure": {"q": "c"}}, {"delay": {"duration": 8, "qubits": [3]}}, n=4) == ""
+    # a qubit past the end, by its number and in its register
+    assert "ops[1]: with input 'n' at 3, qubit 3 is out of range; the circuit has 3 qubits" in said(n, 2, {"h": 3}, n=3)
+    assert "ops[1]: with input 'n' at 3, 'q[5]' is out of range; register 'q' has 3 bits" in said(n, 2, {"h": "q[5]"}, n=3)
+    assert "with input 'n' at 1, qubit 1 is out of range; the circuit has 1 qubits" in said(n, None, {"cx": [0, 1]}, n=1)
+    for op in ({"reset": 7}, {"barrier": [0, 7]}, {"delay": {"duration": 8, "qubits": [7]}}, {"instruction": {"python": "lib:G", "qubits": [7]}}):
+        assert "with input 'n' at 3, qubit 7 is out of range" in said(n, 2, op, n=3), op
+    # inside an if, a loop and a box
+    for op in ({"if": "c[0] == 1", "then": [{"x": 4}]}, {"if": "c[0] == 1", "then": [{"x": 0}], "else": [{"x": 4}]}, {"for": 2, "do": [{"x": 4}]},
+               {"while": "c[0] == 0", "do": [{"x": 4}]}, {"box": [{"x": 4}]}):
+        assert "with input 'n' at 3, qubit 4 is out of range" in said(n, 2, op, n=3), op
+    # a register the circuit then has not: a size given as one number makes the register q, or c
+    assert "with input 'n' at 3, no quantum register 'data'" in said(n, 2, {"h": "data[0]"}, n=3)
+    assert "with input 'n' at 2, no classical register 'out'" in said(2, n, {"measure": {0: "out[0]"}}, n=2)
+    # classical bits: in a measurement and in a condition
+    assert "ops[1]: with input 'n' at 2, clbit 2 is out of range; the circuit has 2 clbits" in said(3, n, {"measure": {1: 2}}, n=2)
+    assert "with input 'n' at 2, 'c[4]' is out of range; register 'c' has 2 bits" in said(3, n, {"if": "c[4] == 1", "then": [{"x": 0}]}, n=2)
+    assert "with input 'n' at 2, clbit 3 is out of range" in said(3, n, {"while": "3 == 0", "do": [{"x": 0}]}, n=2)
+    # the input that decides is the one named
+    both = said(n, m, {"h": 3}, {"measure": {0: 5}}, n=3, m=2)
+    assert "ops[1]: with input 'n' at 3, qubit 3 is out of range" in both and "ops[2]: with input 'm' at 2, clbit 5 is out of range" in both
+    assert "with input 'n' at 3 and input 'm' at 2, measure: register 'q' has 3 qubits and register 'c' has 2 bits" in said(n, m, {"measure": {"q": "c"}}, n=3, m=2)
+    assert "with input 'n' at 3, measure: register 'q' has 3 qubits and 0 is a single classical bit" in said(n, m, {"measure": {"q": 0}}, n=3, m=2)
+    assert said(n, n, {"h": 3}, n=3).count("with input 'n' at 3, qubit 3") == 1
+    # what is wrong at any size is said once, without the input
+    once = said(n, 2, {"cx": [0, 0]}, {"nope": 0}, {"measure": {0: 9}}, n=3)
+    assert "with input" not in once and once.count("clbit 9 is out of range") == 1
+    # an input that holds no size is said of the size, not of the gates
+    for bad in (0, -1, 2.5, "three", None, True):
+        got = said(n, 2, {"h": 7}, n=bad)
+        assert "out of range" not in got and "circuits.c.qubits: input 'n'" in got, bad
+    assert "no input 'n'" in said(n, 2, {"h": 7}) or "inputs.n" in said(n, 2, {"h": 7})
+
+
 # ---------------------------------------------------------------------- CLI
 def qwl(*args, cwd=None):
     env = dict(os.environ, PYTHONWARNINGS="ignore")

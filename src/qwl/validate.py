@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import jsonschema
 
-from .circuits import CircuitInfo, analyze_circuit
+from .circuits import CircuitInfo, analyze_circuit, delay_duration_problem
 from .loader import VERBS, all_tasks, normalize
 from .refs import REF_RE, TASK_OUTPUTS, RefError, emit, emit_number, find_refs, parse_ref, whole_ref
 from .schema import SCHEMA
@@ -322,9 +322,38 @@ _SUITS = {"count": lambda v: _is_number(v) and float(v).is_integer() and v >= 1,
           "number": _is_number}
 
 
+def _check_sizes_from_inputs(name, spec, info, inputs, E):
+    """A circuit whose number of qubits or of classical bits an input sets: its gates have to fit the size the
+    input holds. What is wrong at any size is reported with the gates; this adds what the input's value decides:
+    a qubit or a classical bit past the end, a register the circuit then has not, a register measured into
+    one of another size."""
+    held = {}
+    for key in ("qubits", "clbits"):
+        ref = whole_ref(spec.get(key))
+        if ref is not None and ref.root == "inputs" and len(ref.path) == 1 and ref.head in inputs \
+                and _SUITS["count"](inputs[ref.head]["default"]):         # a size that is none is reported as such
+            held[key] = (ref.head, int(inputs[ref.head]["default"]))
+    if not held:
+        return
+
+    def problems(keys):
+        return analyze_circuit(name, {**spec, **{k: held[k][1] for k in keys}}).problems
+
+    known = set(info.problems)
+    alone = {k: set(problems([k])) for k in held} if len(held) > 1 else {}
+    for problem in problems(list(held)):
+        if problem in known:
+            continue
+        decides = [k for k in held if problem in alone.get(k, ())][:1] or list(held)
+        given = " and ".join(dict.fromkeys(f"input '{held[k][0]}' at {held[k][1]}" for k in decides))
+        where, _, said = problem.partition(": ")
+        E(f"{where}: with {given}, {said}")
+
+
 def _check_ops_inputs(where, ops, inputs, E):
     """The inputs the gates of a circuit use: each has to exist; one inside an angle has to be a number,
-    and one that counts the rounds of a 'for' a whole number."""
+    one that counts the rounds of a 'for' a whole number, and one that is the duration of a delay a
+    duration Qiskit takes."""
     def suits(ref, kind, at):
         if ref.root != "inputs" or len(ref.path) != 1 or ref.head not in inputs:
             return
@@ -346,6 +375,13 @@ def _check_ops_inputs(where, ops, inputs, E):
                     suits(ref, "angle", here)
             if "for" in op and whole_ref(op["for"]) is not None:
                 suits(whole_ref(op["for"]), "for", here)
+            delay = op.get("delay")
+            if isinstance(delay, dict) and isinstance(delay.get("duration"), str) and whole_ref(delay["duration"]) is not None:
+                ref = whole_ref(delay["duration"])
+                if ref.root == "inputs" and len(ref.path) == 1 and ref.head in inputs:
+                    problem = delay_duration_problem(inputs[ref.head]["default"], delay.get("unit", "dt"))
+                    if problem:
+                        E(f"{here}: input '{ref.head}' is {inputs[ref.head]['default']!r}, and {problem}")
             for body in ("then", "else", "do", "box"):
                 if body in op:
                     walk(op[body], f"{here}.{body}")
@@ -585,6 +621,7 @@ def analyze(surface) -> Analysis:
         info = analyze_circuit(name, spec)
         a.circuits[name] = info
         a.errors.extend(info.problems)
+        _check_sizes_from_inputs(name, spec, info, inputs, E)
     for name, spec in observables.items():
         if "paulis" in spec and len({len(k) for k in spec["paulis"]}) > 1:
             E(f"observables.{name}.paulis: labels have different lengths")

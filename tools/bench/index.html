@@ -59,6 +59,13 @@ textarea[aria-invalid=true]{border-color:var(--err)}
 .circ .task{margin-top:12px}
 .regform{margin-top:8px}
 .prow{margin-top:8px}
+.oprow{border-top:1px solid var(--line)}.oprow.open{background:var(--soft);border-radius:10px;border-top-color:transparent;margin:4px -8px;padding:0 8px 10px}
+.op-open{display:flex;gap:10px;align-items:center;width:100%;min-height:44px;padding:6px 2px;border:0;background:none;cursor:pointer;text-align:left}
+.op-open .opnum{flex:none;min-width:26px;color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}.op-open .mono{flex:1;min-width:0;overflow-wrap:anywhere}
+.op-open .optoggle{flex:none;font-size:13px;color:var(--muted);text-decoration:underline}
+.opfields{display:flex;flex-wrap:wrap;gap:10px 16px;margin:4px 0 10px}.opf>.flabel{display:block;font-size:13px;color:var(--muted);margin-bottom:2px}
+.opadd{margin-top:10px}.newparam{margin-top:6px;color:var(--ink)}.opf input.angle{width:170px}.opf input.bit{width:104px}.opmoves{margin-top:4px}
+.circ svg .selbg{fill:var(--pink);stroke:var(--pink-line);stroke-width:1.5}.circ svg rect.sel{stroke:var(--on-pink);stroke-width:2;fill:var(--pink);fill-opacity:.5}
 .entry>.row{margin-bottom:4px}.entry .sub{margin-top:10px}.entry .sub>.flabel{font-size:14px;font-weight:600;margin-bottom:4px}
 .task{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
 .task-head{display:flex;gap:10px;align-items:center;margin-bottom:14px}
@@ -231,7 +238,7 @@ const store = {
 };
 
 // ---------- state ----------
-const S = { db:null, comments:null, user:null, canWrite:null, loaded:false, unreachable:false,
+const S = { openOp:null, db:null, comments:null, user:null, canWrite:null, loaded:false, unreachable:false,
   workloads:{}, edits:{}, sel:null, tab: store.get('qwl-tab') || 'circuit', draft:null, undo:[], sending:false, msg:null, open:{} };
 if (S.tab === 'settings') S.tab = 'tasks';
 
@@ -336,11 +343,13 @@ function layout(c){
     else if (name === 'cswap') items.push({k:'cswap', col, qs});
     else items.push({k:'multi', col, qs, label});
   } };
-  walk(c.ops);
+  (Array.isArray(c.ops) ? c.ops : []).forEach((op, i) => {            // each part of the drawing knows which operation it shows
+    const a = items.length, g = groups.length; walk([op]);
+    for (const it of items.slice(a)) it.op = i; for (const gr of groups.slice(g)) gr.op = i; });
   if (c.measure_all === true) walk(['measure_all']);                // what the setting adds, after the gates
   return {n, cols: Math.max(1, ...next), items, groups, names: qubitNames(c.qubits)};
 }
-function circuitSVG(c){
+function circuitSVG(c, sel = -1){
   const L = layout(c), rowH = 58, left = 70, top = 36, right = 24;
   // a column is as wide as its widest gate, so a long angle never runs into the next gate
   const boxW = t => Math.max(38, t.length * 8 + 14), wide = Array(L.cols).fill(64), from = [];
@@ -350,14 +359,15 @@ function circuitSVG(c){
   const X = col => from[col] + wide[col] / 2, Y = q => top + q * rowH + rowH / 2 - 12;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Circuit diagram with ${L.n} qubits">`;
   for (const g of L.groups){ const x0 = from[g.c0] + 4, x1 = from[g.c1] + wide[g.c1] - 4;
-    s += `<rect x="${x0}" y="${Y(g.q0) - 28}" width="${x1 - x0}" height="${Y(g.q1) - Y(g.q0) + 56}" rx="6" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="${x0 + 4}" y="${Y(g.q0) - 32}" class="glabel">${esc(pretty(g.label))}</text>`; }
+    s += `<rect${g.op === sel ? ' class="sel"' : ''} x="${x0}" y="${Y(g.q0) - 28}" width="${x1 - x0}" height="${Y(g.q1) - Y(g.q0) + 56}" rx="6" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="${x0 + 4}" y="${Y(g.q0) - 32}" class="glabel">${esc(pretty(g.label))}</text>`; }
   for (let q = 0; q < L.n; q++) s += `<text x="${left - 12}" y="${Y(q) + 4}" text-anchor="end" class="qname">${esc(L.names[q])}</text><line x1="${left}" x2="${W - right}" y1="${Y(q)}" y2="${Y(q)}" stroke="var(--wire)" stroke-width="1.5"/>`;
   const box = (x, y, t) => { const w = boxW(t); return `<rect class="gatebox" x="${x - w / 2}" y="${y - 17}" width="${w}" height="34" rx="6" fill="var(--gate)" stroke="var(--emerald)" stroke-width="1.5"/><text x="${x}" y="${y + 5}" text-anchor="middle" class="glyph">${esc(t)}</text>`; };
   const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="5.5" fill="var(--ink)"/>`;
   const plus = (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/><path d="M${x - 13} ${y}H${x + 13}M${x} ${y - 13}V${y + 13}" stroke="var(--ink)" stroke-width="1.5"/>`;
   const cross = (x, y) => `<path d="M${x - 7} ${y - 7}L${x + 7} ${y + 7}M${x + 7} ${y - 7}L${x - 7} ${y + 7}" stroke="var(--ink)" stroke-width="2"/>`;
   const vline = (x, qs) => `<line x1="${x}" x2="${x}" y1="${Y(Math.min(...qs))}" y2="${Y(Math.max(...qs))}" stroke="var(--ink)" stroke-width="1.5"/>`;
-  for (const it of L.items){ const x = X(it.col);
+  for (const it of L.items){ const x = X(it.col), mark = it.op === sel && it.op !== undefined;
+    if (mark) s += `<g class="sel"><rect class="selbg" x="${from[it.col] + 3}" y="${Y(Math.min(...it.qs)) - 25}" width="${wide[it.col] - 6}" height="${Y(Math.max(...it.qs)) - Y(Math.min(...it.qs)) + 50}" rx="8"/>`;
     if (it.k === 'box') s += box(x, Y(it.qs[0]), it.label);
     else if (it.k === 'barrier') s += `<line x1="${x}" x2="${x}" y1="${Y(Math.min(...it.qs)) - 22}" y2="${Y(Math.max(...it.qs)) + 22}" stroke="var(--muted)" stroke-width="2" stroke-dasharray="3 4"/>`;
     else if (it.k === 'meas'){ const y = Y(it.qs[0]); s += `<rect class="meas" x="${x - 19}" y="${y - 17}" width="38" height="34" rx="6" fill="var(--soft)" stroke="var(--muted)"/><path d="M${x - 10} ${y + 7}A10 10 0 0 1 ${x + 10} ${y + 7}M${x} ${y + 7}L${x + 8} ${y - 8}" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`; }
@@ -365,6 +375,7 @@ function circuitSVG(c){
     else if (it.k === 'swap') s += vline(x, it.qs) + cross(x, Y(it.qs[0])) + cross(x, Y(it.qs[1]));
     else if (it.k === 'cswap') s += vline(x, it.qs) + dot(x, Y(it.qs[0])) + cross(x, Y(it.qs[1])) + cross(x, Y(it.qs[2]));
     else if (it.k === 'multi'){ s += vline(x, it.qs); it.qs.forEach(q => s += box(x, Y(q), it.label)); }
+    if (mark) s += '</g>';
   }
   return {svg: s + '</svg>', depth: L.cols, gates: L.items.filter(i => i.k !== 'barrier').length, n: L.n};
 }
@@ -1137,6 +1148,10 @@ const PY_WORDS = 'and as assert async await break class continue def del elif el
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // The registers of a circuit: {name: size}, {} when it has none, null when only a run can tell (a reference).
 const regsOf = (v, dflt) => (v === undefined || v === null ? {} : Number.isInteger(v) ? {[dflt]: v} : isMap(v) ? v : null);
+// How many bits a reference names: 1 for a single bit, the size of a whole register, null when it is not known.
+const bitWidth = (ref, regs) => { if (Number.isInteger(ref)) return 1;
+  const m = typeof ref === 'string' ? ref.match(BITREF) : null; if (!m) return null;
+  return m[2] !== undefined ? 1 : regs && own(regs, m[1]) && Number.isInteger(regs[m[1]]) ? regs[m[1]] : null; };
 const bitTotal = regs => Object.values(regs).reduce((a, b) => a + (Number.isInteger(b) ? b : 0), 0);
 // 'rz(theta, 0.1)' -> ['rz', ['theta', '0.1']]; null when it cannot be read.
 function splitGate(key){
@@ -1201,11 +1216,39 @@ function gateExpr(text, scalars, vectors, used, doc){
 }
 // The gates of a circuit, checked as qwl.circuits checks them: {problems: [[where, message], …], used: the parameters
 // the gates use, regs: {q, c} the registers they name}.
+// The one register of a size that an input sets, with the number the input holds now. Null when no input sets the size,
+// or the input holds no size (which is said of the size).
+function sizedBy(v, dflt, doc){
+  const r = refName(v), n = doc && r && isMap(doc.inputs) && own(doc.inputs, r) ? inputOf(doc.inputs[r]).value : null;
+  return Number.isInteger(n) && n >= 1 ? {regs: {[dflt]: n}, say: `input ${r} at ${n}`} : null;
+}
+// What is wrong with the operations of a circuit. When an input sets the number of qubits or of classical bits, the
+// operations have to fit the number it holds: such a problem starts with the input that decides it.
 function opsCheck(c, doc){
+  const plain = opsCheckAt(c, doc, regsOf(c.qubits, 'q'), regsOf(c.clbits, 'c')), held = {q: sizedBy(c.qubits, 'q', doc), c: sizedBy(c.clbits, 'c', doc)};
+  if (!held.q && !held.c) return plain;
+  const at = (q, cb) => opsCheckAt(c, doc, q && held.q ? held.q.regs : regsOf(c.qubits, 'q'), cb && held.c ? held.c.regs : regsOf(c.clbits, 'c')).problems;
+  const key = ([steps, m]) => JSON.stringify(steps) + m, known = new Set(plain.problems.map(key)), sized = at(true, true);
+  const alone = held.q && held.c ? {q: new Set(at(true, false).map(key)), c: new Set(at(false, true).map(key))} : {};
+  const problems = sized.map(pr => { if (known.has(key(pr))) return pr;
+    const one = ['q', 'c'].find(k => alone[k] && alone[k].has(key(pr)));
+    return [pr[0], `with ${(one ? [one] : ['q', 'c']).filter(k => held[k]).map(k => held[k].say).join(' and ')}, ${pr[1]}`]; });
+  const said = new Set(sized.map(key));
+  return {...plain, problems: [...problems, ...plain.problems.filter(pr => !said.has(key(pr)))]};
+}
+function opsCheckAt(c, doc, qregs, cregs){
   const problems = [], used = new Set(), named = {q: new Set(), c: new Set()};
-  const qregs = regsOf(c.qubits, 'q'), cregs = regsOf(c.clbits, 'c'), scalars = new Set(), vectors = new Map();
+  const scalars = new Set(), vectors = new Map();
   for (const p of Array.isArray(c.parameters) ? c.parameters : []){ if (typeof p === 'string') scalars.add(p); else if (isMap(p) && typeof p.vector === 'string') vectors.set(p.vector, p.length); }
   const fix = 'or ask Claude to change the gates';
+  // Qiskit reads a whole register of qubits into a register of the same size. (One qubit may go into every bit of a register.)
+  const misfit = (q, cb) => {
+    const nq = bitWidth(q, qregs), nc = bitWidth(cb, cregs);
+    if (nq === null || nc === null || nq === nc || nq === 1) return null;
+    const whole = typeof cb === 'string' && !cb.includes('[');
+    return `it measures the register ${q}, which has ${nq} qubits, into ${whole ? `the register ${cb}, which has ${nc} classical bit${nc === 1 ? '' : 's'}` : `the single classical bit ${cb}`}: `
+      + `a register is read into a register of the same size, so ${whole ? 'give the two the same size, or ' : ''}ask Claude to measure one qubit at a time, such as ${q}[0] into ${whole ? `${cb}[0]` : cb}`;
+  };
   const bit = (ref, kind, err, whole = true) => {
     const regs = kind === 'q' ? qregs : cregs, noun = kind === 'q' ? 'qubit' : 'classical bit', key = kind === 'q' ? 'qubits' : 'clbits';
     if (!(Number.isInteger(ref) || typeof ref === 'string')){ err(`${showLoose(ref)} is not a ${noun}: a ${noun} is a number, or a register and a number such as ${kind}[0]`); return '?'; }
@@ -1267,13 +1310,17 @@ function opsCheck(c, doc){
     if (name === 'measure'){
       if (!isMap(val) || !Object.keys(val).length){ err('measure takes each qubit and the classical bit it is read into, such as {0: 0}'); return; }
       if (cregs && !Object.keys(cregs).length){ err(`it measures into classical bits, and the circuit has none: add clbits, ${fix}`); return; }
-      for (const [q, cb] of Object.entries(val)){ bit(/^\d+$/.test(q) ? Number(q) : q, 'q', err); bit(cb, 'c', err); }
+      for (const [key, cb] of Object.entries(val)){ const q = /^\d+$/.test(key) ? Number(key) : key; bit(q, 'q', err); bit(cb, 'c', err);
+        const m = misfit(q, cb); if (m) err(m); }
       return;
     }
     if (name === 'reset' || name === 'barrier'){ bits(val, 'q', err); return; }
     if (name === 'delay'){
       if (!isMap(val) || !('duration' in val) || !('qubits' in val)){ err('delay takes duration, qubits and, if wanted, unit'); return; }
       if (!DELAY_UNITS.includes('unit' in val ? val.unit : 'dt')) err(`${showLoose(val.unit)} is not a unit of delay: use one of ${DELAY_UNITS.join(', ')}`);
+      const unit = 'unit' in val ? val.unit : 'dt', held = refName(val.duration);
+      if (!isRefStr(val.duration)){ const m = delayProblem(val.duration, unit); if (m) err(`the duration ${showLoose(val.duration)} does not do: ${m}`); }
+      else if (doc && held && isMap(doc.inputs) && own(doc.inputs, held)){ const v = inputOf(doc.inputs[held]).value, m = delayProblem(v, unit); if (m) err(`input ${held} is ${showLoose(v)}, and ${m}`); }
       bits(val.qubits, 'q', err); return;
     }
     if (name === 'instruction'){
@@ -1949,6 +1996,279 @@ function removeParam(d, cn, i){
   for (const [, h] of bindHolders(d, cn)) if (isMap(h.bind) && own(h.bind, name)){ delete h.bind[name]; if (!Object.keys(h.bind).length){ delete h.bind; delete h.sweep; } }
   for (const [, t] of allTasks(d)) if (verbOf(t) === 'minimize' && t.circuit === cn && Array.isArray(t.initial) && t.initial.length === total) t.initial.splice(before, size);
 }
+// ---------- the operations of a circuit: its gates, one after the other ----------
+const BLOCKS = ['if', 'for', 'while', 'box'], PLAIN_OPS = ['measure', 'reset', 'barrier', 'delay', 'instruction'];
+const isBit = x => Number.isInteger(x) || typeof x === 'string', bitList = v => (Array.isArray(v) ? v.length > 0 && v.every(isBit) : isBit(v));
+// What one operation is. kind: gate | measure | reset | barrier | delay | instruction | measure_all | barrier_all | block | other
+// (other: one the page shows as written, since it cannot be read as any of these).
+function opKind(op){
+  if (op === 'measure_all') return {kind: 'measure_all'};
+  if (op === 'barrier') return {kind: 'barrier_all'};
+  if (!isMap(op)) return {kind: 'other'};
+  const b = BLOCKS.find(k => k in op); if (b) return {kind: 'block', name: b};
+  const keys = Object.keys(op), g = keys.length === 1 ? splitGate(keys[0]) : null; if (!g) return {kind: 'other'};
+  const [name, args] = g, key = keys[0], val = op[key];
+  if (name === 'instruction') return {kind: 'instruction', key, val};
+  if (name === 'measure') return !args.length && isMap(val) && Object.keys(val).length && Object.values(val).every(isBit) ? {kind: 'measure', key, val} : {kind: 'other'};
+  if (name === 'reset' || name === 'barrier') return !args.length && bitList(val) ? {kind: name, key, val} : {kind: 'other'};
+  if (name === 'delay') return !args.length && isMap(val) && 'duration' in val && bitList(val.qubits) ? {kind: 'delay', key, val} : {kind: 'other'};
+  if (!own(CAT.gates, name)) return {kind: 'other'};
+  const [np, nq] = CAT.gates[name];
+  return args.length === np && (nq === 1 ? bitList(val) : Array.isArray(val) && val.length === nq && val.every(isBit)) ? {kind: 'gate', name, args, key, val} : {kind: 'other'};
+}
+// The bits of a circuit that an operation can name, in circuit order: [{v: as it is written, t: as it is shown}, …].
+// null when only a run can tell how many there are, or when there are too many to list; then a bit is typed.
+const PICK_MOST = 256;
+function bitChoices(c, kind){
+  const v = kind === 'q' ? c.qubits : c.clbits, regs = regsOf(v, kind);
+  if (!regs || Object.values(regs).some(n => !(Number.isInteger(n) && n >= 0)) || bitTotal(regs) > PICK_MOST) return null;
+  if (!isMap(v)) return Array.from({length: bitTotal(regs)}, (_, i) => ({v: i, t: `${kind}${i}`}));
+  return Object.entries(regs).flatMap(([r, n]) => Array.from({length: n}, (_, i) => ({v: `${r}[${i}]`, t: `${r}[${i}]`})));
+}
+// Where one bit is in circuit order; null for a whole register, and for a bit whose place only a run can tell.
+function bitAt(c, kind, ref){
+  if (typeof ref === 'number') return ref;
+  const regs = regsOf(kind === 'q' ? c.qubits : c.clbits, kind), m = typeof ref === 'string' ? ref.match(BITREF) : null;
+  if (!regs || !m || m[2] === undefined || !own(regs, m[1])) return null;
+  let at = 0; for (const [r, n] of Object.entries(regs)){ if (r === m[1]) break; at += Number.isInteger(n) ? n : 0; }
+  return at + Number(m[2]);
+}
+const sameBit = (c, kind, a, b) => { const x = bitAt(c, kind, a), y = bitAt(c, kind, b); return x !== null && y !== null ? x === y : String(a) === String(b); };
+const bitText = (kind, ref) => (typeof ref === 'number' ? `${kind}${ref}` : String(ref));
+// A control to choose one bit: a list of the circuit's bits, or a box to type in when the list cannot be made.
+function bitControl(c, kind, cur, id, attrs, label){
+  const ch = bitChoices(c, kind), at = bitAt(c, kind, cur), common = `id="${esc(id)}" ${attrs} aria-label="${esc(label)}"`;
+  if (!ch) return `<input type="text" class="mono bit" ${common} value="${esc(String(cur))}" spellcheck="false" autocomplete="off" autocapitalize="off">`;
+  const hit = at !== null && at >= 0 && at < ch.length, whole = !hit && at === null && typeof cur === 'string' && own(regsOf(kind === 'q' ? c.qubits : c.clbits, kind) || {}, cur);
+  return `<select ${common}${hit || whole ? '' : ' aria-invalid="true"'}>${hit ? '' : `<option value="" selected>${esc(whole ? `all of ${cur}` : bitText(kind, cur))}</option>`}${ch.map((o, n) => `<option value="${n}"${hit && n === at ? ' selected' : ''}>${esc(o.t)}</option>`).join('')}</select>`;
+}
+// What a bit control holds, as the workload writes it; undefined when nothing is chosen or what is typed is not a bit.
+function bitFrom(c, kind, el){
+  const ch = bitChoices(c, kind);
+  if (ch) return el.value === '' ? undefined : ch[Number(el.value)].v;
+  const s = el.value.trim(); return /^\d+$/.test(s) ? Number(s) : BITREF.test(s) ? s : undefined;
+}
+// The qubits a gate, a reset, a barrier or a delay acts on, as a list; and the same operation on another list.
+const opQubits = k => [].concat(k.kind === 'delay' ? k.val.qubits : k.val);
+function withQubits(k, qs){
+  const v = qs.length === 1 && !(k.kind === 'gate' && CAT.gates[k.name][1] > 1) ? qs[0] : qs;
+  return {[k.key]: k.kind === 'delay' ? {...k.val, qubits: v} : v};
+}
+const gateKey = (name, args) => name + (args.length ? `(${args.join(', ')})` : '');
+// One operation, changed. Each gives the operation as it is then written; the measure ones give {error} when the change cannot be made.
+const asBit = q => (/^\d+$/.test(q) ? Number(q) : q);                 // the qubit of a measurement is a key, so a number arrives as text
+function opWithQubit(c, op, j, v){                                    // qubit j becomes v; a qubit the operation already uses changes places with it
+  const k = opKind(op), qs = opQubits(k), next = qs.slice(), other = qs.findIndex((q, x) => x !== j && sameBit(c, 'q', q, v));
+  if (other >= 0) next[other] = qs[j];
+  next[j] = v; return withQubits(k, next);
+}
+const opWithMore = (op, v) => { const k = opKind(op); return withQubits(k, [...opQubits(k), v]); };
+const opWithout = (op, j) => { const k = opKind(op); return withQubits(k, opQubits(k).filter((_, x) => x !== j)); };
+const opWithAngle = (op, j, text) => { const k = opKind(op); return {[gateKey(k.name, k.args.map((a, x) => (x === j ? text : a)))]: k.val}; };
+function measWith(c, op, j, side, v){
+  const k = opKind(op), pairs = Object.entries(k.val);
+  if (side === 'q' && pairs.some(([q], x) => x !== j && sameBit(c, 'q', asBit(q), v))) return {error: `${bitText('q', v)} is already measured by this operation: choose another qubit.`};
+  return {[k.key]: Object.fromEntries(pairs.map(([q, cb], x) => (x !== j ? [q, cb] : side === 'q' ? [v, cb] : [q, v])))};
+}
+function measMore(c, op, v){                                          // one more qubit, read into the first classical bit this operation does not write yet
+  const k = opKind(op), cch = bitChoices(c, 'c'), taken = Object.values(k.val).map(cb => bitAt(c, 'c', cb)), free = cch ? cch.findIndex((_, x) => !taken.includes(x)) : -1;
+  return {[k.key]: {...k.val, [v]: cch && cch.length ? cch[Math.max(free, 0)].v : 0}};
+}
+const measWithout = (op, j) => { const k = opKind(op); return {[k.key]: Object.fromEntries(Object.entries(k.val).filter((_, x) => x !== j))}; };
+function delayWith(op, f, v){                                         // a unit that is new goes after the duration, where a person would write it
+  const k = opKind(op);
+  if (f === 'unit' && !('unit' in k.val)) return {[k.key]: Object.fromEntries(Object.entries(k.val).flatMap(([key, x]) => (key === 'duration' ? [[key, x], ['unit', v]] : [[key, x]])))};
+  return {[k.key]: {...k.val, [f]: v}};
+}
+// What each qubit of a gate is to it: cx has a control and a target, swap has two qubits.
+function qubitRoles(name){
+  const nq = CAT.gates[name][1]; let ctl = 0, base = name;
+  while (base[0] === 'c' && own(CAT.gates, base.slice(1)) && CAT.gates[base.slice(1)][1] === CAT.gates[base][1] - 1){ base = base.slice(1); ctl++; }
+  const rest = nq - ctl, word = ctl ? 'target' : 'qubit';
+  return [...Array.from({length: ctl}, (_, n) => (ctl === 1 ? 'control' : `control ${n + 1}`)), ...Array.from({length: rest}, (_, n) => (rest === 1 ? word : `${word} ${n + 1}`))];
+}
+// Another gate in the place of one: its angles and qubits are kept as far as the new gate takes them, a new angle
+// starts at pi/2, and a new qubit is the first one the gate does not use yet.
+function regate(c, op, name){
+  const k = opKind(op), [np, nq] = CAT.gates[name], args = Array.from({length: np}, (_, n) => (n < k.args.length ? k.args[n] : 'pi/2'));
+  if (nq === 1 && CAT.gates[k.name][1] === 1) return {[gateKey(name, args)]: k.val};
+  const ch = bitChoices(c, 'q'), qs = [];
+  if (ch){
+    const at = [...new Set([].concat(k.val).flatMap(q => qSpan(q, c)))].slice(0, nq);
+    for (let n = 0; at.length < nq && n < ch.length; n++) if (!at.includes(n)) at.push(n);
+    qs.push(...at.map(n => ch[n].v));
+  } else {
+    for (const q of [].concat(k.val)) if (qs.length < nq && !qs.some(x => String(x) === String(q))) qs.push(q);
+    for (let n = 0; qs.length < nq; n++) if (!qs.includes(n)) qs.push(n);
+  }
+  return {[gateKey(name, args)]: nq === 1 ? qs[0] : qs};
+}
+// An operation in words, for the list: "cx on q0, q1", "measure q0 → c0".
+function opText(op){
+  const k = opKind(op), on = v => [].concat(v).map(q => bitText('q', q)).join(', ');
+  if (k.kind === 'measure_all') return 'measure all qubits';
+  if (k.kind === 'barrier_all') return 'barrier on all qubits';
+  if (k.kind === 'block'){
+    const inside = [k.name === 'if' ? op.then : k.name === 'box' ? op.box : op.do, op.else].reduce((a, x) => a + (Array.isArray(x) ? x.length : 0), 0);
+    return `${k.name === 'if' ? `if ${op.if}` : k.name === 'for' ? `repeat ${op.for} times` : k.name === 'while' ? `while ${op.while}` : 'box'} · ${inside} operation${inside === 1 ? '' : 's'} inside`;
+  }
+  if (k.kind === 'gate') return `${k.name}${k.args.length ? `(${k.args.map(pretty).join(', ')})` : ''} on ${on(k.val)}`;
+  if (k.kind === 'measure') return 'measure ' + Object.entries(k.val).map(([q, cb]) => `${bitText('q', asBit(q))} → ${bitText('c', cb)}`).join(', ');
+  if (k.kind === 'reset') return `reset ${on(k.val)}`;
+  if (k.kind === 'barrier') return `barrier on ${on(k.val)}`;
+  if (k.kind === 'delay') return `delay ${k.val.duration} ${'unit' in k.val ? k.val.unit : 'dt'} on ${on(k.val.qubits)}`;
+  if (k.kind === 'instruction') return `instruction ${isMap(k.val) && typeof k.val.python === 'string' ? k.val.python.split(':').pop() : ''}`;
+  return typeof op === 'string' ? op : flowJSON(op);
+}
+// The parameters the gates of a circuit use, as opsCheck names them: theta, beta[0].
+const usedBy = (c, d, ops) => (Array.isArray(ops) && ops.length ? opsCheck({...c, ops}, d).used : new Set());
+const paramUsed = (p, used) => (typeof p === 'string' ? used.has(p) : [...used].some(u => u.startsWith(paramName(p) + '[')));
+// The parameters that only this operation uses: changing or removing it takes them away, with the values tasks give them.
+function loneParams(d, cn, i){
+  const c = d.circuits[cn], here = usedBy(c, d, [c.ops[i]]), rest = usedBy(c, d, c.ops.filter((_, n) => n !== i));
+  return (Array.isArray(c.parameters) ? c.parameters : []).filter(p => paramName(p) !== null && paramUsed(p, here) && !paramUsed(p, rest)).map(paramName);
+}
+// Every change to the gates of a circuit goes through here: a parameter the change leaves without a gate is removed,
+// with the values tasks give it, since QWL refuses a parameter that no gate uses.
+function editOps(d, cn, fn){
+  const c = d.circuits[cn], was = usedBy(c, d, c.ops);
+  fn(c.ops, c);
+  const now = usedBy(c, d, c.ops);
+  for (let i = (Array.isArray(c.parameters) ? c.parameters.length : 0) - 1; i >= 0; i--){
+    const p = c.parameters[i]; if (paramName(p) !== null && paramUsed(p, was) && !paramUsed(p, now)) removeParam(d, cn, i); }
+}
+const setOp = (d, cn, i, op) => editOps(d, cn, ops => { ops[i] = op; });
+const addOp = (d, cn, at, op) => editOps(d, cn, ops => { ops.splice(at, 0, op); });
+// The operations that can be added, besides the gates: [what is chosen, what the list says].
+const NEW_OPS = [['measure', 'measure'], ['measure_all', 'measure all qubits'], ['reset', 'reset'], ['barrier', 'barrier on all qubits'], ['barrier_some', 'barrier on some qubits'], ['delay', 'delay']];
+// A new operation as it starts: on the first qubits of the circuit, with each angle at pi/2.
+function newOp(c, what){
+  const ch = bitChoices(c, 'q'), cch = bitChoices(c, 'c'), q = n => (ch ? (ch[n] || {}).v : n), first = q(0);
+  if (what === 'measure_all' || what === 'barrier') return what;
+  if (what === 'measure') return {measure: {[first]: cch && cch.length ? cch[0].v : 0}};
+  if (what === 'reset') return {reset: first};
+  if (what === 'barrier_some') return {barrier: [first, q(1)].filter(x => x !== undefined)};
+  if (what === 'delay') return {delay: {duration: 16, qubits: first}};
+  const [np, nq] = CAT.gates[what], qs = Array.from({length: nq}, (_, n) => q(n)).filter(x => x !== undefined);
+  return {[gateKey(what, Array(np).fill('pi/2'))]: nq === 1 ? qs[0] : qs};
+}
+// The names in an angle that are not parameters of the circuit yet, when making them parameters is all the angle needs;
+// null when the angle is fine as it is, or has another problem.
+function newNames(c, text, doc){
+  const ps = paramSets(c), names = [];
+  for (let n = 0; n < 8; n++){
+    const m = gateExpr(text, new Set([...ps.scalars, ...names]), ps.vectors, new Set(), doc);
+    if (!m) return names.length ? names : null;
+    const hit = m.match(/^([A-Za-z_][A-Za-z0-9_]*) is not a parameter of this circuit$/);
+    if (!hit || !IDENT.test(hit[1]) || PY_WORDS.includes(hit[1])) return null;
+    names.push(hit[1]);
+  }
+  return null;
+}
+// An angle that uses new parameters: they join the circuit's parameters, and every task that runs the circuit gives
+// each of them 0 to start with, since a run needs a value for every parameter.
+function angleWithNew(d, cn, i, j, text, names){
+  editOps(d, cn, (ops, c) => { c.parameters = [...(Array.isArray(c.parameters) ? c.parameters : []), ...names]; ops[i] = opWithAngle(ops[i], j, text); });
+  const zeros = Object.fromEntries(names.map(n => [n, 0]));
+  for (const [, t] of allTasks(d)){ const v = verbOf(t);
+    if (v === 'minimize' && t.circuit === cn && Array.isArray(t.initial)) t.initial.push(...names.map(() => 0));
+    if (!ENTRY_KEYS[v]) continue;
+    if (Array.isArray(t[v])) t[v] = t[v].map(e => (e === cn ? {circuit: cn, bind: {...zeros}} : isMap(e) && e.circuit === cn && (e.bind === undefined || isMap(e.bind)) ? {...e, bind: {...(e.bind || {}), ...zeros}} : e));
+    else if (t[v] === cn && (t.bind === undefined || isMap(t.bind))) t.bind = {...(t.bind || {}), ...zeros};
+  }
+}
+const removeOp = (d, cn, i) => editOps(d, cn, ops => { ops.splice(i, 1); });
+const moveOp = (d, cn, i, by) => editOps(d, cn, ops => { const [op] = ops.splice(i, 1); ops.splice(i + by, 0, op); });
+// A change is made only when it leaves no problem that was not there before; else nothing changes and `say` gets the problem.
+// (A problem is the same one when only the number of its operation differs, since removing or moving one renumbers the rest.)
+const sameOp = m => m.replace(/operation \d+(?:, (?:then|else|do|box) \d+)*/g, 'operation');
+function newProblems(doc, fn, tidy){
+  const next = clone(doc); fn(next); if (tidy) tidy(next);
+  const had = checks(doc).map(e => sameOp(e.m)), left = checks(next).map(e => e.m);
+  for (const m of had){ const at = left.findIndex(x => sameOp(x) === m); if (at >= 0) left.splice(at, 1); }
+  return left;
+}
+function tryChange(fn, say, then){
+  const left = newProblems(S.draft, fn, settle);
+  if (left.length){ say(`Not changed, since that would leave a problem. ${left[0]}`); return false; }
+  change(d => { fn(d); if (then) then(); });
+  return true;
+}
+const DELAY_SAY = 'Type a number such as 16, or a reference to an input such as ${inputs.wait}.';
+// Why Qiskit would refuse this duration of a delay, or null (the rule of qwl.circuits).
+function delayProblem(v, unit){
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 'a delay lasts a number, such as 16, or a reference to an input';
+  if (v < 0) return 'a delay cannot last less than 0';
+  return unit === 'dt' && !Number.isInteger(v) ? 'a delay counted in dt lasts a whole number: give a whole number, or choose a unit such as ns' : null;
+}
+// Every gate QWL has, in groups by how many qubits it takes. Those that need more qubits than the circuit has are off.
+function gateOptions(c, cur){
+  const qch = bitChoices(c, 'q'), groups = [['gates on one qubit', q => q === 1], ['gates on two qubits', q => q === 2], ['gates on three or more qubits', q => q > 2]];
+  return groups.map(([title, fits]) => `<optgroup label="${title}">${
+    Object.entries(CAT.gates).filter(([, g]) => fits(g[1])).map(([g, [p, q]]) => `<option value="${g}"${g === cur ? ' selected' : ''}${qch && q > qch.length && g !== cur ? ' disabled' : ''}>${g}${p ? ` (${p} angle${p === 1 ? '' : 's'})` : ''}</option>`).join('')}</optgroup>`).join('');
+}
+// The editor of one operation: what it is, its angles and its qubits, and the ways to move it or take it out.
+function opEditor(d, cn, i){
+  const c = d.circuits[cn], op = c.ops[i], k = opKind(op), n = c.ops.length, who = `operation ${i + 1} of ${cn}`, da = `data-circuit="${esc(cn)}" data-i="${i}"`, id = s => `op-${cn}-${i}-${s}`;
+  const field = (label, html) => `<div class="opf"><span class="flabel">${esc(label)}</span><div class="row">${html}</div></div>`, parts = [], notes = [];
+  const qch = bitChoices(c, 'q'), cap = s => s[0].toUpperCase() + s.slice(1);
+  // the qubits of an operation that takes any number of them: each can be changed, taken out while more than one is left, and one more added
+  const qubitList = (qs, names) => {
+    qs.forEach((q, j) => parts.push(field(names[j], bitControl(c, 'q', q, id('q' + j), `data-act="op-qubit" ${da} data-k="${j}"`, `${cap(names[j])} of ${who}`)
+      + (qs.length > 1 ? `<button class="icon-btn" data-act="op-qubit-drop" ${da} data-k="${j}" aria-label="Take ${esc(bitText('q', q))} out of ${esc(who)}">Remove</button>` : ''))));
+    const free = qch ? qch.map((o, x) => [o, x]).filter(([, x]) => !qs.some(q => qSpan(q, c).includes(x))) : [];
+    if (free.length) parts.push(field('one more qubit', `<select id="${esc(id('qadd'))}" data-act="op-qubit-add" ${da} aria-label="One more qubit for ${esc(who)}"><option value="">also on…</option>${free.map(([o, x]) => `<option value="${x}">${esc(o.t)}</option>`).join('')}</select>`));
+  };
+  const many = qs => qs.map((_, j) => (qs.length > 1 ? `qubit ${j + 1}` : 'qubit'));
+  if (k.kind === 'gate'){
+    const [, nq] = CAT.gates[k.name], qs = opQubits(k);
+    parts.push(field('gate', `<select id="${esc(id('gate'))}" data-act="op-gate" ${da} aria-label="Gate of ${esc(who)}">${gateOptions(c, k.name)}</select>`));
+    k.args.forEach((a, j) => parts.push(field(k.args.length === 1 ? 'angle' : `angle ${j + 1}`, `<input type="text" class="mono angle" id="${esc(id('a' + j))}" data-act="op-angle" ${da} data-k="${j}" value="${esc(a)}" aria-label="Angle ${j + 1} of ${esc(who)}" spellcheck="false" autocomplete="off" autocapitalize="off">`)));
+    if (nq === 1) qubitList(qs, many(qs));
+    else qubitRoles(k.name).forEach((role, j) => parts.push(field(role, bitControl(c, 'q', qs[j], id('q' + j), `data-act="op-qubit" ${da} data-k="${j}"`, `${cap(role)} of ${who}`))));
+    if (k.args.length) notes.push('An angle is made of numbers, pi, the parameters of the circuit, + - * / ** and brackets, such as theta/2.');
+  }
+  else if (k.kind === 'measure'){
+    const pairs = Object.entries(k.val), regs = {q: regsOf(c.qubits, 'q') || {}, c: regsOf(c.clbits, 'c') || {}};
+    pairs.forEach(([q, cb], j) => {
+      const qb = asBit(q), drop = pairs.length > 1 ? `<button class="icon-btn" data-act="op-meas-drop" ${da} data-k="${j}" aria-label="Stop measuring ${esc(bitText('q', qb))} in ${esc(who)}">Remove</button>` : '';
+      if ((typeof qb === 'string' && own(regs.q, qb)) || (typeof cb === 'string' && own(regs.c, cb))) parts.push(field(`measurement ${j + 1}`, `<span class="mono">${esc(`${bitText('q', qb)} → ${bitText('c', cb)}`)}</span><span class="hint">whole registers: to change this, ask Claude in the chat</span>${drop}`));
+      else parts.push(field(pairs.length > 1 ? `measurement ${j + 1}` : 'measurement', bitControl(c, 'q', qb, id('mq' + j), `data-act="op-meas" data-side="q" ${da} data-k="${j}"`, `Qubit of measurement ${j + 1} of ${who}`)
+        + '<span aria-hidden="true">→</span>' + bitControl(c, 'c', cb, id('mc' + j), `data-act="op-meas" data-side="c" ${da} data-k="${j}"`, `Classical bit of measurement ${j + 1} of ${who}`) + drop));
+    });
+    const free = qch ? qch.map((o, x) => [o, x]).filter(([, x]) => !pairs.some(([q]) => qSpan(asBit(q), c).includes(x))) : [];
+    if (free.length) parts.push(field('one more measurement', `<select id="${esc(id('madd'))}" data-act="op-meas-add" ${da} aria-label="One more qubit to measure in ${esc(who)}"><option value="">also measure…</option>${free.map(([o, x]) => `<option value="${x}">${esc(o.t)}</option>`).join('')}</select>`));
+    notes.push('Each qubit is read into the classical bit after its arrow.');
+  }
+  else if (k.kind === 'reset' || k.kind === 'barrier'){ const qs = opQubits(k); qubitList(qs, many(qs)); }
+  else if (k.kind === 'delay'){
+    const unit = 'unit' in k.val ? k.val.unit : 'dt', qs = opQubits(k);
+    parts.push(field('lasts', `<input type="text" class="mono" id="${esc(id('dur'))}" data-act="op-delay" data-f="duration" ${da} value="${esc(String(k.val.duration))}" aria-label="Duration of ${esc(who)}" spellcheck="false" autocomplete="off" autocapitalize="off">`
+      + `<select id="${esc(id('unit'))}" data-act="op-delay" data-f="unit" ${da} aria-label="Unit of the duration of ${esc(who)}">${(DELAY_UNITS.includes(unit) ? DELAY_UNITS : [unit, ...DELAY_UNITS]).map(u => `<option value="${esc(u)}"${u === unit ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>`));
+    qubitList(qs, many(qs));
+    notes.push('dt is the time step of the quantum computer; a delay counted in dt lasts a whole number of steps.');
+  }
+  else if (k.kind === 'block') notes.push(`This is ${k.name === 'if' ? 'an if' : k.name === 'box' ? 'a box' : `a ${k.name} loop`}, with operations inside. It can be moved and removed here; to change what is inside, ask Claude in the chat.`);
+  else if (k.kind === 'instruction' || k.kind === 'other') notes.push('This operation can be moved and removed here; to change it, ask Claude in the chat.');
+  const lone = loneParams(d, cn, i);
+  if (lone.length) notes.push(`No other operation uses ${lone.map(pretty).join(', ')}. If this one stops using ${lone.length === 1 ? 'it' : 'them'}, or is removed, the parameter${lone.length === 1 ? '' : 's'} and the values tasks give ${lone.length === 1 ? 'it' : 'them'} are removed too.`);
+  const moves = `${i > 0 ? `<button class="chip-btn" data-act="op-move" data-by="-1" ${da} aria-label="Move ${esc(who)} earlier">Move earlier</button>` : ''}${
+    i < n - 1 ? `<button class="chip-btn" data-act="op-move" data-by="1" ${da} aria-label="Move ${esc(who)} later">Move later</button>` : ''}${
+    n > 1 ? `<button class="icon-btn" data-act="op-remove" ${da} aria-label="Remove ${esc(who)}">Remove</button>` : ''}`;
+  if (n === 1) notes.push('A circuit needs at least one operation, so this one cannot be removed.');
+  return `<div class="opedit">${parts.length ? `<div class="opfields">${parts.join('')}</div>` : ''}<div class="row opmoves">${moves}</div>${notes.map(t => `<div class="hint">${esc(t)}</div>`).join('')}<div class="fielderr live" role="alert"></div></div>`;
+}
+// The operations of a circuit written as gates, in the order they run. One is open at a time.
+function opsBlock(d, cn){
+  const c = d.circuits[cn], open = S.openOp && S.openOp.c === cn ? S.openOp.i : -1;
+  const rows = c.ops.map((op, i) => `<div class="oprow${i === open ? ' open' : ''}"><button class="op-open" data-act="op-open" data-circuit="${esc(cn)}" data-i="${i}" aria-expanded="${i === open}"><span class="opnum">${i + 1}</span><span class="mono">${esc(opText(op))}</span><span class="optoggle" aria-hidden="true">${i === open ? 'Close' : 'Change'}</span></button>${i === open ? opEditor(d, cn, i) : ''}</div>`);
+  return `<div class="task ops" data-ops="${esc(cn)}"><div class="task-head"><span class="verb">gates</span><h3>Operations of ${esc(cn)}</h3></div>
+    <p class="note" style="margin:0 0 6px">In the order they run. Choose one to change it, move it or remove it.</p>${rows.join('')}
+    <div class="row addrow opadd"><select class="wide" id="${esc(`opadd-${cn}`)}" data-act="op-add" data-circuit="${esc(cn)}" aria-label="Add an operation to ${esc(cn)}, ${open >= 0 ? `after operation ${open + 1}` : 'at the end'}"><option value="">${open >= 0 ? `Add an operation after operation ${open + 1}…` : 'Add an operation at the end…'}</option>${
+      gateOptions(c, null)}<optgroup label="other operations">${NEW_OPS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</optgroup></select></div>
+    <div class="fielderr live addlive" role="alert"></div></div>`;
+}
+
 // What removing an observable takes with it: the tasks it is dropped from, and the outputs that show only it.
 function observableTies(d, name){
   const uses = observableUses(d).filter(u => u.names && u.names.includes(name));
@@ -2036,34 +2356,38 @@ function lineDiff(a, b){
 // ---------- edits ----------
 const W = () => S.workloads[S.sel];
 const draftKey = () => `qwl-draft:${S.sel}`;
+// What follows every change: a grid sweep left with fewer than two swept parameters is dropped, and new keys go where a person would write them.
+function settle(dr){
+  for (const t of Object.values(dr.tasks || {})){
+    if (t.sweep !== 'grid') continue;
+    const [, c] = taskCircuit(dr, t);
+    const swept = paramList(c).filter(p => { const b = (t.bind || {})[p.name]; if (b === undefined) return false; const r = bindPoints(dr, b, p.len); return !r.error && r.sweep; });
+    if (swept.length < 2) delete t.sweep;
+  }
+  const base = W().doc;
+  orderNew(dr, base, TOP);
+  orderFields(dr.target, base.target, CAT.target);
+  if (isMap(dr.defaults)){
+    const bd = isMap(base.defaults) ? base.defaults : {};
+    orderNew(dr.defaults, bd, Object.keys(DEFAULTS_USED));
+    for (const [verb, v] of Object.entries(dr.defaults)){ if (!isMap(v)) continue;
+      orderNew(v, bd[verb], ['shots', 'precision', 'options']);
+      if (MODEL[verb] && isMap(v.options)) orderFields(v.options, isMap(bd[verb]) ? bd[verb].options : undefined, CAT.options[MODEL[verb]]); }
+  }
+  if (isMap(dr.circuits)) for (const [cn, c] of Object.entries(dr.circuits))
+    orderFields(c, isMap(base.circuits) ? base.circuits[cn] : undefined, Object.fromEntries(CIRC_ORDER.map(k => [k, CAT.circuit[k] || {}])));
+  for (const [n, t] of allTasks(dr)){ const verb = verbOf(t), m = MODEL[verb], b = taskOf(base, n), cat = CAT.verbs[verb];
+    // a task's new fields go where a person would write them: what it is for and what it runs first, what it waits for last
+    if (cat) orderFields(t, b, Object.fromEntries(['description', verb, ...Object.keys(cat).filter(k => k !== verb && k !== 'needs' && k !== 'description'), 'needs'].filter(k => k in cat).map(k => [k, cat[k]])));
+    if (m && isMap(t.options)) orderFields(t.options, b && isMap(b.options) ? b.options : undefined, CAT.options[m]); }
+}
 function change(fn){
   S.undo.push(clone(S.draft));
   if (S.undo.length > 100) S.undo.shift();
   fn(S.draft);
-  for (const t of Object.values(S.draft.tasks || {})){
-    if (t.sweep !== 'grid') continue;
-    const [, c] = taskCircuit(S.draft, t);
-    const swept = paramList(c).filter(p => { const b = (t.bind || {})[p.name]; if (b === undefined) return false; const r = bindPoints(S.draft, b, p.len); return !r.error && r.sweep; });
-    if (swept.length < 2) delete t.sweep;
-  }
-  const base = W().doc;
-  orderNew(S.draft, base, TOP);
-  orderFields(S.draft.target, base.target, CAT.target);
-  if (isMap(S.draft.defaults)){
-    const bd = isMap(base.defaults) ? base.defaults : {};
-    orderNew(S.draft.defaults, bd, Object.keys(DEFAULTS_USED));
-    for (const [verb, v] of Object.entries(S.draft.defaults)){ if (!isMap(v)) continue;
-      orderNew(v, bd[verb], ['shots', 'precision', 'options']);
-      if (MODEL[verb] && isMap(v.options)) orderFields(v.options, isMap(bd[verb]) ? bd[verb].options : undefined, CAT.options[MODEL[verb]]); }
-  }
-  if (isMap(S.draft.circuits)) for (const [cn, c] of Object.entries(S.draft.circuits))
-    orderFields(c, isMap(base.circuits) ? base.circuits[cn] : undefined, Object.fromEntries(CIRC_ORDER.map(k => [k, CAT.circuit[k] || {}])));
-  for (const [n, t] of allTasks(S.draft)){ const verb = verbOf(t), m = MODEL[verb], b = taskOf(base, n), cat = CAT.verbs[verb];
-    // a task's new fields go where a person would write them: what it is for and what it runs first, what it waits for last
-    if (cat) orderFields(t, b, Object.fromEntries(['description', verb, ...Object.keys(cat).filter(k => k !== verb && k !== 'needs' && k !== 'description'), 'needs'].filter(k => k in cat).map(k => [k, cat[k]])));
-    if (m && isMap(t.options)) orderFields(t.options, b && isMap(b.options) ? b.options : undefined, CAT.options[m]); }
+  settle(S.draft);
   S.msg = null;
-  if (same(S.draft, base)) store.del(draftKey()); else store.set(draftKey(), {base_version: W().version, doc: S.draft});
+  if (same(S.draft, W().doc)) store.del(draftKey()); else store.set(draftKey(), {base_version: W().version, doc: S.draft});
   render();
 }
 // Write a value, or leave the field out when the value is its default and the workload did not write it either.
@@ -2091,7 +2415,7 @@ function renderCircuit(){
     else if (broken) picture = `<p class="note">The drawing comes back when the problems with this circuit are fixed.</p>`;
     else if (f.n === null) picture = `<p class="note">The number of qubits comes from a reference, so the circuit is not drawn here.</p>`;
     else if (f.n > DRAW_MOST){ facts = `${f.n} qubits`; picture = `<p class="note">With ${f.n} qubits the circuit is too large to draw here.</p>`; }
-    else { const r = circuitSVG(c); facts = `${r.n} qubit${r.n === 1 ? '' : 's'} · ${r.gates} operation${r.gates === 1 ? '' : 's'} · ${r.depth} layer${r.depth === 1 ? '' : 's'}`; picture = `<div class="scroll">${r.svg}</div>`; }
+    else { const r = circuitSVG(c, S.openOp && S.openOp.c === name ? S.openOp.i : -1); facts = `${r.n} qubit${r.n === 1 ? '' : 's'} · ${r.gates} operation${r.gates === 1 ? '' : 's'} · ${r.depth} layer${r.depth === 1 ? '' : 's'}`; picture = `<div class="scroll">${r.svg}</div>`; }
     if (params.length) facts += ' · parameters ' + esc(params.map(p => pretty(p.name) + (p.len ? `[${p.len}]` : '')).join(', '));
     let table = '';
     if (params.length){
@@ -2115,11 +2439,11 @@ function renderCircuit(){
           idle ? `<button class="icon-btn" data-act="param-remove" data-circuit="${esc(name)}" data-i="${i}" aria-label="Remove parameter ${esc(pn === null ? String(i + 1) : pn)}">Remove</button>` : ''}</div>${e}<div class="fielderr live"></div></div>`;
       });
       pblock = `<div class="opt" data-params="${esc(name)}"><div class="olabel"><span class="mono">parameters</span><span class="what">angles that a task gives a value to</span></div>${errAt(pa)}${prows.join('')}
-        <div class="hint">Renaming a parameter also renames it in the gates and in the values that tasks give it. To add or remove one, ask Claude in the chat: the gates change with it.</div></div>`;
+        <div class="hint">Renaming a parameter also renames it in the gates and in the values that tasks give it. A parameter is added by typing a new name in the angle of a gate, and goes when no gate uses it any more.</div></div>`;
     }
-    out.push(`<div class="circ" data-circuit="${esc(name)}"><div class="circ-head"><span class="mono">${esc(name)}</span><span class="facts-inline">${facts}</span></div>${picture}${errAt(at)}${errAt([...at, 'ops'])}${table}
+    out.push(`<div class="circ" data-circuit="${esc(name)}"><div class="circ-head"><span class="mono">${esc(name)}</span><span class="facts-inline">${facts}</span></div>${picture}${errAt(at)}${errAt([...at, 'ops'])}${table}${src === 'ops' && Array.isArray(c.ops) && c.ops.length ? opsBlock(d, name) : ''}
       <div class="task"><div class="task-head"><span class="verb">circuit</span><h3>Settings of ${esc(name)}</h3></div>
-        <p class="note" style="margin:0 0 6px">${runs.length ? `Run by ${esc(runs.join(', '))}.` : 'No task runs this circuit.'}${src === 'ops' ? ' To change its gates, ask Claude in the chat.' : ''}</p>${pblock}${rows.html}</div></div>`);
+        <p class="note" style="margin:0 0 6px">${runs.length ? `Run by ${esc(runs.join(', '))}.` : 'No task runs this circuit.'}</p>${pblock}${rows.html}</div></div>`);
   }
   if (!out.length) out.push(`<p class="note">This workload has no circuits.</p>`);
   return out.join('');
@@ -2533,7 +2857,7 @@ function showEmpty(title, text){
 // ---------- selection and data ----------
 function select(name){
   if (!S.workloads[name]) return;
-  if (S.sel !== name) { S.sel = name; S.undo = []; S.msg = null; }
+  if (S.sel !== name) { S.sel = name; S.undo = []; S.msg = null; S.openOp = null; }
   const w = W(), saved = store.get(draftKey());
   S.stale = false;
   if (saved && saved.doc && !alike(saved.doc, w.doc)){
@@ -2576,6 +2900,90 @@ async function connect(){
   }, () => {});
 }
 
+// ---------- events of the operations editor ----------
+// A message under the open operation, after the page is drawn again (so a list goes back to what the workload holds).
+function opSay(cn, m){
+  render();
+  const live = [...document.querySelectorAll('#view [data-ops]')].filter(x => x.dataset.ops === cn).map(x => x.querySelector('.opedit .fielderr.live'))[0];
+  if (live) live.textContent = m;
+}
+// Bring the open operation into view in the drawing, which may be wider than the page.
+function showOp(cn){
+  const card = [...document.querySelectorAll('#view [data-circuit]')].find(x => x.dataset.circuit === cn && x.classList.contains('circ')), sel = card && card.querySelector('svg .sel'), sc = card && card.querySelector('.scroll');
+  if (sel && sc){ const b = sel.getBBox(); sc.scrollLeft = Math.max(0, b.x + b.width / 2 - sc.clientWidth / 2); }
+}
+const opButton = (cn, find) => [...document.querySelectorAll('#view [data-ops] button')].find(x => x.dataset.circuit === cn && find(x));
+function opClicked(b){
+  const act = b.dataset.act, cn = b.dataset.circuit, i = Number(b.dataset.i), j = Number(b.dataset.k), by = Number(b.dataset.by);
+  if (act === 'op-open'){ S.openOp = S.openOp && S.openOp.c === cn && S.openOp.i === i ? null : {c: cn, i}; render(); showOp(cn); return; }
+  const op = S.draft.circuits[cn].ops[i];
+  if (act === 'op-param-new'){ const names = JSON.parse(b.dataset.names), text = b.dataset.text; tryChange(d => angleWithNew(d, cn, i, j, text, names), m => opSay(cn, m)); return; }
+  const fn = act === 'op-move' ? d => moveOp(d, cn, i, by) : act === 'op-remove' ? d => removeOp(d, cn, i)
+    : act === 'op-qubit-drop' ? d => setOp(d, cn, i, opWithout(op, j)) : d => setOp(d, cn, i, measWithout(op, j));
+  if (!tryChange(fn, m => opSay(cn, m), () => { if (act === 'op-move') S.openOp = {c: cn, i: i + by}; else if (act === 'op-remove') S.openOp = null; })) return;
+  // the keyboard focus follows the operation that moved, or goes to the one now in the place of the one removed
+  const to = act === 'op-move' ? opButton(cn, x => x.dataset.act === 'op-move' && Number(x.dataset.by) === by) || opButton(cn, x => x.dataset.act === 'op-open' && Number(x.dataset.i) === i + by)
+    : act === 'op-remove' ? opButton(cn, x => x.dataset.act === 'op-open' && Number(x.dataset.i) === Math.min(i, S.draft.circuits[cn].ops.length - 1)) : null;
+  if (to) to.focus({preventScroll: true});
+  showOp(cn);
+}
+const capital = s => s[0].toUpperCase() + s.slice(1);
+// The parameters of a circuit, as an angle can use them: single ones, and vectors with their length.
+function paramSets(c){
+  const scalars = new Set(), vectors = new Map();
+  for (const p of Array.isArray(c.parameters) ? c.parameters : []){ if (typeof p === 'string') scalars.add(p); else if (isMap(p) && typeof p.vector === 'string') vectors.set(p.vector, p.length); }
+  return {scalars, vectors};
+}
+function opChanged(el){
+  const act = el.dataset.act, cn = el.dataset.circuit, i = Number(el.dataset.i), j = Number(el.dataset.k), c = S.draft.circuits[cn], op = c.ops[i], k = opKind(op), typed = el.tagName === 'INPUT';
+  // what is typed stays in its box with the reason beside it; a list goes back to what the workload holds
+  const say = m => { if (!typed) return opSay(cn, m); el.closest('.opedit').querySelector('.fielderr.live').textContent = m; el.setAttribute('aria-invalid', 'true'); };
+  const put = next => tryChange(d => setOp(d, cn, i, next), say);
+  const noBit = kind => { if (typed) say(kind === 'q' ? 'Type a qubit: a number such as 0, or a register and a number such as q[0].' : 'Type a classical bit: a number such as 0, or a register and a number such as c[0].'); };
+  if (act === 'op-add'){
+    if (el.value === '') return;
+    const at = S.openOp && S.openOp.c === cn && S.openOp.i < c.ops.length ? S.openOp.i + 1 : c.ops.length, next = newOp(c, el.value);
+    const tell = m => { render(); const live = [...document.querySelectorAll('#view [data-ops]')].filter(x => x.dataset.ops === cn).map(x => x.querySelector('.addlive'))[0]; if (live) live.textContent = m; };
+    if (tryChange(d => addOp(d, cn, at, next), tell, () => { S.openOp = {c: cn, i: at}; })){ const to = opButton(cn, x => x.dataset.act === 'op-open' && Number(x.dataset.i) === at); if (to) to.focus({preventScroll: true}); showOp(cn); }
+    return;
+  }
+  if (act === 'op-gate') put(regate(c, op, el.value));
+  else if (act === 'op-angle'){
+    const text = el.value.trim(), ps = paramSets(c);
+    if (text === k.args[j]){ render(); return; }
+    const m = gateExpr(text, ps.scalars, ps.vectors, new Set(), S.draft), fresh = m ? newNames(c, text, S.draft) : null;
+    if (fresh){                                     // a name that is not a parameter yet: say so, and offer to make it one
+      say(`${fresh.join(' and ')} ${fresh.length === 1 ? 'is not a parameter' : 'are not parameters'} of this circuit yet. As ${fresh.length === 1 ? 'a parameter it starts' : 'parameters they start'} at 0 in every task that runs the circuit.`);
+      const b = document.createElement('button'); b.className = 'chip-btn newparam'; b.dataset.act = 'op-param-new'; b.dataset.circuit = cn; b.dataset.i = i; b.dataset.k = j; b.dataset.text = text; b.dataset.names = JSON.stringify(fresh);
+      b.textContent = `Make ${fresh.join(' and ')} ${fresh.length === 1 ? 'a parameter' : 'parameters'}`;
+      el.closest('.opedit').querySelector('.fielderr.live').append(' ', b); return;
+    }
+    if (m) return say(capital(m) + '.');
+    put(opWithAngle(op, j, text));
+  }
+  else if (act === 'op-qubit' || act === 'op-qubit-add'){
+    const v = bitFrom(c, 'q', el); if (v === undefined) return noBit('q');
+    put(act === 'op-qubit-add' ? opWithMore(op, v) : opWithQubit(c, op, j, v));
+  }
+  else if (act === 'op-meas' || act === 'op-meas-add'){
+    const side = el.dataset.side || 'q', v = bitFrom(c, side, el); if (v === undefined) return noBit(side);
+    const next = act === 'op-meas-add' ? measMore(c, op, v) : measWith(c, op, j, side, v);
+    if (next.error) return say(next.error);
+    put(next);
+  }
+  else if (act === 'op-delay'){
+    const unit = 'unit' in k.val ? k.val.unit : 'dt';
+    if (el.dataset.f === 'unit'){
+      if (el.value === unit) return;
+      return put(delayWith(op, 'unit', el.value));
+    }
+    const text = el.value.trim(), v = NUMLIT.test(text) ? Number(text) : isRefStr(text) ? text : undefined;
+    if (v === undefined) return say(DELAY_SAY);
+    const m = typeof v === 'number' ? delayProblem(v, unit) : null; if (m) return say(capital(m) + '.');
+    put(delayWith(op, 'duration', v));
+  }
+}
+
 // ---------- events ----------
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[role=tab]'); if (!b) return; S.tab = b.dataset.tab; store.set('qwl-tab', S.tab); render(); });
 $('#tabs').addEventListener('keydown', e => {
@@ -2587,6 +2995,7 @@ $('#tabs').addEventListener('keydown', e => {
 $('#view').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const tn = b.dataset.task, act = b.dataset.act, p = b.dataset.param, ei = b.dataset.entry === undefined ? null : Number(b.dataset.entry);
+  if (act.startsWith('op-')) return opClicked(b);
   if (act === 'shots-preset') change(d => { taskOf(d, tn).shots = Number(b.dataset.v); });
   else if (act === 'prec-preset') change(d => { taskOf(d, tn).precision = Number(b.dataset.v); });
   else if (act === 'prec-clear') change(d => { delete taskOf(d, tn).precision; });
@@ -2667,6 +3076,7 @@ $('#view').addEventListener('click', e => {
 $('#view').addEventListener('toggle', e => { const el = e.target; if (el.dataset && el.dataset.open) S.open[el.dataset.open] = el.open; }, true);
 $('#view').addEventListener('change', e => {
   const el = e.target, act = el.dataset.act, tn = el.dataset.task, p = el.dataset.param, ei = el.dataset.entry === undefined ? null : Number(el.dataset.entry); if (!act) return;
+  if (act.startsWith('op-')) return opChanged(el);
   if (act === 'set'){
     const path = JSON.parse(el.dataset.path), spec = specAt(S.draft, path) || {type: 'any'}, keep = Number(el.dataset.keep || 0);
     if (el.tagName === 'SELECT'){ if (el.value === '') return;
@@ -2838,7 +3248,7 @@ $('#view').addEventListener('submit', e => {
 });
 $('#undo').addEventListener('click', () => { if (!S.undo.length) return; S.draft = S.undo.pop(); S.msg = null;
   if (same(S.draft, W().doc)) store.del(draftKey()); else store.set(draftKey(), {base_version: W().version, doc: S.draft}); render(); });
-$('#reset').addEventListener('click', () => { S.undo.push(clone(S.draft)); S.draft = clone(W().doc); S.stale = false; S.msg = null; store.del(draftKey()); render(); });
+$('#reset').addEventListener('click', () => { S.undo.push(clone(S.draft)); S.draft = clone(W().doc); S.stale = false; S.msg = null; S.openOp = null; store.del(draftKey()); render(); });
 $('#send').addEventListener('click', async () => {
   const w = W(), name = S.sel; if (!S.db || checks(S.draft).length) return;
   S.sending = true; renderLabel();
@@ -2869,7 +3279,7 @@ $('#send').addEventListener('click', async () => {
 
 render();
 connect();
-window.qwlBench = {setCircuit, removeEntry, entryUses, checks, toYAML, storedDoc, CAT, MODEL, leaves, renameInput, inputUses, taskFields, mustHave, OWN, circuitFields, opsCheck, renameParam, removeParam};   // for the bench test: the page's own checks and YAML writer
+window.qwlBench = {setCircuit, removeEntry, entryUses, checks, toYAML, storedDoc, CAT, MODEL, leaves, renameInput, inputUses, taskFields, mustHave, OWN, circuitFields, opsCheck, renameParam, removeParam, opKind, opText, regate, setOp, removeOp, moveOp, withQubits, opQubits, bitChoices, qubitRoles, loneParams, settle, opWithQubit, opWithMore, opWithout, opWithAngle, addOp, newOp, newNames, angleWithNew, measWith, measMore, measWithout, delayWith, newProblems, bitAt};   // for the bench test: the page's own checks and YAML writer
 }
 </script>
 </body>

@@ -74,7 +74,7 @@ cannot be sent, and each problem says what to type instead.
 
 | Tab | Settings |
 |---|---|
-| Circuit | the settings of each circuit (see "The settings of a circuit"): qubits and classical bits as one number or as named registers, the names of its parameters, `description`, `measure_all`, `transpile`, `boxing`; for a circuit that is not written as gates, its source and what the source takes |
+| Circuit | the gates of each circuit written as gates (see "The gates of a circuit"); the settings of each circuit (see "The settings of a circuit"): qubits and classical bits as one number or as named registers, the names of its parameters, `description`, `measure_all`, `transpile`, `boxing`; for a circuit that is not written as gates, its source and what the source takes |
 | Tasks | the circuit a task runs, or its list of circuits (see "What a task runs"); shots, precision, parameter values and sweeps, and every option of the task's primitive (see below); shots, precision or a parameter can be set by an input; every other field of every verb (see "The other fields of a task"); `defaults`: shots, precision and options for all tasks of one verb |
 | Target | where the workload runs (ideal simulator, a fake backend, Aer, an IBM backend by name or the least busy one with `min_qubits`), `seed`, `mode` and `max_time`, `max_execution_time`, `dry_run`, `use_fractional_gates`, and the `transpile` settings |
 | Inputs | each input's name, value, type and description; add and remove inputs; where each input is used |
@@ -87,8 +87,8 @@ workload. Nothing on the page submits a job.
 #### The settings of a circuit
 
 The Circuit tab draws each circuit that is written as gates, and under it has a
-card with the circuit's settings. The gates themselves are not edited on the
-page: ask Claude to change them.
+list of the circuit's operations (see "The gates of a circuit") and a card
+with the circuit's settings.
 
 - **Qubits and classical bits.** One number, or named registers with a size
   each. "Name the registers" turns a number into one register (`q` or `c`,
@@ -96,19 +96,24 @@ page: ask Claude to change them.
   total, and is offered only when the gates do not use the register names. A
   register can be added, resized and removed. The page checks the gates
   against the sizes as `qwl validate` does, so a size that leaves a gate
-  without its qubit is refused, with the gate and the size it needs. While a
-  circuit has such a problem it is not drawn.
+  without its qubit is refused, with the gate and the size it needs. A whole
+  register of qubits is measured into a register of the same size
+  (`{data: final}`), so giving one of the two another size is refused too,
+  with the measurement and both sizes. When an input sets a size
+  (`qubits: ${inputs.n}`), the gates are checked against the number the input
+  holds, and such a problem starts with the input ("with input n at 2, it
+  uses qubit 5 ..."); changing the input on the Inputs tab is checked the same
+  way. While a circuit has such a problem it is not drawn.
 - **Parameters.** Each parameter has a box for its name. A new name is written
   into the list, into every angle of the circuit's gates that uses the
   parameter, and into the values that tasks give it (`bind`, also in a list of
   circuits and in a task inside a `repeat`), which keep their order. A name is
   refused when it is not a QWL name, is `pi`, is a word that Python keeps for
   itself (`lambda`, `in`, `not`, ...), or is another parameter of the circuit.
-  Parameters are not added or removed on the page, because QWL refuses a
-  parameter that no gate uses, and the gates are not edited here. The one
-  exception: when a workload arrives with a parameter that no gate uses, the
-  page says so at its name and offers Remove, which also removes the values
-  tasks give it.
+  QWL refuses a parameter that no gate uses, so a parameter goes when the last
+  gate that uses it is changed or removed (see "The gates of a circuit"). When
+  a workload arrives with a parameter that no gate uses, the page says so at
+  its name and offers Remove, which also removes the values tasks give it.
 - **`description`, `measure_all`, `transpile` and `boxing`**, added from "Add
   a setting" and removed with Remove. `measure_all` is drawn. Removing the
   boxing of a circuit that a task runs with `randomizations`, or learns the
@@ -164,6 +169,71 @@ observable of an estimate task, each circuit by its index when a task runs a
 list, a repeat's state, and so on. Anything else is typed as a reference, for
 example `${tasks.scan.values.xxx[3]}` for one parameter point. A reference to
 something that does not exist is refused, with the reason.
+
+#### The gates of a circuit
+
+Under the drawing of a circuit written as gates is the list of its operations,
+in the order they run. Choosing one opens it, marks it in the drawing, and
+shows what can be changed:
+
+- **A gate**: which gate it is (every gate in `src/qwl/gates.py`; those that
+  need more qubits than the circuit has are off), its angles, and its qubits.
+  Another gate keeps the angles and qubits it can take; a new angle starts at
+  `pi/2`, and a new qubit is the first one the gate does not use yet. Choosing
+  a qubit the gate already uses exchanges the two. A gate on one qubit can act
+  on several (`h: [0, 1]`): each can be taken out, and one more added.
+- **An angle** is typed as QWL writes it: numbers, `pi`, the circuit's
+  parameters, `+ - * / **`, brackets, and `${inputs.name}`. One that cannot be
+  read is refused where it is typed, and the gate stays as it was.
+- **A measurement**: each qubit and the classical bit it is read into; a
+  measurement can be taken out and one more qubit added, which is read into
+  the first classical bit the operation does not write yet. A measurement of
+  a whole register (`{data: final}`) is shown, not changed.
+- **`reset`, a barrier on some qubits, `delay`**: their qubits, and for a delay
+  how long it lasts and in which unit.
+- **Move earlier, Move later, Remove**, for every operation. An `if`, a loop
+  or a box moves and goes whole; what is inside is not changed on the page. A
+  circuit keeps at least one operation.
+- **Add an operation**, from the list under the operations: any gate, a
+  measurement, `measure_all`, a reset, a barrier on all or on some qubits, a
+  delay. It goes after the open operation, or at the end when none is open,
+  and opens. It starts on the first qubits of the circuit, with each angle at
+  `pi/2`; a measurement reads the first qubit into the first classical bit,
+  and a delay lasts 16 dt.
+
+Qubits are chosen from a list. When the size of the circuit comes from an
+input, or the circuit has more than 256 qubits, they are typed. A typed qubit
+is checked like a chosen one: against the size of the circuit, which is the
+number the input holds when an input sets it.
+
+**A change that would leave a problem is not made.** The page works out the
+workload as it would be, runs its checks, and refuses the change when a
+problem appears that was not there before, with that problem as the reason.
+So removing the only measurement of a circuit that is sampled is refused, and
+so is a change that leaves one of a vector of parameters without a gate. A
+problem that was already there does not stop other changes, and can be put
+right here: a gate on a qubit the circuit has not shows that qubit marked,
+and another can be chosen.
+
+**Parameters follow the gates.** When a change leaves a parameter without any
+gate, the parameter is removed, with the values tasks give it, since QWL
+refuses a parameter no gate uses. The open operation says so beforehand when
+it is the only one that uses a parameter. Undo brings all of it back.
+
+**A new parameter is made by typing its name in an angle.** A name that is
+not a parameter yet is not taken at once: the page says so and offers "Make
+... a parameter". That adds the name to the circuit's parameters, sets the
+angle, and gives the parameter the value 0 in every task that runs the
+circuit (in `bind`, in its entry of a list of circuits, and in the starting
+point of a `minimize` that lists one value per parameter), since a run needs a
+value for each. Change the value on the Tasks tab. A name that QWL does not
+take for a parameter (a capital letter, `pi`, a word of Python) gets no
+offer.
+
+Not on the page: what is inside an `if`, a loop or a box; an `instruction`;
+a measurement of a whole register; making a vector of parameters, or making
+one longer or shorter (a change that leaves one of a vector without a gate is
+refused). Ask Claude for these.
 
 #### The other fields of a task
 
@@ -245,7 +315,8 @@ The page is stricter than `qwl validate` in two places. It draws every point
 of a sweep, so a range takes at most 1000 points; QWL has no such limit. And
 it does not take a text field with nothing in it (`description: ""`): remove
 the field instead. Otherwise the two refuse the same things, and the test
-compares them.
+compares them. That includes four things neither refuses yet, on the width of
+an observable and on `initial_layout`: section 13 of `SPEC.md` lists them.
 
 **Defaults for tasks**, at the top of the Tasks tab, holds what every task of
 one verb takes unless it sets its own. It offers only what QWL uses: shots and
@@ -321,7 +392,10 @@ and checks these things:
   with a circuit added or removed, every parameter renamed, every form of
   observable, input and output, and circuits: every setting, sizes and registers, and each kind of operation
   (gates and their angles, measurements, branches, loops, boxes) written well
-  and badly. Whatever the page lets you send must validate,
+  and badly; and every operation of every circuit removed, moved, given
+  another gate, each other qubit and other angles, each kind of operation
+  added, and a new parameter made from each angle, the way the editor does
+  each. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
 - the catalog inside `index.html` matches the schema and the options snapshot.

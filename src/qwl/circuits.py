@@ -63,6 +63,45 @@ def _registers(value, default_name):
     return None, [(default_name, emit(value))]  # a reference
 
 
+def delay_duration_problem(value, unit):
+    """Why Qiskit would refuse this duration of a delay, or None. A delay lasts a number of at least 0, and a whole
+    number when it is counted in dt."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        return "a delay lasts a number, such as 16, or a reference to an input"
+    if value < 0:
+        return "a delay cannot last less than 0"
+    if unit == "dt" and not float(value).is_integer():
+        return "a delay counted in dt lasts a whole number; give a whole number, or a unit such as ns"
+    return None
+
+
+def _width(ref, regs):
+    """How many bits a reference names: 1 for a single bit, the size of a whole register, None when not known."""
+    if isinstance(ref, bool) or not isinstance(ref, (int, str)):
+        return None
+    if isinstance(ref, int):
+        return 1
+    m = _BIT_RE.match(ref)
+    if not m:
+        return None
+    if m.group(2) is not None:
+        return 1
+    size = regs.get(m.group(1)) if isinstance(regs, dict) else None
+    return size if isinstance(size, int) and not isinstance(size, bool) else None
+
+
+def measure_size_problem(qubit, clbit, qregs, cregs):
+    """Why Qiskit would refuse to measure ``qubit`` into ``clbit``, or None. A whole register of qubits is read into
+    a register of the same size. (One qubit may be read into a whole register: each of its bits gets the result.)"""
+    nq, nc = _width(qubit, qregs), _width(clbit, cregs)
+    if nq is None or nc is None or nq == nc or nq == 1:
+        return None
+    into = (f"register '{clbit}' has {nc} bit{'' if nc == 1 else 's'}" if isinstance(clbit, str) and "[" not in clbit
+            else f"{clbit!r} is a single classical bit")
+    return (f"register '{qubit}' has {nq} qubits and {into}; measure a register into a register of the same size, "
+            f"or one qubit at a time, such as {{'{qubit}[0]': 0}}")
+
+
 class _Lower:
     def __init__(self, info: CircuitInfo):
         self.i = info
@@ -212,6 +251,10 @@ class _Lower:
         if i.cregs is not None and not i.cregs:
             self.err(where, "measure needs classical bits; declare 'clbits' on the circuit")
             return []
+        for q, c in val.items():
+            problem = measure_size_problem(q, c, i.qregs, i.cregs)
+            if problem:
+                self.err(where, f"measure: {problem}")
         return [pad + f"qc.measure({self.bit(q, 'q', where)}, {self.bit(c, 'c', where)})" for q, c in val.items()]
 
     def _delay(self, val, where, pad):
@@ -221,6 +264,9 @@ class _Lower:
         unit = val.get("unit", "dt")
         if unit not in ("dt", "s", "ms", "us", "ns", "ps"):
             self.err(where, f"unknown delay unit '{unit}'")
+        problem = delay_duration_problem(val["duration"], unit)
+        if problem and not (isinstance(val["duration"], str) and whole_ref(val["duration"]) is not None):
+            self.err(where, f"delay duration {val['duration']!r}: {problem}")
         return [pad + f"qc.delay({emit(val['duration'])}, {q}, unit={unit!r})" for q in self.bits(val["qubits"], "q", where)]
 
     def _instruction(self, val, where, pad):
