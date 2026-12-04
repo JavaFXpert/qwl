@@ -99,9 +99,11 @@ with the circuit's settings.
   without its qubit is refused, with the gate and the size it needs. A whole
   register of qubits is measured into a register of the same size
   (`{data: final}`), so giving one of the two another size is refused too,
-  with the measurement and both sizes; a size that an input sets counts as
-  the number the input holds. While a circuit has such a problem it is not
-  drawn.
+  with the measurement and both sizes. When an input sets a size
+  (`qubits: ${inputs.n}`), the gates are checked against the number the input
+  holds, and such a problem starts with the input ("with input n at 2, it
+  uses qubit 5 ..."); changing the input on the Inputs tab is checked the same
+  way. While a circuit has such a problem it is not drawn.
 - **Parameters.** Each parameter has a box for its name. A new name is written
   into the list, into every angle of the circuit's gates that uses the
   parameter, and into the values that tasks give it (`bind`, also in a list of
@@ -200,7 +202,9 @@ shows what can be changed:
   and a delay lasts 16 dt.
 
 Qubits are chosen from a list. When the size of the circuit comes from an
-input, or the circuit has more than 256 qubits, they are typed.
+input, or the circuit has more than 256 qubits, they are typed. A typed qubit
+is checked like a chosen one: against the size of the circuit, which is the
+number the input holds when an input sets it.
 
 **A change that would leave a problem is not made.** The page works out the
 workload as it would be, runs its checks, and refuses the change when a

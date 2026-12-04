@@ -1216,22 +1216,37 @@ function gateExpr(text, scalars, vectors, used, doc){
 }
 // The gates of a circuit, checked as qwl.circuits checks them: {problems: [[where, message], …], used: the parameters
 // the gates use, regs: {q, c} the registers they name}.
+// The one register of a size that an input sets, with the number the input holds now. Null when no input sets the size,
+// or the input holds no size (which is said of the size).
+function sizedBy(v, dflt, doc){
+  const r = refName(v), n = doc && r && isMap(doc.inputs) && own(doc.inputs, r) ? inputOf(doc.inputs[r]).value : null;
+  return Number.isInteger(n) && n >= 1 ? {regs: {[dflt]: n}, say: `input ${r} at ${n}`} : null;
+}
+// What is wrong with the operations of a circuit. When an input sets the number of qubits or of classical bits, the
+// operations have to fit the number it holds: such a problem starts with the input that decides it.
 function opsCheck(c, doc){
+  const plain = opsCheckAt(c, doc, regsOf(c.qubits, 'q'), regsOf(c.clbits, 'c')), held = {q: sizedBy(c.qubits, 'q', doc), c: sizedBy(c.clbits, 'c', doc)};
+  if (!held.q && !held.c) return plain;
+  const at = (q, cb) => opsCheckAt(c, doc, q && held.q ? held.q.regs : regsOf(c.qubits, 'q'), cb && held.c ? held.c.regs : regsOf(c.clbits, 'c')).problems;
+  const key = ([steps, m]) => JSON.stringify(steps) + m, known = new Set(plain.problems.map(key)), sized = at(true, true);
+  const alone = held.q && held.c ? {q: new Set(at(true, false).map(key)), c: new Set(at(false, true).map(key))} : {};
+  const problems = sized.map(pr => { if (known.has(key(pr))) return pr;
+    const one = ['q', 'c'].find(k => alone[k] && alone[k].has(key(pr)));
+    return [pr[0], `with ${(one ? [one] : ['q', 'c']).filter(k => held[k]).map(k => held[k].say).join(' and ')}, ${pr[1]}`]; });
+  const said = new Set(sized.map(key));
+  return {...plain, problems: [...problems, ...plain.problems.filter(pr => !said.has(key(pr)))]};
+}
+function opsCheckAt(c, doc, qregs, cregs){
   const problems = [], used = new Set(), named = {q: new Set(), c: new Set()};
-  const qregs = regsOf(c.qubits, 'q'), cregs = regsOf(c.clbits, 'c'), scalars = new Set(), vectors = new Map();
+  const scalars = new Set(), vectors = new Map();
   for (const p of Array.isArray(c.parameters) ? c.parameters : []){ if (typeof p === 'string') scalars.add(p); else if (isMap(p) && typeof p.vector === 'string') vectors.set(p.vector, p.length); }
   const fix = 'or ask Claude to change the gates';
-  // The one register of a size that an input sets, with the size the input holds now.
-  const sizedBy = (v, dflt) => { const r = refName(v), n = doc && r && isMap(doc.inputs) && own(doc.inputs, r) ? inputOf(doc.inputs[r]).value : null;
-    return Number.isInteger(n) && n >= 1 ? {regs: {[dflt]: n}, say: `input ${r} at ${n}`} : null; };
-  const qin = sizedBy(c.qubits, 'q'), cin = sizedBy(c.clbits, 'c');
   // Qiskit reads a whole register of qubits into a register of the same size. (One qubit may go into every bit of a register.)
   const misfit = (q, cb) => {
-    const nq = bitWidth(q, qin ? qin.regs : qregs), nc = bitWidth(cb, cin ? cin.regs : cregs);
+    const nq = bitWidth(q, qregs), nc = bitWidth(cb, cregs);
     if (nq === null || nc === null || nq === nc || nq === 1) return null;
-    const given = [bitWidth(q, qregs) === null && qin, bitWidth(cb, cregs) === null && cin].filter(Boolean).map(x => x.say).join(' and ');
     const whole = typeof cb === 'string' && !cb.includes('[');
-    return `${given ? `with ${given}, ` : ''}it measures the register ${q}, which has ${nq} qubits, into ${whole ? `the register ${cb}, which has ${nc} classical bit${nc === 1 ? '' : 's'}` : `the single classical bit ${cb}`}: `
+    return `it measures the register ${q}, which has ${nq} qubits, into ${whole ? `the register ${cb}, which has ${nc} classical bit${nc === 1 ? '' : 's'}` : `the single classical bit ${cb}`}: `
       + `a register is read into a register of the same size, so ${whole ? 'give the two the same size, or ' : ''}ask Claude to measure one qubit at a time, such as ${q}[0] into ${whole ? `${cb}[0]` : cb}`;
   };
   const bit = (ref, kind, err, whole = true) => {

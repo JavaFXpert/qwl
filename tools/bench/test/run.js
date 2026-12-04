@@ -1387,6 +1387,43 @@ async function newPage(browser, viewport, errs, label) {
   await type(p, '#in-n', '4');
   fit = await p.textContent('#errs');
   check(await sendOff(p) && fit.includes('with input n at 4, it measures the register q, which has 4 qubits, into the register c, which has 2 classical bits'), 'changing the input that sets a size should be checked against the measurements', fit);
+
+  // the operations of a circuit fit the size an input gives it
+  const sizedOps = async (n, more, ...ops) => { await arrives('bell', 'circuit', doc => { doc.inputs = { n, m: 2 }; Object.assign(doc.circuits.bell, more); doc.circuits.bell.ops = [{ h: 0 }, ...ops, 'measure_all']; }); return p.textContent('#errs'); };
+  const QN = { qubits: '${inputs.n}' }, CN = { clbits: '${inputs.n}' };
+  fit = await sizedOps(2, QN, { cx: [0, 5] });
+  check(await sendOff(p) && fit.includes('Circuit bell, operation 2: with input n at 2, it uses qubit 5, and the circuit has qubits 0 to 1: give qubits at least 6, or ask Claude to change the gates.'), 'a gate on a qubit past the size an input holds should be refused, with the input', fit);
+  check((await p.textContent('[data-circuit="bell"]')).includes('with input n at 2, it uses qubit 5'), 'the card of the circuit should say which gate does not fit the input');
+  fit = await sizedOps(6, QN, { cx: [0, 5] });
+  check(!(await sendOff(p)) && fit.trim() === '', 'a gate inside the size an input holds should be accepted', fit);
+  fit = await sizedOps(2, QN, { h: 'q[2]' });
+  check(await sendOff(p) && fit.includes('operation 2: with input n at 2, it uses q[2], and the register q has 2 bits: give q at least 3'), 'a qubit past the end of the register an input sizes should be refused', fit);
+  fit = await sizedOps(2, QN, { h: 'data[0]' });
+  check(await sendOff(p) && fit.includes('operation 2: with input n at 2, it uses the register data, and qubits has q: '), 'a register that a circuit sized by an input has not should be refused', fit);
+  fit = await sizedOps(2, QN, { for: 2, do: [{ x: 1 }, { reset: 3 }] });
+  check(await sendOff(p) && fit.includes('operation 2, do 2: with input n at 2, it uses qubit 3'), 'a qubit past the size an input holds should be refused inside a loop too', fit);
+  fit = await sizedOps(2, CN, { measure: { 0: 2 } });
+  check(await sendOff(p) && fit.includes('operation 2: with input n at 2, it uses classical bit 2, and the circuit has classical bits 0 to 1: give clbits at least 3'), 'a classical bit past the size an input holds should be refused', fit);
+  fit = await sizedOps(2, CN, { measure: { 0: 0 } }, { if: 'c[3] == 1', then: [{ x: 1 }] });
+  check(await sendOff(p) && fit.includes('operation 3: with input n at 2, it uses c[3], and the register c has 2 bits'), 'a condition on a classical bit past the size an input holds should be refused', fit);
+  fit = await sizedOps(3, CN, { measure: { 0: 2, 1: 'c[1]' } }, { if: 'c == 5', then: [{ x: 1 }] });
+  check(!(await sendOff(p)) && fit.trim() === '', 'classical bits inside the size an input holds should be accepted', fit);
+  fit = await sizedOps(3, { qubits: '${inputs.n}', clbits: '${inputs.m}' }, { h: 4 }, { measure: { 0: 5 } });
+  check(fit.includes('operation 2: with input n at 3, it uses qubit 4') && fit.includes('operation 3: with input m at 2, it uses classical bit 5') && !fit.includes('input n at 3 and input m at 2'), 'of two inputs that set sizes, the one that decides should be named', fit);
+  fit = await sizedOps(3, QN, { cx: [0, 0] });
+  check(await sendOff(p) && fit.includes('operation 2: the gate cx is given the same qubit twice') && !fit.includes('with input'), 'what is wrong at any size should be said without the input, and once', fit);
+  check(fit.split('the same qubit twice').length === 2, 'what is wrong at any size should be said once', fit);
+  for (const bad of [0, 2.5, 'two']) {
+    fit = await sizedOps(bad, QN, { h: 7 });
+    check(await sendOff(p) && !fit.includes('it uses qubit 7') && /Circuit bell, qubits: /.test(fit), `an input holding ${JSON.stringify(bad)} should be refused as a size, not for the gates`, fit);
+  }
+  await sizedOps(6, QN, { cx: [0, 5] });
+  await p.click('#tab-inputs');
+  await type(p, '#in-n', '4');
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('with input n at 4, it uses qubit 5, and the circuit has qubits 0 to 3'), 'making the input that sets a size smaller should be checked against the gates', fit);
+  await type(p, '#in-n', '8');
+  check(!(await sendOff(p)), 'making the input that sets a size larger should be accepted', await p.textContent('#errs'));
   }
 
   if (want('runs')) {
@@ -1849,8 +1886,18 @@ async function newPage(browser, viewport, errs, label) {
   check(await p.$eval(G('bell', 1, 'q0'), el => el.tagName) === 'INPUT' && await p.inputValue(G('bell', 1, 'q1')) === '1' && !(await has(G('bell', 0, 'qadd'))), 'a circuit sized by an input should take its qubits typed');
   await type(p, G('bell', 1, 'q1'), '0');
   check((await rows('bell'))[1] === 'cx on q1, q0', 'a typed qubit that the gate already uses should change places', await rows('bell'));
-  await p.fill(G('bell', 1, 'q0'), 'first'); await p.press(G('bell', 1, 'q0'), 'Enter');
-  check(/^Not changed, since that would leave a problem\. Circuit bell, operation 2: first names a whole register, and a single qubit is needed here/.test(await live('bell')) && (await rows('bell'))[1] === 'cx on q1, q0', 'a whole register typed where one qubit is needed should be refused', [await rows('bell'), await live('bell')]);
+  await p.fill(G('bell', 1, 'q0'), 'q'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check(/^Not changed, since that would leave a problem\. Circuit bell, operation 2: q names a whole register, and a single qubit is needed here/.test(await live('bell')) && (await rows('bell'))[1] === 'cx on q1, q0', 'a whole register typed where one qubit is needed should be refused', [await rows('bell'), await live('bell')]);
+  // the input that sets the size holds 2, so the circuit has qubits 0 and 1 and the register q
+  await p.fill(G('bell', 1, 'q0'), '5'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check((await live('bell')) === 'Not changed, since that would leave a problem. Circuit bell, operation 2: with input n at 2, it uses qubit 5, and the circuit has qubits 0 to 1: give qubits at least 6, or ask Claude to change the gates.' && (await rows('bell'))[1] === 'cx on q1, q0',
+    'a typed qubit past the size the input holds should be refused, with the input', [await rows('bell'), await live('bell')]);
+  await p.fill(G('bell', 1, 'q0'), 'q[2]'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check(/^Not changed, since that would leave a problem\. Circuit bell, operation 2: with input n at 2, it uses q\[2\], and the register q has 2 bits: give q at least 3/.test(await live('bell')), 'a typed qubit past the end of the register the input sizes should be refused', await live('bell'));
+  await p.fill(G('bell', 1, 'q0'), 'first[0]'); await p.press(G('bell', 1, 'q0'), 'Enter');
+  check(/^Not changed, since that would leave a problem\. Circuit bell, operation 2: with input n at 2, it uses the register first, and qubits has q: /.test(await live('bell')), 'a register the circuit has not, when an input sets its size, should be refused', await live('bell'));
+  await type(p, G('bell', 1, 'q0'), 'q[0]'); await type(p, G('bell', 1, 'q1'), 'q[1]');
+  check((await rows('bell'))[1] === 'cx on q[0], q[1]' && (await live('bell')) === '', 'typed qubits inside the size the input holds should be taken', [await rows('bell'), await live('bell')]);
   await p.fill(G('bell', 1, 'q0'), 'the first'); await p.press(G('bell', 1, 'q0'), 'Enter');
   check(/Type a qubit: a number such as 0, or a register and a number such as q\[0\]\./.test(await live('bell')), 'text that is not a qubit should be refused', await live('bell'));
   check(JSON.stringify((await options(G('bell', 1, 'gate'))).filter(o => o.off)) === '[]', 'a circuit sized by an input should offer every gate');
@@ -2233,6 +2280,15 @@ async function newPage(browser, viewport, errs, label) {
     circ('bell', [[inLoop({ q: 'c' }), CL], [inLoop({ q: 'c' }), { clbits: 3 }], [inLoop({ q: 'c' }), { qubits: N, clbits: 2 }], [inLoop({ q: 'c' }), { qubits: N, clbits: N }], [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }] }, { clbits: 3 }], [{ if: 'c[0] == 1', then: [{ x: 1 }], else: [{ measure: { q: 1 } }] }, CL],
       [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }], else: [{ measure: { q: 'c' } }] }, CL], [{ for: 2, do: [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }] }] }, { clbits: 1 }], [{ while: 'c[0] == 0', do: [{ measure: { q: 0 } }] }, { qubits: N, clbits: 1 }], [{ while: 'c[0] == 0', do: [{ measure: { 'q[0]': 0 } }] }, { qubits: N, clbits: 1 }]]
       .map(([v, more]) => { const [what, change] = op(v, more); return ['a measured register, inside: ' + what, change]; }));
+    // an input sets the size (spare_n holds 3): the operations fit that many qubits, or classical bits
+    const QS = { qubits: N }, CS = { clbits: N }, sized = (v, more) => { const [what, change] = op(v, more); return ['sized by an input: ' + what, change]; };
+    circ('bell', [...[0, 2, 3, 7, 'q[2]', 'q[3]', 'q', 'r[0]', [0, 2], [0, 3]].map(v => sized({ h: v }, QS)), ...[[0, 2], [2, 0], [0, 3], ['q[0]', 'q[2]'], ['q[0]', 'q[3]'], [0, 'r[0]']].map(v => sized({ cx: v }, QS)),
+      sized({ ccx: [0, 1, 2] }, QS), sized({ ccx: [0, 1, 3] }, QS), sized({ reset: 2 }, QS), sized({ reset: 3 }, QS), sized({ barrier: [0, 2] }, QS), sized({ barrier: [0, 3] }, QS), sized({ delay: { duration: 8, qubits: [2] } }, QS), sized({ delay: { duration: 8, qubits: [3] } }, QS),
+      sized({ instruction: { python: 'lib.g:G', qubits: [2] } }, QS), sized({ instruction: { python: 'lib.g:G', qubits: [3] } }, QS), sized({ for: 2, do: [{ x: 2 }] }, QS), sized({ for: 2, do: [{ x: 3 }] }, QS), sized({ for: 2, do: [{ for: 2, do: [{ cx: [3, 0] }] }] }, QS),
+      ...[{ 0: 2 }, { 0: 3 }, { 0: 'c[2]' }, { 0: 'c[3]' }, { 0: 'd[0]' }, { 1: 'c' }, { 0: 0, 1: 4 }].map(v => sized({ measure: v }, CS)), sized({ if: 'c[2] == 1', then: [{ x: 1 }] }, CS), sized({ if: 'c[3] == 1', then: [{ x: 1 }] }, CS), sized({ if: 'c == 7', then: [{ x: 1 }] }, CS),
+      sized({ if: 'd == 1', then: [{ x: 1 }] }, CS), sized({ if: '2 == 1', then: [{ x: 1 }] }, CS), sized({ if: '3 == 1', then: [{ x: 1 }] }, CS), sized({ while: 'c[3] == 0', do: [{ x: 1 }] }, CS), sized({ while: 'c[2] == 0', do: [{ x: 1 }] }, CS),
+      sized({ instruction: { python: 'lib.g:G', qubits: [0], clbits: [2] } }, CS), sized({ instruction: { python: 'lib.g:G', qubits: [0], clbits: [3] } }, CS), sized({ measure: { 2: 2 } }, { qubits: N, clbits: N }), sized({ measure: { 3: 0 } }, { qubits: N, clbits: N }),
+      sized({ measure: { 0: 3 } }, { qubits: N, clbits: N }), sized({ h: 7 }, { qubits: '${inputs.spare_zero}' }), sized({ h: 7 }, { qubits: '${inputs.spare_half}' }), sized({ h: 7 }, { qubits: '${inputs.spare_text}' }), sized({ h: 7 }, { qubits: '${inputs.nope}' })]);
     circ('bell', ['rz', 'rz()', 'rz(0.1)', 'rz(0.1, 0.2)', 'h(0.1)', 'rz(pi/2)', 'rz(2*pi)', 'rz(-pi)', 'rz(+pi)', 'rz(2**-1)', 'rz(1e-3)', 'rz(.5)', 'rz(5.)', 'rz(2pi)', 'rz(pi pi)', 'rz((pi))', 'rz((pi)', 'rz(pi))', 'rz(sin(pi))', 'rz(pi//2)', 'rz(pi % 2)', 'rz(pi,)', 'rz(,)',
       'rz(a.b)', 'rz("x")', 'RZ(pi)', 'rz(pi', 'rz (pi)', ' rz( pi ) ', 'rz(Pi)', 'rz(theta)', 'rz(1/0)', 'rz(2 * (pi + 1) / 3 - 0.5)', 'rz(pi[0])', 'rz(1[0])', 'rz(${inputs.spare_n})', 'rz(2*${inputs.spare_half})', 'rz(${inputs.spare_text})', 'rz(${inputs.nope})',
       'rz(${tasks.readout.counts})', 'rz(${env.X})', 'rz(${inputs})', 'rz(2${inputs.spare_n})', 'rz(${inputs.spare_n}${inputs.spare_n})', 'u(0.1, 0.2, 0.3)', 'u(0.1, 0.2)', 'u(pi, (1, 2), 3)', 'u(pi, [1, 2], 3)', 'p(pi)', 'rz(1 if 1 else 2)', 'rz(~1)', 'rz(1j)', 'rz(- - 1)', 'rz(2 ** 3 ** 2)',
@@ -2402,6 +2458,10 @@ async function newPage(browser, viewport, errs, label) {
     offSize.filter(v => !(v.errors.length === 1 && /a register is read into a register of the same size/.test(v.errors[0]))).map(v => `${v.what}: ${v.errors.join(' | ')}`).slice(0, 5));
   check(ofSizes.filter(v => /with input spare_n at 3, it measures/.test(v.errors[0] || '')).length >= 6 && !ofSizes.some(v => /"q":0\},\{"qubits":2|"a":0/.test(v.what) && /with input/.test(v.errors[0] || '')),
     'a size that an input sets should be named with the input, and only when the input decides', ofSizes.filter(v => /with input/.test(v.errors[0] || '')).map(v => v.what));
+  const bySize = tried.filter(v => v.what.includes('sized by an input: ')), offEnd = bySize.filter(v => v.errors.length && !/spare_zero|spare_half|spare_text|nope/.test(v.what));
+  check(bySize.filter(v => !v.errors.length).length >= 18 && offEnd.length >= 24, 'the operations tried on a circuit sized by an input should include enough that fit and enough that do not', [bySize.filter(v => !v.errors.length).length, offEnd.length]);
+  check(offEnd.every(v => v.errors.length === 1 && / with input spare_n at 3, it uses /.test(v.errors[0])), 'an operation past the size an input holds should be refused for that, once, with the input', offEnd.filter(v => !(v.errors.length === 1 && / with input spare_n at 3, it uses /.test(v.errors[0]))).map(v => `${v.what}: ${v.errors.join(' | ')}`).slice(0, 5));
+  if (process.env.BENCH_COUNTS) console.log('sized by an input accepted, refused:', bySize.filter(v => !v.errors.length).length, bySize.filter(v => v.errors.length).length);
   if (process.env.BENCH_COUNTS) console.log('measured registers accepted, refused:', ofSizes.filter(v => !v.errors.length).length, ofSizes.filter(v => v.errors.length).length);
   if (process.env.BENCH_COUNTS) console.log('circuit cases accepted, refused:', ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length);
   const qwlSays = v => optVerdicts[path.join(dir, 'opt-' + v.id + '.qwl.yaml')].valid;

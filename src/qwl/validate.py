@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import jsonschema
 
-from .circuits import CircuitInfo, _registers, analyze_circuit, delay_duration_problem, measure_size_problem
+from .circuits import CircuitInfo, analyze_circuit, delay_duration_problem
 from .loader import VERBS, all_tasks, normalize
 from .refs import REF_RE, TASK_OUTPUTS, RefError, emit, emit_number, find_refs, parse_ref, whole_ref
 from .schema import SCHEMA
@@ -322,28 +322,38 @@ _SUITS = {"count": lambda v: _is_number(v) and float(v).is_integer() and v >= 1,
           "number": _is_number}
 
 
-def _sized_by_input(value, name, inputs):
-    """The one register of a circuit whose size an input sets: ({register: size}, "input 'n' at 3"), or None."""
-    ref = whole_ref(value)
-    if ref is None or ref.root != "inputs" or len(ref.path) != 1 or ref.head not in inputs:
-        return None
-    size = inputs[ref.head]["default"]
-    if not _SUITS["count"](size):
-        return None                 # reported where the size itself is checked
-    return {name: int(size)}, f"input '{ref.head}' at {int(size)}"
+def _check_sizes_from_inputs(name, spec, info, inputs, E):
+    """A circuit whose number of qubits or of classical bits an input sets: its gates have to fit the size the
+    input holds. What is wrong at any size is reported with the gates; this adds what the input's value decides:
+    a qubit or a classical bit past the end, a register the circuit then has not, a register measured into
+    one of another size."""
+    held = {}
+    for key in ("qubits", "clbits"):
+        ref = whole_ref(spec.get(key))
+        if ref is not None and ref.root == "inputs" and len(ref.path) == 1 and ref.head in inputs \
+                and _SUITS["count"](inputs[ref.head]["default"]):         # a size that is none is reported as such
+            held[key] = (ref.head, int(inputs[ref.head]["default"]))
+    if not held:
+        return
+
+    def problems(keys):
+        return analyze_circuit(name, {**spec, **{k: held[k][1] for k in keys}}).problems
+
+    known = set(info.problems)
+    alone = {k: set(problems([k])) for k in held} if len(held) > 1 else {}
+    for problem in problems(list(held)):
+        if problem in known:
+            continue
+        decides = [k for k in held if problem in alone.get(k, ())][:1] or list(held)
+        given = " and ".join(dict.fromkeys(f"input '{held[k][0]}' at {held[k][1]}" for k in decides))
+        where, _, said = problem.partition(": ")
+        E(f"{where}: with {given}, {said}")
 
 
-def _check_ops_inputs(where, ops, inputs, E, circuit=None):
+def _check_ops_inputs(where, ops, inputs, E):
     """The inputs the gates of a circuit use: each has to exist; one inside an angle has to be a number,
     one that counts the rounds of a 'for' a whole number, and one that is the duration of a delay a
-    duration Qiskit takes. When an input sets the number of qubits or of classical bits, a measurement
-    of a whole register has to fit the size the input gives."""
-    circuit = circuit if isinstance(circuit, dict) else {}
-    q_in, c_in = _sized_by_input(circuit.get("qubits"), "q", inputs), _sized_by_input(circuit.get("clbits"), "c", inputs)
-    qregs = q_in[0] if q_in else _registers(circuit.get("qubits"), "q")[0]
-    cregs = c_in[0] if c_in else _registers(circuit.get("clbits"), "c")[0]
-    given = " and ".join(x[1] for x in (q_in, c_in) if x)
-
+    duration Qiskit takes."""
     def suits(ref, kind, at):
         if ref.root != "inputs" or len(ref.path) != 1 or ref.head not in inputs:
             return
@@ -372,11 +382,6 @@ def _check_ops_inputs(where, ops, inputs, E, circuit=None):
                     problem = delay_duration_problem(inputs[ref.head]["default"], delay.get("unit", "dt"))
                     if problem:
                         E(f"{here}: input '{ref.head}' is {inputs[ref.head]['default']!r}, and {problem}")
-            if given and isinstance(op.get("measure"), dict):       # sizes written out are checked with the gates
-                for q, c in op["measure"].items():
-                    problem = measure_size_problem(q, c, qregs, cregs)
-                    if problem and not measure_size_problem(q, c, None if q_in else qregs, None if c_in else cregs):
-                        E(f"{here}: measure: with {given}, {problem}")
             for body in ("then", "else", "do", "box"):
                 if body in op:
                     walk(op[body], f"{here}.{body}")
@@ -423,7 +428,7 @@ def _check_input_numbers(surface, inputs, E):
     for name, c in (surface.get("circuits") or {}).items():
         for key in ("qubits", "clbits"):
             look(c, key, "count", f"circuits.{name}")
-        _check_ops_inputs(f"circuits.{name}.ops", c.get("ops"), inputs, E, c)
+        _check_ops_inputs(f"circuits.{name}.ops", c.get("ops"), inputs, E)
     for verb, d in (surface.get("defaults") or {}).items():
         look(d, "shots", "count", f"defaults.{verb}")
         look(d, "precision", "precision", f"defaults.{verb}")
@@ -616,6 +621,7 @@ def analyze(surface) -> Analysis:
         info = analyze_circuit(name, spec)
         a.circuits[name] = info
         a.errors.extend(info.problems)
+        _check_sizes_from_inputs(name, spec, info, inputs, E)
     for name, spec in observables.items():
         if "paulis" in spec and len({len(k) for k in spec["paulis"]}) > 1:
             E(f"observables.{name}.paulis: labels have different lengths")

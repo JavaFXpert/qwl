@@ -389,7 +389,8 @@ whole register where a list of bits is accepted.
 
 `qubits` and `clbits` are whole numbers of at least 1, or named registers with
 at least one bit each. Either may be a reference such as `${inputs.sites}`; the
-input then has to be a whole number of at least 1.
+input then has to be a whole number of at least 1, and the operations have to
+fit the number it holds (the register is then named `q`, or `c`).
 
 An **op** is one of:
 
@@ -1118,8 +1119,9 @@ get a suggestion.
 * every reference resolves, to an output that the verb publishes, indexed the
   way that output is shaped (8.2, 8.3);
 * gates exist and have the right number of parameters and qubits; bit indices
-  and register names are in range; a register of qubits is measured into a
-  register of the same size; expressions use declared parameters, and
+  and register names are in range, also when an input sets the size; a
+  register of qubits is measured into a register of the same size;
+  expressions use declared parameters, and
   every declared parameter is used by a gate; the inputs a gate uses exist and
   are numbers;
 * `bind` covers exactly the circuit's parameters, when they are known; ranges
