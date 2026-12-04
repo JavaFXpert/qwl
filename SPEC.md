@@ -1146,6 +1146,16 @@ Circuits from external sources (`qasm3`, files, `library`, `python`) are not
 inspected, so checks that need their parameters or width apply only to `ops`
 circuits.
 
+Four things are not checked yet, and fail when the workload is built
+([issue 45](https://github.com/JavaFXpert/qwl/issues/45)):
+
+* an observable against a circuit whose number of qubits an input sets;
+* a `sparse` observable whose `num_qubits` an input sets, against its circuit;
+* a term of a `sparse` observable that names a qubit past `num_qubits`, or one
+  qubit twice;
+* `initial_layout`: it needs one entry for each qubit of the circuit, each of
+  at least 0 and none twice.
+
 ## 14. Command line
 
 | Command | What it does |

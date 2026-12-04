@@ -315,7 +315,8 @@ The page is stricter than `qwl validate` in two places. It draws every point
 of a sweep, so a range takes at most 1000 points; QWL has no such limit. And
 it does not take a text field with nothing in it (`description: ""`): remove
 the field instead. Otherwise the two refuse the same things, and the test
-compares them.
+compares them. That includes four things neither refuses yet, on the width of
+an observable and on `initial_layout`: section 13 of `SPEC.md` lists them.
 
 **Defaults for tasks**, at the top of the Tasks tab, holds what every task of
 one verb takes unless it sets its own. It offers only what QWL uses: shots and
