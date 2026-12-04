@@ -202,7 +202,7 @@ status.
   that teaches quantum computing by asking a Bot for experiments, in eighteen lessons.
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
-* [DESIGN.md](DESIGN.md) — the reasoning, and how this version combines two earlier designs.
+* [DESIGN.md](DESIGN.md) — the design: its rules, how the compiler and the tools are built, and the reasons.
 * [AGENTS-SETUP.md](AGENTS-SETUP.md) — running workloads from an AI agent: Grok Bot, Claude, any MCP client.
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
