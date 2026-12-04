@@ -369,6 +369,34 @@ If your sessions work in a repository of your own, a copy of
 `.claude/skills/` folder is loaded by every session there, by Anthropic's
 guide; that has not been tried with QWL.
 
+## Which model and effort
+
+For requests like the ones on this page and in the course, a small model at
+low effort did as well as the largest. On 3 December 2026 five new sessions
+were each sent the same three plain requests, simulators only: a Bell pair,
+the teleportation circuit of lesson 10, and Bell's test of lesson 13.
+
+| Model, effort | All three right? | Time | Cost, as a share of the first row |
+|---|---|---|---|
+| Fable 5.2, high | Yes | 59 s | 1 |
+| Sonnet 5.5, medium | Yes | 49 s | about a quarter |
+| Sonnet 5.5, low | Yes | 48 s | about a quarter |
+| Haiku 5.5, medium | Yes | 58 s | about a fiftieth |
+| Haiku 5.5, low | Yes | 62 s | about a fiftieth |
+
+Every session took up the skill by itself, used `qwl`, and validated each
+document before running it. The two Haiku sessions added a fixed seed that
+nobody asked for, so their counts would have been the same on every run (the
+language card has since been changed so as not to suggest one), and the one at
+low effort showed a shortened drawing as if it were `qwl draw`'s own.
+
+This is one run of each, on requests that say exactly what to build. It does
+not show how a smaller model does with an open-ended request, with a failure
+to recover from, or with the rules about hardware: every run on a quantum
+computer on record was made by Fable 5.2 at high effort. A fair reading:
+Sonnet 5.5 at low or medium effort for simulator work, and the model you
+trust most when a real machine is within reach.
+
 ## Where next
 
 * [The course](course-1-foundations.md): quantum computing from the first
