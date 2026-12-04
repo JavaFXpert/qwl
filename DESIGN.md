@@ -775,6 +775,113 @@ to one vendor's agent: it speaks the Model Context Protocol over standard
 input and output. An agent that has a terminal and no MCP client, such as
 Claude in a cloud session, uses the command line, which makes the same checks.
 
+### 8.1 The parts, with Claude Code
+
+How the package, the skill and the bench sit around a Claude Code session in
+the cloud, which is the arrangement that has been used most. Solid arrows are
+what happens in a request; dashed arrows are what is set up beforehand or
+happens only sometimes.
+
+```mermaid
+flowchart TB
+  you(["You, in the Claude app"])
+
+  env["Cloud environment:<br/>what every session starts with<br/>setup script: installs qwl, saves the skill<br/>variables: the IBM key<br/>network: the four IBM hosts"]
+
+  subgraph session["Claude Code session: a Linux machine with a shell"]
+    claude["Claude"]
+    skill["skill/quantum-workload/SKILL.md<br/>the order of work, and the rules"]
+    workload["workload.qwl.yaml<br/>and profiles"]
+
+    subgraph pkg["The qwl package"]
+      cli["cli<br/>the qwl commands"]
+      mcp["mcp_server<br/>the same operations as ten tools"]
+      agent["agent<br/>validate, draw, simulate, plan,<br/>dry run, submit, collect, status"]
+      card["data/card.md<br/>the language card"]
+      loader["loader<br/>document, profiles, inputs"]
+      schema["schema<br/>shape"]
+      validate["validate<br/>meaning<br/>with refs, gates, circuits"]
+      codegen["codegen<br/>the Qiskit script"]
+      targets["targets<br/>job files, the plan"]
+      report["report<br/>JSON, the approval code"]
+      ibmq["ibm<br/>read-only questions,<br/>in a process of its own"]
+    end
+
+    script["workload.py<br/>imports Qiskit, nothing of QWL"]
+    runs[("Run records<br/>run ID, IBM job ID")]
+  end
+
+  subgraph bench["Workload bench: a Claude artifact"]
+    page["tools/bench/index.html<br/>the circuit drawn, controls, YAML"]
+    store[("workloads and edits<br/>one entry per workload")]
+  end
+
+  sims["Simulators<br/>ideal, fake backends, Aer"]
+  ibm["IBM Quantum<br/>the account, the QPUs"]
+  others(["Other agents<br/>with an MCP client"])
+
+  you -- "asks in English, reads the plan,<br/>says yes to each hardware run" --> claude
+  you -- "sees a workload,<br/>changes it, Send" --> page
+
+  env -.-> session
+
+  claude -- "follows" --> skill
+  claude -- "qwl card" --> card
+  claude -- "writes" --> workload
+  claude -- "runs commands" --> cli
+  others -.-> mcp
+
+  cli --> agent
+  mcp --> agent
+  cli --> loader
+  agent --> loader
+  workload --> loader
+  loader --> schema --> validate
+  validate --> codegen
+  validate --> targets
+  validate --> report
+  codegen --> script
+  agent --> runs
+  agent --> ibmq
+
+  script -- "simulate, run" --> sims
+  script -- "dry run, and submit with<br/>the plan's approval code" --> ibm
+  ibmq -- "which backends, how busy" --> ibm
+
+  page <--> store
+  claude -- "stores each version,<br/>applies each edit" --> store
+  page -. "Send wakes the session" .-> claude
+  schema -. "catalog.js builds the page's<br/>fields, options and gates" .-> page
+```
+
+Read it as one request:
+
+1. **Before the session.** The environment's setup script installs the package
+   and saves the skill, so a new session has both. The IBM key is a variable
+   of the environment. The skill forbids Claude to read it; `qwl status` says
+   whether it is there.
+2. **Writing.** Claude follows the skill, learns the language from
+   `qwl card`, and writes a workload file.
+3. **Checking, for nothing.** `qwl validate`, `qwl draw` and `qwl run` on a
+   simulator go through the loader, the schema and the validator to one
+   generated script, which imports Qiskit and nothing of QWL.
+4. **Planning.** `qwl plan` shows what would run and ends with an approval
+   code. `qwl backends` asks IBM which machines the account can use; the `ibm`
+   module asks, in a process of its own, and only reads.
+5. **Spending.** After your yes, `qwl submit --approve CODE` sends the job,
+   records the run ID and the IBM job ID, and stops. `qwl collect` fetches the
+   result later. Nothing waits on IBM's queue.
+6. **The bench, beside all of this.** Claude stores each version of a workload
+   for the page. What you change there comes back as an edit: Send wakes the
+   session, and Claude applies it to the file, validates and simulates it, and
+   stores the new version. The page runs nothing, and an edit is never
+   approval.
+
+An agent with an MCP client reaches the same operations through `mcp_server`
+instead of the command line. Not drawn: the Slurm side (`slurm_run`,
+`standin`, and the job files `targets` writes), which section 6 covers, and
+`pretty`, which draws histograms in the terminal.
+
 ## 9. The workload bench
 
 The bench is a page where a person sees a workload (its circuit drawn, its

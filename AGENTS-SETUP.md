@@ -599,6 +599,8 @@ each step. What follows is the full account.
 A Claude cloud session has a Linux machine with a shell, so it can use the
 `qwl` command line directly; the skill's last section is written for that. It
 has been tried there through to a job run on IBM hardware (see below).
+[DESIGN.md](DESIGN.md#81-the-parts-with-claude-code) has a diagram of the
+parts: the environment, the session, the package's modules, the bench and IBM.
 
 1. **Install the package** in the session, or in the environment's setup
    script: `uv tool install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl"`.
