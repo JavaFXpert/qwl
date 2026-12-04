@@ -952,39 +952,6 @@ experimental and its C transpiler as meant for circuits built through that
 API, and the Executor, samplomatic and noise learning are reached through
 their Python packages, so such a generator would cover a part of the language.
 
-**A second generator, for PennyLane.** The question was whether QWL should
-also compile to native PennyLane, on PennyLane's own simulators. Four examples
-were written by hand as a generator might emit them and run on `default.qubit`
-(PennyLane 0.45.1). Nothing was added to the repository.
-
-| Example | QWL's Qiskit path | Native PennyLane |
-|---|---|---|
-| `01-bell`, 1024 shots | 533 `00`, 491 `11` | 497 `00`, 527 `11` |
-| `03-estimate`, two observables over five points | exact values | the same to 15 decimal places |
-| `05-vqe`, same optimizer and starting point | −1.2806248446, 157 evaluations | −1.2806248334, 151 evaluations |
-| `04-feedforward`, three message states | 2000 `0`; 959 and 1041; 2000 `1` | 2000 `0`; 958 and 1042; 2000 `1` |
-
-* The mapping is direct: each verb became a few lines of ordinary PennyLane,
-  including mid-circuit measurement with conditions.
-* The order of bits differs, so a generator would reverse the keys. A seed
-  does not give the same counts on both paths. Expectation values agree
-  exactly.
-* It would be built as a generator chosen by the target, after separating the
-  two jobs that `circuits` does in one traversal. Only workloads with inline
-  circuits would run on both paths. `execute`, `learn_noise`, `calibrate`,
-  `invoke` and the managed-workflow runtime would stay with Qiskit.
-* Reaching IBM hardware through PennyLane's Qiskit plugin was ruled out: it
-  waits for each result and does not expose the job, so submitting without
-  waiting, re-attachment and dry-run pricing would be lost.
-
-It was set aside because QWL is first a tool for learning Qiskit and running
-on IBM machines. For the circuits it handles, PennyLane's simulators give the
-same answers as Qiskit's, and Qiskit's can imitate a particular IBM device's
-noise. Against that stood a refactor, a second generator to maintain and two
-frameworks' changes to follow. What would reopen it: a group that works in
-PennyLane asking for it; wanting QWL to reach hardware other than IBM's; or
-wanting gradient-based training in the language.
-
 ## 13. Versioning and extension
 
 * `qwl: "0.3"` is required and any other value is rejected. The language is
