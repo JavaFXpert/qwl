@@ -4,7 +4,10 @@
 // catalog markers, so the page's editors follow the language instead of listing fields by hand:
 //   src/qwl/data/options.json     every primitive option per kind of task (type, choices, limits, default)
 //   schema/qwl-0.3.schema.json    the fields of target, of a circuit, of each verb and of defaults
-//   src/qwl/gates.py              the gates QWL has, with how many parameters and qubits each takes
+//   src/qwl/gates.py              the gates QWL has, with how many parameters and qubits each takes, and its other operations
+//   src/qwl/validate.py           the keys of a range ({from, to, points})
+// From the schema it also takes `keys`: which keys of a document are QWL's own words and which are names the
+// workload gives, so the YAML tab can tell `tasks` from the name of a task.
 // Usage: node tools/bench/catalog.js          rewrite the catalog in index.html
 //        node tools/bench/catalog.js --check  exit 1 if index.html's catalog is out of date
 //        (--page FILE works on another copy of the page)
@@ -56,6 +59,49 @@ function field(s) {
   return { ...out, type: 'any' };
 }
 
+// ---------- keys: QWL's words and the workload's names ----------
+// A node describes a mapping or a list:
+//   k      {key: node or 0}   the keys QWL fixes here, each with the node of its value (0: nothing more to say)
+//   names  1                  any other key is a name the workload gives (the schema asks for an identifier)
+//   n      node               what such a key holds
+//   i      node               the items of a list
+//   r      "task"             another definition, under keys.defs
+//   ops    1                  a list of circuit operations, which the schema leaves open: the page reads them with the gates
+const IDENT = '^[a-z][a-z0-9_]*$';
+function mergeKeys(a, b) {
+  if (!b) return a;
+  if (!a) return b;
+  if (a.r || b.r || a.ops || b.ops) {
+    if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error('keys: cannot merge ' + JSON.stringify(a) + ' with ' + JSON.stringify(b));
+    return a;
+  }
+  const out = {};
+  if (a.k || b.k) { out.k = { ...(a.k || {}) }; for (const [k, v] of Object.entries(b.k || {})) out.k[k] = mergeKeys(out.k[k] || 0, v || 0) || 0; }
+  if (a.names || b.names) out.names = 1;
+  for (const f of ['n', 'i']) { const m = mergeKeys(a[f], b[f]); if (m) out[f] = m; }
+  return out;
+}
+function keyTree(s, special) {
+  if (!s || typeof s !== 'object') return null;
+  if (s.$ref) return { r: s.$ref.split('/').pop() };
+  let out = null;
+  const own = {};
+  if (s.properties) own.k = Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, special[k] || keyTree(v, special) || 0]));
+  if (s.propertyNames && s.propertyNames.pattern === IDENT) own.names = 1;
+  if (s.additionalProperties && typeof s.additionalProperties === 'object') { const n = keyTree(s.additionalProperties, special); if (n) own.n = n; }
+  if (s.items) { const i = keyTree(s.items, special); if (i) own.i = i; }
+  if (Object.keys(own).length) out = own;
+  for (const alt of [...(s.anyOf || []), ...(s.oneOf || []), ...(s.allOf || []), ...(s.then ? [s.then] : []), ...(s.else ? [s.else] : [])]) out = mergeKeys(out, keyTree(alt, special));
+  return out;
+}
+// A Python set of strings in a source file: NAME = {"a", "b"}
+function pySet(file, name) {
+  const m = fs.readFileSync(path.join(repo, file), 'utf8').match(new RegExp('^' + name + ' = \\{([^}]*)\\}', 'm'));
+  const words = m ? [...m[1].matchAll(/"([a-z_]+)"/g)].map(x => x[1]) : [];
+  if (!words.length) throw new Error(file + ' has no ' + name + ' the catalog can read');
+  return words.sort();
+}
+
 function build() {
   const options = JSON.parse(fs.readFileSync(path.join(repo, 'src/qwl/data/options.json'), 'utf8'));
   const schema = JSON.parse(fs.readFileSync(path.join(repo, 'schema/qwl-0.3.schema.json'), 'utf8'));
@@ -78,8 +124,21 @@ function build() {
     defaults: field(schema.properties.defaults).fields,
     circuit: field(schema.properties.circuits.additionalProperties).fields,
     gates,
+    structural: pySet('src/qwl/gates.py', 'STRUCTURAL'), bare: pySet('src/qwl/gates.py', 'BARE_OPS'),
     verbs, required,
+    keys: keys(schema),
   };
+}
+
+// The schema leaves two places open that the validator's code decides: the values `bind` gives (the keys are a
+// circuit's parameters, and a mapping there is a range), and a circuit's `ops`.
+function keys(schema) {
+  const special = {
+    bind: { names: 1, n: { k: Object.fromEntries(pySet('src/qwl/validate.py', 'RANGE_KEYS').map(k => [k, 0])) } },
+    ops: { ops: 1 },
+  };
+  const defs = Object.fromEntries(Object.entries(schema.$defs).map(([name, s]) => [name, keyTree(s, special)]));
+  return { root: keyTree(schema, special), defs };
 }
 
 // JSON that is safe inside a <script> element.

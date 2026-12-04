@@ -333,15 +333,46 @@ and in defaults; the limits come from the schema. A setting you
 add is written where the schema puts it, and one you remove leaves no empty
 section behind.
 
+### The YAML tab
+
+The YAML tab shows the workload as it will be sent, with the lines you have
+changed highlighted. It also shows which keys belong to QWL and which are
+yours:
+
+- **Bold** is a word of QWL: a section (`circuits`, `tasks`), a field (`qubits`,
+  `shots`, `bind`), a verb (`sample`), a gate or another operation (`h`,
+  `measure`, `if`, `measure_all`), a key of a range (`from`, `to`, `points`).
+  Spell it differently and `qwl validate` refuses the workload. Of
+  `ry(theta)` only `ry` is bold.
+- **Underlined** is a name the workload gives: an input, a circuit, a
+  register, an observable, a task, a parameter under `bind`, an output, what a
+  loop carries. You may call it what you like, as long as what refers to it
+  uses the same name.
+- Plain is neither: the options of a primitive and the arguments of Aer and of
+  the transpiler (Qiskit's words), the arguments of a function, the labels of
+  an observable, the qubits of a measurement, file names, packages, and `x-`
+  keys.
+
+So in `tasks: {table: {sample: bell}}`, `tasks` and `sample` are bold and
+`table` is underlined. The marks are only on the page: Copy, Send and the
+comparison with the last version use the text without them.
+
+The page does not keep a list of QWL's words. It reads them from the schema,
+through the catalog below. The schema leaves two places open, and the catalog
+fills them in from the code that checks them: the operations of a circuit
+(the gates and the other operations in `src/qwl/gates.py`) and the values
+under `bind` (parameter names, and the keys of a range in
+`src/qwl/validate.py`).
+
 ### The catalog
 
 The page does not list QWL's fields or the primitives' options by hand. They
 are in a catalog inside `index.html`, which `catalog.js` builds from the
-schema, from the options snapshot, and from the table of gates in
-`src/qwl/gates.py`:
+schema, from the options snapshot, from the table of gates in
+`src/qwl/gates.py`, and from the keys of a range in `src/qwl/validate.py`:
 
 ```
-node tools/bench/catalog.js            # after changing the schema, the snapshot or the gates
+node tools/bench/catalog.js            # after changing the schema, the snapshot, the gates or the keys of a range
 node tools/bench/catalog.js --check    # exit 1 if index.html is out of date
 ```
 
@@ -384,6 +415,8 @@ and checks these things:
 - every workload reads back from the YAML tab as the same document, with its
   keys in the order of the file (the stand-in database sorts keys, as the real
   one does);
+- the YAML tab marks the words of QWL and the names a workload gives, without
+  changing the text, in colours that stand out in light and dark;
 - edits made with the controls produce YAML that `qwl validate` accepts, and
   bad values are refused;
 - Send saves the edit, and sends a comment only when a conversation is
@@ -405,6 +438,11 @@ and checks these things:
   each. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
+- the marks in the YAML tab agree with `qwl validate`: every key of every
+  workload is respelt, one at a time (about 700 keys). A key marked as a word
+  of QWL must then be refused for itself; a key marked as a name must be
+  accepted, or refused only because something that refers to it no longer
+  finds it; a key left plain must not be one QWL knows;
 - the catalog inside `index.html` matches the schema and the options snapshot.
 
 ```

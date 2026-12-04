@@ -257,10 +257,17 @@ class _Lower:
                 self.err(where, f"measure: {problem}")
         return [pad + f"qc.measure({self.bit(q, 'q', where)}, {self.bit(c, 'c', where)})" for q, c in val.items()]
 
+    def _only(self, val, takes, says, where):
+        """A key the operation does not take is refused, and not dropped: a misspelt `unit` would otherwise mean dt."""
+        extra = sorted(str(k) for k in val if k not in takes)
+        if extra:
+            self.err(where, f"{says}; unknown key(s) {extra}")
+
     def _delay(self, val, where, pad):
         if not isinstance(val, dict) or "duration" not in val or "qubits" not in val:
             self.err(where, "delay takes {duration, qubits, unit?}")
             return []
+        self._only(val, ("duration", "qubits", "unit"), "delay takes {duration, qubits, unit?}", where)
         unit = val.get("unit", "dt")
         if unit not in ("dt", "s", "ms", "us", "ns", "ps"):
             self.err(where, f"unknown delay unit '{unit}'")
@@ -273,6 +280,7 @@ class _Lower:
         if not isinstance(val, dict) or "python" not in val or "qubits" not in val:
             self.err(where, "instruction takes {python: 'module:Class', qubits, clbits?, args?}")
             return []
+        self._only(val, ("python", "qubits", "clbits", "args"), "instruction takes {python: 'module:Class', qubits, clbits?, args?}", where)
         cls = str(val["python"])
         if ":" not in cls:
             self.err(where, "instruction.python must be 'module:Class'")
