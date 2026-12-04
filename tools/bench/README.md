@@ -188,6 +188,12 @@ shows what can be changed:
 - **Move earlier, Move later, Remove**, for every operation. An `if`, a loop
   or a box moves and goes whole; what is inside is not changed on the page. A
   circuit keeps at least one operation.
+- **Add an operation**, from the list under the operations: any gate, a
+  measurement, `measure_all`, a reset, a barrier on all or on some qubits, a
+  delay. It goes after the open operation, or at the end when none is open,
+  and opens. It starts on the first qubits of the circuit, with each angle at
+  `pi/2`; a measurement reads the first qubit into the first classical bit,
+  and a delay lasts 16 dt.
 
 Qubits are chosen from a list. When the size of the circuit comes from an
 input, or the circuit has more than 256 qubits, they are typed.
@@ -205,6 +211,21 @@ and another can be chosen.
 gate, the parameter is removed, with the values tasks give it, since QWL
 refuses a parameter no gate uses. The open operation says so beforehand when
 it is the only one that uses a parameter. Undo brings all of it back.
+
+**A new parameter is made by typing its name in an angle.** A name that is
+not a parameter yet is not taken at once: the page says so and offers "Make
+... a parameter". That adds the name to the circuit's parameters, sets the
+angle, and gives the parameter the value 0 in every task that runs the
+circuit (in `bind`, in its entry of a list of circuits, and in the starting
+point of a `minimize` that lists one value per parameter), since a run needs a
+value for each. Change the value on the Tasks tab. A name that QWL does not
+take for a parameter (a capital letter, `pi`, a word of Python) gets no
+offer.
+
+Not on the page: what is inside an `if`, a loop or a box; an `instruction`;
+a measurement of a whole register; making a vector of parameters, or making
+one longer or shorter (a change that leaves one of a vector without a gate is
+refused). Ask Claude for these.
 
 #### The other fields of a task
 
@@ -363,7 +384,8 @@ and checks these things:
   observable, input and output, and circuits: every setting, sizes and registers, and each kind of operation
   (gates and their angles, measurements, branches, loops, boxes) written well
   and badly; and every operation of every circuit removed, moved, given
-  another gate, each other qubit and other angles, the way the editor does
+  another gate, each other qubit and other angles, each kind of operation
+  added, and a new parameter made from each angle, the way the editor does
   each. Whatever the page lets you send must validate,
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;

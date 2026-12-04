@@ -1652,7 +1652,7 @@ async function newPage(browser, viewport, errs, label) {
   await type(p, G('ghz_phase', 3, 'a0'), 'phi/2 + theta');
   check((await rows('ghz_phase'))[3] === 'rz(φ/2 + θ) on q0, q1, q2', 'ghz-phase: an angle made of two parameters should be taken', await rows('ghz_phase'));
   await yamlHas(/^      - rz\(phi\/2 \+ theta\): \[0, 1, 2\]$/m, 'ghz-phase: the angle should be written as typed', 'gates-phase-angle.qwl.yaml');
-  for (const [bad, says] of [['nope', /Nope is not a parameter of this circuit/], ['', /An empty angle cannot be read as an angle/], ['phi/', /cannot be read as an angle/], ['phi, 2', /cannot be read as an angle/], ['sin(phi)', /cannot be read as an angle/],
+  for (const [bad, says] of [['Nope', /Nope is not a parameter of this circuit\./], ['', /An empty angle cannot be read as an angle/], ['phi/', /cannot be read as an angle/], ['phi, 2', /cannot be read as an angle/], ['sin(phi)', /cannot be read as an angle/],
     ['${tasks.scan.values}', /inside an angle only an input can be used/i], ['2*${inputs.readout_phase}', null]]) {
     await p.fill(G('ghz_phase', 3, 'a0'), bad); await p.press(G('ghz_phase', 3, 'a0'), 'Enter');
     if (says) check(says.test(await live('ghz_phase')) && await p.getAttribute(G('ghz_phase', 3, 'a0'), 'aria-invalid') === 'true' && await p.inputValue(G('ghz_phase', 3, 'a0')) === bad && (await rows('ghz_phase'))[3] === 'rz(φ/2 + θ) on q0, q1, q2',
@@ -1822,7 +1822,93 @@ async function newPage(browser, viewport, errs, label) {
   check(await p.getAttribute(G('bell', 0, 'q1'), 'aria-invalid') === 'true' && await chosen(G('bell', 0, 'q1')) === 'q5', 'bell: the qubit that does not exist should be shown as it is written, and marked');
   await pick(G('bell', 0, 'q1'), 'q1');
   check(!(await sendOff(p)) && (await rows('bell'))[0] === 'cx on q0, q1', 'bell: choosing a qubit the circuit has should put the gate right', await rows('bell'));
+
+  // Reset closes the open operation
+  await fresh(p, 'bell', 'circuit');
+  await open('bell', 0);
+  await p.selectOption(G('bell', 0, 'gate'), 'x');
+  await p.click('#reset');
+  check(!(await has(`[data-ops="bell"] .opedit`)) && (await rows('bell'))[0] === 'h on q0', 'bell: Reset should close the open operation and bring the gate back');
+
+  // adding an operation
+  const ADD = cn => `#opadd-${cn}`, addLive = cn => p.$eval(`[data-ops="${cn}"] .addlive`, e => e.textContent), paramsText = cn => p.evaluate(n => { const el = document.querySelector(`[data-params="${n}"]`); return el ? [...el.querySelectorAll('input')].map(x => x.value).join(',') : null; }, cn);
+  const newBtn = cn => `[data-ops="${cn}"] .opedit button[data-act="op-param-new"]`;
+  await fresh(p, 'bell', 'circuit');
+  const addOpts = await options(ADD('bell'));
+  check(addOpts[0].t === 'Add an operation at the end…' && addOpts[0].v === '' && addOpts.length === 1 + Object.keys(CAT.gates).length + 6 && addOpts.filter(o => o.off).map(o => o.v).sort().join() === Object.keys(CAT.gates).filter(g => CAT.gates[g][1] > 2).sort().join()
+    && addOpts.slice(-6).map(o => o.t).join('|') === 'measure|measure all qubits|reset|barrier on all qubits|barrier on some qubits|delay', 'bell: every gate and every other operation should be offered for adding, and gates too large for the circuit should be off', addOpts.slice(-7));
+  await p.selectOption(ADD('bell'), 'rx');
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['h on q0', 'cx on q0, q1', 'measure all qubits', 'rx(π/2) on q0']) && await has(`[data-ops="bell"] .oprow.open > button[data-i="3"]`), 'bell: a gate should be added at the end and opened', await rows('bell'));
+  check(await p.evaluate(() => { const a = document.activeElement; return a && a.dataset.act === 'op-open' && a.dataset.i === '3'; }), 'bell: the keyboard focus should go to the operation that was added');
+  await open('bell', 0);
+  check((await options(ADD('bell')))[0].t === 'Add an operation after operation 1…' && await p.getAttribute(ADD('bell'), 'aria-label') === 'Add an operation to bell, after operation 1', 'bell: with an operation open, the list should say where the new operation goes');
+  await p.selectOption(ADD('bell'), 'cz');
+  check(JSON.stringify(await rows('bell')) === JSON.stringify(['h on q0', 'cz on q0, q1', 'cx on q0, q1', 'measure all qubits', 'rx(π/2) on q0']) && await has(`[data-ops="bell"] .oprow.open > button[data-i="1"]`), 'bell: a new operation should go after the open operation', await rows('bell'));
+  await yamlHas(/^    ops:\n      - h: 0\n      - cz: \[0, 1\]\n      - cx: \[0, 1\]\n      - measure_all\n      - rx\(pi\/2\): 0$/m, 'bell: the added gates should be written', 'gates-bell-added.qwl.yaml');
+  // each other kind of operation, as it starts
+  await fresh(p, 'directed-execution', 'circuit');
+  await p.selectOption(ADD('ghz'), 'measure');
+  check(/^Not changed, since that would leave a problem\. Circuit ghz, operation 5: it measures into classical bits, and the circuit has none: add clbits/.test(await addLive('ghz')) && (await rows('ghz')).length === 4 && await p.$eval(ADD('ghz'), el => el.value) === '',
+    'directed-execution: a measurement in a circuit without classical bits should be refused, with the reason under the list', await addLive('ghz'));
+  await arrives('directed-execution', 'circuit', doc => { doc.circuits.ghz.clbits = 2; });
+  for (const [what, says] of [['measure', 'measure q0 → c0'], ['measure_all', 'measure all qubits'], ['reset', 'reset q0'], ['barrier', 'barrier on all qubits'], ['barrier_some', 'barrier on q0, q1'], ['delay', 'delay 16 dt on q0'], ['ccx', 'ccx on q0, q1, q2'], ['u', 'u(π/2, π/2, π/2) on q0']]) {
+    const before = (await rows('ghz')).length;
+    await p.selectOption(ADD('ghz'), what);
+    const now = await rows('ghz'), at = before === 4 ? 4 : before;      // the first goes at the end, the next ones after the one just added, which is open
+    check(now.length === before + 1 && now[at] === says, `directed-execution: a new ${what} should start as "${says}"`, now);
   }
+  await yamlHas(/^      - measure_all\n      - measure: \{0: 0\}\n      - measure_all\n      - reset: 0\n      - barrier\n      - barrier: \[0, 1\]\n      - delay: \{duration: 16, qubits: 0\}\n      - ccx: \[0, 1, 2\]\n      - u\(pi\/2, pi\/2, pi\/2\): 0$/m, 'directed-execution: each new operation should be written as QWL reads it', 'gates-ghz-added.qwl.yaml');
+  await arrives('bell', 'circuit', doc => { doc.inputs = { n: 2 }; doc.circuits.bell.qubits = '${inputs.n}'; });
+  await p.selectOption(ADD('bell'), 'cx');
+  check((await rows('bell'))[3] === 'cx on q0, q1', 'a gate added to a circuit sized by an input should take the first qubits', await rows('bell'));
+
+  // a name typed in an angle that is not a parameter yet
+  await fresh(p, 'bell', 'circuit');
+  await p.selectOption(ADD('bell'), 'rx');
+  await p.fill(G('bell', 3, 'a0'), 'theta/2'); await p.press(G('bell', 3, 'a0'), 'Enter');
+  check(/^theta is not a parameter of this circuit yet\. As a parameter it starts at 0 in every task that runs the circuit\. Make theta a parameter$/.test((await live('bell')).trim()) && await has(newBtn('bell')) && (await rows('bell'))[3] === 'rx(π/2) on q0' && await paramsText('bell') === null,
+    'bell: an angle with a new name should offer to make it a parameter, and change nothing yet', await live('bell'));
+  await p.click(newBtn('bell'));
+  check((await rows('bell'))[3] === 'rx(θ/2) on q0' && await paramsText('bell') === 'theta', 'bell: making the name a parameter should add it to the circuit and set the angle', [await rows('bell'), await paramsText('bell')]);
+  const made = await yamlHas(/^    parameters: \[theta\]\n    ops:\n      - h: 0\n      - cx: \[0, 1\]\n      - measure_all\n      - rx\(theta\/2\): 0$/m, 'bell: the new parameter should be written before the gates', 'gates-bell-param.qwl.yaml');
+  check(/^  readout: \{sample: bell, bind: \{theta: 0\}, shots: 1024\}$/m.test(made), 'bell: the task that runs the circuit should give the new parameter 0', made);
+  check(/A parameter is added by typing a new name in the angle of a gate, and goes when no gate uses it any more\./.test(await p.$eval('[data-params="bell"]', el => el.textContent)), 'the parameters of a circuit should say how one is added');
+  for (const [text, says] of [['Theta', /^Theta is not a parameter of this circuit\.$/], ['lambda', /^Lambda is not a parameter of this circuit\.$/], ['theta + ', /cannot be read as an angle/], ['nope[0]', /only a vector of parameters can be followed by \[ \]/]]) {
+    await p.fill(G('bell', 3, 'a0'), text); await p.press(G('bell', 3, 'a0'), 'Enter');
+    check(says.test((await live('bell')).trim()) && !(await has(newBtn('bell'))), `bell: the angle ${JSON.stringify(text)} should be refused without an offer to make a parameter`, await live('bell'));
+  }
+  await p.fill(G('bell', 3, 'a0'), 'theta + a*b'); await p.press(G('bell', 3, 'a0'), 'Enter');
+  check(/^a and b are not parameters of this circuit yet\. As parameters they start at 0 in every task that runs the circuit\. Make a and b parameters$/.test((await live('bell')).trim()), 'bell: two new names in one angle should be offered together', await live('bell'));
+  await p.click(newBtn('bell'));
+  const two = await yamlHas(/^    parameters: \[theta, a, b\]$/m, 'bell: both names should become parameters', 'gates-bell-params.qwl.yaml');
+  check(/bind: \{theta: 0, a: 0, b: 0\}/.test(two), 'bell: the task should give each new parameter 0', two);
+  // the values of a task that runs a list of circuits, and the starting point of a minimize
+  await fresh(p, 'feedforward', 'circuit');
+  await open('teleport', 0);
+  await p.fill(G('teleport', 0, 'a0'), 'alpha + beta'); await p.press(G('teleport', 0, 'a0'), 'Enter');
+  await p.click(newBtn('teleport'));
+  const ffn = await yamlHas(/^    parameters: \[alpha, beta\]$/m, 'feedforward: the new name should become a parameter', 'gates-ff-param.qwl.yaml');
+  check(/^      - circuit: teleport\n        bind:\n          alpha: \[0, pi\/2, pi\]\n          beta: 0$/m.test(ffn) || /bind: \{alpha: \[0, pi\/2, pi\], beta: 0\}/.test(ffn), 'feedforward: the circuit in the task\'s list should give the new parameter 0, after the values it had', ffn);
+  await fresh(p, 'directed-execution', 'circuit');
+  await p.selectOption(ADD('plain'), 'rz');
+  await p.fill(G('plain', 4, 'a0'), 'lam'); await p.press(G('plain', 4, 'a0'), 'Enter');
+  await p.click(newBtn('plain'));
+  const den = await yamlHas(/^    parameters: \[lam\]$/m, 'directed-execution: the new name should become a parameter', 'gates-de-param.qwl.yaml');
+  check(/^      - circuit: plain\n        bind: \{lam: 0\}$/m.test(den) || /\{circuit: plain, bind: \{lam: 0\}\}/.test(den), 'directed-execution: a circuit named alone in a list should get a value for the new parameter', den);
+  await arrives('vqe', 'circuit', doc => { doc.tasks.search.initial = [0, 0.1, 0.2, 0.3]; });
+  await open('ansatz', 0);
+  await p.fill(G('ansatz', 0, 'a0'), 't[0] + shift'); await p.press(G('ansatz', 0, 'a0'), 'Enter');
+  await p.click(newBtn('ansatz'));
+  const vqn = await yamlHas(/^    initial: \[0, 0\.1, 0\.2, 0\.3, 0\]$/m, 'vqe: the starting point of the search should get a value for the new parameter', 'gates-vqe-param.qwl.yaml');
+  check(/^    parameters:\n      - vector: t\n        length: 4\n      - shift$/m.test(vqn) || /parameters: \[\{vector: t, length: 4\}, shift\]/.test(vqn), 'vqe: the new parameter should come after the vector', vqn);
+  // a new parameter in the place of the one a sweep runs over: refused, since an output shows one point of the sweep
+  await fresh(p, 'sweep', 'circuit');
+  await open('rotate', 0);
+  await p.fill(G('rotate', 0, 'a0'), 'phi'); await p.press(G('rotate', 0, 'a0'), 'Enter');
+  await p.click(newBtn('rotate'));
+  check(/^Not changed, since that would leave a problem\./.test(await live('rotate')) && (await rows('rotate'))[0] === 'ry(θ) on q0' && (await yamlNow(p, 'circuit')).marked === 0, 'sweep: a new parameter that takes the place of the swept one should be refused while an output shows one point of the sweep', await live('rotate'));
+  }
+
 
   if (want('agree')) {
   // 7. the page's checks against qwl validate: every workload on every kind of target
@@ -2216,6 +2302,16 @@ async function newPage(browser, viewport, errs, label) {
         for (const unit of [undefined, 'us']) gated(name, 'dly', `${tag}: ${f} set to ${JSON.stringify(v)}${unit ? ' in us' : ''}`, doc => { pre(doc); if (unit) set(doc, B.delayWith(opsOf(doc, cn)[i], 'unit', unit)); set(doc, B.delayWith(opsOf(doc, cn)[i], f, v)); });
     });
     for (const name of Object.keys(seed)) for (const [cn, c] of Object.entries(seed[name].doc.circuits || {})) editAll(name, cn, c);
+    // every kind of operation added, at the end and at the start; and a new parameter made from the angle of each gate that has one
+    for (const name of Object.keys(seed)) for (const [cn, c] of Object.entries(seed[name].doc.circuits || {})){ if (!Array.isArray(c.ops)) continue;
+      for (const what of ['h', 'rz', 'u', 'cx', 'rzz', 'cu', 'ccx', 'rcccx', 'measure', 'measure_all', 'reset', 'barrier', 'barrier_some', 'delay']) for (const at of [c.ops.length, 0])
+        gated(name, 'add', `${name}: a new ${what} in ${cn} at ${at}`, doc => B.addOp(doc, cn, at, B.newOp(doc.circuits[cn], what)));
+      c.ops.forEach((op, i) => { const k = B.opKind(op); if (k.kind !== 'gate') return;
+        k.args.forEach((a, j) => { for (const [text, names] of [[`(${a}) + zz_new`, ['zz_new']], ['zz_new', ['zz_new']], ['zz_a * zz_b', ['zz_a', 'zz_b']]])
+          gated(name, 'new', `${name}: angle ${j + 1} of operation ${i + 1} of ${cn} set to ${text}, with new parameters`, doc => B.angleWithNew(doc, cn, i, j, text, names)); });
+        if (!k.args.length && i < 2) gated(name, 'new', `${name}: operation ${i + 1} of ${cn} made rz with a new parameter`, doc => { B.setOp(doc, cn, i, B.regate(doc.circuits[cn], doc.circuits[cn].ops[i], 'rz')); B.angleWithNew(doc, cn, i, 0, 'zz_new', ['zz_new']); });
+      });
+    }
     // the operations no example has: reset, barrier, delay, and a measurement of numbered qubits
     const others = [{ h: 0 }, { reset: [1, 2] }, { barrier: [0, 1] }, 'barrier', { delay: { duration: 16, qubits: [0, 2] } }, { cx: [0, 1] }, { measure: { 0: 0, 2: 1 } }, { cx: [1, 2] }, 'measure_all'];
     editAll('directed-execution', 'ghz', { ...seed['directed-execution'].doc.circuits.ghz, clbits: 2, ops: others }, doc => { doc.circuits.ghz.clbits = 2; doc.circuits.ghz.ops = copy(others); });
@@ -2249,9 +2345,9 @@ async function newPage(browser, viewport, errs, label) {
   check(worded.length === PY_WORDS.length + 9 && worded.every(v => !v.errors.length === fine.includes(v.id.slice(9)) && qwlSays(v) === fine.includes(v.id.slice(9))), 'a word of Python, pi and a name with a capital should be refused as the name of a parameter, and nothing else',
     worded.filter(v => !v.errors.length !== fine.includes(v.id.slice(9)) || qwlSays(v) !== fine.includes(v.id.slice(9))).map(v => v.what));
   const ofGates = kind => tried.filter(v => v.id.startsWith(`opg-${kind}-`)), split = list => [list.filter(v => !v.errors.length).length, list.filter(v => v.errors.length).length];
-  for (const [kind, good, bad] of [['del', 50, 10], ['mov', 80, 0], ['gate', 300, 60], ['ang', 80, 80], ['qub', 300, 0], ['mea', 40, 1], ['dly', 12, 12]])
+  for (const [kind, good, bad] of [['del', 50, 10], ['mov', 80, 0], ['gate', 300, 60], ['ang', 80, 80], ['qub', 300, 0], ['mea', 40, 1], ['dly', 12, 12], ['add', 200, 20], ['new', 20, 3]])
     check(split(ofGates(kind))[0] >= good && split(ofGates(kind))[1] >= bad, `the gate edits tried (${kind}) should include enough that are accepted and enough that are refused`, split(ofGates(kind)));
-  if (process.env.BENCH_COUNTS) console.log('gate edits accepted, refused:', Object.fromEntries(['del', 'mov', 'gate', 'ang', 'qub', 'mea', 'dly'].map(k => [k, split(ofGates(k))])));
+  if (process.env.BENCH_COUNTS) console.log('gate edits accepted, refused:', Object.fromEntries(['del', 'mov', 'gate', 'ang', 'qub', 'mea', 'dly', 'add', 'new'].map(k => [k, split(ofGates(k))])));
   const ofRuns = tried.filter(v => /^runc-/.test(v.id));
   check(ofRuns.filter(v => v.errors.length).length >= 5 && ofRuns.filter(v => !v.errors.length).length >= 15, 'the circuits given to tasks should include some that fit and some that do not', [ofRuns.filter(v => !v.errors.length).length, ofRuns.filter(v => v.errors.length).length]);
   const ofBinds = tried.filter(v => /^bindc-/.test(v.id));
