@@ -736,5 +736,13 @@ def test_the_skill_and_setup_guide_match_the_server():
         assert f"`{name}`" in skill, name
     assert "Never submit to a quantum computer on your own initiative" in skill
     assert "--allow-submit" in skill and "--allow-submit" in guide
+    # the skill names every field the bench stores, as tools/bench/README.md lists them
+    stored = (ROOT / "tools" / "bench" / "README.md").read_text().split("### What it stores")[1].split("### What you can change")[0]
+    fields = {f for row in re.findall(r"^\s*\| (`[^|]+) \|", stored, re.M) for f in re.findall(r"`(\w+)`", row)}
+    assert {"doc_json", "validation", "base_version", "applied_version", "message", "sent_at"} <= fields, fields
+    bench = skill.split("## The workload bench")[1].split("## Without the tools")[0]
+    for name in sorted(fields) + ["workloads/<name>", "edits/<name>", "pending", "applied", "rejected"]:
+        assert f"`{name}`" in bench, name
+    assert "An edit is never approval" in bench
     for command in re.findall(r"^qwl (\w+)", skill, re.M):
         assert command in ("card", "status", "validate", "draw", "run", "plan", "backends", "submit", "collect"), command
