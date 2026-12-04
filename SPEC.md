@@ -398,7 +398,7 @@ An **op** is one of:
 | `- h: 0` | Gate on a qubit. A one-qubit gate given a list broadcasts: `- h: [0, 1, 2]`. |
 | `- cx: [0, 1]` | Multi-qubit gate; the list has exactly as many qubits as the gate. |
 | `- rz(theta/2): 0` | Gate parameters go in parentheses, as in OpenQASM. |
-| `- measure: {0: 0, "q[1]": "c[1]"}` | Mapping of qubit to clbit. Registers map whole: `{data: final}`. |
+| `- measure: {0: 0, "q[1]": "c[1]"}` | Mapping of qubit to clbit. Registers map whole: `{data: final}`; the two registers have the same size. One qubit may be read into a whole register, and each of its bits then holds the result. |
 | `- measure_all` | Measure every qubit into a new register `meas`. |
 | `- reset: [0, 1]` | Reset. |
 | `- barrier` / `- barrier: [0, 1]` | Barrier on all or some qubits. |
@@ -1118,7 +1118,8 @@ get a suggestion.
 * every reference resolves, to an output that the verb publishes, indexed the
   way that output is shaped (8.2, 8.3);
 * gates exist and have the right number of parameters and qubits; bit indices
-  and register names are in range; expressions use declared parameters, and
+  and register names are in range; a register of qubits is measured into a
+  register of the same size; expressions use declared parameters, and
   every declared parameter is used by a gate; the inputs a gate uses exist and
   are numbers;
 * `bind` covers exactly the circuit's parameters, when they are known; ranges

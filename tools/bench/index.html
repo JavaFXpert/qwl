@@ -1148,6 +1148,10 @@ const PY_WORDS = 'and as assert async await break class continue def del elif el
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // The registers of a circuit: {name: size}, {} when it has none, null when only a run can tell (a reference).
 const regsOf = (v, dflt) => (v === undefined || v === null ? {} : Number.isInteger(v) ? {[dflt]: v} : isMap(v) ? v : null);
+// How many bits a reference names: 1 for a single bit, the size of a whole register, null when it is not known.
+const bitWidth = (ref, regs) => { if (Number.isInteger(ref)) return 1;
+  const m = typeof ref === 'string' ? ref.match(BITREF) : null; if (!m) return null;
+  return m[2] !== undefined ? 1 : regs && own(regs, m[1]) && Number.isInteger(regs[m[1]]) ? regs[m[1]] : null; };
 const bitTotal = regs => Object.values(regs).reduce((a, b) => a + (Number.isInteger(b) ? b : 0), 0);
 // 'rz(theta, 0.1)' -> ['rz', ['theta', '0.1']]; null when it cannot be read.
 function splitGate(key){
@@ -1217,6 +1221,19 @@ function opsCheck(c, doc){
   const qregs = regsOf(c.qubits, 'q'), cregs = regsOf(c.clbits, 'c'), scalars = new Set(), vectors = new Map();
   for (const p of Array.isArray(c.parameters) ? c.parameters : []){ if (typeof p === 'string') scalars.add(p); else if (isMap(p) && typeof p.vector === 'string') vectors.set(p.vector, p.length); }
   const fix = 'or ask Claude to change the gates';
+  // The one register of a size that an input sets, with the size the input holds now.
+  const sizedBy = (v, dflt) => { const r = refName(v), n = doc && r && isMap(doc.inputs) && own(doc.inputs, r) ? inputOf(doc.inputs[r]).value : null;
+    return Number.isInteger(n) && n >= 1 ? {regs: {[dflt]: n}, say: `input ${r} at ${n}`} : null; };
+  const qin = sizedBy(c.qubits, 'q'), cin = sizedBy(c.clbits, 'c');
+  // Qiskit reads a whole register of qubits into a register of the same size. (One qubit may go into every bit of a register.)
+  const misfit = (q, cb) => {
+    const nq = bitWidth(q, qin ? qin.regs : qregs), nc = bitWidth(cb, cin ? cin.regs : cregs);
+    if (nq === null || nc === null || nq === nc || nq === 1) return null;
+    const given = [bitWidth(q, qregs) === null && qin, bitWidth(cb, cregs) === null && cin].filter(Boolean).map(x => x.say).join(' and ');
+    const whole = typeof cb === 'string' && !cb.includes('[');
+    return `${given ? `with ${given}, ` : ''}it measures the register ${q}, which has ${nq} qubits, into ${whole ? `the register ${cb}, which has ${nc} classical bit${nc === 1 ? '' : 's'}` : `the single classical bit ${cb}`}: `
+      + `a register is read into a register of the same size, so ${whole ? 'give the two the same size, or ' : ''}ask Claude to measure one qubit at a time, such as ${q}[0] into ${whole ? `${cb}[0]` : cb}`;
+  };
   const bit = (ref, kind, err, whole = true) => {
     const regs = kind === 'q' ? qregs : cregs, noun = kind === 'q' ? 'qubit' : 'classical bit', key = kind === 'q' ? 'qubits' : 'clbits';
     if (!(Number.isInteger(ref) || typeof ref === 'string')){ err(`${showLoose(ref)} is not a ${noun}: a ${noun} is a number, or a register and a number such as ${kind}[0]`); return '?'; }
@@ -1278,7 +1295,8 @@ function opsCheck(c, doc){
     if (name === 'measure'){
       if (!isMap(val) || !Object.keys(val).length){ err('measure takes each qubit and the classical bit it is read into, such as {0: 0}'); return; }
       if (cregs && !Object.keys(cregs).length){ err(`it measures into classical bits, and the circuit has none: add clbits, ${fix}`); return; }
-      for (const [q, cb] of Object.entries(val)){ bit(/^\d+$/.test(q) ? Number(q) : q, 'q', err); bit(cb, 'c', err); }
+      for (const [key, cb] of Object.entries(val)){ const q = /^\d+$/.test(key) ? Number(key) : key; bit(q, 'q', err); bit(cb, 'c', err);
+        const m = misfit(q, cb); if (m) err(m); }
       return;
     }
     if (name === 'reset' || name === 'barrier'){ bits(val, 'q', err); return; }

@@ -75,6 +75,33 @@ def delay_duration_problem(value, unit):
     return None
 
 
+def _width(ref, regs):
+    """How many bits a reference names: 1 for a single bit, the size of a whole register, None when not known."""
+    if isinstance(ref, bool) or not isinstance(ref, (int, str)):
+        return None
+    if isinstance(ref, int):
+        return 1
+    m = _BIT_RE.match(ref)
+    if not m:
+        return None
+    if m.group(2) is not None:
+        return 1
+    size = regs.get(m.group(1)) if isinstance(regs, dict) else None
+    return size if isinstance(size, int) and not isinstance(size, bool) else None
+
+
+def measure_size_problem(qubit, clbit, qregs, cregs):
+    """Why Qiskit would refuse to measure ``qubit`` into ``clbit``, or None. A whole register of qubits is read into
+    a register of the same size. (One qubit may be read into a whole register: each of its bits gets the result.)"""
+    nq, nc = _width(qubit, qregs), _width(clbit, cregs)
+    if nq is None or nc is None or nq == nc or nq == 1:
+        return None
+    into = (f"register '{clbit}' has {nc} bit{'' if nc == 1 else 's'}" if isinstance(clbit, str) and "[" not in clbit
+            else f"{clbit!r} is a single classical bit")
+    return (f"register '{qubit}' has {nq} qubits and {into}; measure a register into a register of the same size, "
+            f"or one qubit at a time, such as {{'{qubit}[0]': 0}}")
+
+
 class _Lower:
     def __init__(self, info: CircuitInfo):
         self.i = info
@@ -224,6 +251,10 @@ class _Lower:
         if i.cregs is not None and not i.cregs:
             self.err(where, "measure needs classical bits; declare 'clbits' on the circuit")
             return []
+        for q, c in val.items():
+            problem = measure_size_problem(q, c, i.qregs, i.cregs)
+            if problem:
+                self.err(where, f"measure: {problem}")
         return [pad + f"qc.measure({self.bit(q, 'q', where)}, {self.bit(c, 'c', where)})" for q, c in val.items()]
 
     def _delay(self, val, where, pad):

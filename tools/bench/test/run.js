@@ -1341,6 +1341,52 @@ async function newPage(browser, viewport, errs, label) {
   check(await sendOff(p) && !(await has(parRemove('ansatz', 0))), 'while a gate cannot be read, no parameter should be offered for removal');
   await fresh(p, 'estimate', 'circuit');
   check(/lambda is a word of Python.*rename it, for example to lambda_/.test(await says('sweep', "doc.circuits.rotate.parameters = ['lambda']; doc.circuits.rotate.ops[0] = {'ry(lambda)': 0}; doc.tasks.scan.bind = {lambda: 1};")), 'a parameter named with a word of Python should be refused, with a name to use instead');
+
+  // a whole register of qubits is measured into a register of its size
+  await fresh(p, 'active-correction', 'circuit');
+  await type(p, C('bitflip', 'clbits', 'final'), '2');
+  let fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('Circuit bitflip, operation 3: it measures the register data, which has 3 qubits, into the register final, which has 2 classical bits: a register is read into a register of the same size, '
+    + 'so give the two the same size, or ask Claude to measure one qubit at a time, such as data[0] into final[0].'), 'active-correction: a register measured into a smaller one should be refused, with what to do', fit);
+  check((await p.textContent('[data-circuit="bitflip"]')).includes('it measures the register data, which has 3 qubits, into the register final'), 'active-correction: the card of the circuit should say which measurement does not fit');
+  await type(p, C('bitflip', 'clbits', 'final'), '3');
+  check((await p.textContent('#errs')).trim() === '', 'active-correction: registers of the same size again should leave no problem', await p.textContent('#errs'));
+  await type(p, C('bitflip', 'clbits', 'final'), '1');
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('into the register final, which has 1 classical bit: a register'), 'active-correction: a register of one classical bit should be counted as one bit', fit);
+  const measured = (measure, more) => arrives('bell', 'circuit', doc => { Object.assign(doc.circuits.bell, more); doc.circuits.bell.ops = [{ h: 0 }, { measure }]; });
+  await measured({ q: 0 }, { clbits: 2 });
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('Circuit bell, operation 2: it measures the register q, which has 2 qubits, into the single classical bit 0: a register is read into a register of the same size, so ask Claude to measure one qubit at a time, such as q[0] into 0.'),
+    'a register measured into a single bit should be refused, with what to do', fit);
+  await measured({ q: 'c[1]' }, { clbits: 2 });
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('into the single classical bit c[1]: a register is read into a register of the same size, so ask Claude to measure one qubit at a time, such as q[0] into c[1].'), 'a register measured into one bit of a register should be refused', fit);
+  for (const [measure, more, what] of [[{ q: 'c' }, { clbits: 2 }, 'a register into one of its size'], [{ 'q[1]': 'c' }, { clbits: 3 }, 'one qubit into a whole register'], [{ q: 'c' }, { qubits: 1, clbits: 3 }, 'a register of one qubit into a larger register'],
+    [{ a: 'c', b: 'c' }, { qubits: { a: 2, b: 1 }, clbits: 2 }, 'two registers into one, when each fits'], [{ q: 'c' }, { qubits: '${inputs.n}', clbits: 2, inputs: 2 }, 'a size from an input that fits'],
+    [{ q: 'c' }, { qubits: '${inputs.n}', clbits: '${inputs.n}', inputs: 5 }, 'both sizes from one input'], [{ q: 'c' }, { qubits: '${inputs.n}', clbits: 2, inputs: 'two' }, 'a size from an input that is not a number, which is said of the size'],
+    [{ q: 'c' }, { qubits: '${inputs.n}', clbits: 2, inputs: 0 }, 'a size from an input that holds 0, which is said of the size']]) {
+    await arrives('bell', 'circuit', doc => { const { inputs, ...rest } = more; if (inputs !== undefined) doc.inputs = { n: inputs }; Object.assign(doc.circuits.bell, rest); doc.circuits.bell.ops = [{ h: 0 }, { measure }]; });
+    check(!(await p.textContent('#errs')).includes('it measures the register'), `${what} should not be refused as a measurement`, await p.textContent('#errs'));
+    if (more.inputs === undefined || more.inputs >= 1) check(!(await sendOff(p)), `${what} should be accepted`, await p.textContent('#errs'));
+    else check(await sendOff(p), `${what} should still be refused`);
+  }
+  const sizedBy = async (n, more, measure = { q: 'c' }) => { await arrives('bell', 'circuit', doc => { doc.inputs = { n, m: 2 }; Object.assign(doc.circuits.bell, more); doc.circuits.bell.ops = [{ h: 0 }, { measure }]; }); return p.textContent('#errs'); };
+  fit = await sizedBy(3, { qubits: '${inputs.n}', clbits: 2 });
+  check(await sendOff(p) && fit.includes('Circuit bell, operation 2: with input n at 3, it measures the register q, which has 3 qubits, into the register c, which has 2 classical bits: a register'), 'a size that an input sets should be the size the input holds, and the input named', fit);
+  fit = await sizedBy(3, { qubits: 2, clbits: '${inputs.n}' });
+  check(await sendOff(p) && fit.includes('with input n at 3, it measures the register q, which has 2 qubits, into the register c, which has 3 classical bits'), 'classical bits that an input sets should be counted too', fit);
+  fit = await sizedBy(3, { qubits: '${inputs.n}', clbits: '${inputs.m}' });
+  check(await sendOff(p) && fit.includes('with input n at 3 and input m at 2, it measures the register q, which has 3 qubits, into the register c, which has 2 classical bits'), 'two sizes from two inputs should both be named', fit);
+  fit = await sizedBy(3, { qubits: { a: 2, b: 1 }, clbits: '${inputs.n}' }, { a: 0 });
+  check(await sendOff(p) && fit.includes('operation 2: it measures the register a, which has 2 qubits, into the single classical bit 0') && !fit.includes('with input'), 'an input that does not decide should not be named', fit);
+  // changing the input changes the verdict
+  await sizedBy(2, { qubits: '${inputs.n}', clbits: 2 });
+  check(!(await sendOff(p)), 'a size from an input that fits should be accepted', await p.textContent('#errs'));
+  await p.click('#tab-inputs');
+  await type(p, '#in-n', '4');
+  fit = await p.textContent('#errs');
+  check(await sendOff(p) && fit.includes('with input n at 4, it measures the register q, which has 4 qubits, into the register c, which has 2 classical bits'), 'changing the input that sets a size should be checked against the measurements', fit);
   }
 
   if (want('runs')) {
@@ -2174,6 +2220,19 @@ async function newPage(browser, viewport, errs, label) {
     circ('bell', [[{ 0: 0 }], [{ 0: 0 }, CL], [{ 0: 0, 1: 1 }, CL], [{ 0: 2 }, CL], [{ 2: 0 }, CL], [{ 'q[0]': 'c[0]' }, CL], [{ 'q[0]': 'c[0]' }, CR], [{ 'q[0]': 'd[0]' }, CR], [{ 'q[0]': 'd[1]' }, CR], [{ q: 'c' }, CL], [{ q: 'd' }, CL], [{ r: 'c' }, CL],
       [{}, CL], [5, CL], [[0, 0], CL], [{ 0: 'c' }, CL], [{ 0: null }, CL], [{ 0: 0 }, { clbits: '${inputs.spare_n}' }], [{ 0: 9 }, { clbits: '${inputs.spare_n}' }], [{ 'q[0]': 'zz[4]' }, { clbits: '${inputs.spare_n}' }], [{ 0: 0 }, { qubits: '${inputs.spare_n}', clbits: 1 }],
       [{ 9: 0 }, { qubits: '${inputs.spare_n}', clbits: 1 }], [{ '-1': 0 }, CL], [{ 1.5: 0 }, CL]].map(([v, more]) => op({ measure: v }, more)));
+    // a whole register is measured into a register of its size; one qubit may go into every bit of a register
+    const QR = { qubits: { a: 2, b: 1 } }, N = '${inputs.spare_n}', inLoop = m => ({ for: 2, do: [{ measure: m }] });
+    circ('bell', [[{ q: 'c' }, { clbits: 3 }], [{ q: 'c' }, { clbits: 1 }], [{ q: 'c' }, CR], [{ q: 'd' }, { clbits: { c: 1, d: 2 } }], [{ q: 'd' }, { clbits: { c: 2, d: 3 } }], [{ q: 0 }, CL], [{ q: 1 }, CL], [{ q: 'c[1]' }, CL], [{ q: 'c[0]' }, { clbits: 1 }],
+      [{ 'q[1]': 'c' }, { clbits: 3 }], [{ 1: 'c' }, { clbits: 3 }], [{ q: 'c' }, { qubits: 1, clbits: 3 }], [{ q: 0 }, { qubits: 1, clbits: 3 }], [{ q: 'c' }, { qubits: 1, clbits: 1 }], [{ q: 'c' }, { qubits: 3, clbits: 3 }], [{ q: 'c' }, { qubits: 3, clbits: 2 }],
+      [{ a: 'c', b: 'c' }, { ...QR, clbits: 2 }], [{ a: 'c' }, { ...QR, clbits: 3 }], [{ b: 'c' }, { ...QR, clbits: 3 }], [{ a: 'c[0]' }, { ...QR, clbits: 2 }], [{ b: 'c[0]' }, { ...QR, clbits: 2 }], [{ 2: 'c' }, { ...QR, clbits: 3 }], [{ a: 'c', b: 2 }, { ...QR, clbits: 3 }],
+      [{ a: 'x', b: 'y' }, { ...QR, clbits: { x: 2, y: 1 } }], [{ a: 'y', b: 'x' }, { ...QR, clbits: { x: 2, y: 1 } }], [{ 'a[0]': 'x', 'a[1]': 'y' }, { ...QR, clbits: { x: 2, y: 1 } }], [{ 0: 0, a: 'y' }, { ...QR, clbits: { x: 2, y: 1 } }],
+      [{ q: 'c' }, { qubits: N, clbits: 3 }], [{ q: 'c' }, { qubits: N, clbits: 2 }], [{ q: 'c' }, { qubits: N, clbits: N }], [{ q: 'c' }, { qubits: 3, clbits: N }], [{ q: 'c' }, { qubits: 2, clbits: N }], [{ q: 'c' }, { qubits: 1, clbits: N }], [{ q: 0 }, { qubits: N, clbits: 1 }],
+      [{ q: 'c[0]' }, { qubits: N, clbits: 3 }], [{ 'q[0]': 'c' }, { qubits: N, clbits: 2 }], [{ 0: 'c' }, { qubits: 2, clbits: N }], [{ q: 'x' }, { qubits: N, clbits: { x: 3 } }], [{ q: 'x' }, { qubits: N, clbits: { x: 2, y: 1 } }], [{ a: 'c' }, { ...QR, clbits: N }],
+      [{ b: 'c' }, { ...QR, clbits: N }], [{ a: 0 }, { ...QR, clbits: N }], [{ q: 'c' }, { qubits: N, clbits: '${inputs.spare_half}' }], [{ q: 'c' }, { qubits: '${inputs.spare_zero}', clbits: 3 }]]
+      .map(([v, more]) => { const [what, change] = op({ measure: v }, more); return ['a measured register: ' + what, change]; }));
+    circ('bell', [[inLoop({ q: 'c' }), CL], [inLoop({ q: 'c' }), { clbits: 3 }], [inLoop({ q: 'c' }), { qubits: N, clbits: 2 }], [inLoop({ q: 'c' }), { qubits: N, clbits: N }], [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }] }, { clbits: 3 }], [{ if: 'c[0] == 1', then: [{ x: 1 }], else: [{ measure: { q: 1 } }] }, CL],
+      [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }], else: [{ measure: { q: 'c' } }] }, CL], [{ for: 2, do: [{ if: 'c[0] == 1', then: [{ measure: { q: 'c' } }] }] }, { clbits: 1 }], [{ while: 'c[0] == 0', do: [{ measure: { q: 0 } }] }, { qubits: N, clbits: 1 }], [{ while: 'c[0] == 0', do: [{ measure: { 'q[0]': 0 } }] }, { qubits: N, clbits: 1 }]]
+      .map(([v, more]) => { const [what, change] = op(v, more); return ['a measured register, inside: ' + what, change]; }));
     circ('bell', ['rz', 'rz()', 'rz(0.1)', 'rz(0.1, 0.2)', 'h(0.1)', 'rz(pi/2)', 'rz(2*pi)', 'rz(-pi)', 'rz(+pi)', 'rz(2**-1)', 'rz(1e-3)', 'rz(.5)', 'rz(5.)', 'rz(2pi)', 'rz(pi pi)', 'rz((pi))', 'rz((pi)', 'rz(pi))', 'rz(sin(pi))', 'rz(pi//2)', 'rz(pi % 2)', 'rz(pi,)', 'rz(,)',
       'rz(a.b)', 'rz("x")', 'RZ(pi)', 'rz(pi', 'rz (pi)', ' rz( pi ) ', 'rz(Pi)', 'rz(theta)', 'rz(1/0)', 'rz(2 * (pi + 1) / 3 - 0.5)', 'rz(pi[0])', 'rz(1[0])', 'rz(${inputs.spare_n})', 'rz(2*${inputs.spare_half})', 'rz(${inputs.spare_text})', 'rz(${inputs.nope})',
       'rz(${tasks.readout.counts})', 'rz(${env.X})', 'rz(${inputs})', 'rz(2${inputs.spare_n})', 'rz(${inputs.spare_n}${inputs.spare_n})', 'u(0.1, 0.2, 0.3)', 'u(0.1, 0.2)', 'u(pi, (1, 2), 3)', 'u(pi, [1, 2], 3)', 'p(pi)', 'rz(1 if 1 else 2)', 'rz(~1)', 'rz(1j)', 'rz(- - 1)', 'rz(2 ** 3 ** 2)',
@@ -2336,6 +2395,14 @@ async function newPage(browser, viewport, errs, label) {
   check(tried.filter(v => v.errors.length).length > 200 && tried.filter(v => !v.errors.length).length > 200, 'the option values tried should include many good and many bad ones', tried.length);
   const ofCircuits = tried.filter(v => /^circ-/.test(v.id));
   check(ofCircuits.filter(v => v.errors.length).length > 300 && ofCircuits.filter(v => !v.errors.length).length > 300, 'the circuits tried should include many that are good and many that are not', [ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length]);
+  const ofSizes = tried.filter(v => v.what.includes('a measured register'));
+  check(ofSizes.filter(v => !v.errors.length).length >= 20 && ofSizes.filter(v => v.errors.length).length >= 20, 'the measurements of whole registers tried should include enough that fit and enough that do not', [ofSizes.filter(v => !v.errors.length).length, ofSizes.filter(v => v.errors.length).length]);
+  const offSize = ofSizes.filter(v => v.errors.length && !/spare_half|spare_zero/.test(v.what));
+  check(offSize.every(v => v.errors.length === 1 && /it measures the register [a-z], which has \d qubits, into .*a register is read into a register of the same size/.test(v.errors[0])), 'a register measured into another size should be refused for that, and once',
+    offSize.filter(v => !(v.errors.length === 1 && /a register is read into a register of the same size/.test(v.errors[0]))).map(v => `${v.what}: ${v.errors.join(' | ')}`).slice(0, 5));
+  check(ofSizes.filter(v => /with input spare_n at 3, it measures/.test(v.errors[0] || '')).length >= 6 && !ofSizes.some(v => /"q":0\},\{"qubits":2|"a":0/.test(v.what) && /with input/.test(v.errors[0] || '')),
+    'a size that an input sets should be named with the input, and only when the input decides', ofSizes.filter(v => /with input/.test(v.errors[0] || '')).map(v => v.what));
+  if (process.env.BENCH_COUNTS) console.log('measured registers accepted, refused:', ofSizes.filter(v => !v.errors.length).length, ofSizes.filter(v => v.errors.length).length);
   if (process.env.BENCH_COUNTS) console.log('circuit cases accepted, refused:', ofCircuits.filter(v => !v.errors.length).length, ofCircuits.filter(v => v.errors.length).length);
   const qwlSays = v => optVerdicts[path.join(dir, 'opt-' + v.id + '.qwl.yaml')].valid;
   const renamed = tried.filter(v => /^par-ren-/.test(v.id)), cut = tried.filter(v => /^par-cut-/.test(v.id)), worded = tried.filter(v => /^par-word-/.test(v.id));

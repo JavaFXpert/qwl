@@ -96,8 +96,12 @@ with the circuit's settings.
   total, and is offered only when the gates do not use the register names. A
   register can be added, resized and removed. The page checks the gates
   against the sizes as `qwl validate` does, so a size that leaves a gate
-  without its qubit is refused, with the gate and the size it needs. While a
-  circuit has such a problem it is not drawn.
+  without its qubit is refused, with the gate and the size it needs. A whole
+  register of qubits is measured into a register of the same size
+  (`{data: final}`), so giving one of the two another size is refused too,
+  with the measurement and both sizes; a size that an input sets counts as
+  the number the input holds. While a circuit has such a problem it is not
+  drawn.
 - **Parameters.** Each parameter has a box for its name. A new name is written
   into the list, into every angle of the circuit's gates that uses the
   parameter, and into the values that tasks give it (`bind`, also in a list of
