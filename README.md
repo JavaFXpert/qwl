@@ -108,7 +108,9 @@ with Claude, which uses the command line instead of the server.
 [AGENTS-SETUP.md](AGENTS-SETUP.md) has the setup for Grok Bot and other agents,
 with starter prompts to paste into a new Bot;
 `skill/quantum-workload/SKILL.md` is the procedure the agent follows, and
-`qwl card` prints the short language reference it learns from.
+`qwl card` prints the short language reference it learns from. A diagram of
+the package's modules, the skill and the workload bench around a Claude Code
+session is in [DESIGN.md](DESIGN.md#81-the-parts-with-claude-code).
 
 ## Commands
 
