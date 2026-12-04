@@ -157,7 +157,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (174 tests) runs every local path on simulators: all examples
+The test suite (194 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -202,7 +202,7 @@ status.
   that teaches quantum computing by asking a Bot for experiments, in eighteen lessons.
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
-* [DESIGN.md](DESIGN.md) — the reasoning, and how this version combines two earlier designs.
+* [DESIGN.md](DESIGN.md) — the design: its rules, how the compiler and the tools are built, and the reasons.
 * [AGENTS-SETUP.md](AGENTS-SETUP.md) — running workloads from an AI agent: Grok Bot, Claude, any MCP client.
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
