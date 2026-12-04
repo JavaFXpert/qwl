@@ -156,6 +156,82 @@ async function newPage(browser, viewport, errs, label) {
   check(JSON.stringify(stored) === JSON.stringify(['b,a', 'a,b', 'a,b', 'a,b', null]), 'a workload should be read from doc_json when it has one, and from doc when it has none or it cannot be read', stored);
 
   if (want('first')) {
+  // 1b. the YAML tab tells QWL's own words from the names a workload gives
+  await p.click('#tab-yaml');
+  const domMarks = () => p.$$eval('pre .yk, pre .yn', els => els.map(e => [e.className === 'yk' ? 'k' : 'n', e.textContent]));
+  for (const name of Object.keys(seed)) {
+    await show(p, name);
+    const got = await p.evaluate(doc => {
+      const { markedYAML, toYAML, keyKinds } = window.qwlBench, text = markedYAML(doc);
+      const marks = text === null ? null : [...text.matchAll(/([\uE000\uE001])([^\uE002]*)\uE002/g)].map(m => [m[1] === '\uE000' ? 'k' : 'n', m[2]]);
+      const at = path => path.reduce((v, k) => v[k], doc);
+      const want = keyKinds(doc).filter(e => e.kind).map(e => { const k = String(e.path[e.path.length - 1]); return [e.kind, e.bare ? at(e.path) : e.len === undefined ? k : k.slice(0, e.len)]; });
+      return { same: text !== null && text.replace(/[\uE000-\uE002]/g, '') === toYAML(doc), marks, want };
+    }, seed[name].doc);
+    check(got.same, `${name}: the marked YAML should be the workload's YAML with marks added and nothing else changed`);
+    check(JSON.stringify(got.marks) === JSON.stringify(got.want), `${name}: the marks in the YAML should be the keys the page takes for words and names, in order`, [got.marks && got.marks.length, got.want.length]);
+    check(JSON.stringify(await domMarks()) === JSON.stringify(got.marks), `${name}: the YAML tab should show each mark as a word or a name`, (await domMarks()).length);
+    check((await p.$$eval('.yaml-key .yk, .yaml-key .yn', els => els.map(e => e.textContent).join())) === 'Bold,Underlined', `${name}: the YAML tab should say what bold and underlined mean`);
+  }
+  const marked = async name => { await show(p, name); const m = await domMarks(); return { k: m.filter(x => x[0] === 'k').map(x => x[1]), n: m.filter(x => x[0] === 'n').map(x => x[1]), all: m.map(x => x[1]) }; };
+  const has = (list, ...words) => words.filter(w => !list.includes(w));
+  const sw = await marked('sweep');
+  check(JSON.stringify(sw.n) === JSON.stringify(['points', 'rotate', 'scan', 'theta', 'histograms', 'halfway']), 'sweep: the input, the circuit, the task, the parameter it sweeps and the outputs should be marked as names', sw.n);
+  check(!has(sw.k, 'qwl', 'name', 'inputs', 'target', 'seed', 'circuits', 'qubits', 'parameters', 'ops', 'tasks', 'sample', 'bind', 'shots', 'outputs').length, 'sweep: the sections and the fields of a circuit and a task should be marked as words of QWL', has(sw.k, 'qwl', 'name', 'inputs', 'target', 'seed', 'circuits', 'qubits', 'parameters', 'ops', 'tasks', 'sample', 'bind', 'shots', 'outputs'));
+  check(sw.k.includes('ry') && !sw.all.some(t => /theta\)/.test(t)), 'sweep: of ry(theta) only the name of the gate should be marked', sw.k);
+  check(sw.k.includes('measure_all'), 'sweep: measure_all among the operations should be marked as a word of QWL', sw.k);
+  check(!has(sw.k, 'from', 'to', 'points').length, 'sweep: the keys of a range should be marked as words of QWL', sw.k);
+  const ac = await marked('active-correction');
+  check(JSON.stringify(ac.n) === JSON.stringify(['rounds', 'bitflip', 'data', 'anc', 'syn', 'final', 'memory', 'final']), 'active-correction: the input, the circuit, its registers, the task and the output should be marked as names', ac.n);
+  check(!has(ac.k, 'for', 'do', 'cx', 'measure', 'if', 'then', 'x', 'reset').length, 'active-correction: gates, for, do, if and then should be marked as words of QWL', has(ac.k, 'for', 'do', 'cx', 'measure', 'if', 'then', 'x', 'reset'));
+  check(!ac.all.some(t => /\[/.test(t)), 'active-correction: the qubits of a measurement are neither words nor names', ac.all.filter(t => /\[/.test(t)));
+  const dg = await marked('diagonalization');
+  check(dg.n.filter(t => t === 'sites').length === 1 && !dg.all.includes('samples') && !dg.all.includes('prior'), 'diagonalization: the arguments of a function are neither words nor names', dg.n);
+  check(!dg.all.includes('qiskit-addon-sqd') && dg.k.includes('python'), 'diagonalization: python should be a word of QWL and the package it needs neither', dg.all.filter(t => /qiskit|python/.test(t)));
+  check(dg.n.filter(t => t === 'bitstrings').length === 2 && !has(dg.k, 'repeat', 'state', 'update', 'until', 'change_in', 'below', 'max_iterations').length, 'diagonalization: what a loop carries should be marked as names, and the fields of a repeat as words', [dg.n, has(dg.k, 'repeat', 'state', 'update', 'until', 'change_in', 'below')]);
+  check(dg.n.includes('sample') && dg.k.includes('sample'), 'diagonalization: a task named sample is a name, and its verb sample a word', dg.all.filter(t => t === 'sample'));
+  const es = await marked('estimate');
+  check(!es.all.some(t => /^[IXYZ]+$/.test(t)) && es.k.includes('paulis'), 'estimate: paulis is a word of QWL and the Pauli labels are neither', es.all.filter(t => /^[IXYZ]+$/.test(t)));
+  check(es.k.includes('options') && !es.all.includes('resilience_level'), 'estimate: options is a word of QWL and what is inside belongs to Qiskit', es.all.filter(t => /resil|options/.test(t)));
+  // places no example reaches, read from documents made here
+  const kinds = doc => p.evaluate(doc => Object.fromEntries(window.qwlBench.keyKinds(doc).map(e => [e.path.join('/'), e.kind + (e.len === undefined ? '' : e.len) + (e.bare ? '!' : '')])), doc);
+  const kd = await kinds({ qwl: '0.3', 'x-note': 1, labels: { team: 'a' }, inputs: { angle: { type: 'number', default: 0.5 }, n: 3 }, target: { simulator: { aer: { method: 'statevector' } }, bogus: 1 },
+    runtime: { type: 'managed_workflow', env_vars: { THREADS: '8' } },
+    circuits: { c: { parameters: ['theta', { vector: 't', length: 2 }], ops: [{ 'rx(${inputs.angle})': 0 }, { box: [{ h: 0 }], annotations: [{ twirl: {} }] }, { instruction: { python: 'm:C', args: { a: 1 }, qubits: [0] } },
+      { while: 'c == 0', do: [{ x: 0 }] }, { if: 'c == 1', then: [{ x: 0 }], else: [{ z: 0 }] }, { delay: { duration: 16, unit: 'dt', qubits: [0] } }, 'barrier', 'measure_all', 'nothing', { nonsense: 0 }, { measure: { 0: 0, data: 'out' } }] } },
+    observables: { zz: { sparse: [['ZZ', [0, 1], 1]], num_qubits: 2 } }, tasks: { s: { launch: 'prog', files: { 'bits.npy': 1 }, env: { HOME: 'x' }, made_up: 1 }, e: { estimate: [{ circuit: 'c', observables: ['zz'], bind: { theta: 1 } }] } } });
+  const expect = { 'x-note': '', 'labels': 'k', 'labels/team': '', 'inputs/angle': 'n', 'inputs/angle/type': 'k', 'inputs/angle/default': 'k', 'inputs/n': 'n', 'target/simulator': 'k', 'target/simulator/aer': 'k', 'target/simulator/aer/method': '', 'target/bogus': '',
+    'runtime/env_vars': 'k', 'runtime/env_vars/THREADS': '', 'circuits/c': 'n', 'circuits/c/parameters/1/vector': 'k', 'circuits/c/parameters/1/length': 'k', 'circuits/c/ops/0/rx(${inputs.angle})': 'k2',
+    'circuits/c/ops/1/box': 'k3', 'circuits/c/ops/1/box/0/h': 'k1', 'circuits/c/ops/1/annotations': 'k11', 'circuits/c/ops/1/annotations/0/twirl': '', 'circuits/c/ops/2/instruction': 'k11', 'circuits/c/ops/2/instruction/python': 'k',
+    'circuits/c/ops/2/instruction/args': 'k', 'circuits/c/ops/2/instruction/args/a': '', 'circuits/c/ops/2/instruction/qubits': 'k', 'circuits/c/ops/3/while': 'k5', 'circuits/c/ops/3/do': 'k2', 'circuits/c/ops/3/do/0/x': 'k1',
+    'circuits/c/ops/4/if': 'k2', 'circuits/c/ops/4/then': 'k4', 'circuits/c/ops/4/then/0/x': 'k1', 'circuits/c/ops/4/else': 'k4', 'circuits/c/ops/4/else/0/z': 'k1', 'circuits/c/ops/5/delay': 'k5', 'circuits/c/ops/5/delay/duration': 'k',
+    'circuits/c/ops/5/delay/unit': 'k', 'circuits/c/ops/5/delay/qubits': 'k', 'circuits/c/ops/6': 'k!', 'circuits/c/ops/7': 'k!', 'circuits/c/ops/8': undefined, 'circuits/c/ops/9/nonsense': '', 'circuits/c/ops/10/measure': 'k7',
+    'circuits/c/ops/10/measure/0': '', 'circuits/c/ops/10/measure/data': '', 'observables/zz': 'n', 'observables/zz/sparse': 'k', 'observables/zz/num_qubits': 'k', 'tasks/s': 'n', 'tasks/s/launch': 'k', 'tasks/s/files': 'k',
+    'tasks/s/files/bits.npy': '', 'tasks/s/env/HOME': '', 'tasks/s/made_up': '', 'tasks/e/estimate/0/circuit': 'k', 'tasks/e/estimate/0/observables': 'k', 'tasks/e/estimate/0/bind': 'k', 'tasks/e/estimate/0/bind/theta': 'n' };
+  const wrongKinds = Object.entries(expect).filter(([k, v]) => kd[k] !== v).map(([k, v]) => `${k}: ${kd[k]} for ${v}`);
+  check(wrongKinds.length === 0, 'made-up documents: each key should be taken for a word, a name or neither as QWL has it', wrongKinds);
+  const odd = await p.evaluate(() => { const { markedYAML, toYAML } = window.qwlBench;
+    const quoted = markedYAML({ circuits: { c: { ops: [{ 'rx(${inputs.angle})': 0 }] } } }), d = { qwl: '0.3', name: 'a', description: 'has \uE000 in it', tasks: { t: { sample: 'c' } } };
+    return { quoted: quoted && quoted.split('\n').find(l => /rx/.test(l)), guarded: markedYAML(d), plain: toYAML(d).includes('\uE000') }; });
+  check(odd.quoted === '      - "\uE000rx\uE002(${inputs.angle})": 0', 'a gate whose key is written in quotes should have the mark inside the quotes, around its name', odd.quoted);
+  check(odd.guarded === null && odd.plain, 'a workload whose text already holds a mark should be shown without marks, and written as it is', odd);
+  // not by colour alone, and readable on the page and on a changed line, light and dark
+  await show(p, 'sweep');
+  for (const theme of ['light', 'dark']) {
+    const look = await p.evaluate(theme => {
+      document.documentElement.setAttribute('data-theme', theme);
+      const css = (el, prop) => getComputedStyle(el)[prop], rgb = c => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const lum = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+      const probe = document.createElement('span'); probe.className = 'ln chg'; document.querySelector('pre').appendChild(probe);
+      const k = document.querySelector('pre .yk'), n = document.querySelector('pre .yn'), grounds = [css(document.body, 'backgroundColor'), css(probe, 'backgroundColor')];
+      const out = { k: grounds.map(g => ratio(css(k, 'color'), g)), n: grounds.map(g => ratio(css(n, 'color'), g)), weight: Number(css(k, 'fontWeight')), line: css(n, 'textDecorationLine'), differ: css(k, 'color') !== css(n, 'color') };
+      probe.remove(); document.documentElement.removeAttribute('data-theme'); return out;
+    }, theme);
+    check(Math.min(...look.k, ...look.n) >= 4.5, `${theme}: words and names in the YAML should stand out from the page and from a changed line (4.5 to 1)`, look);
+    check(look.weight >= 700 && look.line === 'underline' && look.differ, `${theme}: a word should be bold and a name underlined, so that colour is not the only difference`, look);
+  }
+
   // 2. ghz-fidelity: precision, mitigation, observables, undo, send
   await show(p, 'ghz-fidelity');
   await p.click('#tab-tasks');
@@ -2260,7 +2336,8 @@ async function newPage(browser, viewport, errs, label) {
     circ('bell', [op({ ccx: [0, 1, 0] }), op({ ccx: [0, 1, 2] }, { qubits: 3 }), op({ swap: [1, 0] }), op({ cnot: [0, 1] }), op({ toffoli: [0, 1, 1] }), op({ CX: [0, 1] }), op({ h: 0, x: 1 }), op({}), op(5), op(null), op([{ h: 0 }]), op('barrier'), op('measure_all'), op('nope'), op('h'),
       op({ reset: 0 }), op({ reset: [0, 1] }), op({ reset: 'q' }), op({ reset: 5 }), op({ barrier: [0, 1] }), op({ barrier: 'q' }), op({ barrier: 7 }), op({ barrier: [] }), op({ 'reset(1)': 0 }), op({ 'h h': 0 }), op({ '9h': 0 }), op({ 'h(': 0 }),
       op({ delay: { duration: 10, qubits: 0 } }), op({ delay: { duration: 10, qubits: [0, 1], unit: 'ns' } }), op({ delay: { duration: 10, qubits: 0, unit: 'years' } }), op({ delay: { duration: 10 } }), op({ delay: { qubits: 0 } }), op({ delay: 10 }), op({ delay: { duration: 10, qubits: [0, 5] } }),
-      op({ delay: { duration: 'x', qubits: 0 } }), op({ delay: { duration: 10, qubits: 'q', unit: null } }),
+      op({ delay: { duration: 'x', qubits: 0 } }), op({ delay: { duration: 10, qubits: 'q', unit: null } }), op({ delay: { duration: 10, qubits: 0, units: 'ns' } }), op({ delay: { duration: 10, qubits: 0, unit: 'ns', note: 'idle' } }),
+      op({ instruction: { python: 'lib.gates:Custom', qubits: [0], arg: { a: 1 } } }), op({ instruction: { python: 'lib.gates:Custom', qubits: [0], args: { a: 1 }, clbit: [0] } }, CL),
       op({ instruction: { python: 'lib.gates:Custom', qubits: [0] } }), op({ instruction: { python: 'Custom', qubits: [0] } }), op({ instruction: { python: 'lib.gates:Custom' } }), op({ instruction: { qubits: [0] } }), op({ instruction: 5 }),
       op({ instruction: { python: 'lib.gates:Custom', qubits: [0, 9] } }), op({ instruction: { python: 'lib.gates:Custom', qubits: [0], clbits: [0] } }), op({ instruction: { python: 'lib.gates:Custom', qubits: [0], clbits: [0] } }, CL),
       op({ instruction: { python: 'lib.gates:Custom', qubits: [0], clbits: [5] } }, CL), op({ instruction: { python: 'lib.gates:Custom', qubits: 'q', clbits: null, args: { a: 1 } } })]);
@@ -2481,6 +2558,51 @@ async function newPage(browser, viewport, errs, label) {
   check(ofBinds.filter(v => v.errors.length).length > 40 && ofBinds.filter(v => !v.errors.length).length > 20, 'the parameter values tried in lists of circuits should include many good and many bad ones', [ofBinds.filter(v => !v.errors.length).length, ofBinds.filter(v => v.errors.length).length]);
   const ofTasks = tried.filter(v => /^(task|entry|hand)-/.test(v.id));
   check(ofTasks.filter(v => v.errors.length).length > 150 && ofTasks.filter(v => !v.errors.length).length > 150, 'the task fields tried should include many good and many bad values', [ofTasks.filter(v => !v.errors.length).length, ofTasks.filter(v => v.errors.length).length]);
+
+  // which keys are QWL's words: every key of every workload is given another spelling, and qwl validate says what it was.
+  // A word of QWL cannot be respelled: the validator refuses the new spelling itself. A name can: at most, what referred
+  // to the old name no longer finds it. A key that is neither is left to whoever owns it (Qiskit's options, a function's arguments).
+  const WORDS = { qwl: '0.3', name: 'words', 'x-note': 'mine', labels: { team: 'chem' }, inputs: { angle: { type: 'number', default: 0.5, description: 'tilt' }, n: 3 },
+    target: { simulator: { aer: { method: 'statevector' } }, seed: 3, transpile: { optimization_level: 1 } },
+    circuits: { c: { qubits: { data: 2 }, clbits: { out: 2 }, parameters: ['theta', { vector: 't', length: 2 }],
+      ops: [{ 'rx(${inputs.angle})': 'data[0]' }, { 'ry(theta)': 'data[1]' }, { 'rz(t[0] + t[1])': 'data[0]' }, { delay: { duration: 16, unit: 'dt', qubits: ['data[0]'] } }, 'barrier', { reset: 'data[1]' }, { measure: { data: 'out' } }] } },
+    observables: { zz: { sparse: [['ZZ', [0, 1], 1]], num_qubits: 2 } },
+    tasks: { s: { sample: 'c', bind: { theta: { from: 0, to: 'pi', points: 3 }, t: [0.1, 0.2] }, shots: 100 } }, outputs: { h: '${tasks.s.counts}' } };
+  const respelt = await p.evaluate(({ seed, WORDS }) => {
+    const { keyKinds, toYAML } = window.qwlBench, out = [];
+    for (const [name, doc] of [...Object.entries(seed).map(([n, w]) => [n, w.doc]), ['words', WORDS]]) {
+      out.push({ id: `key-${name}-base`, yaml: toYAML(doc) });
+      keyKinds(doc).forEach((e, i) => {
+        const k = String(e.path[e.path.length - 1]), m = /^x-/.test(k) ? [k, k, ''] : /^([A-Za-z_]\w*)([^]*)$/.exec(k);   // an x- key stays an x- key
+        if (e.bare || !m) return;
+        const d = JSON.parse(JSON.stringify(doc)), parent = e.path.slice(0, -1).reduce((v, s) => v[s], d), fresh = m[1] + (e.kind === 'n' ? '_zz' : 'zz') + m[2];
+        const kept = Object.entries(parent); for (const [s] of kept) delete parent[s]; for (const [s, v] of kept) parent[s === k ? fresh : s] = v;
+        out.push({ id: `key-${name}-${i}`, kind: e.kind, path: e.path.join('.'), yaml: toYAML(d) });
+      });
+    }
+    return out;
+  }, { seed, WORDS });
+  const kdir = path.join(out, 'keys');
+  fs.mkdirSync(kdir, { recursive: true });
+  for (const v of respelt) fs.writeFileSync(path.join(kdir, v.id + '.qwl.yaml'), v.yaml);
+  const said = await validateMany(py, respelt.map(v => path.join(kdir, v.id + '.qwl.yaml')), path.join(repo, 'src'));
+  const REFERS = /\bno (circuit|observable|task|input|quantum register|classical register)\b|\bhas no parameter\b|\bnot declared under\b|\bmissing values for\b/;   // something that named the old spelling no longer finds it
+  const THEIRS = /\bnot an option of\b|\bdoes not match\b/;                                                                              // Qiskit's own words, and the letters of a Pauli label
+  const text = e => (typeof e === 'string' ? e : `${e.where}: ${e.message}`);
+  const wrongWords = [], wrongNames = [], missed = [];
+  for (const v of respelt) {
+    const q = said[path.join(kdir, v.id + '.qwl.yaml')], errors = q.errors.map(text), own = errors.filter(m => !REFERS.test(m));
+    if (v.kind === undefined) check(q.valid, `${v.id}: the workload itself should validate before its keys are respelt`, errors.slice(0, 2));
+    else if (v.kind === 'k' && !own.length) wrongWords.push(`${v.id} ${v.path}: ${q.valid ? 'still valid' : errors[0]}`);
+    else if (v.kind === 'n' && !q.valid && own.length === errors.length) wrongNames.push(`${v.id} ${v.path}: ${own[0]}`);   // what follows from a name not being found may be said as well
+    else if (v.kind === '' && !q.valid && own.length === errors.length && own.some(m => !THEIRS.test(m))) missed.push(`${v.id} ${v.path}: ${own.filter(m => !THEIRS.test(m))[0]}`);
+  }
+  const ofKind = k => respelt.filter(v => v.kind === k).length;
+  check(wrongWords.length === 0, `the YAML tab marks ${wrongWords.length} of ${ofKind('k')} keys as words of QWL that qwl validate lets be respelt`, wrongWords.slice(0, 6));
+  check(wrongNames.length === 0, `the YAML tab marks ${wrongNames.length} of ${ofKind('n')} keys as names that qwl validate does not let be respelt`, wrongNames.slice(0, 6));
+  check(missed.length === 0, `the YAML tab leaves ${missed.length} of ${ofKind('')} keys unmarked that qwl validate does not let be respelt`, missed.slice(0, 6));
+  check(ofKind('k') > 400 && ofKind('n') > 100 && ofKind('') > 50, 'the keys respelt should include many words, many names and some that are neither', [ofKind('k'), ofKind('n'), ofKind('')]);
+  if (process.env.BENCH_COUNTS) console.log('keys respelt: words, names, neither:', ofKind('k'), ofKind('n'), ofKind(''));
   }
 
   if (want('catalog')) {

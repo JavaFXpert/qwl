@@ -817,6 +817,12 @@ Other decisions:
   gate uses. So removing the last gate that uses one removes the parameter and
   the values tasks give it, and typing a new name in an angle offers to make
   it a parameter, with a value in every task that runs the circuit.
+* **The YAML shows whose word each key is.** A key that is a word of QWL is
+  bold, a name the workload gives is underlined, and a key that belongs to
+  Qiskit or to a function is plain. The page takes this from the schema
+  through the catalog, and the test respells every key and asks `qwl validate`
+  whether it mattered. The marks are not part of the text that is copied,
+  compared or sent.
 * **Two collections of stored data.** `workloads/<name>` is what the agent
   last wrote, with a version that counts up. `edits/<name>` is what the person
   sent, with the version it was based on and a status: `pending`, then

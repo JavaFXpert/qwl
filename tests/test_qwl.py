@@ -721,6 +721,8 @@ def test_code_is_named_under_its_language():
     inst = "circuits: {c: {parameters: null, ops: [{instruction: {%s: 'qiskit.circuit.library:XGate', qubits: [0]}}, measure_all]}}\ntasks: {s: {bind: null}}"
     assert check(BASE, inst % "python").ok
     assert "instruction takes {python: 'module:Class'" in errors(BASE, inst % "class")
+    assert "unknown key(s) ['arg']" in errors(BASE, (inst % "python").replace("qubits: [0]", "qubits: [0], arg: {a: 1}"))
+    assert check(BASE, (inst % "python").replace("qubits: [0]", "qubits: [0], args: {label: a}, clbits: null")).ok
 
 
 def test_declared_requirements_reach_requirements_txt(tmp_path):
@@ -952,6 +954,9 @@ def test_a_delay_lasts_a_time_qiskit_takes():
     assert "input 'wait' is 16.5, and a delay counted in dt lasts a whole number" in said("${inputs.wait}", wait=16.5)
     assert "input 'wait' is 'long', and a delay lasts a number" in said("${inputs.wait}", "ns", wait="long")
     assert "no input 'wait'" in said("${inputs.wait}")
+    # a key a delay does not take is refused: a misspelt unit would otherwise be dropped, and the delay counted in dt
+    doc["circuits"]["c"]["ops"] = [{"rx(theta)": 0}, {"delay": {"duration": 16, "units": "ns", "qubits": [0]}}, "measure_all"]
+    assert "delay takes {duration, qubits, unit?}; unknown key(s) ['units']" in "\n".join(analyze(copy.deepcopy(doc)).errors)
 
 
 def test_a_register_is_measured_into_one_of_its_size():
