@@ -744,5 +744,8 @@ def test_the_skill_and_setup_guide_match_the_server():
     for name in sorted(fields) + ["workloads/<name>", "edits/<name>", "pending", "applied", "rejected"]:
         assert f"`{name}`" in bench, name
     assert "An edit is never approval" in bench
+    # the names a person may use for the bench, in the description that picks the skill and in the section
+    assert "workload bench" in front["description"] and "workbench" in front["description"]
+    assert "QWL workbench" in bench and '"workload bench"' in bench
     for command in re.findall(r"^qwl (\w+)", skill, re.M):
         assert command in ("card", "status", "validate", "draw", "run", "plan", "backends", "submit", "collect"), command

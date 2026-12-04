@@ -28,11 +28,12 @@ to use another Python that can import `yaml`.
 
 ## The workload bench
 
-The bench is a single HTML page that uses the Claude artifact runtime
-(`window.claude`): a database for the workloads and for your edits, and
-comments to wake the Claude conversation that made it. To use it, ask Claude to
-publish `tools/bench/index.html` as an artifact of yours and to add your
-workloads to it. Each workload gets its own link, such as `#ghz-phase`.
+The bench (people also say "the QWL workbench") is a single HTML page that uses
+the Claude artifact runtime (`window.claude`): a database for the workloads and
+for your edits, and comments to wake the Claude conversation that made it. To
+use it, ask Claude to publish `tools/bench/index.html` as an artifact of yours
+and to add your workloads to it. Each workload gets its own link, such as
+`#ghz-phase`.
 
 ### What it stores
 

@@ -1,6 +1,6 @@
 ---
 name: quantum-workload
-description: Define, check, simulate and run quantum circuits and workloads on IBM Quantum computers from a plain-English request, using the QWL workload language. Use when the person asks to build or run a quantum circuit, sample or estimate something on a quantum computer or simulator, or run a hybrid quantum-classical workload. Also use when they ask to put a workload on their QWL workload bench, or to apply an edit they made there.
+description: Define, check, simulate and run quantum circuits and workloads on IBM Quantum computers from a plain-English request, using the QWL workload language. Use when the person asks to build or run a quantum circuit, sample or estimate something on a quantum computer or simulator, or run a hybrid quantum-classical workload. Also use when they ask to open, show or put a workload on their QWL workload bench (also called the QWL workbench, or just the bench), or to apply an edit they made there.
 ---
 
 # Running quantum workloads with QWL
@@ -144,15 +144,19 @@ and stop.
 
 The person may have a *workload bench*: a page of theirs, a Claude artifact
 usually titled "QWL workload bench", that shows a workload and lets them change
-its settings and gates with controls. The page runs nothing. It keeps the
+its settings and gates with controls. They may call it the QWL workbench, the
+workbench or the bench: all of these mean this page. It is not a command of
+`qwl`, an app on their computer, or IBM Quantum Composer. The page runs nothing. It keeps the
 workloads and the person's edits in the artifact's data, and you are the one
 who reads and writes them.
 
-Use the bench when the person asks ("put this on my bench", "apply my edit"),
+Use the bench when the person asks ("put this on my bench", "open it in the
+workbench", "apply my edit"),
 or when a comment from the page asks. You need tools that read and write an
 artifact's data. If you have none, say so; do not look for another way in.
-Use the link the person gives. Without one, look among their artifacts for the
-bench, and ask if there is more than one or none.
+Use the link the person gives. Without one, look among their artifacts for one
+whose title has "workload bench" in it, whatever word the person used, and ask
+only if there is more than one or none.
 
 **The data.** Two collections, one document for each workload, keyed by the
 workload's `name`:
@@ -172,7 +176,8 @@ workload's `name`:
   `applied_version` and `message`. The page also writes `name`, `file` and
   `sent_at`.
 
-**Putting a workload on the bench.** Validate it first (step 3), and simulate
+**Putting a workload on the bench**, which is also what "open it in the
+workbench" asks for. Validate it first (step 3), and simulate
 it if it has not been (step 4). Write `workloads/<name>`. Give the person the
 link to the page, ending in `#<name>`.
 
