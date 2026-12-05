@@ -703,6 +703,27 @@ search:
 | `evaluations` | How many times the cost was evaluated. |
 | `history` | The cost at every evaluation, in order. |
 
+**Every evaluation is recorded as it completes**, in `<task>.evals.jsonl` in
+the run's directory: its number, the parameter values, the value, the standard
+error and, on a quantum computer, the job's ID. The line is flushed to disk
+each time, and on a quantum computer the job's ID is written before the job is
+waited for (it is also in the event log, so `qwl collect` lists the jobs and
+the number of evaluations so far while the loop runs or after it is
+interrupted). While it runs, the loop reports the evaluation count and the
+best value so far on standard error, unless the run is quiet (`-q`).
+
+**An interrupted `minimize` is continued without evaluating anything twice.**
+`--resume` starts the optimiser again from the same starting point with the
+same seed (5.2), so it asks for the same points, and each is answered from the
+record, matched on the exact parameter values. A job that had been submitted
+and not collected is fetched by its ID. Only evaluations that are not on
+record are run or submitted, and the result is that of an uninterrupted run
+with the same seed. If the optimiser asks for a point that is not on record
+before the record runs out, the replay has diverged from the interrupted run
+(the optimiser's own state was not the same, for instance because its version
+changed): the script says so, goes on from there, and still evaluates only
+points that are not on record.
+
 ### 8.8 `compute`
 
 Calls a function of yours with keyword arguments, inside the driver process.
@@ -1114,6 +1135,8 @@ directory**) holds:
 | `<task>.pkl` | when a top-level task finishes | Its outputs, for `--task`, `--resume` and other Slurm jobs. |
 | `<task>.job.json` | after a job is submitted, before waiting for it | The job ID and, inside repeats, the iteration it belongs to. Written for tasks on real backends and for `invoke`. |
 | `<repeat>.loop.pkl` | after each iteration | Iteration number, state and that iteration's task outputs. |
+| `<repeat>.partial.pkl` | as each task of an iteration finishes | That task's outputs, so an iteration interrupted after it is continued from it. |
+| `<task>.evals.jsonl` | as each evaluation of a `minimize` completes | The evaluations (8.7): what `--resume` answers the optimiser from. |
 | `<task>/` | by a `launch` task | Its `files`. |
 | `circuits.pkl` | at the start of a run that was approved from a plan | The circuits of that plan, which are the ones the run sends. `--resume` uses them. |
 | `backend.json` | when the script connects to an IBM backend | The backend's name. With `least_busy`, this is the machine that was chosen, and `--resume` reads it to stay there. |
@@ -1171,12 +1194,15 @@ never picked up. Continuing a run means:
 
 * finished top-level tasks are not run again;
 * a `repeat` continues after its last completed iteration (for nested repeats,
-  the interrupted inner loop continues and completed outer iterations are kept);
+  the interrupted inner loop continues and completed outer iterations are
+  kept). Inside the interrupted iteration, the tasks that had finished are kept
+  too, so their jobs are neither submitted nor fetched again;
+* a `minimize` evaluates only the points it had not evaluated (8.7);
 * a task that had submitted a job but not collected the result fetches that job
   by ID instead of submitting a new one. This applies to `sample`, `estimate`,
-  `execute` and `learn_noise` on IBM Quantum Compute Service, to `sample`,
-  `estimate` and `execute` through QRMI, and to `invoke`. Simulator jobs and
-  `minimize` evaluations are submitted again.
+  `execute`, `learn_noise` and the evaluations of a `minimize` on IBM Quantum
+  Compute Service, to `sample`, `estimate`, `execute` and `minimize` through
+  QRMI, and to `invoke`. A simulator job that was interrupted is run again.
 
 A job stays at IBM when the script that submitted it stops, for whatever
 reason, so that it can be fetched. QRMI's own job handle would stop a job that
@@ -1503,7 +1529,6 @@ managed-workflow service.
   common fan-out; branching between jobs is a `compute` task's decision.
 * **Shot noise on the ideal simulator's expectation values.** They are exact;
   use a device simulator to see sampling and device noise.
-* **Re-attachment to the individual jobs of a `minimize`.**
 
 ## 16. Versioning and extension
 

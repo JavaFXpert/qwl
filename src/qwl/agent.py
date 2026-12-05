@@ -678,6 +678,26 @@ def _own(state_dir) -> dict:
     return found if isinstance(found, dict) else {}
 
 
+def _loops(state_dir) -> dict:
+    """How far each minimize of a run has got, from the evaluations it recorded as they completed: how many,
+    the best value so far, and on a quantum computer the IDs of the jobs."""
+    out = {}
+    for path in sorted(pathlib.Path(state_dir).glob("*.evals.jsonl")):
+        values, jobs = [], []
+        for line in path.read_text().splitlines():
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue                    # a line cut short when the run was interrupted
+            if "value" in record:
+                values.append(record["value"])
+            if record.get("job_id") and record["job_id"] not in jobs:
+                jobs.append(record["job_id"])
+        out[path.name[:-len(".evals.jsonl")]] = {"evaluations": len(values),
+                                                 "best_value": min(values) if values else None, "job_ids": jobs}
+    return out
+
+
 def _state(run_id) -> dict:
     """Where a run stands, from what it recorded about itself. Reads files only."""
     run_dir, state_dir, record = _locate(run_id)
@@ -706,6 +726,8 @@ def _state(run_id) -> dict:
            "kind": kind, "target": where, "started": record.get("started"), "finished": own.get("finished"),
            "seed": own.get("seed"), "inputs": own.get("inputs"), "jobs": jobs, "tasks_completed": done,
            "files": str(run_dir)}
+    if _loops(state_dir):
+        out["minimize"] = _loops(state_dir)
     waiting = [e for e in latest if e["event"] == "run_waiting"]
     resume = (f"Continue it from the directory it was started in with: qwl run <the workload file> --resume {run_id}"
               if local else "Call qwl_collect with resume=true to continue: finished tasks are kept and jobs already "

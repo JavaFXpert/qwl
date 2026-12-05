@@ -558,6 +558,7 @@ Every run has a state directory of its own, `.qwl/<name>/runs/<run id>`, and
 | `<task>.pkl` | when a top-level task finishes | `--task`, `--resume`, and other Slurm jobs |
 | `<task>.job.json` | after a job is submitted, before waiting | fetching the job again by its ID |
 | `<repeat>.loop.pkl` | after each iteration | continuing a loop |
+| `<task>.evals.jsonl` | as each evaluation of a `minimize` completes | answering the optimiser from the record when a run is continued |
 | `backend.json` | on connecting to an IBM backend | staying on the machine `least_busy` chose |
 | `fingerprint` | at start | never continuing a run of another version of the workload or of other inputs |
 | `run.json` | at start and at the end | the run record: ID, times, status, target, inputs, seed |
@@ -1032,8 +1033,7 @@ library and Python are not inspected. A few checks on observables and on
   limit;
 * object stores and remote file systems;
 * conditional tasks and fan-out over a list of tasks;
-* shot noise on the ideal simulator's expectation values, which are exact;
-* re-attachment to the individual jobs of a `minimize`.
+* shot noise on the ideal simulator's expectation values, which are exact.
 
 ## 12. Alternatives that were not taken
 

@@ -132,3 +132,26 @@ A weak circuit that produced only 12 distinct bitstrings went unflagged.
 
 **What changes for existing workloads.** Nothing: the section is optional and the language
 version is still `0.3`.
+
+### An interrupted `minimize` is continued without paying again
+
+`minimize` kept its evaluations in memory until the loop ended. An interruption left nothing
+behind, `--resume` evaluated every point again, and on hardware, where each evaluation is an IBM
+job, that paid again for everything before the interruption. While the loop ran, the record
+listed no job IDs.
+
+* Each evaluation is recorded as it completes, in `<task>.evals.jsonl` in the run's directory:
+  its number, the parameter values, the value, the standard error and the IBM job ID. On
+  hardware the job ID is on record before the job is waited for.
+* `--resume` restarts the optimiser from the same point with the run's seed and answers each
+  evaluation from the record, matched on the exact parameter values. Only evaluations that are
+  not on record are run or submitted; a job that was submitted and not collected is fetched by
+  its ID. The result is that of an uninterrupted run with the same seed. If the optimiser
+  leaves the recorded path, the script says so and goes on, still paying only for new points.
+* The loop prints the evaluation count and the best value so far, unless `-q`. `qwl collect`
+  shows the count and the job IDs for a running or interrupted loop.
+* `repeat`: inside an interrupted iteration, the tasks that had finished are kept, so a resumed
+  run neither runs nor fetches them again. (Whole iterations were already kept.)
+
+**What changes for existing workloads.** A local run of a workload with `minimize` now prints
+progress lines on standard error (not with `-q`). Results are unchanged.

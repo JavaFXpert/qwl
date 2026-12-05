@@ -367,25 +367,36 @@ class Gen:
         if options:
             kw.append(f"options={_py(options, 8)}")
         prec = f", precision={emit(t['precision'])}" if "precision" in t and not self.ideal else ""
+        self.helpers.add("minimize")
+        fetch = "None"                      # how a job that was submitted and not collected is found again by its ID
+        if self.a.access == "cloud":
+            fetch = "lambda job_id: _service().job(job_id)"
+        elif self.a.access == "qrmi":
+            self.helpers.add("qrmi_job")
+            fetch = "lambda job_id: _qrmi_job(job_id, 'estimate')"
+        run = f"estimator.run([(circuit, [observable], [x])]{prec})"
+        if self.a.access == "qrmi":
+            run = f"_keep({run})"
         return [self._stage(t, "optimize"),
                 f"circuit = {circuit}",
                 f"observable = {observable}",
                 f"estimator = {self._estimator(t)}",
                 f"if _is_dry({t['name']!r}):",
                 "    return {'dry_run': True, 'skipped': True}  # an optimisation cannot be priced without running it",
-                "history = []",
+                "# Every evaluation is recorded as it completes. A run that is continued starts the optimiser again from",
+                "# the same point and answers it from the record, so nothing that was evaluated is evaluated (or paid",
+                "# for) twice.",
+                f"evaluations = _Evaluations({t['name']!r}, _loop, {fetch})",
                 "",
                 "def cost(x):",
-                f"    job = estimator.run([(circuit, [observable], [np.asarray(x, dtype=float)])]{prec})",
-                "    value = float(np.ravel(job.result()[0].data.evs)[0])",
-                "    history.append(value)",
-                "    return value",
+                f"    return evaluations.value(x, lambda x: {run})",
                 "",
                 self._stage(t, "execute"),
                 f"x0 = {x0}",
                 f"res = scipy.optimize.minimize(cost, x0, {', '.join(kw)})",
+                "evaluations.finished()",
                 "return {'parameters': [float(v) for v in res.x], 'value': float(res.fun),",
-                "        'evaluations': int(res.nfev), 'history': history}"]
+                "        'evaluations': int(res.nfev), 'history': evaluations.history}"]
 
     def t_repeat(self, t):
         self.helpers.add("loop")
@@ -395,7 +406,7 @@ class Gen:
              f"while not _done and _loop['index'] + 1 < {emit(t['max_iterations'])}:",
              "    _loop['index'] += 1",
              "    _log(" + repr(f"repeat {t['name']}: iteration ") + " + str(_loop['index'] + 1))"]
-        L += [f"    S[{n!r}] = _call({n!r}, S, mode, _loop)" for n in children]
+        L += [f"    S[{n!r}] = _inner({t['name']!r}, {[n] + self.a.descendants(n)!r}, S, mode, _loop)" for n in children]
         L += [f"    if any(S[n].get('dry_run') for n in {children!r}):",
               "        return {'dry_run': True, 'partial': True}  # a dry run stops after one iteration's submissions"]
         if t.get("update"):
@@ -830,6 +841,92 @@ def _write_file(path, value):
     else:
         _atomic(path, str(value).encode())
 ''',
+        "minimize": '''
+class _Evaluations:
+    """The record of a minimize task's evaluations, kept in the run's directory as <task>.evals.jsonl.
+
+    Each evaluation is written when it completes (and flushed): its number, the parameter values, the value,
+    the standard error and, on a quantum computer, the job's ID, which is written before the job is waited for.
+    When a run is continued, the optimiser starts again from the same point with the same seed and asks for the
+    same points; each is answered from the record, matched on the exact parameter values, and a job that was
+    submitted but not collected is fetched by its ID. Only points that are not in the record are evaluated.
+    """
+
+    def __init__(self, task, loop, fetch=None):
+        self.task, self.iteration, self.fetch = task, _iteration(loop), fetch
+        self.path = STATE_DIR / f"{task}.evals.jsonl"
+        self.history, self.asked, self.reused, self.diverged, self.best, self.said = [], 0, 0, False, None, 0.0
+        self.done, self.waiting = {}, {}        # exact parameter bytes -> recorded evaluations / submitted job
+        if RESUME and self.path.exists():
+            for line in self.path.read_text().splitlines():
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue                    # a line cut short by the interruption
+                if record.get("iteration") != self.iteration:
+                    continue
+                key = np.asarray(record["x"], dtype=float).tobytes()
+                if "value" in record:
+                    self.done.setdefault(key, []).append(record)
+                    self.waiting.pop(key, None)
+                elif record.get("job_id"):
+                    self.waiting[key] = record
+        self.recorded = sum(len(found) for found in self.done.values())
+        if self.recorded or self.waiting:
+            _progress(f"minimize {task}: continuing; {self.recorded} evaluation(s) are on record and are not run again")
+
+    def _write(self, record):
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**record, "iteration": self.iteration}) + "\\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+
+    def value(self, x, submit):
+        x = np.asarray(x, dtype=float)
+        key, self.asked = x.tobytes(), self.asked + 1
+        if self.done.get(key):                  # evaluated before the interruption: answered from the record
+            record = self.done[key].pop(0)
+            self.reused += 1
+            return self._answer(record["value"])
+        if self.reused < self.recorded and not self.diverged:
+            self.diverged = True                # the optimiser left the recorded path before the record ran out
+            left = self.recorded - self.reused
+            _event("replay_diverged", task=self.task, evaluation=self.asked, unused=left)
+            _progress(f"minimize {self.task}: evaluation {self.asked} asks for a point that is not on record, so the "
+                      f"replay has diverged from the interrupted run. Continuing from here: {self.reused} recorded "
+                      f"evaluation(s) were reused, {left} are not on this path, and only new points are evaluated.")
+        job, held = None, self.waiting.pop(key, None)
+        if held is not None and self.fetch is not None:
+            _log(f"task {self.task}: evaluation {self.asked}: re-attaching to job {held['job_id']}")
+            job = self.fetch(held["job_id"])
+        if job is None:
+            job = submit(x)
+            if self.fetch is not None:          # a job that can be found again: its ID is on record before the wait
+                self._write({"index": self.asked, "x": x.tolist(), "job_id": _job_id(job)})
+                _event("job_submitted", task=self.task, job_id=_job_id(job), iteration=self.iteration,
+                       evaluation=self.asked)
+        data = job.result()[0].data
+        stds = getattr(data, "stds", None)
+        record = {"index": self.asked, "x": x.tolist(), "value": float(np.ravel(data.evs)[0]),
+                  "std_error": None if stds is None else float(np.ravel(stds)[0]),
+                  "job_id": _job_id(job) if self.fetch is not None else None}
+        self._write(record)
+        return self._answer(record["value"])
+
+    def _answer(self, value):
+        self.history.append(value)
+        self.best = value if self.best is None else min(self.best, value)
+        if time.monotonic() - self.said >= 2:   # a line every two seconds at most
+            self.said = time.monotonic()
+            _progress(f"minimize {self.task}: evaluation {self.asked}, best value so far {self.best:.8g}"
+                      + (f" ({self.reused} from the record)" if self.reused else ""))
+        return value
+
+    def finished(self):
+        _progress(f"minimize {self.task}: {self.asked} evaluation(s), best value {self.best:.8g}"
+                  + (f"; {self.reused} answered from the record, {self.asked - self.reused} run" if self.reused else ""))
+''',
         "loop": '''
 def _restore(name, S, initial, outer):
     """State of a repeat at its start: fresh, or with --resume its last completed iteration."""
@@ -842,6 +939,33 @@ def _restore(name, S, initial, outer):
             _log(f"repeat {name}: resuming after iteration {saved['index'] + 1}")
             return {"index": saved["index"], "state": saved["state"], "path": here, "memory": saved["memory"]}, saved["done"]
     return {"index": -1, "state": initial, "path": here, "memory": None}, False
+
+
+def _inner(repeat, members, S, mode, loop):
+    """One task of one iteration (``members``: the task and what is inside it). Its result is kept as soon as it
+    is there, so an iteration that is interrupted after it is continued from it and the task is not run, or
+    paid for, again."""
+    name, here, path = members[0], _iteration(loop), STATE_DIR / f"{repeat}.partial.pkl"
+    kept = {}
+    if path.exists():
+        try:
+            saved = pickle.loads(path.read_bytes())
+            kept = saved["tasks"] if saved["iteration"] == here else {}
+        except Exception:
+            kept = {}
+    if RESUME and name in kept:
+        _log(f"task {name}: kept from before the interruption")
+        _event("task_kept", task=name, iteration=here)
+        S.update(kept[name])
+        return S[name]
+    out = _call(name, S, mode, loop)
+    if not (isinstance(out, dict) and out.get("dry_run")):
+        try:
+            kept[name] = {m: (out if m == name else S[m]) for m in members if m == name or m in S}
+            _atomic(path, pickle.dumps({"iteration": here, "tasks": kept}))
+        except Exception as exc:  # the result stays in memory for this process
+            _log(f"repeat {repeat}: could not keep the result of '{name}': {exc}")
+    return out
 
 
 def _checkpoint(name, loop, S, done, inner):
@@ -952,6 +1076,10 @@ def _settled(loop, value, tolerance):
                 "def _log(message):",
                 "    if not os.environ.get('QWL_QUIET'):",
                 "        print(f'[qwl] {message}', file=sys.stderr, flush=True)", "", "",
+                "def _progress(message):",
+                '    """How a long loop is getting on. Shown unless the run is quiet (QWL_QUIET=1); QWL_QUIET=progress shows only this."""',
+                "    if os.environ.get('QWL_QUIET') != '1':",
+                "        print(f'[qwl] {message}', file=sys.stderr, flush=True)", "", "",
                 "def _path(path):", "    return path if os.path.isabs(path) else os.path.join(BASE, path)", "", "",
                 "def _get(value, name):",
                 '    """Select ``name`` from a reference path: a mapping key, or else an attribute."""',
@@ -973,7 +1101,8 @@ def _settled(loop, value, tolerance):
             body += ["def _stage(stage, task):", "    _log(f'{task}: {stage}')", "", ""]
         body += ["# --- target " + "-" * 66] + target + ["", ""] + mode + ["", ""]
         body += ["# --- circuits and observables " + "-" * 48] + mapping
-        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "qrmi_job", "files", "loop")
+        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "qrmi_job", "files",
+                 "minimize", "loop")
         helper_src = "".join(self.HELPERS[h] for h in order if h in self.helpers)
         if helper_src:
             body += ["# --- helpers " + "-" * 65] + helper_src.strip("\n").split("\n") + ["", ""]

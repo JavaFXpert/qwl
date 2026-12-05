@@ -171,6 +171,9 @@ def _show_run(state, as_json) -> int:
               + (f"  (seed {state['seed']})" if state.get("seed") is not None else ""))
         for job in state.get("jobs", []):
             print(f"  job {job['job_id']}  (task {job['task']})")
+        for task, loop in (state.get("minimize") or {}).items():
+            print(f"  minimize {task}: {loop['evaluations']} evaluation(s) on record"
+                  + (f", best value so far {loop['best_value']:.8g}" if loop["best_value"] is not None else ""))
         if state["status"] == "completed":
             print(render(state["outputs"]))
         elif state["status"] == "waiting":
@@ -282,15 +285,22 @@ def _run(a, args):
         cmd += ["--seed", str(args.seed)]
     env = dict(os.environ)
     env.setdefault("PYTHONWARNINGS", "ignore")
-    quiet = args.quiet or (a.local and not args.verbose)
-    if quiet:
+    if args.quiet:
         env["QWL_QUIET"] = "1"
+    elif a.local and not args.verbose:      # a local run: no step-by-step log, but how a long loop is getting on
+        env["QWL_QUIET"] = "progress"
     if not args.verbose:
         env["QWL_BRIEF_ERRORS"] = "1"
     rt = a.doc.get("runtime") or {}
     state_dir = _open_run(a, args, os.path.expandvars(rt.get("state_dir") or os.path.join(".qwl", a.doc["name"])), env)
     _hand_over(circuits, outdir, env)
-    proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, text=True)
+    except KeyboardInterrupt:                   # stopped by the person: what the run had done is on record
+        record = _record(state_dir)
+        _summary(dict(record, status="interrupted") if record.get("status") == "running" else record,
+                 args.quiet, state_dir)
+        return 130
     _summary(_record(state_dir), args.quiet, state_dir)
     if proc.returncode != 0:
         sys.stdout.write(proc.stdout)
