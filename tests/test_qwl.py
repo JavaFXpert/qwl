@@ -1777,6 +1777,31 @@ def test_resume_continues_the_interrupted_run_of_this_document_and_inputs_and_no
     assert len(kept_runs(root)) == 3 and (root / "latest" / "outputs.json").exists()
 
 
+@scripts
+def test_a_run_from_before_runs_had_directories_is_still_continued(tmp_path):
+    """After the upgrade, --resume did not see the run an earlier QWL had kept in .qwl/<name> itself."""
+    shutil.copy(DATA / "flaky.py", tmp_path / "flaky.py")
+    log, flag = tmp_path / "calls.log", tmp_path / "fail.flag"
+    script = build(workload(tmp_path, FLAKY.format(log=str(log), flag=str(flag))), tmp_path)
+    root = tmp_path / ".qwl" / "resumable"
+    flag.write_text("x")
+    proc = subprocess.run([sys.executable, str(script)], cwd=tmp_path, capture_output=True, text=True,
+                          env=dict(os.environ, QWL_STATE_DIR=str(root), PYTHONWARNINGS="ignore"))
+    assert proc.returncode != 0
+    (root / "run.json").unlink()                         # as the earlier QWL left it: no record, no runs/
+    assert {p.name for p in root.iterdir()} == {"events.jsonl", "fingerprint", "grow.loop.pkl", "grow.partial.pkl"}
+    (root / "grow.partial.pkl").unlink()
+    flag.unlink()
+    log.write_text("")
+    resumed = execute_here(script, tmp_path, ["--resume"])
+    assert "continuing run resumable (kept in" in resumed.stderr and "by an earlier QWL" in resumed.stderr
+    assert json.loads(resumed.stdout) == {"total": 15, "iterations": 5, "converged": True}
+    assert log.read_text().split() == ["2", "3", "4"]                         # it went on where it had stopped
+    assert (root / "outputs.json").exists() and not (root / "runs").exists()  # in place: it was that run
+    execute_here(script, tmp_path)                                            # a new run goes beside it
+    assert len(list((root / "runs").iterdir())) == 1 and (root / "outputs.json").exists()
+
+
 def test_choosing_a_run_directory(tmp_path):
     """The rules 'qwl run' and the generated script share, on records written by hand."""
     from qwl import runs
@@ -1814,6 +1839,29 @@ def test_choosing_a_run_directory(tmp_path):
         runs.run_open(tmp_path, "w", "fff")
     beside, _ = runs.run_open(tmp_path, "w", "fff", force=True)
     assert beside != waiting and (waiting / "run.json").exists()
+    # A run that an earlier QWL kept in the folder itself, before runs had directories, is still a run.
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "fingerprint").write_text("ggg\n")
+    (old / "events.jsonl").write_text(
+        json.dumps({"time": "2025-01-01T00:00:00+00:00", "event": "run_started"}) + "\n"
+        + json.dumps({"time": "2025-01-01T00:00:09+00:00", "event": "run_waiting", "task": "s", "job_id": "d9xyz"}) + "\n")
+    assert runs.run_before(tmp_path) is None                              # this folder holds no such run
+    before = runs.run_before(old)
+    assert (before["run_id"], before["status"], before["fingerprint"], before["path"]) == ("old", "waiting", "ggg", str(old))
+    with pytest.raises(runs.RunChoice, match="run old of this workload is waiting for job d9xyz"):
+        runs.run_open(old, "old", "ggg")                                  # its job is not paid for a second time
+    path, note = runs.run_open(old, "old", "ggg", resume=True)
+    assert path == old and "kept in" in note and "by an earlier QWL" in note
+    assert runs.run_open(old, "old", "ggg", resume="old")[0] == old       # and by its ID, the folder's name
+    with pytest.raises(runs.RunChoice, match="no run of this workload with these inputs"):
+        runs.run_open(old, "old", "hhh", resume=True)                     # another document: never
+    assert runs.prune(old, keep=0) == [] and (old / "events.jsonl").exists()      # pruning leaves it alone
+    (old / "events.jsonl").write_text(json.dumps({"time": "t", "event": "run_completed"}) + "\n")
+    (old / "outputs.json").write_text("{}")
+    assert runs.run_before(old)["status"] == "completed"
+    assert "had already finished" in runs.run_open(old, "old", "ggg", resume=True)[1]
+    assert runs.run_open(old, "old", "ggg")[0].parent == old / "runs"     # a plain run is a new run beside it
     # Pruning is asked for, never automatic; running and waiting runs stay.
     assert runs.prune(tmp_path) == []
     would = runs.prune(tmp_path, keep=1, dry_run=True)

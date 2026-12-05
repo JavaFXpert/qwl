@@ -116,6 +116,31 @@ def test_the_approval_code_changes_when_what_would_run_changes(fitted, capsys):
     assert pickle.loads(pathlib.Path(built["file"]).read_bytes())["lucj"].num_qubits == 2      # the circuits are kept
 
 
+def test_the_code_tells_apart_circuits_that_differ_by_a_hair(fitted):
+    """Qiskit's exporter writes an angle within about 1e-9 of a fraction of pi as that fraction, and leaves the
+    global phase out. Two circuits that differed only so had the same code."""
+    import math
+
+    import qiskit
+
+    (fitted.parent / "fit.json").write_text(json.dumps({"angle": math.pi / 2}))
+    exact = code(fitted, backend="ibm_kingston")
+    (fitted.parent / "fit.json").write_text(json.dumps({"angle": math.pi / 2 + 1e-9}))
+    assert code(fitted, backend="ibm_kingston") != exact                 # the document and the module are the same
+
+    def rz(angle, phase=0.0):
+        qc = qiskit.QuantumCircuit(1, global_phase=phase)
+        qc.rz(angle, 0)
+        return build.canonical(qc)[0]
+
+    assert rz(math.pi / 2) != rz(math.pi / 2 + 1e-9) != rz(math.pi / 2 + 2e-9)
+    assert "rz(1.5707963267948966) q[0];" in rz(math.pi / 2) and "pi" not in rz(math.pi / 2)   # written in full
+    assert rz(0.3) != rz(0.3, phase=1.0) and rz(0.3).endswith("// global phase: 0.0\n")
+    theta = qiskit.circuit.Parameter("theta")
+    assert rz(theta + math.pi / 2) != rz(theta + math.pi / 2 + 1e-9)     # inside an expression too
+    assert rz(0.3) == rz(0.3)
+
+
 def test_what_else_a_workload_names_is_covered_too(tmp_path):
     (tmp_path / "solve.py").write_text("print(1)\n")
     (tmp_path / "h.json").write_text('{"num_qubits": 1, "terms": [["Z", [0], 1.0]]}')

@@ -21,6 +21,9 @@ planned without a note, and IBM refused it only when it was submitted.
 * A plan saves the built circuits under its code, and `qwl run`, `qwl submit` and `qwl_submit`
   give the script exactly those circuits. Where no saved plan is found, the circuits are built
   again and compared with the code; a mismatch refuses the run.
+* The canonical form writes every angle in full and includes the global phase, so two circuits
+  that differ by less than Qiskit's exporter would show (an angle within about 1e-9 of a
+  fraction of π) do not share a code.
 * A circuit built by Python code is built twice, in two processes. If the two differ, that is a
   validation error for hardware and a note for simulators.
 * A plan lists, for each circuit, qubits, two-qubit gates and depth, as written and as compiled
@@ -78,6 +81,8 @@ the directory.
   run directory for every submission; `QWL_STATE_DIR` still chooses it from outside.
 * `qwl runs prune --keep N | --older-than AGE` removes finished runs when asked. Nothing is
   removed automatically.
+* A run that an earlier QWL kept directly in `.qwl/<name>/` is still found: `--resume` continues
+  it in place, and a job it is waiting for is collected, not submitted again.
 
 **What changes for existing workloads.** Results are now in `.qwl/<name>/latest/outputs.json`
 (or the run's own folder), not `.qwl/<name>/outputs.json`. Generated Slurm job files no longer
