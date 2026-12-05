@@ -6,7 +6,9 @@ canonical form, and the hash of that form goes into the approval code (``report.
 together with the document and the contents of the files it names. The built circuits are also
 saved, so that a run approved from a plan can be given those very circuits instead of new ones.
 
-**The canonical form** is the circuit as OpenQASM 3, exported by Qiskit with fixed settings.
+**The canonical form** is the circuit as OpenQASM 3, exported by Qiskit with fixed settings, with
+every angle written out in full (not rounded to a fraction of pi), followed by a line that gives
+the circuit's global phase, which OpenQASM 3 as Qiskit exports it leaves out.
 That text is the same in every process for the same circuit. QPY is not: Qiskit writes random
 identifiers into it for parameters and for custom gates. A circuit that Qiskit cannot export
 (rare) is written as a plain listing of its operations instead; ``form`` says which was used.
@@ -103,10 +105,15 @@ def canonical(circuit) -> tuple:
     from qiskit import qasm3
 
     try:
-        return qasm3.dumps(circuit, experimental=qasm3.ExperimentalFeatures.SWITCH_CASE_V1,
-                           annotation_handlers=_annotation_handlers(circuit)), "openqasm3"
+        # disable_constants: an angle is written as the number it is. Otherwise the exporter writes one that is
+        # within about 1e-9 of a fraction of pi as that fraction, and two circuits that differ would read the same.
+        text = qasm3.dumps(circuit, disable_constants=True, experimental=qasm3.ExperimentalFeatures.SWITCH_CASE_V1,
+                           annotation_handlers=_annotation_handlers(circuit))
     except Exception:
         return _listing(circuit), "listing"
+    phase = circuit.global_phase
+    phase = repr(float(phase)) if isinstance(phase, (int, float)) else str(phase)
+    return text.rstrip("\n") + f"\n// global phase: {phase}\n", "openqasm3"
 
 
 def operations(circuit) -> dict:

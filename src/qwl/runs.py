@@ -1,7 +1,8 @@
 """Run directories: every run has its own, and nothing a run wrote is replaced by a later run.
 
 A workload's runs live side by side under ``<root>/runs/<run id>/``, and ``<root>/latest`` points at
-the newest. ``<root>`` is ``.qwl/<name>`` unless the workload sets ``runtime.state_dir``. Each run
+the newest. (An earlier QWL kept one run directly in ``<root>``; ``run_before`` reads it, so it can
+still be continued.) ``<root>`` is ``.qwl/<name>`` unless the workload sets ``runtime.state_dir``. Each run
 directory holds the run's record (``run.json``), its event log, task results and outputs.
 
 The functions listed in ``EMBEDDED`` are copied into every generated script (as ``refs.number_expr``
@@ -34,9 +35,36 @@ def run_alive(pid):
         return True
 
 
+def run_before(root):
+    """The run that an earlier QWL kept directly in ``root``, when runs had no directories of their own; None if
+    there is none. It is read as a run like any other, so that it can still be continued: above all, a job that
+    is waiting at IBM is collected and not paid for again."""
+    root = pathlib.Path(root)
+    try:
+        fingerprint = (root / "fingerprint").read_text().strip()
+        events = [json.loads(line) for line in (root / "events.jsonl").read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return None
+    if not fingerprint or not events:
+        return None
+    try:
+        record = json.loads((root / "run.json").read_text())   # written once it has been continued by this QWL
+    except (OSError, ValueError):
+        record = {}
+    if not isinstance(record, dict) or "status" not in record:
+        last = events[-1]
+        status = {"run_completed": "completed", "run_waiting": "waiting"}.get(last.get("event"), "interrupted")
+        if status == "completed" and not ((root / "outputs.json").exists() or (root / "dry-run.json").exists()):
+            status = "partial"                                  # it ran one task of several
+        record = {"status": status, "started": events[0].get("time"),
+                  "waiting": last if status == "waiting" else None}
+    record.update(run_id=root.name, path=str(root), fingerprint=fingerprint, before=True)
+    return record
+
+
 def run_records(root):
     """What the runs under ``root`` recorded about themselves, newest first."""
-    found = []
+    found = [record for record in [run_before(root)] if record]
     for path in pathlib.Path(root).glob("runs/*/run.json"):
         try:
             record = json.loads(path.read_text())
@@ -46,9 +74,10 @@ def run_records(root):
             continue
         record["path"] = str(path.parent)
         record.setdefault("run_id", path.parent.name)
+        found.append(record)
+    for record in found:
         if record.get("status") == "running" and not run_alive(record.get("pid")):
             record["status"] = "interrupted"  # its process went away without saying how it ended
-        found.append(record)
     return sorted(found, key=lambda r: (str(r.get("started") or ""), r["run_id"]), reverse=True)
 
 
@@ -123,10 +152,12 @@ def run_open(root, name, fingerprint, resume=False, only=None, force=False):
         chosen, note = None, None
     if chosen is None:
         return run_new(root, name), note
+    if chosen.get("before") and note:
+        note += f" (kept in {chosen['path']} by an earlier QWL, from before every run had a directory of its own)"
     return pathlib.Path(chosen["path"]), note
 
 
-EMBEDDED = (RunChoice, run_alive, run_records, run_new, run_open)
+EMBEDDED = (RunChoice, run_alive, run_before, run_records, run_new, run_open)
 
 
 # ---------------------------------------------------------------------------
@@ -158,8 +189,8 @@ def prune(root, keep=None, older_than=None, dry_run=False) -> list:
     if keep is None and older_than is None:
         return removed
     for n, record in enumerate(run_records(root)):
-        if record.get("status") in ("running", "waiting"):
-            continue
+        if record.get("status") in ("running", "waiting") or record.get("before"):
+            continue                            # nor the run an earlier QWL kept in the folder itself
         path = pathlib.Path(record["path"])
         old = older_than is not None and time.time() - path.stat().st_mtime > older_than
         extra = keep is not None and n >= keep

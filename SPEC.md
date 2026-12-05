@@ -1097,6 +1097,12 @@ run is started in a directory named that way which already holds a run, the
 earlier run's files are moved into `earlier/` inside it, not deleted. Runs are
 only ever removed by `qwl runs prune`, when asked (section 14).
 
+Before runs had directories of their own, QWL kept one run directly in
+`.qwl/<name>/`. Such a run is still a run: `--resume` continues it where it
+is, under the folder's name as its ID, and a new run of the same document is
+refused while it is waiting for a job, as for any run. `qwl runs prune` leaves
+it alone.
+
 ### 10.1 Expectations
 
 Validation checks that a workload is well formed, not that its answer makes
@@ -1355,7 +1361,10 @@ does can disturb QWL, and an edited module is read afresh):
 * each built circuit is written in a **canonical form**, and the hash of that
   form goes into the approval code (section 14). The canonical form is the
   circuit as OpenQASM 3, exported by Qiskit with fixed settings; box
-  annotations are written out with every field. The text is the same in every
+  annotations are written out with every field, every angle is written in
+  full (the exporter would otherwise write one within about 1e-9 of a
+  fraction of π as that fraction), and a last line gives the global phase,
+  which the export leaves out. The text is the same in every
   process for the same circuit. QPY is not used for this, because Qiskit writes
   random identifiers into it (for parameters and for custom gates), so the
   same circuit gives different bytes each time. A circuit OpenQASM 3 cannot

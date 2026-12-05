@@ -243,7 +243,7 @@ yet.
   `cbbd31710998` in the sessions recorded here. The code identifies a plan and
   is not a secret; it is worked out from the document, the machine and the
   circuit as built, so the same document on the same machine gives the same
-  code in any session with the same QWL and Qiskit (`3396be8eeac2` with the
+  code in any session with the same QWL and Qiskit (`c9a1eb456e6d` with the
   current QWL).
 * **A price** from IBM's dry run, which itself uses no QPU time. For this job on
   `ibm_marrakesh` it was 2 seconds, or 0.028803 resource units.
