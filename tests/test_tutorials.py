@@ -277,7 +277,9 @@ def test_the_supercomputer_lesson_runs_as_jobs_and_shows_the_files_it_prints(tmp
     lesson = (TUTORIALS / "course-4-solving-problems.md").read_text()
     out = agent.simulate(document=yaml.safe_dump(documents()["bell-jobs"], sort_keys=False))
     assert out["slurm"]["scheduler"] == "stand-in"
-    assert [(j["task"], j["state"]) for j in out["slurm"]["jobs"]] == [("count", "COMPLETED"), ("check", "COMPLETED")]
+    assert [(j["task"], j["state"]) for j in out["slurm"]["jobs"]] == [
+        ("preflight", "COMPLETED"), ("count", "COMPLETED"), ("check", "COMPLETED")]
+    assert "| 1 | (preflight) | completed |" in lesson and "| 3 | `check` | completed |" in lesson
     assert set(out["outputs"]["histogram"]) == {"00", "11"} and abs(out["outputs"]["xx"] - 1) < 1e-9
     assert out["slurm"]["job_files"]["check.sbatch"].strip() in lesson            # the job file printed is the one written
     for line in out["slurm"]["job_files"]["submit.sh"].splitlines():

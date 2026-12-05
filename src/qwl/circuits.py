@@ -37,6 +37,8 @@ class CircuitInfo:
     uses_loops: bool = False
     needs_samplomatic: bool = False
     imports: set = field(default_factory=set)
+    own_code: bool = False         # code of the workload's own builds it: a function, or a custom instruction
+    calls: list = field(default_factory=list)  # the callables it names: {"where", "what", "ref", "args"}
     body: list = field(default_factory=list)   # python lines, building ``qc``
     problems: list = field(default_factory=list)
 
@@ -285,14 +287,15 @@ class _Lower:
         if ":" not in cls:
             self.err(where, "instruction.python must be 'module:Class'")
             return []
-        mod, attr = cls.split(":", 1)
-        self.i.imports.add(f"import {mod}")
+        self.i.own_code = True
+        self.i.calls.append({"where": f"{self.path}.{where}", "what": "instruction", "ref": cls,
+                             "args": sorted(val.get("args") or {})})
         qs = ", ".join(self.bits(val["qubits"], "q", where))
         cs = ", ".join(self.bits(val.get("clbits", []), "c", where)) if val.get("clbits") is not None else ""
         if val.get("clbits"):
             self.i.has_measure = True
         kwargs = ", ".join(f"{k}={emit(v)}" for k, v in (val.get("args") or {}).items())
-        return [pad + f"qc.append({mod}.{attr}({kwargs}), [{qs}], [{cs}])"]
+        return [pad + f"qc.append(_function({cls!r})({kwargs}), [{qs}], [{cs}])"]
 
     def _if(self, op, where, depth, keys):
         pad = "    " * depth
@@ -384,10 +387,11 @@ def analyze_circuit(name: str, spec: dict) -> CircuitInfo:
             if not re.match(r"^[A-Za-z_]\w*$", spec["library"]["name"]):
                 info.problems.append(f"{path}.library.name: not a valid identifier")
         elif source == "python":
-            mod, attr = spec["python"].split(":", 1)
-            info.imports.add(f"import {mod}")
+            info.own_code = True
+            info.calls.append({"where": path, "what": "python", "ref": spec["python"],
+                               "args": sorted(spec.get("args") or {})})
             kwargs = ", ".join(f"{k}={emit(v)}" for k, v in (spec.get("args") or {}).items())
-            b.append(f"qc = {mod}.{attr}({kwargs})")
+            b.append(f"qc = _function({spec['python']!r})({kwargs})")
         if spec.get("measure_all"):
             b.append("qc = qc.copy()")
             b.append("qc.measure_all()")

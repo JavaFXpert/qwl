@@ -266,7 +266,12 @@ def test_loose_coupling_gives_one_job_per_task(tmp_path):
     a = analyze(load(EX / "11-diagonalization-pipeline.qwl.yaml", profiles=[PROFILE("ibm-hpc-pipeline")]))
     write(a, tmp_path)
     submit = (tmp_path / "submit.sh").read_text()
-    assert "--dependency=afterok:${jid_sample} diagonalize.sbatch" in submit
+    assert "--dependency=afterok:${jid__preflight}:${jid_sample} diagonalize.sbatch" in submit
+    assert "jid__preflight=$(sbatch --parsable qwl-preflight.sbatch)" in submit           # every job waits for it
+    assert "--dependency=afterok:${jid__preflight} sample.sbatch" in submit
+    preflight = (tmp_path / "qwl-preflight.sbatch").read_text()
+    assert "python workload.py --preflight" in preflight and "--qpu" not in preflight
+    assert "module load python/3.12" in preflight and "source $HOME/.venvs/qwl/bin/activate" in preflight   # the jobs' environment
     assert "--qpu=ibm_kingston" in (tmp_path / "sample.sbatch").read_text()
     solver = (tmp_path / "diagonalize.sbatch").read_text()
     assert "--qpu" not in solver and "#SBATCH --nodes=4" in solver and "#SBATCH --ntasks=128" in solver
