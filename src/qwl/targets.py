@@ -58,8 +58,6 @@ def _prelude(rt, a):
         L.append(f"source {rt['venv']}/bin/activate")
     L += list(rt.get("setup") or [])
     L.append('cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"')
-    if rt.get("state_dir"):
-        L.append(f"export QWL_STATE_DIR={rt['state_dir']}")
     return L
 
 
@@ -99,9 +97,18 @@ def slurm(a: Analysis) -> dict:
         L += _prelude(rt, a) + ["", "python workload.py \"$@\"", ""]
         files["job.sbatch"] = "\n".join(L)
         return files
+    root = rt.get("state_dir", os.path.join(".qwl", name))
     submit = ["#!/bin/bash",
               f"# Submit '{name}' as one Slurm job per task, chained by dependencies.",
-              "set -euo pipefail", 'cd "$(dirname "$0")"', ""]
+              "set -euo pipefail", 'cd "$(dirname "$0")"', "",
+              "# Every submission is a run of its own. Its jobs read and write one directory, and the runs before it",
+              "# are kept. To choose the directory yourself, set QWL_STATE_DIR before calling this script.",
+              'if [ -z "${QWL_STATE_DIR:-}" ]; then',
+              f'  export QWL_STATE_DIR="{root}/runs/{name}-$(date +%Y%m%d-%H%M%S)-$$"',
+              '  mkdir -p "$QWL_STATE_DIR"',
+              f'  ln -sfn "runs/$(basename "$QWL_STATE_DIR")" "{root}/latest"',
+              "fi",
+              'echo "run directory: $QWL_STATE_DIR"', ""]
     for n in a.order:
         t = a.tasks[n]
         res = {**(rt.get("resources") or {}), **(t.get("resources") or {})}

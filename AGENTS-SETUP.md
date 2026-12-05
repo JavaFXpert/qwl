@@ -1142,7 +1142,10 @@ backends` on the command line.
 
 A document is passed as YAML text (`document`) or as a file on the server's
 machine (`path`, for workloads that use their own code or files). Workloads and
-runs are kept under `~/.qwl/agent` (change with `--home` or `QWL_HOME`).
+runs are kept under `~/.qwl/agent` (change with `--home` or `QWL_HOME`). Every
+simulation, dry run and submission is a run with a folder and a record of its
+own; `qwl_collect` without a run ID lists them, with each run's target, seed
+and outputs, so two runs can be compared.
 
 ## What protects you
 

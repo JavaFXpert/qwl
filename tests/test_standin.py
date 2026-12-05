@@ -196,11 +196,21 @@ def test_the_pipelines_generated_slurm_files_run_unchanged(slurm, tmp_path):
     os.symlink(EX / "lib", build / "lib")
     assert "srun --kill-on-bad-exit=1" in (build / "workload.py").read_text()
     out = sh(str(build / "submit.sh")).stdout                       # returns at once; Slurm's order does the rest
-    assert out.split() == ["sample:", "job", "1", "diagonalize:", "job", "2", "summary:", "job", "3"]
+    where, jobs = out.splitlines()[0], out.splitlines()[1:]
+    assert " ".join(jobs).split() == ["sample:", "job", "1", "diagonalize:", "job", "2", "summary:", "job", "3"]
     assert finished(3, seconds=120)["state"] == "COMPLETED"
     assert [standin.read(j)["state"] for j in (1, 2)] == ["COMPLETED", "COMPLETED"]
-    result = json.loads((build / "state" / "outputs.json").read_text())["result"]
+    # The submission made a run of its own under the state directory, and its three jobs shared it.
+    run_dir = build / where.removeprefix("run directory: ")
+    assert run_dir.parent == build / "state" / "runs" and (build / "state" / "latest").resolve() == run_dir.resolve()
+    result = json.loads((run_dir / "outputs.json").read_text())["result"]
     assert abs(result["energy"] - EXACT_TFIM3) < 1e-9
+    assert json.loads((run_dir / "run.json").read_text())["status"] == "completed"
+    assert not (build / "state" / "outputs.json").exists()
+    sh(str(build / "submit.sh"))                                    # submitted again: a second run beside the first
+    assert finished(6, seconds=120)["state"] == "COMPLETED"
+    assert len(list((build / "state" / "runs").iterdir())) == 2
+    assert json.loads((run_dir / "outputs.json").read_text())["result"] == result
     assert "task diagonalize: done" in (build / "diagonalization-pipeline-diagonalize-2.out").read_text()
     assert standin.read(2)["options"]["ntasks"] == "4"
 
@@ -217,11 +227,15 @@ def test_the_loops_generated_job_file_runs_unchanged_and_resumes(slurm, tmp_path
     os.symlink(EX / "lib", build / "lib")
     os.chdir(build)
     sh("sbatch", "--wait", "job.sbatch")
-    out = json.loads((build / "state" / "outputs.json").read_text())
+    run_dir = (build / "state" / "latest").resolve()                # the script made a directory for its run
+    out = json.loads((run_dir / "outputs.json").read_text())
     assert abs(out["energy"] - EXACT_TFIM3) < 1e-9 and out["converged"] is True
-    before = (build / "state" / "refine.pkl").stat().st_mtime_ns
+    before = (run_dir / "refine.pkl").stat().st_mtime_ns
     sh("sbatch", "--wait", "job.sbatch", "--resume")                # the script's own arguments reach workload.py
-    assert (build / "state" / "refine.pkl").stat().st_mtime_ns == before
+    assert (run_dir / "refine.pkl").stat().st_mtime_ns == before
+    assert [p.name for p in (build / "state" / "runs").iterdir()] == [run_dir.name]     # continued, not run anew
+    sh("sbatch", "--wait", "job.sbatch")                            # the job file again: a second run
+    assert len(list((build / "state" / "runs").iterdir())) == 2 and (run_dir / "outputs.json").exists()
     assert "#SBATCH --time=00:10:00" in (build / "job.sbatch").read_text() and standin.read(1)["time_limit"] == 600
 
 
@@ -281,6 +295,16 @@ def test_qwl_run_runs_a_slurm_workload_as_its_jobs(no_slurm, capsys):
     assert json.loads(capsys.readouterr().out)["zz"] == out["zz"]
     assert cli.main(["run", "w.qwl.yaml", "--resume"]) == 1                                 # per-task jobs take no options
     assert "coupling: loose" in capsys.readouterr().err
+    # Every run has a directory of its own, and its jobs read and write only there.
+    kept = sorted((no_slurm / ".qwl" / "bell-jobs" / "runs").iterdir(), key=lambda d: json.load(open(d / "run.json"))["started"])
+    assert len(kept) == 2                                                                   # w and t; t again was a resume
+    for run_dir in kept:
+        assert json.load(open(run_dir / "outputs.json"))["zz"] == out["zz"]
+        assert {"count.pkl", "check.pkl", "events.jsonl", "run.json"} <= {p.name for p in run_dir.iterdir()}
+        assert json.load(open(run_dir / "run.json"))["run_id"] == run_dir.name
+    assert json.load(open(kept[0] / "outputs.json")) == out                                 # the first run's own results
+    assert not (no_slurm / ".qwl" / "bell-jobs" / "outputs.json").exists()
+    assert (no_slurm / ".qwl" / "bell-jobs" / "latest").resolve() == kept[-1].resolve()
 
 
 @ideal

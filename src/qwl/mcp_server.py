@@ -113,7 +113,9 @@ TOOLS = [
                     "was chosen), IBM job IDs, finished tasks and, once complete, the outputs. For a run that is "
                     "'waiting', each call asks IBM about the job; when it has finished, the call fetches the result "
                     "and carries the run on (submitting its next job, if the approved plan has one). Without "
-                    "run_id it lists recent runs from their records. With resume=true it continues a failed or "
+                    "run_id it lists recent runs from their records, simulations included, each with its run_id, "
+                    "start time, target, seed, status and outputs, so that runs can be compared; a simulation is "
+                    "repeated exactly by giving qwl_simulate its seed. With resume=true it continues a failed or "
                     "interrupted run without resubmitting jobs that were already submitted.",
      "inputSchema": _schema({"run_id": {"type": "string"}, "resume": {"type": "boolean", "default": False}})},
 ]

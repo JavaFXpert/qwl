@@ -858,8 +858,8 @@ the QPU. The default is `client`.
 ### 9.1 `client`
 
 One process, wherever you start it. `qwl run` compiles and starts it;
-`qwl compile` writes `workload.py` for you to start. `state_dir` moves the state
-directory.
+`qwl compile` writes `workload.py` for you to start. `state_dir` moves the
+folder that holds the workload's runs (section 10).
 
 ### 9.2 `slurm`
 
@@ -891,8 +891,11 @@ runtime:
 * `loose` — *workflow style*. Every top-level task is its own job with its own
   resources. The compiler writes `<task>.sbatch` per task and a `submit.sh`
   that chains them with `--dependency=afterok`. Only jobs that contain a quantum
-  task request the QPU. Tasks pass data through the state directory, which must
-  be on a file system every job can see.
+  task request the QPU. Tasks pass data through the directory of the run, which
+  must be on a file system every job can see. `submit.sh` makes that directory,
+  a new one for every submission, and hands it to the jobs in `QWL_STATE_DIR`,
+  so the jobs of one run read and write only there. Set `QWL_STATE_DIR`
+  yourself before calling `submit.sh` to choose the directory.
 
 **QPU access.** With `qrmi`, jobs request the QPU with `#SBATCH --qpu=<names>`
 (the option the SPANK plugin for QRMI adds) and the generated code reaches it
@@ -924,6 +927,7 @@ up its stand-in (below) under `~/.qwl/slurm-standin` and uses that, and says
 so. The `qwl_simulate` tool does the same for an agent, on simulators only,
 and returns the jobs and the job files. The jobs run `python` as the
 interpreter that ran `qwl`, unless the profile names a `venv` or `modules`.
+Every such run gets a directory of its own, as any run does (section 10).
 With `coupling: tight`, `--resume`, `--force` and `--detach` are passed on to
 the script. On an IBM backend `qwl run` needs the approval code of the plan,
 as it does for any run that uses QPU time; `qwl plan` prints it. The stand-in
@@ -1025,9 +1029,27 @@ terms, and other objects are written with `repr`. The JSON is strict: a NaN or a
 `null`, with a note on standard error. In a managed workflow, `outputs` is the
 saved result.
 
+**Every run has a directory of its own, and no run replaces what another
+wrote.** The runs of a workload are kept side by side:
+
+```
+.qwl/<name>/                  the workload's folder (runtime.state_dir moves it)
+  runs/<run id>/              one run: its record, event log, task results and outputs
+  latest -> runs/<run id>     the newest run
+```
+
+A run's ID is the workload's name, the time it started and four random
+characters, such as `bell-20261205-150824-ca4b`. `qwl run` and the generated
+script both work this way, with the same code. Whoever starts the script may
+instead name the directory of the run in `QWL_STATE_DIR`: `qwl submit`, the
+agent tools and `submit.sh` do, each with a new directory per run. If a new
+run is started in a directory named that way which already holds a run, the
+earlier run's files are moved into `earlier/` inside it, not deleted. Runs are
+only ever removed by `qwl runs prune`, when asked (section 14).
+
 Inside one process, tasks hand each other live Python objects. Between
-processes, and for recovery, the **state directory** (default `.qwl/<name>`, or
-`runtime.state_dir`, or `QWL_STATE_DIR`) holds:
+processes, and for recovery, the directory of the run (the **state
+directory**) holds:
 
 | File | Written | Purpose |
 |---|---|---|
@@ -1037,7 +1059,7 @@ processes, and for recovery, the **state directory** (default `.qwl/<name>`, or
 | `<task>/` | by a `launch` task | Its `files`. |
 | `backend.json` | when the script connects to an IBM backend | The backend's name. With `least_busy`, this is the machine that was chosen, and `--resume` reads it to stay there. |
 | `fingerprint` | at start | Identifies the workload and input values the directory belongs to. |
-| `run.json` | at start | The run record: the workload's name, the input values, and the seed with where it came from (`document`, `--seed`, or `chosen for this run`). |
+| `run.json` | at start, and when the run ends | The run record: the run's ID, the workload's name, when it started and finished, its `status` (`running`, `completed`, `partial` when only some tasks have run, `waiting` for a job, `failed`, `interrupted`), the target, the input values, the seed with where it came from (`document`, `--seed`, or `chosen for this run`), the fingerprint, and the error of a run that failed. |
 | `events.jsonl` | as things happen | One timestamped line per event: run started, backend selected (with its name), task started, task submitted, job submitted (with its ID, once per job however often the run is resumed), task completed or failed, run waiting (with the job it stopped at), run completed, failed or interrupted. |
 | `outputs.json`, `dry-run.json` | at the end | Final values, or the dry-run report. |
 
@@ -1054,10 +1076,13 @@ build records exactly what it was built from.
 `qiskit-ibm-runtime` is recent enough, so a missing solver stops the run before
 QPU time is spent rather than after.
 
-**Running.** `python workload.py` runs everything and first clears results, job
-records, checkpoints and the event log of earlier runs. `--task NAME` runs one
-top-level task using saved upstream results, and discards saved results of
-tasks downstream of it. `--resume` continues an interrupted run:
+**Running.** `python workload.py` runs everything, as a new run. `--task NAME`
+runs one top-level task in the latest run of this document and these inputs
+(a new run if there is none), using saved upstream results, and discards saved
+results of tasks downstream of it. `--resume` continues the latest run of this
+document and these inputs that did not finish; `--resume RUN_ID` continues
+that run. A run of another version of the document, or of other inputs, is
+never picked up. Continuing a run means:
 
 * finished top-level tasks are not run again;
 * a `repeat` continues after its last completed iteration (for nested repeats,
@@ -1075,8 +1100,11 @@ script turns that off for the jobs it submits. A run that fails while a job is
 queued therefore leaves that job to run, as on IBM's client: resume the run to
 use its result, or cancel the job by its ID.
 
-`--task` and `--resume` refuse a state directory whose fingerprint belongs to a
-different workload or to different input values, unless `--force` is given.
+A run made from a different version of the workload, or with different input
+values, is not continued, whether it is named by its ID or by `QWL_STATE_DIR`:
+the message says that the run is kept as it is, and that running without
+`--resume` starts a new one. `--force` continues it all the same. A plain run
+of an edited workload is simply a new run.
 
 **Without waiting.** IBM's queue can hold a job for hours, and not every
 machine keeps a process alive that long. With `--detach`, a task whose job can
@@ -1091,8 +1119,8 @@ prints
 and exits with status 0. `--resume --detach` later fetches that job. If it has
 finished, the run carries on, to the end or to the next job it would have to
 wait for; if not, the same report is printed again. No job is submitted twice,
-and a run started afresh while one is waiting is refused unless `--force` is
-given. The jobs this covers are the ones `--resume` can re-attach to, listed
+and a new run of the same document and inputs started while one is waiting is
+refused unless `--force` is given (the waiting run is kept either way). The jobs this covers are the ones `--resume` can re-attach to, listed
 above; any other job, and every classical step, is waited for as usual. In
 batch and session modes the batch or session is closed when the script stops,
 and jobs already in it still run.
@@ -1191,10 +1219,11 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, packages and artifacts. |
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
-| `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. After the run it prints the seed the run used, on standard error. |
+| `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--resume [RUN_ID]`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. Every run is kept under `.qwl/NAME/runs/` (section 10). After the run it prints the run's ID and the seed it used, on standard error. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
-| `qwl collect [RUN]` | Where a submitted run stands. For a waiting run it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recorded runs and contacts nobody. `--resume` continues a run that failed or was interrupted. `--json`. |
+| `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). `--json`. |
+| `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts IBM's client needs, and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. |
@@ -1221,7 +1250,8 @@ for a valid workload its name, target, tasks in execution order with where each
 runs, inputs, outputs, packages, and an `approval_code` that identifies the
 effective document (workload, profiles, inputs and target together).
 
-Environment variables read by the generated script: `QWL_STATE_DIR`,
+Environment variables read by the generated script: `QWL_STATE_DIR` (the
+directory of this run, when whoever starts the script chooses it), `QWL_RUN_ID`,
 `QWL_BASE_DIR` (where relative paths and user modules are resolved),
 `QWL_MPI_LAUNCHER`, `QWL_USAGE_WAIT`, `QWL_QUIET`, `QWL_BRIEF_ERRORS`, and
 `QWL_SEED` (the seed of the run, for the jobs of one Slurm run to share; the

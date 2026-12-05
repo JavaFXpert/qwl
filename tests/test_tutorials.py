@@ -281,7 +281,7 @@ def test_the_supercomputer_lesson_runs_as_jobs_and_shows_the_files_it_prints(tmp
     assert set(out["outputs"]["histogram"]) == {"00", "11"} and abs(out["outputs"]["xx"] - 1) < 1e-9
     assert out["slurm"]["job_files"]["check.sbatch"].strip() in lesson            # the job file printed is the one written
     for line in out["slurm"]["job_files"]["submit.sh"].splitlines():
-        if line.startswith(("jid_", "echo")):
+        if line.startswith("jid_") or ": job $" in line:              # the lines that hand the jobs over
             assert line in lesson, line
     tight = dict(documents()["bell-jobs"], runtime={"type": "slurm", "coupling": "tight"})
     one = agent.simulate(document=yaml.safe_dump(tight, sort_keys=False))

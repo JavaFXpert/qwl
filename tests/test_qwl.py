@@ -1185,7 +1185,8 @@ def test_a_run_without_a_seed_chooses_one_records_it_and_repeats_with_it(tmp_pat
     assert a["seed"] != b["seed"] and first != second                       # two runs, two seeds, both on record
     assert a["seed_from"] == b["seed_from"] == "chosen for this run" and 0 <= a["seed"] < 2 ** 32
     execute(script, tmp_path, ["--seed", str(a["seed"])])
-    assert outputs(tmp_path) == first and record(tmp_path) == {**a, "seed_from": "--seed"}     # the first run, again
+    assert outputs(tmp_path) == first and record(tmp_path)["seed_from"] == "--seed"            # the first run, again
+    assert record(tmp_path)["seed"] == a["seed"] and record(tmp_path)["inputs"] == a["inputs"] == {}
     assert first["h"] != first["again"]                  # a seed chosen for the run gives each task its own randomness
     started = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()][0]
     assert started["event"] == "run_started" and started["seed"] == a["seed"]
@@ -1301,7 +1302,7 @@ def test_a_device_simulator_repeats_with_the_seed_of_the_run(tmp_path):
 def test_qwl_run_takes_a_seed_and_says_which_one_a_run_used(tmp_path):
     workload(tmp_path, COIN, "coin.qwl.yaml")
     proc = qwl("run", "coin.qwl.yaml", cwd=tmp_path)
-    seed = json.loads((tmp_path / ".qwl" / "coin" / "run.json").read_text())["seed"]
+    seed = json.loads((tmp_path / ".qwl" / "coin" / "latest" / "run.json").read_text())["seed"]
     assert f"seed       {seed}  (chosen for this run; --seed {seed} repeats it)" in proc.stderr
     again = qwl("run", "coin.qwl.yaml", "--seed", seed, cwd=tmp_path)
     assert again.stdout == proc.stdout and "(given with --seed)" in again.stderr
@@ -1650,10 +1651,187 @@ def test_state_directory_is_tied_to_workload_and_inputs(tmp_path):
     other = workload(tmp_path, (EX / "01-bell.qwl.yaml").read_text().replace("shots: 1024", "shots: 512"))
     script2 = build(other, tmp_path)
     proc = execute(script2, tmp_path, ["--resume"], expect=1)
-    assert "holds results of a different workload" in proc.stderr
+    assert "holds a run of a different version of this workload" in proc.stderr
+    assert "kept as it is" in proc.stderr and "delete" not in proc.stderr and "fresh" not in proc.stderr
     assert execute(script2, tmp_path, ["--resume", "--force"]).returncode == 0
-    execute(script2, tmp_path)                                        # a fresh run replaces the old results
+    before = (tmp_path / "state" / "outputs.json").read_text()
+    execute(script2, tmp_path)                                        # a new run in a directory that was named for it
     assert sum(outputs(tmp_path)["histogram"].values()) == 512
+    (aside,) = (tmp_path / "state" / "earlier").iterdir()             # the run that was there is moved aside, not deleted
+    assert (aside / "outputs.json").read_text() == before and (aside / "readout.pkl").exists()
+    assert json.loads((aside / "run.json").read_text())["status"] == "completed"
+
+
+# ------------------------------------------------------ a record of every run
+FLIP = """
+qwl: "0.3"
+name: flip
+inputs: {theta: 0}
+circuits:
+  c:
+    qubits: 1
+    parameters: [t]
+    ops:
+      - ry(t): 0
+      - measure_all
+tasks:
+  s: {sample: c, bind: {t: "${inputs.theta}"}, shots: 100}
+outputs:
+  h: ${tasks.s.counts}
+"""
+
+
+def kept_runs(root):
+    """The run records under a workload's folder, oldest first."""
+    found = [json.loads(path.read_text()) | {"dir": path.parent} for path in root.glob("runs/*/run.json")]
+    return sorted(found, key=lambda r: r["started"])
+
+
+@ideal
+def test_every_local_run_keeps_its_own_results_and_is_listed(tmp_path):
+    """A second run used to replace the first one's results, and a run of an edited document was refused."""
+    path = workload(tmp_path, FLIP, "flip.qwl.yaml")
+    first = qwl("run", path, cwd=tmp_path)
+    second = qwl("run", path, "--set", "theta=pi", cwd=tmp_path)
+    assert json.loads(first.stdout) == {"h": {"0": 100}} and json.loads(second.stdout) == {"h": {"1": 100}}
+    root = tmp_path / ".qwl" / "flip"
+    one, two = kept_runs(root)
+    assert json.loads((one["dir"] / "outputs.json").read_text()) == {"h": {"0": 100}}      # still there
+    assert (one["dir"] / "s.pkl").exists() and (one["dir"] / "events.jsonl").exists()
+    assert (root / "latest").resolve() == two["dir"].resolve() and not (root / "outputs.json").exists()
+    assert one["run_id"] == one["dir"].name and one["status"] == "completed" and one["finished"]
+    assert one["inputs"] == {"theta": 0} and two["inputs"] == {"theta": math.pi} and one["seed"] != two["seed"]
+    assert one["target"] == {"kind": "ideal", "backend": None, "simulator": "ideal"}
+    assert one["fingerprint"] != two["fingerprint"]
+    assert f"run        {two['run_id']}  (.qwl/flip/runs/{two['run_id']})" in second.stderr
+
+    listed = json.loads(qwl("collect", "--json", "--home", tmp_path / "home", cwd=tmp_path).stdout)["runs"]
+    assert [r["run_id"] for r in listed] == [two["run_id"], one["run_id"]]                  # newest first
+    assert [r["outputs"] for r in listed] == [{"h": {"1": 100}}, {"h": {"0": 100}}]
+    assert all(r["status"] == "completed" and r["target"] == "ideal simulator" and r["kind"] == "simulation"
+               for r in listed)
+    assert [r["seed"] for r in listed] == [two["seed"], one["seed"]] and listed[0]["started"] == two["started"]
+    shown = json.loads(qwl("collect", one["run_id"], "--json", "--home", tmp_path / "home", cwd=tmp_path).stdout)
+    assert shown["outputs"] == {"h": {"0": 100}} and shown["inputs"] == {"theta": 0}
+
+    path.write_text(FLIP.replace("shots: 100", "shots: 50"))                # the document is edited
+    edited = qwl("run", path, cwd=tmp_path)
+    assert edited.returncode == 0 and json.loads(edited.stdout) == {"h": {"0": 50}}        # a new run, not a refusal
+    assert len(kept_runs(root)) == 3
+    again = qwl("run", path, "--resume", cwd=tmp_path)                      # nothing of this document is unfinished
+    assert again.returncode == 0 and "had already finished" in again.stderr and len(kept_runs(root)) == 3
+    path.write_text(FLIP.replace("shots: 100", "shots: 25"))
+    none = qwl("run", path, "--resume", cwd=tmp_path)
+    assert none.returncode == 1 and "no run of this workload with these inputs to continue" in none.stderr
+    assert "kept as they are" in none.stderr and "run without --resume" in none.stderr
+    other = qwl("run", path, "--resume", one["run_id"], cwd=tmp_path)       # a run of another version, by its ID
+    assert other.returncode == 1 and "is not continued. It is kept as it is" in other.stderr
+    for said in (none.stderr, other.stderr):
+        assert "delete" not in said and "fresh state directory" not in said
+    assert len(kept_runs(root)) == 3 and json.loads((one["dir"] / "outputs.json").read_text()) == {"h": {"0": 100}}
+
+
+def execute_here(script, cwd, args=(), expect=0):
+    """Run a generated script as on a cluster: from its directory, with no state directory named from outside."""
+    env = {k: v for k, v in os.environ.items() if k != "QWL_STATE_DIR"}
+    proc = subprocess.run([sys.executable, str(script), *args], cwd=cwd, env=dict(env, PYTHONWARNINGS="ignore"),
+                          capture_output=True, text=True)
+    assert (proc.returncode == 0) == (expect == 0), proc.stderr[-2500:]
+    return proc
+
+
+@scripts
+def test_resume_continues_the_interrupted_run_of_this_document_and_inputs_and_no_other(tmp_path):
+    shutil.copy(DATA / "flaky.py", tmp_path / "flaky.py")
+    log, flag = tmp_path / "calls.log", tmp_path / "fail.flag"
+    text = FLAKY.format(log=str(log), flag=str(flag)).replace("state: {total: 0}", 'state: {total: "${inputs.start}"}')
+    script = build(workload(tmp_path, text + "inputs: {start: 0}\n"), tmp_path)
+    root = tmp_path / ".qwl" / "resumable"
+    flag.write_text("x")
+    execute_here(script, tmp_path, expect=1)                                 # start 0: interrupted in iteration 3
+    execute_here(script, tmp_path, ["--set", "start=100"], expect=1)         # start 100: interrupted too, and newer
+    zero, hundred = kept_runs(root)
+    assert (zero["status"], hundred["status"]) == ("failed", "failed") and "simulated interruption" in zero["error"]
+    flag.unlink()
+    log.write_text("")
+    proc = execute_here(script, tmp_path, ["--resume"])                      # the run with start 0, not the latest run
+    assert f"continuing run {zero['run_id']}" in proc.stderr
+    assert json.loads(proc.stdout) == {"total": 15, "iterations": 5, "converged": True}
+    assert log.read_text().split() == ["2", "3", "4"]                        # iterations 1 and 2 were not run again
+    zero, hundred = kept_runs(root)
+    assert zero["status"] == "completed" and hundred["status"] == "failed" and len(kept_runs(root)) == 2
+    assert not (hundred["dir"] / "outputs.json").exists()
+
+    refused = execute_here(script, tmp_path, ["--resume", hundred["run_id"]], expect=1)     # other inputs: never
+    assert "with different inputs, so it is not continued. It is kept as it is" in refused.stderr
+    by_id = execute_here(script, tmp_path, ["--set", "start=100", "--resume", hundred["run_id"]])
+    assert json.loads(by_id.stdout)["total"] == 115
+    missing = execute_here(script, tmp_path, ["--resume", "no-such-run"], expect=1)
+    assert "no run 'no-such-run'" in missing.stderr and zero["run_id"] in missing.stderr
+    execute_here(script, tmp_path)                                           # a plain run is always a new run
+    assert len(kept_runs(root)) == 3 and (root / "latest" / "outputs.json").exists()
+
+
+def test_choosing_a_run_directory(tmp_path):
+    """The rules 'qwl run' and the generated script share, on records written by hand."""
+    from qwl import runs
+
+    def made(status, fingerprint, **more):
+        path = runs.run_new(tmp_path, "w")
+        record = {"run_id": path.name, "status": status, "fingerprint": fingerprint,
+                  "started": f"2026-01-01T00:00:{len(list((tmp_path / 'runs').iterdir())):02d}", **more}
+        (path / "run.json").write_text(json.dumps(record))
+        return path
+
+    done, failed = made("completed", "aaa"), made("failed", "aaa")
+    other = made("interrupted", "bbb")
+    assert (tmp_path / "latest").resolve() == other.resolve()
+    assert runs.run_open(tmp_path, "w", "aaa", resume=True)[0] == failed            # not the newest run: the newest of 'aaa'
+    assert runs.run_open(tmp_path, "w", "aaa", only="t")[0] == failed               # one task: in the latest run of 'aaa'
+    assert runs.run_open(tmp_path, "w", "aaa", resume=done.name)[0] == done
+    with pytest.raises(runs.RunChoice, match="kept as it is"):
+        runs.run_open(tmp_path, "w", "aaa", resume=other.name)
+    assert runs.run_open(tmp_path, "w", "aaa", resume=other.name, force=True)[0] == other
+    with pytest.raises(runs.RunChoice, match="no run of this workload with these inputs"):
+        runs.run_open(tmp_path, "w", "ccc", resume=True)
+    fresh, note = runs.run_open(tmp_path, "w", "ccc", only="t")                     # nothing of 'ccc' yet: a new run
+    assert note is None and fresh not in (done, failed, other) and fresh.is_dir()
+    # A process that died without a word left "running" behind: its run reads as interrupted, and can be continued.
+    dead = made("running", "ddd", pid=2 ** 22 + 12345)
+    assert runs.run_records(tmp_path)[0]["status"] == "interrupted"
+    assert runs.run_open(tmp_path, "w", "ddd", resume=True)[0] == dead
+    alive = made("running", "eee", pid=os.getpid())
+    with pytest.raises(runs.RunChoice, match="still running"):
+        runs.run_open(tmp_path, "w", "eee", resume=True)
+    # A run that is waiting for a job at IBM is not silently doubled.
+    waiting = made("waiting", "fff", waiting={"job_id": "d1abc"})
+    with pytest.raises(runs.RunChoice, match="waiting for job d1abc.*--force"):
+        runs.run_open(tmp_path, "w", "fff")
+    beside, _ = runs.run_open(tmp_path, "w", "fff", force=True)
+    assert beside != waiting and (waiting / "run.json").exists()
+    # Pruning is asked for, never automatic; running and waiting runs stay.
+    assert runs.prune(tmp_path) == []
+    would = runs.prune(tmp_path, keep=1, dry_run=True)
+    assert alive.name not in would and waiting.name not in would and done.name in would and len(list((tmp_path / "runs").iterdir())) == 8
+    assert set(runs.prune(tmp_path, keep=1)) == set(would)
+    assert alive.is_dir() and waiting.is_dir() and not done.exists()
+
+
+@ideal
+def test_runs_are_pruned_only_when_asked(tmp_path):
+    path = workload(tmp_path, FLIP, "flip.qwl.yaml")
+    for _ in range(3):
+        assert qwl("run", path, "-q", cwd=tmp_path).returncode == 0
+    root = tmp_path / ".qwl" / "flip"
+    refused = qwl("runs", "prune", cwd=tmp_path)
+    assert refused.returncode == 1 and "Nothing is removed without one of them" in refused.stderr
+    assert "would remove" in qwl("runs", "prune", "--keep", 1, "--dry-run", cwd=tmp_path).stdout
+    assert len(kept_runs(root)) == 3
+    newest = kept_runs(root)[-1]["run_id"]
+    assert qwl("runs", "prune", "flip", "--keep", 1, cwd=tmp_path).stdout.count("removed ") == 2
+    assert [r["run_id"] for r in kept_runs(root)] == [newest]
+    assert qwl("runs", "prune", "--older-than", "1d", cwd=tmp_path).stdout == ""
+    assert "an age such as" in qwl("runs", "prune", "--older-than", "soon", cwd=tmp_path).stderr
 
 
 FLAKY = """
@@ -2009,7 +2187,9 @@ tasks:
     proc = execute(script, tmp_path, expect=1)
     assert "program 'no-such-solver-binary' was not found" in proc.stderr
     assert "MPI launcher 'mpirun' was not found" in proc.stderr or shutil.which("mpirun")
-    assert not (tmp_path / "state" / "events.jsonl").exists()            # nothing was started
+    events = [json.loads(line)["event"] for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    assert events == ["run_started", "run_failed"]                       # no task was started
+    assert record(tmp_path)["status"] == "failed" and "cannot start" in record(tmp_path)["error"]
 
 
 def test_outputs_are_strict_json(tmp_path):

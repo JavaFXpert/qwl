@@ -23,7 +23,7 @@ import time
 
 import yaml
 
-from . import __version__, report, targets
+from . import __version__, report, runs, targets
 from .loader import QwlError, load
 from .validate import analyze
 
@@ -277,8 +277,16 @@ def _build(a, run_dir):
 
 
 def _env(run_dir):
-    return dict(os.environ, QWL_STATE_DIR=str(run_dir / "state"), QWL_QUIET="1", QWL_BRIEF_ERRORS="1",
-                PYTHONWARNINGS="ignore")
+    return dict(os.environ, QWL_STATE_DIR=str(run_dir / "state"), QWL_RUN_ID=run_dir.name, QWL_QUIET="1",
+                QWL_BRIEF_ERRORS="1", PYTHONWARNINGS="ignore")
+
+
+def _note_run(a, run_dir, **more):
+    """Record a run that is not a hardware submission (a simulation, a dry run), so that it is listed with the others."""
+    record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": None if a.local else a.doc["target"].get("backend"),
+              "target": report.describe(a)["target"]["description"],
+              "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), **more}
+    (run_dir / "run.json").write_text(json.dumps(record, indent=2))
 
 
 def _new_run(a) -> pathlib.Path:
@@ -295,6 +303,7 @@ def _slurm(a, timeout, seed=None):
 
     _require(a, _missing)
     run_dir = _new_run(a)
+    _note_run(a, run_dir, kind="simulation")
     env = _env(run_dir)
     if seed is not None:
         env.update(QWL_SEED=str(seed), QWL_SEED_FROM="--seed")
@@ -310,6 +319,7 @@ def _foreground(a, extra, timeout):
 
     _require(a, _missing)
     run_dir = _new_run(a)
+    _note_run(a, run_dir, kind="dry run" if "--dry-run" in extra else "simulation")
     try:
         proc = subprocess.run(_build(a, run_dir) + extra, env=_env(run_dir), capture_output=True, text=True,
                               timeout=timeout)
@@ -344,12 +354,12 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
     if a.runtime == "slurm":
         run_dir, ran = _slurm(a, timeout_seconds, seed)
         return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": ran["outputs"],
-                "seed": _seed_of(run_dir),
+                "run_id": run_dir.name, "seed": _seed_of(run_dir),
                 "slurm": {"scheduler": ran["scheduler"], "jobs": ran["jobs"], "job_files": ran["job_files"]},
                 "notes": list(a.warnings), "files": str(run_dir)}
     run_dir, outputs = _foreground(a, [] if seed is None else ["--seed", str(seed)], timeout_seconds)
     return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": outputs,
-            "seed": _seed_of(run_dir), "notes": list(a.warnings), "files": str(run_dir)}
+            "run_id": run_dir.name, "seed": _seed_of(run_dir), "notes": list(a.warnings), "files": str(run_dir)}
 
 
 @_guard
@@ -361,7 +371,7 @@ def dry_run(document=None, path=None, inputs=None, backend=None, timeout_seconds
     if "account" not in a.doc["target"]:        # a workload that names its own account is checked when it runs
         _require_credentials()
     run_dir, usage = _foreground(a, ["--dry-run"], timeout_seconds)
-    return {"ok": True, **_machine(a.doc["target"].get("backend"), _events(run_dir)), "usage": usage,
+    return {"ok": True, **_machine(a.doc["target"].get("backend"), _events(run_dir / "state")), "usage": usage,
             "approval_code": report.approval_code(a), "files": str(run_dir)}
 
 
@@ -391,6 +401,7 @@ def start(a) -> dict:
     _require(a, _missing)
     run_dir = _new_run(a)
     record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": a.doc["target"].get("backend"),
+              "kind": "hardware", "target": report.describe(a)["target"]["description"],
               "approval_code": report.approval_code(a),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "command": _build(a, run_dir)}
@@ -401,9 +412,9 @@ def start(a) -> dict:
     return state
 
 
-def _events(run_dir) -> list:
+def _events(state_dir) -> list:
     """What the generated script recorded about itself as it ran."""
-    log = run_dir / "state" / "events.jsonl"
+    log = pathlib.Path(state_dir) / "events.jsonl"
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
@@ -448,14 +459,40 @@ def _settle(pid, seconds=None):
         time.sleep(0.2)
 
 
+def _locate(run_id):
+    """-> (the run's folder, where its script kept its state, what was recorded when it was started).
+
+    Runs the tools and ``qwl submit`` start live under QWL's home, with the script's state in ``state``. Runs
+    that ``qwl run`` made from the current directory live under ``.qwl/<name>/runs``; there the folder is the state.
+    """
+    hosted = home() / "runs"
+    run_dir = hosted / str(run_id)
+    if run_dir.parent == hosted and (run_dir / "run.json").is_file():
+        return run_dir, run_dir / "state", json.loads((run_dir / "run.json").read_text())
+    local = runs.find_local(run_id)
+    if local is not None:
+        local = local.resolve()
+        return local, local, None
+    raise ToolError(f"no run '{run_id}'; call qwl_collect without a run_id to list runs")
+
+
+def _own(state_dir) -> dict:
+    """The record the generated script keeps of its run (run.json in its state directory)."""
+    try:
+        found = json.loads((pathlib.Path(state_dir) / "run.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def _state(run_id) -> dict:
     """Where a run stands, from what it recorded about itself. Reads files only."""
-    runs = home() / "runs"
-    run_dir = runs / str(run_id)
-    if not (run_dir / "run.json").is_file() or run_dir.parent != runs:
-        raise ToolError(f"no run '{run_id}'; call qwl_collect without a run_id to list runs")
-    record = json.loads((run_dir / "run.json").read_text())
-    events = _events(run_dir)
+    run_dir, state_dir, record = _locate(run_id)
+    own = _own(state_dir)
+    local = record is None                  # made by 'qwl run' in this directory, not started by a tool
+    record = record or {"name": own.get("workload"), "backend": (own.get("target") or {}).get("backend"),
+                        "started": own.get("started"), "pid": own.get("pid")}
+    events = _events(state_dir)
     kinds = [e["event"] for e in events]
     starts = [i for i, kind in enumerate(kinds) if kind == "run_started"]
     latest = events[starts[-1]:] if starts else events        # what the most recent step of the run recorded
@@ -468,25 +505,37 @@ def _state(run_id) -> dict:
     for e in events:
         if e["event"] == "task_completed" and e["task"] not in done:
             done.append(e["task"])
-    out = {"run_id": run_id, "name": record["name"], **_machine(record["backend"], events),
-           "started": record["started"], "jobs": jobs, "tasks_completed": done}
+    target = own.get("target") or {}
+    where = record.get("target") or ({"ideal": "ideal simulator", "device": f"device simulator ({target.get('simulator')})"}
+                                     .get(target.get("kind")) or (f"IBM backend {target.get('backend')}" if target else None))
+    kind = record.get("kind") or ("simulation" if target.get("kind") in ("ideal", "device") else "hardware")
+    out = {"run_id": run_id, "name": record.get("name"), **_machine(record.get("backend"), events),
+           "kind": kind, "target": where, "started": record.get("started"), "finished": own.get("finished"),
+           "seed": own.get("seed"), "inputs": own.get("inputs"), "jobs": jobs, "tasks_completed": done,
+           "files": str(run_dir)}
     waiting = [e for e in latest if e["event"] == "run_waiting"]
-    if "run_completed" in kinds and (run_dir / "state" / "outputs.json").exists():
-        out.update(status="completed", outputs=json.loads((run_dir / "state" / "outputs.json").read_text()))
+    resume = (f"Continue it from the directory it was started in with: qwl run <the workload file> --resume {run_id}"
+              if local else "Call qwl_collect with resume=true to continue: finished tasks are kept and jobs already "
+                            "submitted are fetched by ID, not submitted again.")
+    if "run_completed" in kinds and (state_dir / "outputs.json").exists():
+        out.update(status="completed", outputs=json.loads((state_dir / "outputs.json").read_text()))
+    elif "run_completed" in kinds and (state_dir / "dry-run.json").exists() and kinds[-1] == "run_completed":
+        out.update(status="completed", dry_run=json.loads((state_dir / "dry-run.json").read_text()))
     elif _alive(record.get("pid")):
         out.update(status="running")
     elif waiting:
         out.update(status="waiting",
                    waiting_for={k: waiting[-1].get(k) for k in ("task", "job_id", "job_status")},
-                   next="The job is in IBM's queue or running, and nothing here is waiting on it. Call qwl_collect "
+                   next=(f"The job is in IBM's queue or running. Check it from the directory the run was started in "
+                         f"with: qwl run <the workload file> --resume {run_id} --detach") if local else
+                        "The job is in IBM's queue or running, and nothing here is waiting on it. Call qwl_collect "
                         "with this run_id again later: each call checks the job and, once it has finished, fetches "
                         "the result and carries on.")
     else:
-        tail = (run_dir / "log.txt").read_text()[-1500:].strip() if (run_dir / "log.txt").exists() else ""
+        log = run_dir / "log.txt"
+        tail = log.read_text()[-1500:].strip() if log.exists() else (own.get("error") or "")
         failed = any(e["event"] in ("run_failed", "task_failed") for e in latest)
-        out.update(status="failed" if failed else "interrupted", error=tail or None,
-                   next="Call qwl_collect with resume=true to continue: finished tasks are kept and jobs already "
-                        "submitted are fetched by ID, not submitted again." if events else None)
+        out.update(status="failed" if failed else "interrupted", error=tail or None, next=resume if events else None)
     return out
 
 
@@ -503,12 +552,19 @@ def _continue(run_id):
 
 
 def collect(run_id=None, resume=False) -> dict:
-    """Progress and results of a submitted run; with no run_id, the recent runs."""
+    """Progress and results of a run; with no run_id, the recent runs: those the tools started and those
+    'qwl run' made in the current directory, simulations and hardware runs alike."""
     if run_id is None:                      # a listing reads the records only: it contacts nobody
-        runs = home() / "runs"
-        found = sorted((p for p in runs.glob("*/run.json")), key=lambda p: p.stat().st_mtime, reverse=True)[:20]
+        found = list((home() / "runs").glob("*/run.json"))
+        for root in runs.local_roots():
+            found += list(root.glob("runs/*/run.json"))
+        found = sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)[:30]
         return {"runs": [_state(p.parent.name) for p in found]}
     out = _state(run_id)
+    if _locate(run_id)[2] is None:          # a run 'qwl run' made here: it is continued by 'qwl run --resume'
+        if resume:
+            raise ToolError(out.get("next") or f"run {run_id} has finished; there is nothing to continue")
+        return out
     stopped = out["status"] in ("failed", "interrupted")
     if out["status"] == "waiting" or (resume and stopped):
         if not ALLOW_SUBMIT:
