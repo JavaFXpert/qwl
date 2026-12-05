@@ -53,13 +53,19 @@ TOOLS = [
      "description": "A short description of the QWL language with worked English-to-QWL examples. "
                     "Read it before writing a workload.",
      "inputSchema": _schema({})},
-    {"name": "qwl_status", "fn": agent.status, "read_only": True,
+    {"name": "qwl_status", "fn": lambda online=False: agent.status(online=bool(online)), "read_only": True,
+     "open_world": True,
      "description": "What this QWL server is and whether it is set up: version, the server process and when it "
                     "started, whether QPU submission is enabled, which packages are installed, and whether IBM "
                     "credentials are present and well formed where it runs. It reports no secret values and "
                     "contacts nobody. Call it when an IBM tool fails with an account or credentials error, "
-                    "instead of inspecting the credentials yourself.",
-     "inputSchema": _schema({})},
+                    "instead of inspecting the credentials yourself. 'hosts' lists what a network has to allow, "
+                    "feature by feature. With online=true it does contact IBM, with questions that only read, and "
+                    "adds 'ibm_online': the plan of the instance and whether the account can use the job service, "
+                    "dry runs, managed workflows and the Functions catalog ('unknown' where reading cannot tell). "
+                    "Nothing is uploaded, run or created.",
+     "inputSchema": _schema({"online": {"type": "boolean", "default": False,
+                                        "description": "Also ask IBM, read-only, what the account can use."}})},
     {"name": "qwl_validate", "fn": agent.validate, "read_only": True,
      "description": "Check a QWL workload without running anything. Every circuit is built, so a circuit that "
                     "cannot be built, or one that Python code builds differently each time, is reported; so is a "
