@@ -33,7 +33,8 @@ histogram
   11  █████████████████████████████     491  (47.9%)
 ```
 
-(Counts vary from run to run; add `target: {seed: 37}` to get exactly these.)
+(Counts vary from run to run. Each run prints the seed it chose, and `--seed N`
+repeats it; `target: {seed: 37}` in the file gives exactly these every time.)
 
 The same file runs in three places, unchanged:
 

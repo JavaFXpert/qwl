@@ -53,6 +53,8 @@ def run(a, outdir, state_dir, env, extra=(), timeout=None, write=None) -> dict:
         state = pathlib.Path(state_dir).resolve()
         env["QWL_STATE_DIR"] = str(state)
     tight = rt.get("coupling", "tight") == "tight"
+    if not tight and "seed" not in a.doc["target"] and "QWL_SEED" not in env:
+        env["QWL_SEED"] = str(int.from_bytes(os.urandom(4), "big"))      # one seed for all the jobs of this run
     if tight:
         command = ["sbatch", "--wait", "--parsable", "job.sbatch", *extra]
     else:

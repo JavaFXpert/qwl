@@ -43,7 +43,7 @@ class Gen:
         self.a, self.doc, self.managed = a, a.doc, managed
         self.imports = {"import argparse", "import contextlib", "import datetime", "import functools", "import time",
                         "import hashlib", "import inspect", "import json", "import math", "import os",
-                        "import pathlib", "import pickle", "import shutil", "import sys", "import numpy as np",
+                        "import pathlib", "import pickle", "import random", "import shutil", "import sys", "import numpy as np",
                         "import qiskit"}
         self.helpers = set()
         self.detachable = set()
@@ -68,10 +68,6 @@ class Gen:
         if task["type"] in ("sample", "estimate", "execute", "learn_noise", "minimize"):
             if "max_execution_time" in self.target and "max_execution_time" not in opts:
                 opts["max_execution_time"] = self.target["max_execution_time"]
-            if self.local and self.seed is not None:
-                simopts = dict(opts.get("simulator") or {})
-                simopts.setdefault("seed_simulator", self.seed)
-                opts["simulator"] = simopts
         return opts
 
     # --------------------------------------------------------------------- bind
@@ -143,20 +139,21 @@ class Gen:
     def _primitive(self, cls, t):
         opts = self.options(t)
         arg = f", options={_lit(opts, 8)}" if opts else ""
+        if self.local and t["type"] in ("sample", "estimate", "execute", "learn_noise", "minimize"):
+            arg = f", options=_seeded({_lit(opts, 8)}, {t['name']!r}, _loop)"     # a simulator: the run's seed
         return f"{cls}(mode=mode{arg})"
 
     def _sampler(self, t):
         if self.ideal:
             self.imports.add("from qiskit.primitives import BackendSamplerV2")
-            opt = f", options={{'seed_simulator': {self.seed}}}" if self.seed is not None else ""
-            return f"BackendSamplerV2(backend=mode{opt})"
+            return f"BackendSamplerV2(backend=mode, options={{'seed_simulator': _sim_seed({t['name']!r}, _loop)}})"
         self.use_primitive("Sampler")
         return self._primitive("Sampler", t)
 
     def _estimator(self, t):
         if self.ideal:
             self.imports.add("from qiskit.primitives import StatevectorEstimator")
-            return f"StatevectorEstimator(seed={self.seed!r})" if self.seed is not None else "StatevectorEstimator()"
+            return f"StatevectorEstimator(seed=_sim_seed({t['name']!r}, _loop))"
         self.use_primitive("Estimator")
         return self._primitive("Estimator", t)
 
@@ -307,6 +304,8 @@ class Gen:
         self.imports.add(f"import {mod}")
         L = [self._stage(t, "post_process"), f"result = {mod}.{attr}("]
         L += [f"    {k}={emit(v)}," for k, v in t["args"].items()]
+        if "seed" not in t["args"]:         # a function that takes 'seed' follows the run's seed, unless one is written
+            L.append(f"    **_seed_argument({mod}.{attr}, {t['name']!r}, _loop),")
         L += [")", "return {'result': result}"]
         return L
 
@@ -352,7 +351,8 @@ class Gen:
         init = t["initial"]
         if isinstance(init, dict):
             r = init["random"]
-            x0 = (f"np.random.default_rng({r.get('seed')!r}).uniform({emit_number(r.get('low', '-pi'))}, "
+            rng = repr(r["seed"]) if "seed" in r else f"_seed_for({t['name']!r}, _loop)"
+            x0 = (f"np.random.default_rng({rng}).uniform({emit_number(r.get('low', '-pi'))}, "
                   f"{emit_number(r.get('high', 'pi'))}, circuit.num_parameters)")
         else:
             x0 = f"np.asarray({emit_number(init)}, dtype=float)"
@@ -537,8 +537,6 @@ class Gen:
                 L.append(f"    {spec['description']!r}")
             L += ["    " + ln for ln in info.body] + ["    return qc", "", ""]
             tp[name] = {**default_tp, **(spec.get("transpile") or {})}
-            if self.seed is not None:
-                tp[name].setdefault("seed_transpiler", self.seed)
             if spec.get("boxing") and not self.ideal:
                 boxing[name] = spec["boxing"]
             if info.source == "qasm_file":
@@ -556,6 +554,8 @@ class Gen:
               "    options = dict(_TRANSPILE[name])",
               "    if options.pop('skip', False):",
               "        return _circuit(name)",
+              "    if SEED is not None:",
+              "        options.setdefault('seed_transpiler', SEED)",
               "    from qiskit.transpiler import generate_preset_pass_manager",
               "    return generate_preset_pass_manager(backend=_backend(), **options).run(_circuit(name))", "", ""]
         if not self.ideal and (boxing or any(i.boxed for i in a.circuits.values())):
@@ -889,6 +889,10 @@ def _settled(loop, value, tolerance):
                 f"FINGERPRINT = {fingerprint!r}       # identifies the workload these results belong to",
                 f"DRY_RUN = {bool(self.target.get('dry_run', False))}             # --dry-run: price the quantum tasks, run nothing for real",
                 f"DRY_TASKS = {dry_tasks!r}",
+                f"SEED = {self.seed!r}" + " " * 12
+                + ("# target.seed: every source of randomness in a run starts from it" if self.seed is not None else
+                   "# no target.seed: each run chooses a seed and records it; --seed N repeats a run"),
+                f"SEED_FROM = {('document' if self.seed is not None else None)!r}",
                 "RESUME = False",
                 "DETACH = False            # --detach: stop instead of waiting for a job that can be fetched again by its ID",
                 "",
@@ -954,7 +958,7 @@ def _settled(loop, value, tolerance):
         else:
             body += ["", "", "if __name__ == '__main__':", "    main()"]
         stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "inspect", "json", "math", "os",
-                  "pathlib", "pickle", "shlex", "shutil", "subprocess", "sys", "time"}
+                  "pathlib", "pickle", "random", "shlex", "shutil", "subprocess", "sys", "time"}
         first = sorted(i for i in self.imports if i.split()[1].split(".")[0] in stdlib)
         rest = sorted(i for i in self.imports if i not in first and i.startswith("import ")) + \
             sorted(i for i in self.imports if i not in first and i.startswith("from "))
@@ -1031,6 +1035,85 @@ def _event(event, **data):
         log.write(json.dumps(entry, default=_jsonable) + "\n")
 
 
+def _record(**fields):
+    # The run record: what this run is and how to repeat it. Kept in the state directory as run.json.
+    path = STATE_DIR / "run.json"
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, ValueError):
+        record = {}
+    record.update(fields)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    _atomic(path, (json.dumps(record, indent=2, default=_jsonable) + "\n").encode())
+    return record
+
+
+def _choose_seed(given, resume, reuse):
+    # The seed of this run. One written in the document always wins. Otherwise a resumed run keeps the seed
+    # it started with, --seed N (or QWL_SEED) repeats an earlier run, and a new run chooses its own.
+    global SEED, SEED_FROM
+    try:
+        recorded = json.loads((STATE_DIR / "run.json").read_text()).get("seed") if reuse else None
+    except (OSError, ValueError):
+        recorded = None
+    shared = os.environ.get("QWL_SEED")
+    if SEED_FROM == "document":
+        if given is not None and given != SEED:
+            _log(f"--seed {given} is not used: the document sets target.seed to {SEED}")
+    elif resume and recorded is not None:
+        if given is not None and given != recorded:
+            _log(f"--seed {given} is not used: this run started with seed {recorded} and keeps it")
+        SEED, SEED_FROM = recorded, "the run being continued"
+    elif given is not None:
+        SEED, SEED_FROM = given, "--seed"
+    elif shared:
+        SEED, SEED_FROM = int(shared), os.environ.get("QWL_SEED_FROM", "chosen for this run")
+    elif recorded is not None:
+        SEED, SEED_FROM = recorded, "the run being continued"
+    else:
+        SEED, SEED_FROM = int.from_bytes(os.urandom(4), "big"), "chosen for this run"
+    _log(f"seed {SEED} ({SEED_FROM})")
+    return SEED
+
+
+def _derived(*key):
+    # A seed for one use, worked out from the run's seed: the same whenever the run is repeated with that seed.
+    return int.from_bytes(hashlib.sha256(json.dumps([SEED, *key]).encode()).digest()[:4], "big")
+
+
+def _seed_for(task, loop=None):
+    # The seed of a task's classical randomness: its own for every task and every iteration of a repeat.
+    return None if SEED is None else _derived(task, _iteration(loop))
+
+
+def _sim_seed(task, loop=None):
+    # The seed a simulator samples with. A seed written in the document is used as written by every task,
+    # as it always was; a seed chosen for the run gives every task and iteration its own.
+    return SEED if SEED is None or SEED_FROM == "document" else _derived(task, _iteration(loop))
+
+
+def _seeded(options, task, loop=None):
+    # Options of an IBM primitive on a simulator, with the seed it samples with unless the workload wrote one.
+    seed = _sim_seed(task, loop)
+    if seed is None or not isinstance(options, dict):
+        return options
+    simulator = dict(options.get("simulator") or {})
+    simulator.setdefault("seed_simulator", seed)
+    return {**options, "simulator": simulator}
+
+
+def _seed_argument(function, task, loop=None):
+    # A compute function that has a parameter named 'seed' is given the task's seed, so that its own
+    # randomness repeats with the run.
+    try:
+        takes = inspect.signature(function).parameters.get("seed")
+    except (TypeError, ValueError):
+        return {}
+    if takes is None or takes.kind in (takes.VAR_KEYWORD, takes.VAR_POSITIONAL, takes.POSITIONAL_ONLY):
+        return {}
+    return {"seed": _seed_for(task, loop)}
+
+
 def _job_id(job):
     job_id = getattr(job, "job_id", None)
     return job_id() if callable(job_id) else job_id
@@ -1080,6 +1163,9 @@ def _start(name, S, mode, loop=None):
     if blocked:
         _log(f"task {name}: not run, it needs results of dry-run task(s) {blocked}")
         return {"dry_run": True, "skipped": True}
+    if SEED is not None:  # code that draws from the global generators repeats with the run as well
+        np.random.seed(_seed_for(name, loop))
+        random.seed(_seed_for(name, loop))
     out = FUNCS[name](S, mode, loop)
     if inspect.isgenerator(out):
         try:
@@ -1145,7 +1231,7 @@ def _guard(reuse, force):
             raise SystemExit(f"{STATE_DIR} holds a run that is waiting for job {last.get('job_id')}. Collect it with "
                              "--resume --detach. To start over instead, pass --force: the record of that job is "
                              "dropped, and the job itself is not cancelled.")
-        for pattern in ("*.pkl", "*.job.json", "outputs.json", "dry-run.json", "events.jsonl"):
+        for pattern in ("*.pkl", "*.job.json", "outputs.json", "dry-run.json", "events.jsonl", "run.json"):
             for old in STATE_DIR.glob(pattern):
                 old.unlink()
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1185,14 +1271,16 @@ def _preflight(todo):
         raise SystemExit("cannot start: " + "; ".join(problems))
 
 
-def run(only=None, resume=False, force=False):
+def run(only=None, resume=False, force=False, seed=None):
     # Run every task in dependency order, or just ``only`` using saved upstream results.
     global RESUME
     RESUME = resume
     todo = ORDER if only is None else [only]
     _preflight(todo)
     _guard(reuse=resume or only is not None, force=force)
-    _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN)
+    _choose_seed(seed, resume, reuse=resume or only is not None)
+    _record(workload=NAME, seed=SEED, seed_from=SEED_FROM, inputs=INPUTS)
+    _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN, seed=SEED)
     try:
         outcome = _run(only, resume, todo)
     except _Waiting as waiting:
@@ -1310,7 +1398,11 @@ def main(argv=None):
     parser.add_argument("--detach", action="store_true",
                         help="do not wait for a submitted job: record its ID and stop; --resume --detach collects it later")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="override an input")
+    parser.add_argument("--seed", type=int, metavar="N",
+                        help="the seed of this run, to repeat a recorded run exactly (a seed in the document wins)")
     args = parser.parse_args(argv)
+    if args.seed is not None and not 0 <= args.seed < 2 ** 32:
+        parser.error("--seed takes a whole number from 0 to 4294967295")
     for pair in args.set:
         key, _, text = pair.partition("=")
         if key not in INPUTS:
@@ -1322,7 +1414,7 @@ def main(argv=None):
     DRY_RUN = DRY_RUN or args.dry_run
     DETACH = args.detach
     try:
-        run(only=args.task, resume=args.resume, force=args.force)
+        run(only=args.task, resume=args.resume, force=args.force, seed=args.seed)
     except Exception as exc:
         if not os.environ.get("QWL_BRIEF_ERRORS"):
             raise  # the full traceback belongs in a batch log

@@ -245,10 +245,29 @@ mode, limits) carries over.
 
 ### 5.2 Seed
 
-`seed` seeds transpilation on every target and sampling on a local simulator,
-so a local run repeats exactly. Two things stay random: hardware outcomes, and
-the randomizations that twirling and noise learning draw (so a mitigated
-estimate on a device simulator repeats closely, not digit for digit).
+Every run has a seed, and everything random in the run starts from it:
+sampling on a local simulator, transpilation on every target, the starting
+point of a `minimize` written `initial: {random: {}}` with no seed of its own,
+Python's and NumPy's global random generators (set at the start of each task),
+and a `compute` function that takes a `seed` argument (8.8).
+
+* `target.seed` in the document is the seed of every run of that document. It
+  always wins, and it means what it always meant: every simulator task samples
+  with that same number.
+* A run of a document with no seed chooses one at random, writes it to the run
+  record (`run.json`, section 10) and prints it. `qwl run --seed N`, or
+  `seed` given to the `qwl_simulate` tool, runs with seed `N`: the same
+  document, inputs and seed give the same outputs again. With a seed chosen
+  this way, each task and each iteration of a `repeat` gets a seed of its own
+  worked out from it, so two tasks that sample the same circuit do not draw the
+  same shots.
+* A resumed run keeps the seed it started with.
+
+Two things stay random: hardware outcomes, and the randomizations that
+twirling and noise learning draw (so a mitigated estimate on a device simulator
+repeats closely, not digit for digit). None of the methods of
+`scipy.optimize.minimize` draws random numbers; an optimiser that uses the
+global generators follows the seed through them.
 
 ### 5.3 Mode
 
@@ -672,7 +691,7 @@ search:
 |---|---|
 | `minimize` | The cost observable. |
 | `circuit` | The ansatz. |
-| `initial` | Starting values: a list of numbers in the circuit's parameter order, `{random: {seed, low, high}}` (default range −π to π), or a reference. A number may be written as an expression, as in `bind`. |
+| `initial` | Starting values: a list of numbers in the circuit's parameter order, `{random: {seed, low, high}}` (default range −π to π), or a reference. A number may be written as an expression, as in `bind`. Without `seed`, the random values follow the seed of the run (5.2). |
 | `optimizer` | `method` (default `COBYLA`; any method of `scipy.optimize.minimize`), `tolerance`, `max_iterations`, and `options`, which pass to the optimiser unchanged. |
 | `precision`, `options` | As for `estimate`. |
 
@@ -700,6 +719,12 @@ the samples arrive as a Qiskit `BitArray` and an observable as a
 `SparsePauliOp`, with nothing written to disk. This is how Qiskit's Python
 addons enter a workload. Packages of known addons are added to
 `requirements.txt` automatically; list others under `requires.python`.
+
+A function that has a parameter named `seed` is given a seed for its own
+randomness, unless `args` passes one: a whole number worked out from the seed
+of the run (5.2), different for each task and each iteration of a `repeat`.
+Use it as `numpy.random.default_rng(seed)`, and the classical side repeats
+with the run as well.
 
 `compute` is the convenient form when the classical code is Python. Classical
 code in any other language is a program, started with `launch`.
@@ -1012,6 +1037,7 @@ processes, and for recovery, the **state directory** (default `.qwl/<name>`, or
 | `<task>/` | by a `launch` task | Its `files`. |
 | `backend.json` | when the script connects to an IBM backend | The backend's name. With `least_busy`, this is the machine that was chosen, and `--resume` reads it to stay there. |
 | `fingerprint` | at start | Identifies the workload and input values the directory belongs to. |
+| `run.json` | at start | The run record: the workload's name, the input values, and the seed with where it came from (`document`, `--seed`, or `chosen for this run`). |
 | `events.jsonl` | as things happen | One timestamped line per event: run started, backend selected (with its name), task started, task submitted, job submitted (with its ID, once per job however often the run is resumed), task completed or failed, run waiting (with the job it stopped at), run completed, failed or interrupted. |
 | `outputs.json`, `dry-run.json` | at the end | Final values, or the dry-run report. |
 
@@ -1165,7 +1191,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, packages and artifacts. |
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
-| `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--approve CODE` (see below), `--force`, `--json`, `-q`, `-v`. |
+| `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. After the run it prints the seed the run used, on standard error. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
 | `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
 | `qwl collect [RUN]` | Where a submitted run stands. For a waiting run it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recorded runs and contacts nobody. `--resume` continues a run that failed or was interrupted. `--json`. |
@@ -1197,7 +1223,9 @@ effective document (workload, profiles, inputs and target together).
 
 Environment variables read by the generated script: `QWL_STATE_DIR`,
 `QWL_BASE_DIR` (where relative paths and user modules are resolved),
-`QWL_MPI_LAUNCHER`, `QWL_USAGE_WAIT`, `QWL_QUIET` and `QWL_BRIEF_ERRORS`.
+`QWL_MPI_LAUNCHER`, `QWL_USAGE_WAIT`, `QWL_QUIET`, `QWL_BRIEF_ERRORS`, and
+`QWL_SEED` (the seed of the run, for the jobs of one Slurm run to share; the
+script's own `--seed` comes first).
 
 ## 15. Coverage
 

@@ -73,9 +73,13 @@ TOOLS = [
                     "A backend named in the document is replaced by the ideal simulator for this run. A workload "
                     "with 'runtime: {type: slurm}' is run as its Slurm jobs, by this machine's Slurm or, where "
                     "there is none, by QWL's stand-in; the result then has 'slurm', with the scheduler used, the "
-                    "jobs and the job files.",
+                    "jobs and the job files. The result has the 'seed' the run used: the same document, inputs "
+                    "and seed give the same outputs again.",
      "inputSchema": _schema({**_DOC, "simulator": _SIMULATOR,
-                             "timeout_seconds": {"type": "integer", "minimum": 1, "default": 300}})},
+                             "timeout_seconds": {"type": "integer", "minimum": 1, "default": 300},
+                             "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295,
+                                      "description": "Repeat an earlier run exactly: the 'seed' that run returned. "
+                                                     "Leave it out and the run chooses a seed and returns it."}})},
     {"name": "qwl_plan", "fn": agent.plan, "read_only": True,
      "description": "Describe what would run, where and in what order. For an IBM backend it also returns the "
                     "approval_code that qwl_submit requires and, when an IBM account is set up, how many jobs "

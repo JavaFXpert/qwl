@@ -138,7 +138,7 @@ Inside `{...}` or `[...]` a reference MUST be quoted: `bind: {theta: "${inputs.a
 
 ```yaml
 # no target at all: the ideal simulator, exact, no account (use this first)
-target: {seed: 7}                         # the same, with counts that repeat exactly: only when that is asked for
+target: {seed: 7}                         # the same, with the seed fixed in the document: only when that is asked for
 target: {simulator: FakeManilaV2}         # simulated 5-qubit IBM device with noise
 target: {backend: ibm_kingston}           # a real IBM quantum computer
 target: {backend: least_busy, mode: batch}
@@ -150,6 +150,10 @@ the `simulator` / `backend` tool arguments). `mode` is `job` (default), `batch`
 (independent jobs queue together) or `session` (use for `minimize` and `repeat`).
 Error-mitigation `options` on `sample`/`estimate` are spelled as in
 qiskit-ibm-runtime and have no effect on the ideal simulator.
+
+A simulator run with no seed chooses one and reports it (`seed` in the result).
+To repeat that run exactly, give the same seed back (`seed` to `qwl_simulate`,
+`--seed N` to `qwl run`). A `compute` function with a `seed` parameter receives one.
 
 Never put an API key or token in a workload.
 
