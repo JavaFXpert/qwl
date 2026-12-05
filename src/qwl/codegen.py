@@ -18,7 +18,7 @@ import json
 import os
 import pprint
 
-from . import __version__, preflight, refs, runs
+from . import __version__, hosts, preflight, refs, runs
 from .refs import emit, emit_number, find_refs, whole_ref
 from .validate import QUANTUM, STAGE, Analysis, seconds
 
@@ -1137,6 +1137,9 @@ def _settled(loop, value, tolerance):
         body += ["", "", "# --- preflight: the classical side is checked before any quantum task (as 'qwl plan' does) " + "-" * 2]
         for n, piece in enumerate(preflight.EMBEDDED):
             body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
+        body += ["", "", "# --- when IBM cannot be reached: which host it was, instead of a message about the key " + "-" * 4]
+        for n, piece in enumerate(hosts.EMBEDDED):
+            body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
         if self.managed:
             body += ["", "", "if __name__ == '__main__':",
                      "    INPUTS.update({k: _input(k, v) for k, v in qiskit_serverless.get_arguments().items() if k in INPUTS})",
@@ -1770,10 +1773,13 @@ def main(argv=None):
     try:
         run(only=args.task, resume=args.resume, force=args.force, seed=args.seed)
     except Exception as exc:
+        unreached = network_hint(exc)  # a host that could not be reached is said to be that, not a bad key
         if not os.environ.get("QWL_BRIEF_ERRORS"):
+            if unreached:
+                print(f"[qwl] hint: {unreached}", file=sys.stderr, flush=True)
             raise  # the full traceback belongs in a batch log
         where = f"task {FAILED}: " if FAILED else ""
-        hint = HINTS.get(type(exc).__name__, "")
+        hint = f"\n  hint: {unreached}" if unreached else HINTS.get(type(exc).__name__, "")
         raise SystemExit(f"error: {where}{type(exc).__name__}: {exc}{hint}")
 '''
 

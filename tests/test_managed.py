@@ -294,3 +294,45 @@ def test_the_managed_entrypoint_checks_its_packages_before_its_first_task(tmp_pa
     assert ran.returncode == 0, ran.stderr[-1500:]
     assert json.loads((tmp_path / "saved.json").read_text()) == {"energy": 100.0}         # chem.py was uploaded beside it
     assert (build / "source" / "chem.py").exists()
+
+
+# --------------------------------------------------------------- hosts that cannot be reached
+def test_deploy_py_names_the_host_it_could_not_reach(tmp_path, ibm):
+    """A blocked host looked like a credentials problem at the start, and like a lost result at the end."""
+    _, build = compiled(tmp_path, WORKFLOW.replace(", not-a-real-package-xyz: \"\"", ""))
+    ibm.behave(client_fails="Credentials couldn't be verified: | Message: Could not reach the Functions service.")
+    blocked = deploy(build)
+    assert blocked.returncode == 3 and "Traceback" not in blocked.stderr
+    assert "error: could not connect to IBM: qiskit-serverless.quantum.ibm.com could not be reached from here" in blocked.stderr
+    assert "not of the key" in blocked.stderr and "(the client reported: RuntimeError: Credentials couldn't" in blocked.stderr
+    assert [e["event"] for e in ibm.log()] == ["client"]                # nothing was uploaded
+
+    ibm.forget()
+    ibm.behave(result_fails="HTTPSConnectionPool(host='s3.us-east.cloud-object-storage.appdomain.cloud', port=443): "
+                            "Max retries exceeded (Caused by ProxyError('Tunnel connection failed: 403 Forbidden'))")
+    lost = deploy(build)
+    assert lost.returncode == 3 and "status: DONE" in lost.stdout
+    assert "its result could not be downloaded (job job-1): s3.us-east.cloud-object-storage.appdomain.cloud could not be " \
+           "reached from here" in lost.stderr
+    ibm.forget()
+    ibm.behave(client_fails="401 Unauthorized: the token was refused")   # that one is the key: left as the client says it
+    refused = deploy(build)
+    assert refused.returncode != 0 and "could not be reached" not in refused.stderr and "401 Unauthorized" in refused.stderr
+
+
+@scripts
+def test_a_run_says_which_host_it_could_not_reach(tmp_path):
+    (tmp_path / "net.py").write_text(
+        "def call():\n    raise ConnectionError(\"HTTPSConnectionPool(host='quantum.cloud.ibm.com', port=443): Max retries "
+        "exceeded (Caused by ProxyError('Tunnel connection failed: 403 Forbidden'))\")\n")
+    path = tmp_path / "w.qwl.yaml"
+    path.write_text('qwl: "0.3"\nname: net\ntasks: {t: {compute: {python: "net:call"}}}\n')
+    a = analyze(load(path))
+    write(a, tmp_path / "build")
+    env = dict(os.environ, QWL_STATE_DIR=str(tmp_path / "state"), QWL_BRIEF_ERRORS="1", PYTHONWARNINGS="ignore")
+    brief = subprocess.run([sys.executable, str(tmp_path / "build" / "workload.py")], capture_output=True, text=True, env=env)
+    assert brief.returncode != 0 and "error: task t: ConnectionError" in brief.stderr
+    assert "hint: quantum.cloud.ibm.com could not be reached from here" in brief.stderr and "Traceback" not in brief.stderr
+    del env["QWL_BRIEF_ERRORS"]
+    full = subprocess.run([sys.executable, str(tmp_path / "build" / "workload.py")], capture_output=True, text=True, env=env)
+    assert "Traceback" in full.stderr and "[qwl] hint: quantum.cloud.ibm.com could not be reached" in full.stderr

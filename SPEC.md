@@ -1292,7 +1292,12 @@ and jobs already in it still run.
 
 **Errors.** The generated script prints full tracebacks, which is what a batch
 log needs. `qwl run` shortens them to one line naming the task (`-v` restores
-the traceback) and adds a hint for the common ones.
+the traceback) and adds a hint for the common ones. When the error is a host
+that could not be reached, the hint names the host and says it has to be
+allowed: IBM's clients report a blocked host as a problem with the
+credentials ("Credentials couldn't be verified", "Unable to retrieve
+instances"), which it is not. `qwl backends`, `qwl plan` and the generated
+`deploy.py` say the same.
 
 ## 11. Profiles
 
@@ -1433,7 +1438,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
-| `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts IBM's client needs, and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. |
+| `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts a network has to allow (`ibm_hosts` for runs on a backend; `hosts` feature by feature: the job service, managed workflows, the Functions catalog, and the storage their results are downloaded from, whose host depends on the region), and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. |
 | `qwl backends` | List the IBM backends your account can use: qubits, jobs waiting, status. Machines that are operational with status `active` come first, least busy first; one that is operational with another status, such as `maintenance`, accepts jobs but may hold them, and is marked. `--min-qubits N`, `--json`. Read-only; needs an IBM account. |
 | `qwl slurm-standin DIR` | Write `sbatch`, `srun`, `squeue`, `sacct` and `scancel` into `DIR/bin`: commands that run the generated Slurm files on this machine (section 9.2). `--qpu NAMES` also writes a QRMI configuration for those IBM backends, after which a job that requests one uses QPU time. Not Slurm, and it says so. |
 | `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |

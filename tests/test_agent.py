@@ -487,6 +487,47 @@ def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
     assert slow["valid"] and slow["queue"]["checked"] is False and "did not answer" in slow["queue"]["reason"]
 
 
+def test_a_host_that_cannot_be_reached_is_named_instead_of_blaming_the_key(monkeypatch):
+    """IBM's clients report a blocked host as a problem with the credentials. QWL says which host it was."""
+    from qwl import hosts
+
+    serverless = ("QiskitServerlessException: Credentials couldn't be verified: | Message: Could not reach the "
+                  "Functions service. Check your network connection.")
+    said = hosts.network_hint(serverless)
+    assert said.startswith("qiskit-serverless.quantum.ibm.com could not be reached from here")
+    assert "not of the key" in said and "have qiskit-serverless.quantum.ibm.com allowed" in said
+    storage = ("ProxyError: HTTPSConnectionPool(host='s3.us-east.cloud-object-storage.appdomain.cloud', port=443): Max "
+               "retries exceeded with url: /bucket/result (Caused by ProxyError('Unable to connect to proxy'))")
+    said = hosts.network_hint(storage)
+    assert said.startswith("s3.us-east.cloud-object-storage.appdomain.cloud could not be reached from here")
+    assert "the host depends on the region" in said
+    try:                                                    # an exception, with the one that caused it
+        try:
+            raise OSError("HTTPSConnectionPool(host='iam.cloud.ibm.com', port=443): Max retries exceeded")
+        except OSError as cause:
+            raise RuntimeError("could not sign in") from cause
+    except RuntimeError as exc:
+        assert hosts.network_hint(exc).startswith("iam.cloud.ibm.com could not be reached from here")
+    assert hosts.network_hint("ConnectionError: timed out").startswith("IBM could not be reached from here")
+    assert "two common causes" in hosts.network_hint("InvalidAccountError: 'Unable to retrieve instances.'")
+    assert hosts.network_hint("IBMNotAuthorizedError: 401 the token has no access") == ""        # that one is the key
+    assert hosts.network_hint(ValueError("shots must be positive")) == ""
+
+    # The question a plan or 'qwl backends' asks: the answer names the host first, then what the client said.
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", SECRET)
+
+    class Answered:
+        stdout, stderr = json.dumps({"error": storage.replace("s3.us-east.cloud-object-storage.appdomain.cloud",
+                                                              "quantum.cloud.ibm.com")}), ""
+
+    monkeypatch.setattr(agent.subprocess, "run", lambda *a, **k: Answered())
+    with pytest.raises(agent.ToolError) as failure:
+        agent.backends()
+    text = str(failure.value)
+    assert text.startswith("quantum.cloud.ibm.com could not be reached from here") and "(IBM's client reported: ProxyError" in text
+    assert SECRET not in text
+
+
 def test_asking_about_backends_without_an_account_says_what_to_do(tmp_path, monkeypatch):
     if not have("qiskit_ibm_runtime"):
         pytest.skip("qiskit-ibm-runtime not installed")
@@ -563,6 +604,26 @@ def test_status_describes_the_setup_and_never_the_secrets(monkeypatch):
     assert agent._network("InvalidAccountError: 'Unable to retrieve instances. Please check that you are using a "
                           "valid API token.'") and agent._network("ProxyError('Tunnel connection failed: 403')")
     assert not agent._network("IBMNotAuthorizedError: 401 the token has no access to the instance")
+    # The hosts, feature by feature: managed workflows and the Functions catalog reach more than a run on a backend.
+    listed = out["hosts"]
+    assert set(listed) == {"job_service", "managed_workflows", "functions_catalog", "result_storage"}
+    assert listed["job_service"]["hosts"] == out["ibm_hosts"]
+    for feature in ("managed_workflows", "functions_catalog"):
+        assert listed[feature]["hosts"][0] == "qiskit-serverless.quantum.ibm.com" and len(listed[feature]["hosts"]) == 5
+    storage = listed["result_storage"]                      # the region is read out of the instance's CRN, and only that
+    assert storage["hosts"] == ["s3.us-east.cloud-object-storage.appdomain.cloud"] and "for us-east" in storage["note"]
+    monkeypatch.setenv("QISKIT_IBM_INSTANCE", "an-instance-by-name")
+    unknown = agent.status()["hosts"]["result_storage"]     # an instance given by name: the region is not known here
+    assert unknown["hosts"] == ["s3.<region>.cloud-object-storage.appdomain.cloud"] and "replace <region>" in unknown["note"]
+    monkeypatch.setenv("QISKIT_IBM_INSTANCE", "crn:v1:bluemix:public:quantum-computing:eu-de:a/0123abc:4567def::")
+    monkeypatch.setenv("IBM_SERVERLESS_HOST_URL_OVERRIDE", "https://serverless.example.test/api")
+    there = agent.status()["hosts"]
+    assert there["result_storage"]["hosts"] == ["s3.eu-de.cloud-object-storage.appdomain.cloud"]
+    assert "a likely host, not a certain one" in there["result_storage"]["note"]
+    assert there["managed_workflows"]["hosts"][0] == "serverless.example.test"            # where the client was pointed
+    assert "0123abc" not in json.dumps(agent.status()) and "4567def" not in json.dumps(agent.status())   # only the region
+    monkeypatch.setenv("QISKIT_IBM_INSTANCE", "crn:v1:bluemix:public:quantum-computing:us-east:a/0123:4567::")
+    monkeypatch.delenv("IBM_SERVERLESS_HOST_URL_OVERRIDE")
     monkeypatch.setenv("QISKIT_IBM_TOKEN", '"' + SECRET + '"')
     bad = agent.status()
     assert bad["ibm_set_up"] is False and bad["ibm_account"]["usable"] is False

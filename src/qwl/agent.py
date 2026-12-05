@@ -24,7 +24,7 @@ import time
 
 import yaml
 
-from . import __version__, build, report, runs, targets
+from . import __version__, build, hosts, report, runs, targets
 from .loader import QwlError, load
 from .validate import analyze
 
@@ -235,9 +235,7 @@ def _require_credentials():
 
 def _network(error: str) -> bool:
     """Whether an IBM client error reads like a blocked or missing network path and not a bad credential."""
-    signs = ("Unable to retrieve instances", "ProxyError", "Tunnel connection failed", "Max retries exceeded",
-             "ConnectionError", "Connection refused", "Name or service not known", "timed out")
-    return any(sign in error for sign in signs)
+    return bool(hosts.network_hint(error))
 
 
 def _ask_ibm(arguments, timeout=90) -> list:
@@ -258,8 +256,9 @@ def _ask_ibm(arguments, timeout=90) -> list:
                     "QISKIT_IBM_INSTANCE there, or saves an account; do not ask for the key in the conversation.")
         elif "No module named" in answer["error"]:
             hint = ' Install the IBM client here: pip install "qiskit-ibm-runtime>=0.52".'
-        elif _network(answer["error"]):
-            hint = NETWORK_HINT
+        elif _network(answer["error"]):         # say which host was not reached, before what IBM's client made of it
+            raise ToolError(hosts.network_hint(answer["error"]) + " (IBM's client reported: "
+                            + answer["error"][:400] + ")")
         raise ToolError(answer["error"] + hint)
     return answer["backends"]
 
@@ -800,16 +799,15 @@ def collect(run_id=None, resume=False) -> dict:
     return out
 
 
-# What IBM's client contacts: the service, sign-in, and the two lookups it uses to find the account's instances.
-IBM_HOSTS = ("quantum.cloud.ibm.com", "iam.cloud.ibm.com",
-             "api.global-search-tagging.cloud.ibm.com", "globalcatalog.cloud.ibm.com")
-NETWORK_HINT = (" This has two common causes. If this machine limits which sites it can reach, IBM's client needs all "
-                "of these allowed: " + ", ".join(IBM_HOSTS) + ". Otherwise the key or the instance is wrong. Either "
-                "way it is for the person to fix; do not read or repair the key yourself.")
+# What IBM's client contacts to run on a backend: the service, sign-in, and the two lookups it uses to find the
+# account's instances. Managed workflows and the Functions catalog reach more: see hosts.by_feature.
+IBM_HOSTS = hosts.JOB_SERVICE
 
 
 def status(server=True) -> dict:
-    """What is installed here and whether it is set up for IBM. Reports no secret values, and contacts nobody."""
+    """What is installed here and whether it is set up for IBM. Reports no secret values, and contacts nobody.
+    ``ibm_hosts`` is what a network has to allow for runs on a backend; ``hosts`` lists the hosts feature by
+    feature, with those of managed workflows, the Functions catalog and the storage their results come from."""
     from importlib import metadata
 
     def version(package):
@@ -831,6 +829,7 @@ def status(server=True) -> dict:
         "ibm_set_up": bool(packages["qiskit-ibm-runtime"]) and credentials()["usable"],
         "ibm_reachable": "not checked: this report contacts nobody. Listing backends is the first step that does.",
         "ibm_hosts": list(IBM_HOSTS),
+        "hosts": hosts.by_feature(),
         "ibm_account": credentials(),
         "packages": packages,
         "home": str(home()),
