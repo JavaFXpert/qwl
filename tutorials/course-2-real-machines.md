@@ -200,8 +200,8 @@ which tasks, and that the task marked `QPU` uses the real machine. Read it the
 way you read documents in Part 1. It is the thing you are agreeing to.
 
 **The approval code** ties your yes to this plan. It is worked out from the
-document, its inputs and the machine. If any of them changes, the code no
-longer matches and the run is refused.
+document, its inputs, the machine and the circuits as they are built. If any
+of them changes, the code no longer matches and the run is refused.
 
 **The dry run** sends the job to IBM to be checked and priced, without running
 it. It costs nothing, and it does two jobs: it gives the price, here 2

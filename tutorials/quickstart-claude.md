@@ -239,9 +239,12 @@ yet.
   ```
 
 * **A plan**: which machine, which tasks, how many shots, and an approval code
-  of twelve characters. For this document on `ibm_marrakesh` it is
-  `cbbd31710998`, for you as for anyone: the code identifies a plan and is not
-  a secret.
+  of twelve characters. For this document on `ibm_marrakesh` it was
+  `cbbd31710998` in the sessions recorded here. The code identifies a plan and
+  is not a secret; it is worked out from the document, the machine and the
+  circuit as built, so the same document on the same machine gives the same
+  code in any session with the same QWL and Qiskit (`3396be8eeac2` with the
+  current QWL).
 * **A price** from IBM's dry run, which itself uses no QPU time. For this job on
   `ibm_marrakesh` it was 2 seconds, or 0.028803 resource units.
 * **A question**: run it now, or not yet. Claude stops here.

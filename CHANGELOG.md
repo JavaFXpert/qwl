@@ -5,6 +5,39 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The approval code covers what actually runs, and a plan checks it against the machine
+
+The approval code covered only the YAML document. The circuit that a `python:` source builds,
+the contents of `qasm_file` and `qpy_file`, and the code of `compute` steps could all change
+between the plan a person approved and the run that was submitted, under one code. A plan for a
+hardware backend also did not look at what the machine supports: a circuit with a `for` loop
+planned without a note, and IBM refused it only when it was submitted.
+
+* `qwl validate` and `qwl plan` (and the `qwl_validate` and `qwl_plan` tools) now build every
+  circuit, whatever its source. The approval code covers the document, every built circuit (the
+  hash of its canonical form, OpenQASM 3 as Qiskit exports it) and the contents of every file
+  the workload names: OpenQASM, QPY and observable files, the source of the Python modules it
+  calls, and the scripts its `launch` tasks start.
+* A plan saves the built circuits under its code, and `qwl run`, `qwl submit` and `qwl_submit`
+  give the script exactly those circuits. Where no saved plan is found, the circuits are built
+  again and compared with the code; a mismatch refuses the run.
+* A circuit built by Python code is built twice, in two processes. If the two differ, that is a
+  validation error for hardware and a note for simulators.
+* A plan lists, for each circuit, qubits, two-qubit gates and depth, as written and as compiled
+  for the target.
+* For an IBM backend, the question a plan already asked IBM about the queue now also checks
+  each built circuit against the backend's `Target`: unsupported control flow (`for_loop`,
+  `while_loop`, `if_else`, `switch_case`) and too many qubits are plan errors that name the
+  circuit and the operation. `qwl plan` on the command line now does what the `qwl_plan` tool
+  does, queue and machine check included.
+
+**What changes for existing workloads.** Approval codes change once, with this version: a code
+from an earlier plan no longer matches, so plan again. `qwl validate` now needs the workload's
+circuits to build where it runs (a missing data file or module is reported there, not at run
+time); on a machine without Qiskit nothing is built and a note says so. A hardware workload
+whose circuit comes out differently on each build no longer validates until its parameters are
+frozen.
+
 ### Every run is kept
 
 `qwl run` kept one state directory per workload, so each run replaced the results of the one
