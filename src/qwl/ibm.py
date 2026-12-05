@@ -1,8 +1,8 @@
 """Read-only questions to IBM Quantum that help choose where to run a workload.
 
-Run as ``python -m qwl.ibm backends`` so that a slow or failing network call
-happens in its own process: it prints one JSON object and exits. Nothing here
-submits, changes or cancels anything.
+Run as ``python -m qwl.ibm backends`` or ``python -m qwl.ibm account`` so that a slow or
+failing network call happens in its own process: it prints one JSON object and exits.
+Nothing here submits, uploads, runs, changes or cancels anything.
 """
 
 from __future__ import annotations
@@ -78,22 +78,118 @@ def answer(service, options) -> dict:
                              options.get("--circuits"), spec)}
 
 
+def _why(exc) -> tuple:
+    """-> ("no" | "unknown", why), for a read-only question that IBM did not answer."""
+    from .hosts import network_hint
+
+    text = f"{type(exc).__name__}: {str(exc)[:300]}"
+    unreached = network_hint(exc)
+    if unreached and "two common causes" not in unreached:
+        return "unknown", unreached
+    low = text.lower()
+    if any(sign in low for sign in ("401", "403", "forbidden", "not authorized", "unauthorized", "permission",
+                                    "not allowed", "not entitled")):
+        return "no", f"IBM refused the question for this account ({text})"
+    return "unknown", f"the question could not be asked ({text})"
+
+
+def account(service, workflows=None, functions=None) -> dict:
+    """What the account in use is, and which of IBM's services it can use, from questions that only read.
+
+    Nothing is uploaded, run or created to find out. A fact that reading cannot settle is ``unknown``, with
+    what was found, never a guess. ``workflows`` and ``functions`` make the clients for managed workflows and
+    for the Functions catalog (IBM's own by default; a test gives stand-ins).
+    """
+    out = {"note": "Found by read-only questions: nothing was uploaded, run or created. 'unknown' means reading "
+                   "could not settle it."}
+    # --- the instance and its plan
+    try:
+        active = service.active_instance()
+        listed = list(service.instances())
+        mine = [i for i in listed if active and i.get("crn") == active]
+        plans = sorted({str(i.get("plan")) for i in (mine or listed) if i.get("plan")})
+        out["plan"] = plans[0] if len(plans) == 1 else ("unknown" if not plans else plans)
+        out["instances"] = len(listed)
+        if not mine and len(listed) > 1:
+            out["plan_note"] = (f"no single instance is selected, and the account has {len(listed)}: these are the "
+                                "plans of all of them. Set QISKIT_IBM_INSTANCE to choose one.")
+    except Exception as exc:
+        out["plan"], out["plan_note"] = "unknown", _why(exc)[1]
+    services = out["services"] = {}
+    # --- the job service: backends this instance can run on
+    try:
+        backends = list(service.backends())
+        services["job_service"] = {"available": "yes" if backends else "no", "basis":
+                                   f"{len(backends)} backend(s) can be used by this instance"}
+    except Exception as exc:
+        verdict, why = _why(exc)
+        services["job_service"] = {"available": verdict, "basis": why}
+    # --- dry runs: IBM runs them on the mock counterpart of a device, so an account that sees none has none
+    try:
+        import inspect
+
+        if "include_mocks" not in inspect.signature(service.backends).parameters:
+            raise TypeError("this client's backends() does not list mock devices")
+        with_mocks = list(service.backends(include_mocks=True))
+        mocks = [b.name for b in with_mocks if getattr(b, "is_mock", False) or str(b.name).startswith("mock_")]
+        services["dry_runs"] = {"available": "yes" if mocks else "no", "basis": (
+            f"{len(mocks)} mock device(s) are offered to this instance; a dry run is priced on one" if mocks else
+            "no mock device is offered to this instance, and a dry run is priced on one")}
+    except TypeError:
+        services["dry_runs"] = {"available": "unknown", "basis": "this version of IBM's client cannot list mock devices"}
+    except Exception as exc:
+        verdict, why = _why(exc)
+        services["dry_runs"] = {"available": verdict, "basis": why}
+    # --- managed workflows and the Functions catalog: what their service lists for this account
+    if workflows is None or functions is None:
+        try:
+            from qiskit_ibm_catalog import ManagedWorkflowClient, QiskitFunctionsCatalog
+        except ImportError:
+            ManagedWorkflowClient = QiskitFunctionsCatalog = None
+        workflows = workflows or ManagedWorkflowClient
+        functions = functions or QiskitFunctionsCatalog
+    if workflows is None:
+        services["managed_workflows"] = {"available": "unknown", "basis": "qiskit-ibm-catalog is not installed here"}
+    else:
+        try:
+            found = list(workflows().list())
+            services["managed_workflows"] = (
+                {"available": "yes", "basis": f"{len(found)} managed workflow(s) are uploaded for this account"} if found
+                else {"available": "unknown", "basis": "the service answers for this account and lists no managed "
+                      "workflow. Whether the account may upload one cannot be read: it shows when one is uploaded"})
+        except Exception as exc:
+            verdict, why = _why(exc)
+            services["managed_workflows"] = {"available": verdict, "basis": why}
+    if functions is None:
+        services["functions_catalog"] = {"available": "unknown", "basis": "qiskit-ibm-catalog is not installed here"}
+    else:
+        try:
+            found = list(functions().list())
+            services["functions_catalog"] = {"available": "yes" if found else "no", "basis": (
+                f"{len(found)} catalog function(s) are offered to this account" if found else
+                "the catalog offers this account no function")}
+        except Exception as exc:
+            verdict, why = _why(exc)
+            services["functions_catalog"] = {"available": verdict, "basis": why}
+    return out
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] != "backends":
+    if not argv or argv[0] not in ("backends", "account"):
         print(json.dumps({"error": "usage: python -m qwl.ibm backends [--min-qubits N] [--name NAME] "
-                                   "[--circuits FILE --spec FILE]"}))
+                                   "[--circuits FILE --spec FILE]  |  python -m qwl.ibm account"}))
         return 2
     options = dict(zip(argv[1::2], argv[2::2]))
     try:
         from qiskit_ibm_runtime import IBMQuantumComputeService
 
         service = IBMQuantumComputeService()
-        result = answer(service, options)
+        result = {"account": account(service)} if argv[0] == "account" else answer(service, options)
     except Exception as e:
         result = {"error": f"{type(e).__name__}: {e}"}
-    print(json.dumps(result))
-    return 0 if "backends" in result else 1
+    print(json.dumps(result, default=str))
+    return 0 if "error" not in result else 1
 
 
 if __name__ == "__main__":

@@ -68,6 +68,21 @@ failed the result was out of reach.
 `--approve` no longer runs the workflow; it says how to. Approval codes of managed workflows
 change, because they cover more. Simulator-target workflows deploy as before.
 
+### `qwl status --online` reports the plan and the services the account can use
+
+Nothing in QWL said whether an account could use managed workflows or Qiskit Functions. The only
+way to find out was to upload a workflow, which is a visible action on the account.
+
+* `qwl status --online` (and `qwl_status` with `online: true`) asks IBM read-only questions and
+  adds `ibm_online`: the plan of the instance in use, and whether the account can use the job
+  service, dry runs, managed workflows and the Functions catalog, each as `yes`, `no` or
+  `unknown` with what the answer rests on.
+* Nothing is uploaded, run or created to find out. Where reading cannot settle a fact (whether
+  an account that has uploaded no workflow may upload one), the answer is `unknown`.
+* Without `--online`, `qwl status` contacts nobody, as before.
+
+**What changes for existing workloads.** Nothing.
+
 ### The approval code covers what actually runs, and a plan checks it against the machine
 
 The approval code covered only the YAML document. The circuit that a `python:` source builds,

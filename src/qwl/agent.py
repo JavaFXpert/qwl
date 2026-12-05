@@ -238,11 +238,12 @@ def _network(error: str) -> bool:
     return bool(hosts.network_hint(error))
 
 
-def _ask_ibm(arguments, timeout=90) -> list:
-    """Run one read-only question in its own process; -> rows, or ToolError with what went wrong."""
+def _ask_ibm(arguments, timeout=90, question="backends"):
+    """Run one read-only question in its own process; -> rows (for 'account': what the account can use), or
+    ToolError with what went wrong."""
     _require_credentials()
     try:
-        proc = subprocess.run([sys.executable, "-m", "qwl.ibm", "backends", *arguments], capture_output=True,
+        proc = subprocess.run([sys.executable, "-m", "qwl.ibm", question, *arguments], capture_output=True,
                               text=True, timeout=timeout, env=dict(os.environ, PYTHONWARNINGS="ignore"))
         answer = json.loads(proc.stdout.strip().splitlines()[-1])
     except subprocess.TimeoutExpired:
@@ -260,7 +261,7 @@ def _ask_ibm(arguments, timeout=90) -> list:
             raise ToolError(hosts.network_hint(answer["error"]) + " (IBM's client reported: "
                             + answer["error"][:400] + ")")
         raise ToolError(answer["error"] + hint)
-    return answer["backends"]
+    return answer[question]
 
 
 def backends(min_qubits=None) -> dict:
@@ -905,10 +906,14 @@ def collect(run_id=None, resume=False) -> dict:
 IBM_HOSTS = hosts.JOB_SERVICE
 
 
-def status(server=True) -> dict:
+def status(server=True, online=False) -> dict:
     """What is installed here and whether it is set up for IBM. Reports no secret values, and contacts nobody.
     ``ibm_hosts`` is what a network has to allow for runs on a backend; ``hosts`` lists the hosts feature by
-    feature, with those of managed workflows, the Functions catalog and the storage their results come from."""
+    feature, with those of managed workflows, the Functions catalog and the storage their results come from.
+
+    With ``online`` it does contact IBM, with questions that only read, and adds ``ibm_online``: the plan of the
+    instance and which services the account can use (the job service, dry runs, managed workflows, the
+    Functions catalog). Nothing is uploaded, run or created to find out; what reading cannot settle is "unknown"."""
     from importlib import metadata
 
     def version(package):
@@ -935,4 +940,11 @@ def status(server=True) -> dict:
         "packages": packages,
         "home": str(home()),
         "runs_recorded": len(list(runs.glob("*/run.json"))) if runs.is_dir() else 0})
+    if online:                                  # asked for: this part contacts IBM, and only reads
+        try:
+            out["ibm_online"] = {"checked": True, **_ask_ibm([], timeout=180, question="account")}
+            out["ibm_reachable"] = "yes: IBM answered the read-only questions under 'ibm_online'"
+        except ToolError as e:
+            out["ibm_online"] = {"checked": False, "reason": str(e)}
+            out["ibm_reachable"] = "no: " + str(e)[:300]
     return out

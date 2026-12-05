@@ -1114,7 +1114,7 @@ inside a session, which this does not.
 | Tool | Does | Contacts IBM | Uses QPU time |
 |---|---|---|---|
 | `qwl_card` | Returns the language card | no | no |
-| `qwl_status` | Version, server process and start time, whether submission is on, packages, whether IBM credentials are present and well formed (never their values), and the hosts IBM's client needs. It does not check that IBM can be reached | no | no |
+| `qwl_status` | Version, server process and start time, whether submission is on, packages, whether IBM credentials are present and well formed (never their values), and the hosts a network has to allow, feature by feature. With `online: true` it also asks IBM, read-only, for the plan of the instance and which services the account can use | only with `online: true`, and then read-only | no |
 | `qwl_validate` | Checks a document; errors say where and how to fix | no | no |
 | `qwl_draw` | Text drawings of the circuits | no | no |
 | `qwl_simulate` | Runs on a local simulator, returns the outputs, the seed that repeats the run and, if the workload states expectations, how each came out. A workload for Slurm is run as its jobs, by the machine's Slurm or QWL's stand-in, and the jobs (with what each used) and job files are returned too | no | no |

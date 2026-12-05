@@ -528,6 +528,113 @@ def test_a_host_that_cannot_be_reached_is_named_instead_of_blaming_the_key(monke
     assert SECRET not in text
 
 
+class _Account(_Service):
+    """An account as IBM's client describes it: its instances with their plans, and its backends, mocks included."""
+
+    def __init__(self, plan="premium", mocks=True):
+        super().__init__()
+        self.plan, self.mocks = plan, mocks
+
+    def active_instance(self):
+        return "crn:v1:bluemix:public:quantum-computing:us-east:a/0123abc:4567def::"
+
+    def instances(self):
+        return [{"crn": self.active_instance(), "plan": self.plan, "name": "my-instance"},
+                {"crn": "crn:v1:bluemix:public:quantum-computing:eu-de:a/89ab:cdef::", "plan": "open", "name": "other"}]
+
+    def backends(self, include_mocks=False, **filters):
+        found = super().backends(**filters)
+        return found + ([_Backend("mock_busy", 156, _Status(True, 0))] if include_mocks and self.mocks else [])
+
+
+class _Reads:
+    """A client of the Functions service that can be read from. Anything else it is asked to do fails the test."""
+
+    def __init__(self, listed, error=None):
+        self.listed, self.error, self.asked = listed, error, []
+
+    def __call__(self):
+        return self
+
+    def list(self):
+        self.asked.append("list")
+        if self.error:
+            raise self.error
+        return self.listed
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the account report called {name}(): it only reads")
+
+
+def test_the_account_report_reads_and_never_guesses(monkeypatch, capsys):
+    """Whether an account can use managed workflows or Functions could only be found out by uploading one."""
+    from qwl import ibm
+
+    workflows, functions = _Reads(["n2-sqd"]), _Reads(["ibm/circuit-function", "q-ctrl/optimization-solver"])
+    out = ibm.account(_Account(), workflows=workflows, functions=functions)
+    assert out["plan"] == "premium" and out["instances"] == 2              # the plan of the instance in use
+    services = out["services"]
+    assert services["job_service"] == {"available": "yes", "basis": "6 backend(s) can be used by this instance"}
+    assert services["dry_runs"]["available"] == "yes" and "1 mock device(s)" in services["dry_runs"]["basis"]
+    assert services["managed_workflows"] == {"available": "yes", "basis": "1 managed workflow(s) are uploaded for this account"}
+    assert services["functions_catalog"]["available"] == "yes" and "2 catalog function(s)" in services["functions_catalog"]["basis"]
+    assert workflows.asked == functions.asked == ["list"]                   # it listed, and did nothing else
+    assert "nothing was uploaded, run or created" in out["note"]
+    dumped = json.dumps(out)
+    assert "0123abc" not in dumped and "my-instance" not in dumped         # neither the instance's CRN nor its name
+
+    # What reading cannot settle is "unknown", with what was found; a refusal is "no"; a blocked host is named.
+    refused = PermissionError("403 Forbidden: this plan has no access to the Functions service")
+    blocked = ConnectionError("HTTPSConnectionPool(host='qiskit-serverless.quantum.ibm.com', port=443): Max retries exceeded")
+    out = ibm.account(_Account(plan="open", mocks=False), workflows=_Reads([]), functions=_Reads([], refused))
+    services = out["services"]
+    assert out["plan"] == "open" and services["dry_runs"]["available"] == "no"
+    assert services["managed_workflows"]["available"] == "unknown"
+    assert "Whether the account may upload one cannot be read" in services["managed_workflows"]["basis"]
+    assert services["functions_catalog"]["available"] == "no" and "IBM refused the question" in services["functions_catalog"]["basis"]
+    out = ibm.account(_Account(), workflows=_Reads([], blocked), functions=_Reads([]))
+    assert out["services"]["managed_workflows"]["available"] == "unknown"
+    assert out["services"]["managed_workflows"]["basis"].startswith("qiskit-serverless.quantum.ibm.com could not be reached")
+    assert out["services"]["functions_catalog"] == {"available": "no", "basis": "the catalog offers this account no function"}
+
+    class Old(_Account):                                                   # a client that cannot list mock devices
+        def backends(self, **filters):
+            return _Service.backends(self, **filters)
+
+        def instances(self):
+            raise RuntimeError("instances cannot be listed")
+
+    out = ibm.account(Old(), workflows=_Reads([]), functions=_Reads([]))
+    assert out["plan"] == "unknown" and out["services"]["dry_runs"]["available"] == "unknown"
+
+    # 'qwl status' contacts nobody unless asked to; asked, it adds what IBM answered.
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", SECRET)
+    asked = []
+
+    def ask(arguments, timeout=90, question="backends"):
+        asked.append(question)
+        return ibm.account(_Account(), workflows=_Reads(["n2-sqd"]), functions=_Reads([]))
+
+    monkeypatch.setattr(agent, "_ask_ibm", ask)
+    assert "ibm_online" not in agent.status() and not asked
+    online = agent.status(online=True)
+    assert asked == ["account"] and online["ibm_online"]["checked"] is True and online["ibm_online"]["plan"] == "premium"
+    assert online["ibm_reachable"].startswith("yes") and SECRET not in json.dumps(online)
+    tool = rpc("tools/call", {"name": "qwl_status", "arguments": {"online": True}})["result"]["structuredContent"]
+    assert tool["ibm_online"]["services"]["managed_workflows"]["available"] == "yes"
+    assert "ibm_online" not in rpc("tools/call", {"name": "qwl_status", "arguments": {}})["result"]["structuredContent"]
+    assert cli.main(["status", "--online"]) == 0
+    assert json.loads(capsys.readouterr().out)["ibm_online"]["services"]["dry_runs"]["available"] == "yes"
+
+    def unreachable(arguments, timeout=90, question="backends"):
+        raise agent.ToolError("quantum.cloud.ibm.com could not be reached from here")
+
+    monkeypatch.setattr(agent, "_ask_ibm", unreachable)
+    offline = agent.status(online=True)
+    assert offline["ibm_online"] == {"checked": False, "reason": "quantum.cloud.ibm.com could not be reached from here"}
+    assert offline["ibm_reachable"].startswith("no: quantum.cloud.ibm.com")
+
+
 def test_asking_about_backends_without_an_account_says_what_to_do(tmp_path, monkeypatch):
     if not have("qiskit_ibm_runtime"):
         pytest.skip("qiskit-ibm-runtime not installed")
