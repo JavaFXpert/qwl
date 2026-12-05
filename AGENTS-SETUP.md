@@ -1108,7 +1108,7 @@ inside a session, which this does not.
 | `qwl_status` | Version, server process and start time, whether submission is on, packages, whether IBM credentials are present and well formed (never their values), and the hosts IBM's client needs. It does not check that IBM can be reached | no | no |
 | `qwl_validate` | Checks a document; errors say where and how to fix | no | no |
 | `qwl_draw` | Text drawings of the circuits | no | no |
-| `qwl_simulate` | Runs on a local simulator, returns the outputs. A workload for Slurm is run as its jobs, by the machine's Slurm or QWL's stand-in, and the jobs and job files are returned too | no | no |
+| `qwl_simulate` | Runs on a local simulator, returns the outputs, the seed that repeats the run and, if the workload states expectations, how each came out. A workload for Slurm is run as its jobs, by the machine's Slurm or QWL's stand-in, and the jobs (with what each used) and job files are returned too | no | no |
 | `qwl_plan` | What would run where, with each circuit's size; returns the `approval_code`, the backend's queue, and what the machine does not support in the circuits | only to read the queue and the machine's description, when an account is set up | no |
 | `qwl_backends` | The machines your account can use: those ready to run a job first, least busy first | yes, read-only | no |
 | `qwl_dry_run` | IBM validates and prices the jobs | yes | no |

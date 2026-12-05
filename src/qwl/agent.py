@@ -489,7 +489,8 @@ def _slurm(a, timeout, seed=None):
     try:
         result = slurm_run.run(a, run_dir / "build", run_dir / "state", env, timeout=timeout, write=write)
     except slurm_run.SlurmRunError as e:
-        raise ToolError(str(e)[-3000:]) from None
+        told = "\n\n" + slurm_run.report(e.result) if getattr(e, "result", None) else ""
+        raise ToolError(str(e)[-3000:] + told) from None
     return run_dir, result
 
 
@@ -539,7 +540,9 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
         run_dir, ran = _slurm(a, timeout_seconds, seed)
         return {"ok": True, "simulator": report.where(a), "outputs": ran["outputs"],
                 "run_id": run_dir.name, "seed": _seed_of(run_dir), **_checked(run_dir),
-                "slurm": {"scheduler": ran["scheduler"], "jobs": ran["jobs"], "job_files": ran["job_files"]},
+                "slurm": {"scheduler": ran["scheduler"], "jobs": ran["jobs"], "job_files": ran["job_files"],
+                          **({"not_tested": ran["not_tested"], "memory_requests": ran["memory_requests"]}
+                             if ran.get("not_tested") else {})},
                 "notes": list(a.warnings), "files": str(run_dir)}
     run_dir, outputs = _foreground(a, [] if seed is None else ["--seed", str(seed)], timeout_seconds)
     return {"ok": True, "simulator": report.where(a), "outputs": outputs,

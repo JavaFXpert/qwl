@@ -971,6 +971,18 @@ names are Slurm's. The stand-in
 * holds a job until the jobs named by `--dependency=afterok:` have succeeded,
   and leaves it pending for ever if one of them fails, as Slurm does;
 * ends a job at its `--time` limit;
+* measures what each job used: the peak memory of its processes (all of them
+  together), its CPU time and its wall time, recorded in the job's record
+  beside what it requested;
+* ends a job that uses more memory than it asked for (`--mem`, or
+  `--mem-per-cpu` times its CPUs), with the state Slurm gives such a job,
+  `OUT_OF_MEMORY`, and says by how much. Set `QWL_STANDIN_MEMORY=warn` to let
+  the job finish and only report the overrun;
+* runs jobs whose dependencies are met at the same time, as a cluster does, as
+  long as the CPUs they request (`--cpus-per-task` times `--ntasks`) fit this
+  machine; a job that does not fit waits with the reason `Resources`.
+  `QWL_STANDIN_CPUS` sets how many CPUs that is (default: this machine's), and
+  `QWL_STANDIN_CPUS=1` runs one job at a time;
 * with `--wait`, or `SBATCH_WAIT=1` in the environment, returns when the job
   has ended, with its exit code. Use it where background programs do not
   survive, such as an agent's cloud machine: `SBATCH_WAIT=1 ./submit.sh`;
@@ -991,13 +1003,27 @@ by hand, **uses QPU time, and nothing asks first**; the approval code that
 directly, here or on a cluster. Name a
 backend with `--qpu` only when you mean jobs to reach it.
 
-It is a check of the generated files, not of a cluster. It does not queue or
-schedule, does not limit CPUs, memory or GPUs (those requests are recorded),
-does not span nodes, and does not acquire the QPU: each quantum job is
-submitted on its own, as in `mode: job`, where the plugin would run them
-inside a session. Options it does not act on are accepted when written as
+It is a check of the generated files, not of a cluster, and it says so every
+time. After a run through the stand-in, `qwl run` prints for every job how it
+ended and what it used beside what it requested, for example
+
+```
+job 2      solve            COMPLETED     wall 41.2s of 10m, cpu 38.9s on 4 CPUs requested, memory 1.2 GB of 8.0 GB requested
+job 3      big              OUT_OF_MEMORY wall 2.1s of 5m, cpu 0.4s on 1 CPU requested, memory 3.0 GB of 1.0 GB requested
+           over_memory: peak 3.0 GB of 1.0 GB requested: a real cluster would kill this job
+```
+
+followed by one line that lists what the stand-in did not test: queueing and
+scheduling (partitions, accounts, QOS), CPU and GPU limits (a job that uses
+more cores than it asked for is noted, not held back), nodes and MPI across
+them, the cluster's own software and file systems, and acquiring the QPU
+through the scheduler: each quantum job is submitted on its own, as in
+`mode: job`, where the plugin would run them inside a session. The
+`qwl_simulate` tool returns the same: `usage` for each job, and `not_tested`. Options it does not act on are accepted when written as
 `--name=value`. Job arrays, `--wrap` and dependency kinds other than `afterok`
-and `afterany` are refused. `sbatch --version` says what it is.
+and `afterany` are refused. `sbatch --version` says what it is. With the
+stand-in, `qwl run` hands over all the jobs of a one-job-per-task workload at
+once and waits for them; with Slurm itself it waits for each in turn.
 
 ### 9.3 `managed_workflow`
 
@@ -1467,6 +1493,12 @@ managed-workflow service.
 | Batch and session modes | `target.mode` | Run (device simulator) |
 | Batch mode submits independent tasks before waiting | `target.mode: batch` | Run (order checked in the event log) |
 | Reproducible local runs | `target.seed` | Run |
+| A seed for every run, recorded, and a run repeated from it | `--seed`, `seed` of `qwl_simulate`, `run.json` | Run (ideal and device simulators, the stand-in for Slurm) |
+| A directory and record per run; `--resume` by run | `.qwl/<name>/runs`, `qwl collect`, `qwl runs prune` | Run |
+| The approval code covers the built circuits and the files a workload names; a run is given the circuits of its plan | `qwl validate`, `qwl plan`, `qwl submit` | Run up to the point where a process would start; the generated script run on a simulator with saved circuits |
+| A plan checks the circuits against the machine | `qwl plan --backend` | Stand-in: IBM's service replaced by a backend whose `Target` the test makes. Once against IBM from the development session (`ibm_kingston`, read-only: its queue and its `Target`) |
+| What a correct result looks like | `expect` | Run (ideal simulator, the stand-in for Slurm); the refusal of a hardware plan run up to the plan |
+| An interrupted `minimize` continued from its record | `<task>.evals.jsonl`, `--resume` | Run on the ideal simulator; the hardware path with a counting stand-in for IBM's service |
 | Feedback within a shot: mid-circuit measurement, feed-forward, reset, loops | `measure`, `if`, `reset`, `for`, `while` | Run. Mid-circuit measurement with `if` also run on IBM hardware from a Claude session (teleportation) |
 | Feedback between jobs, with stopping conditions; nested | `repeat` | Run |
 | Directed execution: Executor, `QuantumProgram`, samplex items | `execute` | Run (device simulator) |
@@ -1480,7 +1512,7 @@ managed-workflow service.
 | Observables read from and written to JSON | `observables.*.file`, `files` | Run |
 | MPI launch of external programs | `launch` `mpi` | Generated |
 | Dry runs | `dry_run`, `--dry-run` | Run on a device simulator (flow and report). Run against IBM from a Grok Bot: after the report was changed to wait for IBM's calculation, it returned a final figure (2 seconds, 0.0327 resource units, status "complete") |
-| Preflight, event log, strict JSON, brief errors | section 10 | Run |
+| Preflight (packages, functions, arguments, programs), event log, strict JSON, brief errors | section 10 | Run, also as a job of the stand-in for Slurm |
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
 | Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload. Submitting and collecting also run on IBM hardware from a Grok Bot; interrupting and resuming a hardware run is not confirmed |

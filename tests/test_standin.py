@@ -18,6 +18,12 @@ from test_qwl import EX, EXACT_TFIM3, ideal, sqd
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stand-in runs batch scripts with a POSIX shell")
 
 
+def have(*mods):
+    import importlib.util
+
+    return all(importlib.util.find_spec(m) is not None for m in mods)
+
+
 @pytest.fixture
 def slurm(tmp_path, monkeypatch):
     """A stand-in installed in a fresh directory and put first on PATH, as a person would."""
@@ -103,6 +109,12 @@ def test_a_job_waits_for_the_jobs_it_depends_on_and_never_runs_if_one_fails(slur
     stuck = standin.read(d.stdout.strip())                          # as Slurm leaves it: pending, for ever
     assert (stuck["state"], stuck["reason"]) == ("PENDING", "DependencyNeverSatisfied")
     assert not (slurm / "never.done").exists()
+    # A job that waits for one that will never start is in the same position, and says so instead of waiting on.
+    f = sh("sbatch", "--parsable", f"--dependency=afterok:{d.stdout.strip()}", script(slurm / "later.sh", "touch later.done"))
+    deadline = time.time() + 10
+    while standin.read(f.stdout.strip())["reason"] != "DependencyNeverSatisfied" and time.time() < deadline:
+        time.sleep(0.05)
+    assert standin.read(f.stdout.strip())["reason"] == "DependencyNeverSatisfied" and not (slurm / "later.done").exists()
     rows = sh("sacct", "-n", "-P", "-j", f"{c},{d.stdout.strip()}").stdout.split()
     assert rows == [f"{c}|bad.sh|FAILED|3:0", f"{d.stdout.strip()}|never.sh|PENDING|0:0"]
     sh("scancel", d.stdout.strip())
@@ -121,6 +133,75 @@ def test_wait_returns_the_exit_code_and_the_time_limit_ends_a_job(slurm):
     assert "DUE TO TIME LIMIT" in (slurm / "slurm-3.out").read_text()
     assert [standin.seconds(t) for t in ("90", "1:30", "01:00:00", "1-0", "1-01:30", "2-00:00:05")] == [
         5400, 90, 3600, 86400, 91800, 172805]
+
+
+HUNGRY = "python -c \"x = b'x' * (200 << 20); import time; time.sleep(1.5); print(len(x))\""     # holds 200 MB
+
+
+def test_a_job_that_uses_more_memory_than_it_asked_for_is_ended_as_slurm_would(slurm):
+    """It used to complete, which reads as 'this will work on the cluster'. A real cluster kills it."""
+    sh("sbatch", "--wait", "--mem=100M", script(slurm / "hungry.sh", HUNGRY), expect=1)
+    job = standin.read(1)
+    assert (job["state"], job["reason"]) == ("OUT_OF_MEMORY", "OutOfMemory")
+    usage = job["usage"]
+    assert usage["requested"] == {"memory_bytes": 100 << 20, "cpus": 1, "seconds": None}
+    assert usage["peak_memory_bytes"] > 100 << 20 and usage["wall_seconds"] < 10
+    assert usage["over_memory"].startswith("peak ") and usage["over_memory"].endswith(
+        "of 100 MB requested: a real cluster would kill this job")
+    said = (slurm / "slurm-1.out").read_text()
+    assert "oom_kill event in StepId=1.batch" in said and "asked for 100 MB" in said and "209715200" not in said
+    assert "1|hungry.sh|OUT_OF_MEMORY|0:125" in sh("sacct", "-n", "-P").stdout          # the name Slurm gives it
+    # A job that waits for it never starts, as after any failure.
+    sh("sbatch", "--dependency=afterok:1", script(slurm / "next.sh", "echo next"))
+    time.sleep(1)
+    assert standin.read(2)["reason"] == "DependencyNeverSatisfied"
+
+    # With the flag, the job is left to finish and the overrun is only reported.
+    sh("sbatch", "--wait", "--mem=100M", "hungry.sh", QWL_STANDIN_MEMORY="warn")
+    warned = standin.read(3)
+    assert warned["state"] == "COMPLETED" and warned["usage"]["peak_memory_bytes"] > 200 << 20
+    assert "a real cluster would kill this job" in warned["usage"]["over_memory"]
+    # Within its request, a job completes, and what it used is on record beside what it asked for.
+    sh("sbatch", "--wait", "--mem=1G", "--time=5:00", "-c", "2", "hungry.sh")
+    fine = standin.read(4)
+    assert fine["state"] == "COMPLETED" and "over_memory" not in fine["usage"]
+    assert fine["usage"]["requested"] == {"memory_bytes": 1 << 30, "cpus": 2, "seconds": 300}
+    assert 200 << 20 < fine["usage"]["peak_memory_bytes"] < 1 << 30 and 1.4 < fine["usage"]["wall_seconds"] < 10
+    assert fine["usage"]["cpu_seconds"] >= 0
+    # A job with no memory request has nothing to exceed; its use is recorded all the same.
+    sh("sbatch", "--wait", script(slurm / "plain.sh", "true"))
+    assert standin.read(5)["usage"]["requested"]["memory_bytes"] is None and standin.read(5)["state"] == "COMPLETED"
+    assert [standin.memory_bytes(t) for t in ("512", "512M", "8G", "1.5G", "2048K", "1T")] == [
+        512 << 20, 512 << 20, 8 << 30, 3 << 29, 2 << 20, 1 << 40]
+    assert "Invalid --mem specification" in sh("sbatch", "--mem=lots", "plain.sh", expect=1).stderr
+    assert standin.requested({"mem-per-cpu": "2G", "cpus-per-task": "4", "ntasks": "2"}) == {
+        "cpus": 8, "memory_bytes": 16 << 30}
+
+
+def test_jobs_whose_dependencies_are_met_run_at_the_same_time(slurm):
+    """Two independent jobs used to run one after the other. A cluster runs them side by side."""
+    nap = script(slurm / "nap.sh", "sleep 2")
+    for _ in range(2):
+        sh("sbatch", nap)
+    sh("sbatch", "--dependency=afterok:1:2", script(slurm / "after.sh", "true"))
+    a, b, after = finished(1), finished(2), finished(3)
+    assert a["started"] < b["ended"] and b["started"] < a["ended"]              # their running times overlap
+    assert after["started"] >= max(a["ended"], b["ended"])                      # and what depends on both still waits
+    # Not more at once than the machine has CPUs for: with one CPU, one job at a time.
+    for _ in range(2):
+        sh("sbatch", nap, QWL_STANDIN_CPUS="1")
+    time.sleep(0.5)
+    states = sorted((standin.read(j)["state"], standin.read(j)["reason"]) for j in (4, 5))
+    assert states == [("PENDING", "Resources"), ("RUNNING", "None")]
+    c, d = finished(4), finished(5)
+    first, second = sorted((c, d), key=lambda job: job["started"])
+    assert second["started"] >= first["ended"]
+    # A job that asks for more CPUs than are free waits for them.
+    sh("sbatch", "-c", "2", nap, QWL_STANDIN_CPUS="2")
+    sh("sbatch", "-c", "1", nap, QWL_STANDIN_CPUS="2")
+    time.sleep(0.5)
+    assert standin.read(7)["reason"] == "Resources" and standin.read(6)["cpus"] == 2
+    finished(6), finished(7)
 
 
 def test_scancel_stops_a_running_job(slurm):
@@ -343,6 +424,80 @@ def test_the_jobs_of_a_slurm_run_share_one_seed_and_a_run_repeats_with_it(no_slu
     tight = loose.replace("coupling: loose", "coupling: tight")
     one = agent.simulate(document=tight)
     assert agent.simulate(document=tight, seed=one["seed"])["outputs"] == one["outputs"]
+
+
+PAIR = """
+qwl: "0.3"
+name: pair
+runtime: {type: slurm, coupling: loose, resources: {memory: 2G, walltime: 5m}}
+tasks:
+  a: {launch: [python, -c, "import time; time.sleep(3); print(1)"], capture: json}
+  b: {launch: [python, -c, "import time; time.sleep(3); print(2)"], capture: json}
+outputs: {a: "${tasks.a.result}", b: "${tasks.b.result}"}
+"""
+HUNGRY_WORKLOAD = """
+qwl: "0.3"
+name: hungry
+runtime: {type: slurm, coupling: loose}
+tasks:
+  big:
+    launch: [python, -c, "x = b'x' * (900 << 20); import time; time.sleep(1); print(1)"]
+    capture: json
+    resources: {memory: 400M, walltime: 5m}
+  after: {launch: [python, -c, "print(2)"], capture: json, needs: [big]}
+outputs: {r: "${tasks.big.result}"}
+"""
+
+
+@pytest.mark.skipif(not have("qiskit", "numpy"), reason="generated scripts need qiskit and numpy")
+def test_a_run_on_the_stand_in_says_what_each_job_used_and_what_was_not_tested(no_slurm, capsys):
+    """The summary used to say only 'stand-in' and COMPLETED, which reads as 'this will work on the cluster'."""
+    from qwl import agent
+
+    (no_slurm / "pair.qwl.yaml").write_text(PAIR)
+    started = time.time()
+    assert cli.main(["run", "pair.qwl.yaml", "--json"]) == 0
+    took = time.time() - started
+    said = capsys.readouterr()
+    assert json.loads(said.out) == {"a": 1, "b": 2}
+    lines = said.err.splitlines()
+    rows = [line for line in lines if line.startswith("job ")]
+    assert len(rows) == 3 and all("COMPLETED" in row for row in rows)                 # the preflight, a and b
+    for row in rows:                                                                  # used beside requested, for every job
+        assert " wall " in row and " cpu " in row and " memory " in row, row
+    assert "of 5m" in rows[1] and "MB of 2.0 GB requested" in rows[1] and "on 1 CPU requested" in rows[1]
+    (note,) = [line for line in lines if line.startswith("not tested by the stand-in: ")]
+    for what in ("queueing and scheduling", "CPU and GPU limits", "nodes and MPI", "acquiring the QPU"):
+        assert what in note, what
+    assert "Memory requests and time limits are enforced" in note and "not that a cluster will run them" in note
+    jobs = {standin.read(n)["name"]: standin.read(n) for n in (1, 2, 3)}
+    a, b = jobs["pair-a"], jobs["pair-b"]
+    assert a["started"] < b["ended"] and b["started"] < a["ended"]                    # the two ran side by side
+    assert took < a["usage"]["wall_seconds"] + b["usage"]["wall_seconds"] + 2         # so the run took one job's time
+
+    out = agent.simulate(document=PAIR)                                               # the tool says the same
+    assert out["slurm"]["not_tested"] == list(standin.NOT_TESTED) and out["slurm"]["memory_requests"] == "enforced"
+    for job in out["slurm"]["jobs"]:
+        assert job["state"] == "COMPLETED" and job["usage"]["peak_memory_bytes"] > 0 and job["usage"]["wall_seconds"] > 0
+        assert set(job["usage"]["requested"]) == {"memory_bytes", "cpus", "seconds"}
+
+    # A job that goes over its memory request fails the run, by the name Slurm gives it, and says by how much.
+    (no_slurm / "hungry.qwl.yaml").write_text(HUNGRY_WORKLOAD)
+    assert cli.main(["run", "hungry.qwl.yaml", "--json"]) == 1
+    said = capsys.readouterr().err
+    assert "big              OUT_OF_MEMORY" in said and "after            NEVER STARTED" in said
+    assert "of 400 MB requested: a real cluster would kill this job" in said
+    assert "not tested by the stand-in" in said
+    with pytest.raises(agent.ToolError, match="OUT_OF_MEMORY.*a real cluster would kill this job"):
+        agent.simulate(document=HUNGRY_WORKLOAD)
+    os.environ["QWL_STANDIN_MEMORY"] = "warn"                                         # the flag: report, do not fail
+    try:
+        warned = agent.simulate(document=HUNGRY_WORKLOAD)
+    finally:
+        del os.environ["QWL_STANDIN_MEMORY"]
+    big = [j for j in warned["slurm"]["jobs"] if j["task"] == "big"][0]
+    assert warned["outputs"] == {"r": 1} and big["state"] == "COMPLETED" and warned["slurm"]["memory_requests"] == "reported only"
+    assert "a real cluster would kill this job" in big["usage"]["over_memory"]
 
 
 def test_a_slurm_run_on_hardware_needs_its_plans_approval_code(no_slurm, capsys, monkeypatch):

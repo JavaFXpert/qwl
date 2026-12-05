@@ -247,6 +247,8 @@ def _run_slurm(a, args, outdir, circuits=None):
     try:
         result = slurm_run.run(a, outdir, state_dir, env, extra, write=write)
     except slurm_run.SlurmRunError as e:
+        if getattr(e, "result", None):              # how each job ended, and what it used, also when one failed
+            print(slurm_run.report(e.result), file=sys.stderr)
         _summary(_record(state_dir), args.quiet, state_dir)
         raise QwlError(str(e)) from None
     print(slurm_run.report(result), file=sys.stderr)
