@@ -1131,6 +1131,126 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$"
       }
+    },
+    "expect": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value"
+        ],
+        "description": "One expectation: {value: <ref>, below|at_most|above|at_least|equals: <number or ref>} or {value: <ref to counts>, only_keys: [bitstrings], tolerance: <fraction of shots>}.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A short name for this expectation in reports."
+          },
+          "note": {
+            "type": "string",
+            "description": "Why this is expected; shown with the result."
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^\\s*\\$\\{[^{}]+\\}\\s*$"
+          },
+          "below": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{[^{}]+\\}\\s*$"
+              }
+            ]
+          },
+          "at_most": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{[^{}]+\\}\\s*$"
+              }
+            ]
+          },
+          "above": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{[^{}]+\\}\\s*$"
+              }
+            ]
+          },
+          "at_least": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*\\$\\{[^{}]+\\}\\s*$"
+              }
+            ]
+          },
+          "equals": {},
+          "only_keys": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[01 ]+$"
+            },
+            "description": "The bitstrings a histogram of counts may hold."
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "With only_keys: the fraction of shots allowed on other bitstrings (default 0)."
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "below"
+            ]
+          },
+          {
+            "required": [
+              "at_most"
+            ]
+          },
+          {
+            "required": [
+              "above"
+            ]
+          },
+          {
+            "required": [
+              "at_least"
+            ]
+          },
+          {
+            "required": [
+              "equals"
+            ]
+          },
+          {
+            "required": [
+              "only_keys"
+            ]
+          }
+        ]
+      },
+      "description": "What a correct result looks like. Checked after every run and reported."
     }
   },
   "$defs": {

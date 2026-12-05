@@ -261,6 +261,13 @@ def plan(a: Analysis, notes=None) -> str:
             if found.get("compiled"):
                 on = found.get("compiled_for") or (sim.get("fake") or "the simulator")
                 L.append(f"  {'':<{wide}} compiled for {on}: {_size(found['compiled'])}")
+    expect = doc.get("expect") or []
+    if expect:
+        L += ["", "expectations, checked after every run:"]
+        for n, entry in enumerate(expect):
+            word = next(k for k in entry if k not in ("name", "note", "value", "tolerance"))
+            L.append(f"  {entry.get('name') or f'expect[{n}]'}: {entry['value']} {word} {entry[word]}"
+                     + (f"  (tolerance {entry['tolerance']})" if "tolerance" in entry else ""))
     notes = a.warnings if notes is None else notes
     if notes:
         L += ["", "notes:"] + [f"  - {w}" for w in notes]

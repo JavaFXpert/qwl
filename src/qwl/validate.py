@@ -14,7 +14,7 @@ import jsonschema
 from .circuits import CircuitInfo, analyze_circuit, delay_duration_problem
 from .loader import VERBS, all_tasks, normalize
 from .refs import REF_RE, TASK_OUTPUTS, RefError, emit, emit_number, find_refs, parse_ref, whole_ref
-from .schema import SCHEMA
+from .schema import COMPARISONS, SCHEMA
 
 QUANTUM = {"sample", "estimate", "execute", "learn_noise", "calibrate", "minimize"}
 STAGE = {"sample": "execute", "estimate": "execute", "execute": "execute", "learn_noise": "execute",
@@ -121,6 +121,13 @@ def _schema_errors(doc):
         elif where and where[-1] == "until" and e.validator in ("oneOf", "anyOf"):
             msg = ("give a reference that is true when the loop should stop, or {value: <reference>, "
                    "below|at_most|above|at_least|equals: <number>}, or {change_in: <reference>, below: <number>}")
+        elif e.validator == "anyOf" and where and where[0] == "expect" and where[-1] in THRESHOLDS:
+            msg = (f"{e.instance!r} is not a number, or a reference to one such as "
+                   "${tasks.<name>.result} or ${inputs.<name>}")
+        elif e.validator == "pattern" and where and where[0] == "expect" and where[-1] == "value":
+            msg = f"{e.instance!r} is not a reference; name the value to check, such as ${{tasks.<name>.counts}}"
+        elif e.validator == "pattern" and len(where) == 4 and where[0] == "expect" and where[2] == "only_keys":
+            msg = f"{e.instance!r} is not a bitstring; only_keys lists the allowed outcomes, such as [\"00\", \"11\"]"
         elif e.validator == "anyOf" and where and where[-1] in COUNTS + ("precision",) and not isinstance(e.instance, dict):
             kind = "precision" if where[-1] == "precision" else "count"
             msg = f"{e.instance!r} is not {_TAKES[kind]}, or a reference such as ${{inputs.{where[-1]}}}"
@@ -139,6 +146,9 @@ def _schema_errors(doc):
                         if close:
                             msg += f" (did you mean '{close[0]}' instead of '{key}'?)"
                             break
+            elif keys and where and where[0] == "expect":
+                msg = (f"an expectation has one comparison ({', '.join(keys)})"
+                       + (f"; found {present}" if present else "; found none"))
             elif keys:
                 msg = f"needs exactly one of {keys}" + (f", found {present}" if present else ", found none")
         elif e.validator == "not" and list(e.absolute_path) == ["target"]:
@@ -928,6 +938,33 @@ def analyze(surface) -> Analysis:
         check_refs(value, f"outputs.{key}")
     for key, value in observables.items():
         check_refs(value, f"observables.{key}")
+
+    # --- expectations ---------------------------------------------------------------
+    named = set()
+    for n, entry in enumerate(doc.get("expect") or []):
+        where = f"expect[{n}]"
+        word = next(k for k in COMPARISONS if k in entry)
+        if entry.get("name") in named:
+            E(f"{where}.name: '{entry['name']}' names an earlier expectation too; results are reported by name")
+        named.add(entry.get("name", where))
+        before = len(a.errors)
+        check_refs({k: entry[k] for k in ("value", word)}, where)
+        if "tolerance" in entry and word != "only_keys":
+            E(f"{where}.tolerance: goes with 'only_keys' (the fraction of shots allowed elsewhere); "
+              f"'{word}' compares exactly")
+        if word in THRESHOLDS:
+            _check_number(entry[word], f"{where}.{word}", a.errors, inputs)
+        ref = whole_ref(entry["value"])
+        if len(a.errors) > before or ref is None or ref.root != "tasks" or ref.head not in a.tasks or len(ref.path) < 2:
+            continue
+        verb, out = a.tasks[ref.head]["type"], ref.path[1][1]
+        histogram = verb in ("sample", "execute") and out in ("counts", "samples", "registers")
+        if word == "only_keys" and not histogram and verb not in ("compute", "launch", "invoke"):
+            E(f"{where}: only_keys checks a histogram of counts, and {ref.text} is not one; "
+              "name the counts of a sample task, such as ${tasks.<name>.counts}")
+        elif word in THRESHOLDS and histogram:
+            E(f"{where}: {ref.text} is a histogram, not a number, so '{word}' cannot compare it; use "
+              "only_keys, or compare a number that a compute task works out from it")
 
     # --- ordering -------------------------------------------------------------------
     top = [t["name"] for t in doc["tasks"]]

@@ -104,6 +104,7 @@ observables: {...}         # section 7
 defaults: {...}            # section 8.12
 tasks: {...}               # section 8
 outputs: {...}             # section 10
+expect: [...]              # section 10.1: what a correct result looks like
 runtime: {...}             # section 9
 requires: {python: {...}}  # extra packages your code needs: name -> version specifier
 ```
@@ -1049,6 +1050,61 @@ run is started in a directory named that way which already holds a run, the
 earlier run's files are moved into `earlier/` inside it, not deleted. Runs are
 only ever removed by `qwl runs prune`, when asked (section 14).
 
+### 10.1 Expectations
+
+Validation checks that a workload is well formed, not that its answer makes
+sense. `expect` is where a workload says what a correct result looks like, so
+that every run can check it:
+
+```yaml
+expect:
+  - {value: "${tasks.sqd.result.distinct_bitstrings}", at_least: 100}
+  - {value: "${tasks.sqd.result.energy_hartree}", below: "${tasks.hamiltonian.result.hartree_fock}"}
+  - name: only_bell
+    value: ${tasks.sample.counts}
+    only_keys: ["00", "11"]
+    tolerance: 0.02
+    note: A Bell pair gives 00 or 11.
+```
+
+Each entry names one value by reference and makes one comparison.
+
+| Field | Meaning |
+|---|---|
+| `value` | A reference to the value to check: a task's output or part of it, or an input. |
+| `below`, `at_most`, `above`, `at_least` | The value is a number, compared with a number or with another reference. These are the words of a repeat's `until`. |
+| `equals` | The value equals this (any value, or a reference). |
+| `only_keys` | The value is a histogram of counts, and its shots fall on these bitstrings only. `tolerance` is the fraction of shots allowed on other bitstrings (default 0), which is what makes the check usable on hardware. For a sweep or several circuits, every histogram has to pass. Spaces in a bitstring are ignored. |
+| `name`, `note` | Optional: a name for reports (default `expect[n]`), and why the result is expected. |
+
+The expectations are evaluated after every run, on simulators and hardware
+alike, once all tasks have finished (not in a dry run). Each one is reported
+as `passed`, `failed` or `not evaluated`, the last with the reason: the value
+could not be read from the results, or is not a number. A failed expectation
+changes nothing else: the outputs are printed and saved as ever, and the exit
+status is that of the run. The results go to `expect.json` and to
+`expectations` in the run record, into the event log, into the summary `qwl
+run` prints on standard error, and into what `qwl_simulate` and `qwl collect`
+return (`expectations`, and `expectations_passed`).
+
+**Before a hardware run.** `qwl plan` for an IBM backend looks for the latest
+finished simulator run of the same document: the same workload and inputs,
+whatever the target. The plan says in plain words what it found: that the run
+passed its expectations, that no such run was found (so it is not known), or
+that it failed them. In the last case the plan gives **no approval code**, and
+says so, so the run cannot be submitted through QWL. `--allow-failed-expect`
+(`allow_failed_expect: true` for the `qwl_plan` tool) gives the code all the
+same, and the plan then says that it was asked for. `qwl validate --json`
+withholds the code in the same case. The check is made when the plan is
+made.
+
+Statically, the validator checks that each reference resolves, that a number
+is compared with a number or a reference, that `only_keys` is given a
+histogram and the numeric words are not, and that `tolerance` goes with
+`only_keys`.
+
+### 10.2 State
+
 Inside one process, tasks hand each other live Python objects. Between
 processes, and for recovery, the directory of the run (the **state
 directory**) holds:
@@ -1065,6 +1121,7 @@ directory**) holds:
 | `run.json` | at start, and when the run ends | The run record: the run's ID, the workload's name, when it started and finished, its `status` (`running`, `completed`, `partial` when only some tasks have run, `waiting` for a job, `failed`, `interrupted`), the target, the input values, the seed with where it came from (`document`, `--seed`, or `chosen for this run`), the fingerprint, and the error of a run that failed. |
 | `events.jsonl` | as things happen | One timestamped line per event: run started, backend selected (with its name), task started, task submitted, job submitted (with its ID, once per job however often the run is resumed), task completed or failed, run waiting (with the job it stopped at), run completed, failed or interrupted. |
 | `outputs.json`, `dry-run.json` | at the end | Final values, or the dry-run report. |
+| `expect.json` | at the end | What each expectation of the workload came to (10.1). |
 
 Result, journal and checkpoint files are written atomically. Pickles are a
 private exchange format between runs of the same generated script; do not load
@@ -1210,6 +1267,8 @@ get a suggestion.
   and number expressions are well formed; parameters swept together have the
   same number of points;
 * a sampled circuit has measurements; an observable has the circuit's width;
+* each expectation names a value that exists and compares it with something
+  of its kind (10.1);
 * option names and enumerated values exist in the primitive (checked against a
   snapshot of `qiskit-ibm-runtime` 0.52.1, regenerated by
   `tools/snapshot_options.py`; the snapshot also records each option's type,
@@ -1280,8 +1339,8 @@ Four things are not checked yet, and fail when the workload is built
 | Command | What it does |
 |---|---|
 | `qwl new NAME` | Write a starter workload, `NAME.qwl.yaml`. |
-| `qwl validate FILE` | Check a workload, and build its circuits (section 13). |
-| `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, each circuit's size as built (qubits, two-qubit gates, depth) and as compiled for the target, packages and artifacts. For an IBM backend, when an account is set up, one question to IBM gives the queue and checks every built circuit against the machine (below); the plan ends with the approval code. |
+| `qwl validate FILE` | Check a workload, build its circuits and check its classical side (section 13). `--static` checks the document alone and builds nothing, for an editor or a machine without the workload's own code; its result has no approval code. |
+| `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, each circuit's size as built (qubits, two-qubit gates, depth) and as compiled for the target, packages and artifacts. For an IBM backend, when an account is set up, one question to IBM gives the queue and checks every built circuit against the machine (below); the plan ends with the approval code. It lists the workload's expectations, and gives no approval code if the latest simulator run failed them, unless `--allow-failed-expect` (10.1). |
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
 | `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--resume [RUN_ID]`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. Every run is kept under `.qwl/NAME/runs/` (section 10). After the run it prints the run's ID and the seed it used, on standard error. |

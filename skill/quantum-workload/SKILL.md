@@ -39,7 +39,11 @@ and stop.
 
 4. **Simulate.** Call `qwl_simulate`. It is free and never contacts IBM. Check
    that the outputs are what the request expects (a Bell pair should give only
-   `00` and `11`). If they are not, the workload is wrong: fix it and go back to
+   `00` and `11`). Writing that down in the workload's `expect` section is how
+   to check it: every run then reports each expectation as passed or failed
+   (`expectations` in the result), and a hardware plan is refused while the
+   simulation fails them. If the outputs are not what the request expects, or
+   an expectation fails, the workload is wrong: fix it and go back to
    step 3. Use `simulator: FakeManilaV2` when the person wants to see realistic
    noise or the workload uses `execute` or `learn_noise`. A simulator accepting
    a workload does not show that a quantum computer will: every simulator runs

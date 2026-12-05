@@ -85,6 +85,7 @@ qwl run hello.qwl.yaml
 | Start an external or MPI program | `launch` | `11-diagonalization-pipeline` |
 | Keep your side free of Python, with a solver in C++ or any language | `launch`, inline circuits | `13-native-solver` |
 | Call an IBM Quantum Functions catalog function | `invoke` | `12-catalog-function` |
+| Say what a correct result looks like, and have every run check it | `expect` | `14-expectations` |
 | Run the classical side on Slurm with a QPU (QRMI) | `runtime: {type: slurm}` | `profiles/ibm-hpc.yaml` |
 | Run it as an IBM managed workflow | `runtime: {type: managed_workflow}` | `profiles/ibm-managed.yaml` |
 

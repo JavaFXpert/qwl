@@ -1,0 +1,59 @@
+# What a correct result looks like, written into the workload itself.
+# `expect` is checked after every run, on a simulator or a quantum computer, and each
+# expectation is reported as passed, failed or not evaluated. A failure never takes the
+# outputs away. Before a hardware run, `qwl plan` says whether the latest simulation
+# passed, and gives no approval code if it failed.
+qwl: "0.3"
+name: expectations
+description: A GHZ state and a Bell pair, with what each should give.
+
+inputs:
+  correlation: 0.9           # how strongly the two qubits of the pair must agree
+
+target:
+  seed: 13
+
+circuits:
+  ghz:
+    qubits: 3
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - cx: [1, 2]
+      - measure_all
+  pair:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+
+observables:
+  zz: {paulis: {ZZ: 1.0}}
+  xx: {paulis: {XX: 1.0}}
+
+tasks:
+  readout:
+    sample: ghz
+    shots: 2000
+  agreement:
+    estimate: pair
+    observables: [zz, xx]
+
+outputs:
+  histogram: ${tasks.readout.counts}
+  zz: ${tasks.agreement.values.zz}
+  xx: ${tasks.agreement.values.xx}
+
+expect:
+  - name: ghz_only
+    value: ${tasks.readout.counts}
+    only_keys: ["000", "111"]        # a GHZ state gives all zeros or all ones
+    tolerance: 0.05                  # up to 5% of the shots elsewhere is accepted: room for hardware noise
+    note: Anything else means the entangling gates or the readout went wrong.
+  - name: agree_in_z
+    value: ${tasks.agreement.values.zz}
+    at_least: ${inputs.correlation}  # either side of a comparison may be a reference
+  - name: agree_in_x
+    value: ${tasks.agreement.values.xx}
+    at_least: ${inputs.correlation}
+    note: Agreement in both bases is what separates entanglement from a classical mixture.

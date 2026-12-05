@@ -110,3 +110,25 @@ function as an error for a workload that runs on this machine (the `client` runt
 `slurm` and `managed_workflow` workloads it is a note. Generated scripts import the workload's
 own modules when they are first used, not when the script starts. Slurm pipelines have one more
 job.
+
+### A workload can say what a correct result looks like: `expect`
+
+Validation checked structure, not science, and there was nowhere to state the expected outcome.
+A weak circuit that produced only 12 distinct bitstrings went unflagged.
+
+* New optional top-level section `expect`: a list of expectations, each naming a value by
+  reference and making one comparison: `below`, `at_most`, `above`, `at_least`, `equals` (the
+  words of a repeat's `until`, with a number or a reference on the other side), or `only_keys`
+  with a `tolerance` for a histogram of counts. Each may have a `name` and a `note`.
+* Expectations are evaluated after every run, on simulators and hardware alike, and reported as
+  passed, failed or not evaluated (with the reason) in the result, the run record
+  (`expectations`, and `expect.json`) and the summary `qwl run` prints. A failed expectation
+  never takes the outputs away.
+* `qwl plan` for a hardware backend says whether the latest simulator run of the same document
+  passed its expectations, and gives no approval code if it failed them, unless
+  `--allow-failed-expect` (`allow_failed_expect` for the `qwl_plan` tool) is given.
+* `qwl validate --static` checks the document alone, for editors such as the workload bench.
+* New example: `examples/14-expectations.qwl.yaml`.
+
+**What changes for existing workloads.** Nothing: the section is optional and the language
+version is still `0.3`.

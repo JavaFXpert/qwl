@@ -179,6 +179,27 @@ _UNTIL = {"anyOf": [
      "oneOf": [{"required": ["value"]}, {"required": ["change_in"]}]},
 ]}
 
+# What a correct result looks like: one value, named by reference, and one comparison. The comparison words
+# are those of a repeat's 'until'; here either side may be a reference. 'only_keys' is the check a sampled
+# histogram most often needs: (nearly) all shots fall on the listed bitstrings.
+COMPARISONS = ("below", "at_most", "above", "at_least", "equals", "only_keys")
+EXPECTATION = {
+    "type": "object", "additionalProperties": False, "required": ["value"],
+    "description": "One expectation: {value: <ref>, below|at_most|above|at_least|equals: <number or ref>} or "
+                   "{value: <ref to counts>, only_keys: [bitstrings], tolerance: <fraction of shots>}.",
+    "properties": {
+        "name": {"type": "string", "minLength": 1, "description": "A short name for this expectation in reports."},
+        "note": {"type": "string", "description": "Why this is expected; shown with the result."},
+        "value": REFERENCE,
+        "below": NUM, "at_most": NUM, "above": NUM, "at_least": NUM, "equals": {},
+        "only_keys": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[01 ]+$"},
+                      "description": "The bitstrings a histogram of counts may hold."},
+        "tolerance": {"type": "number", "minimum": 0, "maximum": 1,
+                      "description": "With only_keys: the fraction of shots allowed on other bitstrings (default 0)."},
+    },
+    "oneOf": [{"required": [word]} for word in COMPARISONS],
+}
+
 VERBS = {
     "sample": {"sample": _ONE_OR_MANY(_SAMPLE_ITEM), "bind": BIND, "sweep": SWEEP, "shots": COUNT,
                "options": OPTIONS, "dry_run": {"type": "boolean"}},
@@ -340,6 +361,8 @@ SCHEMA = {
         "observables": {"type": "object", "propertyNames": IDENT, "additionalProperties": OBSERVABLE},
         "tasks": {"$ref": "#/$defs/tasks"},
         "outputs": {"type": "object", "propertyNames": IDENT},
+        "expect": {"type": "array", "minItems": 1, "items": EXPECTATION,
+                   "description": "What a correct result looks like. Checked after every run and reported."},
     },
     "$defs": {
         "tasks": {"type": "object", "minProperties": 1, "propertyNames": IDENT,
