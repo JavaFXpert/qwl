@@ -39,8 +39,9 @@ def _lit(value, indent=4):
 
 
 class Gen:
-    def __init__(self, a: Analysis, managed=False):
+    def __init__(self, a: Analysis, managed=False, approved=None):
         self.a, self.doc, self.managed = a, a.doc, managed
+        self.approved = dict(approved or {})        # circuit -> hash of its canonical form, from an approved plan
         self.imports = {"import argparse", "import contextlib", "import datetime", "import functools", "import time",
                         "import hashlib", "import importlib", "import inspect", "import json", "import math", "import os",
                         "import pathlib", "import pickle", "import random", "import shutil", "import sys", "import numpy as np",
@@ -1125,6 +1126,10 @@ def _settled(loop, value, tolerance):
                  f"QUANTUM = {quantum!r}", "", "",
                  "def _outputs(S):",
                  "    return {" + ", ".join(f"{k!r}: {emit(v)}" for k, v in outputs.items()) + "}", "", "",
+                 "# The circuits of the plan this script was approved from, each by the hash of its canonical form. They",
+                 "# are compared with the circuits built here before any task runs. Empty: nothing to compare with.",
+                 f"APPROVED_CIRCUITS = {_py(self.approved)}",
+                 f"PLANNED_WITH = {_qiskit_version()!r}        # the Qiskit that built them for the plan", "", "",
                  "# What a correct result looks like ('expect' in the workload), checked after every run.",
                  f"EXPECT = {_py(expect)}", "", "",
                  "def _expect_values(S):",
@@ -1137,6 +1142,13 @@ def _settled(loop, value, tolerance):
         body += ["", "", "# --- preflight: the classical side is checked before any quantum task (as 'qwl plan' does) " + "-" * 2]
         for n, piece in enumerate(preflight.EMBEDDED):
             body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
+        if self.approved:
+            from . import build
+
+            self.imports.add("import re")
+            body += ["", "", "# --- the canonical form of a circuit: what the approval code covers (as 'qwl plan' writes it) " + "-" * 2]
+            for n, piece in enumerate((build._annotation_handlers, build._listing, build.canonical)):
+                body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
         body += ["", "", "# --- when IBM cannot be reached: which host it was, instead of a message about the key " + "-" * 4]
         for n, piece in enumerate(hosts.EMBEDDED):
             body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
@@ -1147,7 +1159,7 @@ def _settled(loop, value, tolerance):
         else:
             body += ["", "", "if __name__ == '__main__':", "    main()"]
         stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "importlib", "inspect", "json", "math", "os",
-                  "pathlib", "pickle", "random", "shlex", "shutil", "subprocess", "sys", "time"}
+                  "pathlib", "pickle", "random", "re", "shlex", "shutil", "subprocess", "sys", "time"}
         first = sorted(i for i in self.imports if i.split()[1].split(".")[0] in stdlib)
         rest = sorted(i for i in self.imports if i not in first and i.startswith("import ")) + \
             sorted(i for i in self.imports if i not in first and i.startswith("from "))
@@ -1184,7 +1196,7 @@ def _settled(loop, value, tolerance):
         if "qasm" in self.helpers:
             body += self.HELPERS["qasm"].strip("\n").split("\n") + [""]
         stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "importlib", "inspect", "json", "math", "os",
-                  "pathlib", "pickle", "random", "shlex", "shutil", "subprocess", "sys", "time"}
+                  "pathlib", "pickle", "random", "re", "shlex", "shutil", "subprocess", "sys", "time"}
         first = sorted(i for i in self.imports if i.split()[1].split(".")[0] in stdlib)
         rest = sorted(i for i in self.imports if i not in first and i.startswith("import ")) + \
             sorted(i for i in self.imports if i not in first and i.startswith("from "))
@@ -1601,6 +1613,21 @@ def _preflight(todo):
     return len(REQUIRES), len(calls), len(commands)
 
 
+def _check_circuits():
+    # A run approved from a plan runs the circuits of that plan. Where they are built again, away from where
+    # the plan was made, each is compared with the plan first: before any task, so before any QPU time.
+    changed = [name for name, planned in APPROVED_CIRCUITS.items()
+               if hashlib.sha256(canonical(_circuit(name))[0].encode()).hexdigest() != planned]
+    if changed:
+        raise SystemExit(
+            "cannot start: " + ", ".join(f"circuit '{name}'" for name in changed) + " as built here "
+            + ("is" if len(changed) == 1 else "are") + " not what the approved plan holds, so nothing was run and no "
+            "QPU time was used. The plan was made with Qiskit " + str(PLANNED_WITH) + "; here it is "
+            + qiskit.__version__ + ". If the workload's own code builds the circuit, make it build the same one "
+            "everywhere (keep fitted parameters in a file that is uploaded with it). Then plan again and approve "
+            "the new plan.")
+
+
 def run(only=None, resume=False, force=False, seed=None):
     # Run every task in dependency order, or just ``only`` using saved upstream results.
     global RESUME
@@ -1620,6 +1647,7 @@ def run(only=None, resume=False, force=False, seed=None):
     _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN, seed=SEED)
     try:
         _preflight(todo)
+        _check_circuits()
         outcome = _run(only, resume, todo)
     except _Waiting as waiting:
         return _paused(waiting)
@@ -1785,6 +1813,15 @@ def main(argv=None):
 
 
 
+def _qiskit_version():
+    from importlib import metadata
+
+    try:
+        return metadata.version("qiskit")
+    except metadata.PackageNotFoundError:
+        return None
+
+
 def _experiment(doc) -> str:
     """Identifies a document whatever its target and inputs: what a simulator run and a hardware run of the same
     workload have in common. The inputs are added by ``document_id`` (and by the script, which may be given others)."""
@@ -1827,5 +1864,8 @@ def generate_circuits(a: Analysis) -> str:
     return Gen(a).circuits_module()
 
 
-def generate(a: Analysis, managed=False) -> str:
-    return Gen(a, managed=managed).module()
+def generate(a: Analysis, managed=False, approved=None) -> str:
+    """The workload as a script. ``approved`` ({circuit: hash}) is for a script that builds its circuits away from
+    where the plan was made (a managed workflow builds them at IBM): before any task runs, it compares each
+    circuit it builds with the one of the approved plan, and stops if they differ."""
+    return Gen(a, managed=managed, approved=approved).module()

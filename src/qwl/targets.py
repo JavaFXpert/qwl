@@ -190,8 +190,13 @@ def slurm(a: Analysis) -> dict:
     return files
 
 
-def managed(a: Analysis) -> dict:
-    """-> {filename: text}; ``source/`` is the working directory uploaded with the workflow."""
+def managed(a: Analysis, approval=None) -> dict:
+    """-> {filename: text}; ``source/`` is the working directory uploaded with the workflow.
+
+    ``approval`` ({"code", "digests"}) is what an approved plan of a workflow that uses QPU time gives: its code
+    goes into deploy.py, which otherwise uploads such a workflow but does not run it, and the hashes of the
+    planned circuits go into the entrypoint, which checks the circuits it builds against them before any task.
+    """
     doc, rt = a.doc, a.doc["runtime"]
     title = rt.get("title", doc["name"])
     cp = rt.get("compute_profile")
@@ -217,10 +222,50 @@ def managed(a: Analysis) -> dict:
         build.append(f"    print('wheels:', client.add_wheels(workflow, {rt['wheels']!r}))")
     build.append("    return workflow")
     pins = "[" + "".join(f"\n    {d!r}," for d in listed) + ("\n]" if listed else "]")
+    qpu = doc["target"].get("backend") if a.access == "cloud" and not doc["target"].get("dry_run") else None
     text = DEPLOY.replace("@TITLE@", repr(title)).replace("@NAME@", title).replace("@VERSION@", __version__) \
+        .replace("@QPU@", repr(qpu)).replace("@APPROVAL@", repr((approval or {}).get("code"))) \
         .replace("@DEPENDENCIES@", pins).replace("@BUILD@", "\n".join(build)) \
         .replace("@NETWORK_HINT@", inspect.getsource(hosts.network_hint).rstrip("\n"))
-    return {"deploy.py": text, "source/entrypoint.py": generate(a, managed=True)}
+    return {"deploy.py": text,
+            "source/entrypoint.py": generate(a, managed=True, approved=(approval or {}).get("digests"))}
+
+
+def managed_cover(a: Analysis) -> dict:
+    """What the approval code of a managed workflow covers beyond the document, the circuits and the files it
+    names: the entrypoint as generated, and the packages IBM is asked to install."""
+    import hashlib
+
+    return {"entrypoint": hashlib.sha256(generate(a, managed=True).encode()).hexdigest(),
+            "dependencies": dependencies(a)[0]}
+
+
+def upload_of(a: Analysis) -> dict:
+    """What deploying the workflow uploads, for a plan: said before anything is sent."""
+    rt = a.doc["runtime"]
+    src_dir = os.path.dirname(os.path.abspath(a.doc.get("x-source", ".")))
+    files = ["entrypoint.py"]
+    for rel in included(a):
+        full = os.path.join(src_dir, rel)
+        if os.path.isdir(full):
+            for folder, _, names in sorted(os.walk(full)):
+                files += [os.path.relpath(os.path.join(folder, n), src_dir) for n in sorted(names)
+                          if "__pycache__" not in folder and not n.endswith(".pyc")]
+        else:
+            files.append(rel + ("" if os.path.exists(full) else "  (not found)"))
+    return {"title": rt.get("title", a.doc["name"]), "files": files, "dependencies": dependencies(a)[0],
+            "wheels": list(rt.get("wheels") or []), "compute_profile": rt.get("compute_profile")}
+
+
+def included(a: Analysis) -> list:
+    """The files and folders a managed workflow uploads beside its entrypoint, relative to the workload."""
+    doc = a.doc
+    wanted = list((doc.get("runtime") or {}).get("include") or [])
+    for spec in list((doc.get("circuits") or {}).values()) + list((doc.get("observables") or {}).values()):
+        for key in ("qasm_file", "qpy_file", "file"):
+            if key in spec and not os.path.isabs(spec[key]):
+                wanted.append(spec[key])
+    return wanted
 
 
 DEPLOY = '''#!/usr/bin/env python3
@@ -229,6 +274,11 @@ DEPLOY = '''#!/usr/bin/env python3
     python deploy.py                    upload the workflow, run it, wait, and print its result
     python deploy.py --set shots=500    the same, with an input for this run
     python deploy.py --no-run           upload only
+    python deploy.py --no-wait          upload and run, print the job's ID and stop
+    python deploy.py --job JOB_ID       fetch the result of a job started earlier (nothing is uploaded or run)
+
+A job's ID is printed as soon as the job exists. If the result cannot be downloaded when the job
+ends, it is kept at IBM, and --job fetches it later.
 
 Before anything is uploaded, the packages the workflow asks for are compared with what IBM's
 environment for managed workflows already holds. A package that IBM ships in another version
@@ -243,6 +293,8 @@ from qiskit_ibm_catalog import ManagedWorkflow, ManagedWorkflowClient
 
 HERE = pathlib.Path(__file__).resolve().parent
 TITLE = @TITLE@
+QPU = @QPU@            # the IBM backend its quantum tasks run on; None: they are simulated in the managed environment
+APPROVAL = @APPROVAL@       # the approval code of the plan this bundle was compiled for ('qwl compile --approve'), if any
 
 # What IBM installs for the workflow before it runs: the packages the workload requires, and those its
 # generated code uses that the managed environment may lack. Each is pinned to the version that was
@@ -289,29 +341,121 @@ def unreachable(exc, doing):
     return bool(hint)
 
 
+def note(path, **fields):
+    """Add to the record of what this script did (--record FILE), as it happens. An interruption keeps what is there."""
+    if not path:
+        return
+    path = pathlib.Path(path)
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, ValueError):
+        record = {}
+    record.update(fields)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(record, indent=2, default=str))
+    tmp.replace(path)
+
+
+def uploaded_files():
+    source = HERE / "source"
+    return sorted(str(f.relative_to(source)) for f in source.rglob("*") if f.is_file() and "__pycache__" not in f.parts)
+
+
+def ended(job):
+    check = getattr(job, "in_terminal_state", None)
+    if callable(check):
+        return bool(check())
+    return str(job.status()).split(":")[0].strip().upper() in ("DONE", "SUCCEEDED", "ERROR", "FAILED", "CANCELED", "CANCELLED")
+
+
+def collect(job, record, wait):
+    """Say where a job stands and, once it has ended, fetch its result. A result that cannot be downloaded
+    stays at IBM: the job's ID is all it takes to fetch it later."""
+    job_id = job.job_id
+    if wait:
+        job.wait_for_final_state()
+    status = str(job.status())
+    print("status:", status)
+    note(record, job_status=status)
+    if not ended(job):
+        print(f"job {job_id} has not ended. Ask again with:  python deploy.py --job {job_id}")
+        return 0
+    if status.split(":")[0].strip().upper() not in ("DONE", "SUCCEEDED"):
+        told = getattr(job, "error_message", None)
+        try:
+            message = str(told() if callable(told) else "") or "no message"
+        except Exception as exc:
+            message = f"its error message could not be read ({type(exc).__name__})"
+        note(record, error=f"job {job_id} ended as {status}: {message[-1500:]}")
+        print(f"error: job {job_id} ended as {status}: {message[-1500:]}", file=sys.stderr)
+        return 1
+    try:
+        result = job.result()
+    except Exception as exc:
+        kept = (f"job {job_id} ended ({status}) and its result could not be downloaded. The result is kept at IBM: "
+                f"fetch it with  python deploy.py --job {job_id}")
+        why = network_hint(exc) or f"{type(exc).__name__}: {str(exc)[:300]}"
+        note(record, error=f"{kept}. {why}")
+        print(f"error: {kept}", file=sys.stderr)
+        print(f"  {why}", file=sys.stderr)
+        return 3
+    note(record, result=result, error=None)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Deploy and run the managed workflow '{TITLE}'.")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                         help="workload input passed to this run")
     parser.add_argument("--no-run", action="store_true", help="upload only")
+    parser.add_argument("--job", metavar="JOB_ID",
+                        help="fetch the result of a job started earlier; nothing is uploaded and nothing is run")
+    parser.add_argument("--no-wait", action="store_true",
+                        help="do not wait for the job: print its ID (with --job: where it stands) and stop")
     parser.add_argument("--ignore-conflicts", action="store_true",
                         help="upload although a package conflicts with the version IBM's environment holds")
+    parser.add_argument("--record", metavar="FILE",
+                        help="also write what happens (the upload, the job's ID, its status, its result) to this "
+                             "JSON file, as it happens")
     args = parser.parse_args(argv)
 
+    if QPU and not APPROVAL and not args.no_run and not args.job:
+        print(f"error: not run. Running this workflow uses QPU time on {QPU}, and this bundle was compiled without "
+              "the approval code of a plan. Run 'qwl plan' for the workflow, show the person the plan, and after "
+              "they approve it compile again with --approve CODE, or use 'qwl deploy --approve CODE'. Uploading "
+              "alone needs no code: --no-run.", file=sys.stderr)
+        return 4
     try:
         client = ManagedWorkflowClient()
     except Exception as exc:
         if unreachable(exc, "could not connect to IBM"):
+            note(args.record, error="could not connect to IBM: " + network_hint(exc))
             return 3
         raise
+    if args.job:
+        job = client.job(args.job)
+        if job is None:
+            print(f"error: IBM knows no job '{args.job}' for this account", file=sys.stderr)
+            return 1
+        note(args.record, job_id=args.job)
+        return collect(job, args.record, wait=not args.no_wait)
+
+    files = uploaded_files()
+    print(f"uploading '{TITLE}': the entrypoint and {len(files) - 1} other file(s) of source/ ({', '.join(files)}); "
+          + (f"{len(DEPENDENCIES)} package(s) for IBM to install" if DEPENDENCIES else "no packages for IBM to install")
+          + (f"; its quantum tasks run on {QPU}" if QPU else "; its quantum tasks are simulated in the managed environment"))
     clashing = conflicts(client)
     if clashing and not args.ignore_conflicts:
-        print(f"not uploaded: {len(clashing)} package(s) conflict with what IBM's environment holds: "
-              + ", ".join(clashing) + ". Give the version IBM ships under the workload's 'requires' and compile "
-              "again, or pass --ignore-conflicts to upload all the same.", file=sys.stderr)
+        said = (f"not uploaded: {len(clashing)} package(s) conflict with what IBM's environment holds: "
+                + ", ".join(clashing))
+        note(args.record, error=said)
+        print(said + ". Give the version IBM ships under the workload's 'requires' and compile again, or pass "
+              "--ignore-conflicts to upload all the same.", file=sys.stderr)
         return 2
     runnable = client.upload(build(client))
     print("uploaded:", runnable.title)
+    note(args.record, uploaded=runnable.title, files=files, dependencies=list(DEPENDENCIES))
     if args.no_run:
         return 0
     arguments = {}
@@ -322,17 +466,12 @@ def main(argv=None):
         except json.JSONDecodeError:
             arguments[key] = text
     job = runnable.run(**arguments)
+    note(args.record, job_id=job.job_id, arguments=arguments)       # on record before anything else can go wrong
     print("job:", job.job_id)
-    job.wait_for_final_state()
-    print("status:", job.status())
-    try:
-        result = job.result()
-    except Exception as exc:
-        if unreachable(exc, f"the job ended, and its result could not be downloaded (job {job.job_id})"):
-            return 3
-        raise
-    print(json.dumps(result, indent=2))
-    return 0
+    print(f"to fetch its result later, or if this is interrupted:  python deploy.py --job {job.job_id}")
+    if args.no_wait:
+        return 0
+    return collect(job, args.record, wait=True)
 
 
 if __name__ == "__main__":
@@ -344,11 +483,7 @@ def copy_includes(a: Analysis, outdir):
     """Copy user files a managed workflow needs next to its entrypoint."""
     doc = a.doc
     src_dir = os.path.dirname(os.path.abspath(doc.get("x-source", ".")))
-    wanted = list((doc.get("runtime") or {}).get("include") or [])
-    for spec in list((doc.get("circuits") or {}).values()) + list((doc.get("observables") or {}).values()):
-        for key in ("qasm_file", "qpy_file", "file"):
-            if key in spec and not os.path.isabs(spec[key]):
-                wanted.append(spec[key])
+    wanted = included(a)
     missing = []
     for rel in wanted:
         src, dst = os.path.join(src_dir, rel), os.path.join(outdir, "source", rel)
@@ -425,6 +560,13 @@ def plan(a: Analysis, notes=None) -> str:
     notes = a.warnings if notes is None else notes
     if notes:
         L += ["", "notes:"] + [f"  - {w}" for w in notes]
+    if rt["type"] == "managed_workflow":
+        sent = upload_of(a)
+        L += ["", f"managed workflow '{sent['title']}', as it would be uploaded to IBM:",
+              "  files:        " + ", ".join(sent["files"]),
+              "  IBM installs: " + (", ".join(sent["dependencies"]) or "nothing more")]
+        if sent["wheels"]:
+            L.append("  wheels:       " + ", ".join(sent["wheels"]))
     L += ["", "packages:  " + ", ".join(f"{k}{v}" for k, v in sorted(a.packages.items()))]
     arts = ["workload.py", "workload.json", "requirements.txt"]
     if rt["type"] == "slurm":

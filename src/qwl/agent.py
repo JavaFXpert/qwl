@@ -364,13 +364,14 @@ def approved_circuits(a, code, problem=None) -> dict | None:
             if differ:
                 raise ToolError("the circuits saved with this plan are no longer the ones the plan described "
                                 f"({', '.join(differ)}). Plan again, and approve the new plan.")
-            return {"file": str(folder / "circuits.pkl"), "sha256": manifest["file_sha256"],
-                    "from": f"the plan made {manifest.get('made')}"}
+            return {"code": code, "file": str(folder / "circuits.pkl"), "sha256": manifest["file_sha256"],
+                    "digests": dict(manifest["circuits"]), "from": f"the plan made {manifest.get('made')}"}
     if code is None or report.approval_code(a) != code:
         raise ToolError(problem)
     if not a.built or not a.built["built"]:
         return None
-    return {"file": a.built["file"], "sha256": a.built["file_sha256"], "from": "built for this run"}
+    return {"code": code, "file": a.built["file"], "sha256": a.built["file_sha256"],
+            "digests": {n: c["sha256"] for n, c in a.built["circuits"].items()}, "from": "built for this run"}
 
 
 def plan_of(a, allow_failed_expect=False) -> dict:
@@ -403,9 +404,16 @@ def plan_of(a, allow_failed_expect=False) -> dict:
                 out["notes"].append(f"circuits.{name}: uses {', '.join(loops)}, which IBM machines generally refuse. "
                                     f"It was not checked against {a.doc['target'].get('backend')} ({why})")
     _expected(a, out, allow=allow_failed_expect)
+    if a.runtime == "managed_workflow":
+        out["upload"] = targets.upload_of(a)        # what deploying it sends to IBM: said before anything is sent
     out["plan"] = targets.plan(a, notes=out["notes"])
     if "refused" in out:
         out["next"] = out["refused"]
+    elif out["uses_qpu"] and a.runtime == "managed_workflow":
+        _save_plan(a, out["approval_code"])
+        out["next"] = ("Show this plan to the person, with what would be uploaded, and wait for their explicit "
+                       "approval. Only then is the workflow run: 'qwl deploy' with the same workload, inputs and "
+                       "backend and --approve with this approval_code. The tools do not deploy managed workflows.")
     elif out["uses_qpu"] and a.runtime in ("client", "slurm"):
         _save_plan(a, out["approval_code"])
         out["next"] = ("Show this plan to the person and wait for their explicit approval. Only then call "
@@ -447,6 +455,10 @@ def _require(a, missing):
 def _build(a, run_dir):
     from .cli import write
 
+    if a.runtime == "managed_workflow":
+        raise ToolError("this workload is an IBM managed workflow (runtime: managed_workflow). It is not run by this "
+                        "tool: the person deploys it with 'qwl deploy', which for a quantum computer needs the "
+                        "approval code of its plan, and 'qwl collect' (or qwl_collect) then follows its run.")
     if a.runtime != "client":
         raise ToolError(f"this workload's runtime is '{a.runtime}': it is compiled with 'qwl compile' and submitted "
                         "to that system, not run from here")
@@ -593,7 +605,7 @@ def start(a, circuits=None, code=None) -> dict:
               "approval_code": code if code is not None else report.approval_code(a),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "command": _build(a, run_dir)}
-    if circuits:                              # the circuits of the approved plan travel with the run
+    if circuits and circuits.get("file"):     # the circuits of the approved plan travel with the run
         kept = run_dir / "build" / "circuits.pkl"
         shutil.copyfile(circuits["file"], kept)
         record["circuits"] = {"file": str(kept), "sha256": circuits["sha256"], "from": circuits["from"]}
@@ -602,6 +614,87 @@ def start(a, circuits=None, code=None) -> dict:
     state = _state(run_dir.name)
     state["ok"] = state["status"] != "failed"
     return state
+
+
+DEPLOY_TIMEOUT = float(os.environ.get("QWL_DEPLOY_TIMEOUT", "900"))   # seconds an upload, or a look at a job, may take
+
+
+def deploy(a, approval=None, run=True, ignore_conflicts=False) -> dict:
+    """Upload a workload as an IBM managed workflow and, unless ``run`` is False, start it; -> where its run
+    stands. Callers do the approving: ``approval`` ({"code", "digests"}) is what ``approved_circuits`` gave for
+    the plan's code, and a workflow whose quantum tasks use QPU time is not run without it.
+
+    It returns as soon as the job exists: the run's ID and the job's ID are on record, and ``collect`` asks
+    IBM where the job stands and downloads the result once it is there.
+    """
+    from .cli import _missing, write
+
+    if a.runtime != "managed_workflow":
+        raise ToolError("deploy is for workloads with runtime: {type: managed_workflow}")
+    target = a.doc["target"]
+    qpu = a.access == "cloud" and not target.get("dry_run")
+    if run and qpu and not (approval or {}).get("code"):
+        raise ToolError("running this workflow uses QPU time, so it needs the approval code of its plan")
+    if "account" not in target:
+        _require_credentials()
+    _require(a, _missing)
+    run_dir = _new_run(a)
+    build_dir = run_dir / "build"
+    write(a, build_dir, approval=approval if qpu else None)
+    record = {"run_id": run_dir.name, "name": a.doc["name"], "kind": "managed workflow",
+              "backend": target.get("backend") if qpu else None, "target": report.where(a),
+              "title": (a.doc.get("runtime") or {}).get("title", a.doc["name"]),
+              "approval_code": (approval or {}).get("code") if qpu else None, "run": bool(run),
+              "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+    (run_dir / "run.json").write_text(json.dumps(record, indent=2))
+    _managed_step(run_dir, ["--no-wait" if run else "--no-run"] + (["--ignore-conflicts"] if ignore_conflicts else []))
+    return _state(run_dir.name)
+
+
+def _managed_step(run_dir, arguments):
+    """Run the generated deploy.py for one step of a managed run (upload and start, or a look at its job). What
+    it does goes on record in managed.json as it happens, and what it says into the run's log."""
+    command = [sys.executable, str(run_dir / "build" / "deploy.py"), "--record", str(run_dir / "managed.json"), *arguments]
+    try:
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=DEPLOY_TIMEOUT,
+                              env=dict(os.environ, PYTHONWARNINGS="ignore"), stdin=subprocess.DEVNULL)
+        said = proc.stdout + proc.stderr
+    except subprocess.TimeoutExpired:
+        said = f"deploy.py {' '.join(arguments)} was stopped after {DEPLOY_TIMEOUT:.0f} seconds\n"
+    with open(run_dir / "log.txt", "a") as log:
+        log.write(said)
+
+
+def _managed_state(run_id, run_dir, record) -> dict:
+    """Where a managed workflow run stands, from what deploy.py put on record. Reads files only."""
+    try:
+        told = json.loads((run_dir / "managed.json").read_text())
+    except (OSError, ValueError):
+        told = {}
+    job_id, job_status = told.get("job_id"), str(told.get("job_status") or "")
+    out = {"run_id": run_id, "name": record.get("name"), "backend": record.get("backend"), "kind": "managed workflow",
+           "target": record.get("target"), "started": record.get("started"), "title": record.get("title"),
+           "uploaded": told.get("uploaded"), "jobs": [{"task": "(workflow)", "job_id": job_id}] if job_id else [],
+           "tasks_completed": [], "files": str(run_dir)}
+    log = run_dir / "log.txt"
+    tail = log.read_text()[-1500:].strip() if log.exists() else ""
+    if "result" in told:
+        out.update(status="completed", outputs=told["result"])
+    elif job_id and job_status.split(":")[0].strip().upper() in ("ERROR", "FAILED", "CANCELED", "CANCELLED"):
+        out.update(status="failed", error=told.get("error") or tail or None)
+    elif job_id:
+        out.update(status="waiting", waiting_for={"task": "(workflow)", "job_id": job_id,
+                                                  "job_status": job_status or "submitted"},
+                   next="The workflow's job is at IBM, and nothing here is waiting on it. Call qwl_collect (qwl "
+                        "collect) with this run_id again later: each call asks IBM where the job stands and, once "
+                        "it has ended, downloads the result.")
+        if told.get("error"):                # the last look did not get the result: it is still there to fetch
+            out["error"] = told["error"]
+    elif told.get("uploaded") and not record.get("run", True):
+        out.update(status="uploaded", next="The workflow is uploaded and was not run, as asked.")
+    else:
+        out.update(status="failed", error=told.get("error") or tail or "nothing was uploaded")
+    return out
 
 
 def _events(state_dir) -> list:
@@ -703,6 +796,8 @@ def _loops(state_dir) -> dict:
 def _state(run_id) -> dict:
     """Where a run stands, from what it recorded about itself. Reads files only."""
     run_dir, state_dir, record = _locate(run_id)
+    if (record or {}).get("kind") == "managed workflow":
+        return _managed_state(run_id, run_dir, record)
     own = _own(state_dir)
     local = record is None                  # made by 'qwl run' in this directory, not started by a tool
     record = record or {"name": own.get("workload"), "backend": (own.get("target") or {}).get("backend"),
@@ -781,6 +876,12 @@ def collect(run_id=None, resume=False) -> dict:
         found = sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)[:30]
         return {"runs": [_state(p.parent.name) for p in found]}
     out = _state(run_id)
+    if out.get("kind") == "managed workflow":
+        if out["status"] == "waiting":      # ask IBM where the job stands; fetch its result if it has ended.
+            run_dir = _locate(run_id)[0]    # This reads and downloads: it uploads nothing and runs nothing.
+            _managed_step(run_dir, ["--job", out["waiting_for"]["job_id"], "--no-wait"])
+            out = _state(run_id)
+        return out
     if _locate(run_id)[2] is None:          # a run 'qwl run' made here: it is continued by 'qwl run --resume'
         if resume:
             raise ToolError(out.get("next") or f"run {run_id} has finished; there is nothing to continue")

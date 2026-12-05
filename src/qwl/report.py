@@ -92,13 +92,30 @@ def files_of(a: Analysis) -> dict:
             for word in t["run"]:
                 if isinstance(word, str) and "${" not in word and os.path.isfile(os.path.join(base, word)):
                     file(word, word)
+    rt = doc.get("runtime") or {}
+    if rt.get("type") == "managed_workflow":            # what is uploaded beside the entrypoint, and its wheels
+        import glob
+
+        for rel in rt.get("include") or []:
+            full = os.path.join(base, rel)
+            if os.path.isdir(full):
+                for folder, _, names in sorted(os.walk(full)):
+                    for name in sorted(n for n in names if "__pycache__" not in folder and not n.endswith(".pyc")):
+                        inside = os.path.relpath(os.path.join(folder, name), base)
+                        file(f"include:{inside}", inside)
+            else:
+                file(f"include:{rel}", rel)
+        for pattern in rt.get("wheels") or []:
+            for path in sorted(glob.glob(os.path.join(base, pattern))) or [pattern]:
+                file(f"wheel:{os.path.relpath(path, base)}", path)
     return dict(sorted(found.items()))
 
 
 def approval_code(a: Analysis, circuits=None) -> str:
     """Identifies exactly what would run: the effective document (workload, profiles, inputs and target),
     every circuit as it is built (the hash of its canonical form, see ``qwl.build``), and the contents of
-    every file the workload names (``files_of``).
+    every file the workload names (``files_of``). For a managed workflow it also covers what is uploaded: the
+    generated entrypoint, the included files and wheels, and the list of packages IBM is asked to install.
 
     ``circuits`` ({name: hash}) stands for circuits that were built and saved earlier, with a plan; without
     it the circuits are built now. Where they cannot be built (Qiskit is not installed), the code covers the
@@ -109,6 +126,10 @@ def approval_code(a: Analysis, circuits=None) -> str:
         built = build.ensure(a)
         circuits = {n: c.get("sha256") for n, c in built["circuits"].items()} if built["built"] else None
     covered = {"document": effective, "circuits": circuits, "files": files_of(a)}
+    if a.runtime == "managed_workflow":     # a workflow is uploaded: its entrypoint and what IBM installs for it count
+        from . import targets
+
+        covered["managed"] = targets.managed_cover(a)
     return hashlib.sha256(json.dumps(covered, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
