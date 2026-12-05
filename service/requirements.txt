@@ -1,0 +1,7 @@
+# The environment the service was built and tested with. /health reports any difference.
+# qwl itself (0.3.0) is installed from this repository: see README.md.
+qiskit==2.6.3
+qiskit-aer==0.18.4
+qiskit-ibm-runtime==0.52.1
+fastapi==0.128.8
+uvicorn==0.55.0

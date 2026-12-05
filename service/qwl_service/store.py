@@ -1,0 +1,107 @@
+"""The workloads the service may run, and the record it keeps of the hardware runs it submitted."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import pathlib
+import re
+import tempfile
+
+import yaml
+
+NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+SUFFIX = ".qwl.yaml"
+FINISHED = ("completed", "failed", "interrupted")
+
+
+def now() -> str:
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+class Workloads:
+    """The registered workloads: the ``NAME.qwl.yaml`` files directly in one directory on the server.
+
+    A workload is only ever found by looking through that directory; a name from a request is never turned
+    into a path. A file that is a link to somewhere outside the directory is not served. The Python modules
+    their ``compute`` steps name are the ones beside them, which QWL finds from the workload's own folder.
+    """
+
+    def __init__(self, directory: pathlib.Path):
+        self.directory = directory.resolve()
+
+    def _files(self) -> dict:
+        found = {}
+        if not self.directory.is_dir():
+            return found
+        for path in sorted(self.directory.glob("*" + SUFFIX)):
+            name = path.name[:-len(SUFFIX)]
+            if NAME.fullmatch(name) and path.is_file() and path.resolve().parent == self.directory:
+                found[name] = path.resolve()
+        return found
+
+    def path(self, name: str) -> pathlib.Path | None:
+        return self._files().get(name)
+
+    def describe(self) -> list:
+        out = []
+        for name, path in self._files().items():
+            entry = {"name": name, "file": path.name}
+            try:
+                doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError) as e:
+                entry["problem"] = f"cannot be read: {type(e).__name__}"
+                out.append(entry)
+                continue
+            if isinstance(doc, dict):
+                entry.update(document_name=doc.get("name"), description=doc.get("description"),
+                             inputs=doc.get("inputs") or {}, expectations=len(doc.get("expect") or []),
+                             runtime=(doc.get("runtime") or {}).get("type", "client")
+                             if isinstance(doc.get("runtime"), dict) else "client")
+            out.append(entry)
+        return out
+
+
+class Runs:
+    """One JSON file per hardware run this service submitted, under ``<QWL home>/service/runs``. QWL keeps its
+    own record of the run under ``<QWL home>/runs``; this one adds which registered workload it came from and
+    the last state the service saw, so that runs and their results survive a restart."""
+
+    def __init__(self, home: pathlib.Path):
+        self.folder = home / "service" / "runs"
+
+    def _file(self, run_id: str) -> pathlib.Path | None:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,127}", run_id or ""):
+            return None
+        return self.folder / f"{run_id}.json"
+
+    def load(self, run_id: str) -> dict | None:
+        path = self._file(run_id)
+        if path is None or not path.is_file():
+            return None
+        return json.loads(path.read_text())
+
+    def save(self, record: dict) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        path = self._file(record["run_id"])
+        if path is None:
+            raise ValueError(f"not a run ID: {record['run_id']!r}")
+        fd, tmp = tempfile.mkstemp(dir=self.folder, suffix=".tmp")
+        with os.fdopen(fd, "w") as fh:
+            json.dump(record, fh, indent=2, default=str)
+        os.replace(tmp, path)
+
+    def all(self) -> list:
+        if not self.folder.is_dir():
+            return []
+        found = []
+        for path in self.folder.glob("*.json"):
+            try:
+                found.append(json.loads(path.read_text()))
+            except (OSError, ValueError):
+                continue
+        return sorted(found, key=lambda r: r.get("submitted_at") or "", reverse=True)
+
+    def pending(self) -> list:
+        return [r for r in self.all() if (r.get("state") or {}).get("status") not in FINISHED]
