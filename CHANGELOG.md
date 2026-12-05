@@ -25,6 +25,23 @@ imported them.
 **What changes for existing workloads.** A managed workflow's `requirements.txt` now has pinned
 versions for the packages IBM is asked to install. Other runtimes are unchanged.
 
+### `qwl status` lists every host QWL needs, and a blocked host is named
+
+`qwl status` listed four hosts as what a network must allow. Managed workflows and the Functions
+catalog also need `qiskit-serverless.quantum.ibm.com`, and their results are downloaded from an
+IBM Cloud Object Storage host. Blocked, the first looked like a credentials problem
+("Credentials couldn't be verified") and the second like a lost result.
+
+* `qwl status` (and `qwl_status`) has `hosts`: the hosts feature by feature, for the job
+  service, managed workflows, the Functions catalog and result storage. The storage host depends
+  on the region; it is filled in from the region of the instance when that is written as a CRN,
+  and marked as likely, not certain. `ibm_hosts` is unchanged.
+* When a connection to an IBM host fails, QWL names the host and says to allow it, in
+  `qwl backends`, `qwl plan`, `qwl run` and the generated `deploy.py`, ahead of the client's
+  own message.
+
+**What changes for existing workloads.** Nothing.
+
 ### The approval code covers what actually runs, and a plan checks it against the machine
 
 The approval code covered only the YAML document. The circuit that a `python:` source builds,

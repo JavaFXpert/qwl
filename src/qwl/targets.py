@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import shutil
 
-from . import __version__
+import inspect
+
+from . import __version__, hosts
 from .codegen import generate
 from .validate import QUANTUM, Analysis, seconds
 
@@ -216,7 +218,8 @@ def managed(a: Analysis) -> dict:
     build.append("    return workflow")
     pins = "[" + "".join(f"\n    {d!r}," for d in listed) + ("\n]" if listed else "]")
     text = DEPLOY.replace("@TITLE@", repr(title)).replace("@NAME@", title).replace("@VERSION@", __version__) \
-        .replace("@DEPENDENCIES@", pins).replace("@BUILD@", "\n".join(build))
+        .replace("@DEPENDENCIES@", pins).replace("@BUILD@", "\n".join(build)) \
+        .replace("@NETWORK_HINT@", inspect.getsource(hosts.network_hint).rstrip("\n"))
     return {"deploy.py": text, "source/entrypoint.py": generate(a, managed=True)}
 
 
@@ -274,6 +277,18 @@ def build(client):
 @BUILD@
 
 
+@NETWORK_HINT@
+
+
+def unreachable(exc, doing):
+    """Say which host could not be reached, where IBM's client would blame the credentials; -> True if that was it."""
+    hint = network_hint(exc)
+    if hint:
+        print(f"error: {doing}: {hint}", file=sys.stderr)
+        print(f"  (the client reported: {type(exc).__name__}: {str(exc)[:300]})", file=sys.stderr)
+    return bool(hint)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=f"Deploy and run the managed workflow '{TITLE}'.")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
@@ -283,7 +298,12 @@ def main(argv=None):
                         help="upload although a package conflicts with the version IBM's environment holds")
     args = parser.parse_args(argv)
 
-    client = ManagedWorkflowClient()
+    try:
+        client = ManagedWorkflowClient()
+    except Exception as exc:
+        if unreachable(exc, "could not connect to IBM"):
+            return 3
+        raise
     clashing = conflicts(client)
     if clashing and not args.ignore_conflicts:
         print(f"not uploaded: {len(clashing)} package(s) conflict with what IBM's environment holds: "
@@ -305,7 +325,13 @@ def main(argv=None):
     print("job:", job.job_id)
     job.wait_for_final_state()
     print("status:", job.status())
-    print(json.dumps(job.result(), indent=2))
+    try:
+        result = job.result()
+    except Exception as exc:
+        if unreachable(exc, f"the job ended, and its result could not be downloaded (job {job.job_id})"):
+            return 3
+        raise
+    print(json.dumps(result, indent=2))
     return 0
 
 

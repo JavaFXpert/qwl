@@ -634,6 +634,15 @@ parts: the environment, the session, the package's modules, the bench and IBM.
    two to find the account's instances, and fails with "Unable to retrieve
    instances" without them. `qwl status` lists all four. A separate
    environment for quantum work keeps the key out of your other sessions.
+
+   Managed workflows and the Functions catalog reach two more hosts.
+   `qiskit-serverless.quantum.ibm.com` takes the upload, the run and the job's
+   status; without it IBM's client says "Credentials couldn't be verified",
+   which is about the network, not the key. The job's result is downloaded
+   from IBM Cloud Object Storage, at a host that depends on the region, such
+   as `s3.us-east.cloud-object-storage.appdomain.cloud`. `qwl status` lists
+   the hosts feature by feature under `hosts`, and when one cannot be reached
+   QWL's error names it.
 4. **Provide the key** as the environment's variables `QISKIT_IBM_TOKEN` and
    `QISKIT_IBM_INSTANCE`, never in the conversation. Anyone who can use the
    environment can read its variables, and so can any command the agent runs;
