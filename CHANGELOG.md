@@ -42,6 +42,32 @@ IBM Cloud Object Storage host. Blocked, the first looked like a credentials prob
 
 **What changes for existing workloads.** Nothing.
 
+### Managed workflows: approval for hardware, and results that survive a failed download
+
+For `runtime: managed_workflow`, QWL wrote `deploy.py` and left the upload and the run to it,
+outside the plan and its approval code: a workflow compiled with `--backend` used QPU time with
+no plan shown. `deploy.py` also ran, waited and downloaded in one go, so when the download
+failed the result was out of reach.
+
+* `qwl deploy FILE` uploads a workload as a managed workflow and starts it without waiting. It
+  records the run and IBM's job ID at once, in a run folder like any other. `qwl collect RUN`
+  (and `qwl_collect`) asks IBM where the job stands and downloads the result once it is there. A
+  failed download leaves the run collectable.
+* A workflow that uses QPU time needs the approval code of its plan: `qwl deploy --approve
+  CODE`. `qwl plan` lists what would be uploaded. For a managed workflow the code also covers
+  the generated entrypoint, the included files and wheels, and the packages IBM installs.
+  Uploading alone (`--no-run`) needs no code, and says what it uploads.
+* `qwl compile --approve CODE` writes a `deploy.py` that may run such a workflow. Without the
+  code, `deploy.py` uploads it and refuses to run it.
+* An approved workflow's entrypoint compares the circuits it builds at IBM with the plan's
+  before its first task, and stops if one differs.
+* `deploy.py` on its own: it prints the job's ID as soon as the job exists, `--no-wait` stops
+  there, and `--job JOB_ID` fetches the result of an earlier job.
+
+**What changes for existing workloads.** A `deploy.py` compiled for an IBM backend without
+`--approve` no longer runs the workflow; it says how to. Approval codes of managed workflows
+change, because they cover more. Simulator-target workflows deploy as before.
+
 ### The approval code covers what actually runs, and a plan checks it against the machine
 
 The approval code covered only the YAML document. The circuit that a `python:` source builds,

@@ -1,4 +1,4 @@
-"""Command line: new, validate, plan, draw, show, run, compile, schema, card, status, backends, slurm-standin, mcp."""
+"""Command line: new, validate, plan, draw, show, run, submit, deploy, collect, runs, compile, schema, card, status, backends, slurm-standin, mcp."""
 
 from __future__ import annotations
 
@@ -59,15 +59,16 @@ def _analyze(args, quiet=False, built=False):
     return a
 
 
-def write(a, outdir):
-    """Write every artifact for the workload's runtime; -> list of relative paths."""
+def write(a, outdir, approval=None):
+    """Write every artifact for the workload's runtime; -> list of relative paths. ``approval`` is for a managed
+    workflow that uses QPU time: what the approved plan gave (see ``targets.managed``)."""
     os.makedirs(outdir, exist_ok=True)
     rt = a.runtime
     effective = {k: v for k, v in a.surface.items() if k != "x-source"}
     files = {"requirements.txt": targets.requirements(a), "plan.txt": targets.plan(a),
              "workload.json": json.dumps(effective, indent=2, default=str) + "\n"}
     if rt == "managed_workflow":
-        files.update(targets.managed(a))
+        files.update(targets.managed(a, approval))
     else:
         files["workload.py"] = generate(a)
         if rt == "slurm":
@@ -150,7 +151,7 @@ def _approved(a, args):
 
 def _hand_over(circuits, outdir, env):
     """Put the approved circuits beside the generated script and tell the script to use them, not build new ones."""
-    if not circuits:
+    if not circuits or not circuits.get("file"):
         return
     os.makedirs(outdir, exist_ok=True)
     kept = os.path.abspath(os.path.join(outdir, "circuits.pkl"))
@@ -395,6 +396,20 @@ def main(argv=None):
     ru.add_argument("--dry-run", action="store_true", help="only say what would be removed")
     c = common(sub.add_parser("compile", help="write the Qiskit script and deployment files"))
     c.add_argument("-o", "--output", default="build", help="output directory (default: build)")
+    c.add_argument("--approve", metavar="CODE",
+                   help="for a managed workflow that uses QPU time: the approval code 'qwl plan' shows. Without it "
+                        "the generated deploy.py uploads the workflow but does not run it")
+    dp = common(sub.add_parser("deploy", help="upload a workload as an IBM managed workflow and start it, without "
+                                              "waiting; 'qwl collect' follows the run and fetches the result"))
+    dp.add_argument("--approve", metavar="CODE",
+                    help="the approval code 'qwl plan' shows; needed to run a workflow that uses QPU time")
+    dp.add_argument("--no-run", action="store_true", help="upload only; needs no approval code")
+    dp.add_argument("--ignore-conflicts", action="store_true",
+                    help="upload although a package conflicts with the version IBM's environment holds")
+    dp.add_argument("--allow-failed-expect", action="store_true",
+                    help="at a terminal, where the plan is shown and a yes is asked for: " + refused)
+    dp.add_argument("--json", action="store_true", help="machine-readable result")
+    dp.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")
     sub.add_parser("status", help="what is installed here and whether IBM credentials are set up (no secrets shown)")
@@ -474,12 +489,23 @@ def main(argv=None):
                 for run_id in runs.prune(root, keep=args.keep, older_than=age, dry_run=args.dry_run):
                     print(("would remove " if args.dry_run else "removed ") + str(root / "runs" / run_id))
             return 0
-        if args.cmd in ("submit", "collect"):
+        if args.cmd in ("submit", "collect", "deploy"):
             from . import agent
 
             if args.home:
                 os.environ["QWL_HOME"] = args.home
             try:
+                if args.cmd == "deploy":
+                    a = _analyze(args)
+                    if a.runtime != "managed_workflow":
+                        raise QwlError("'qwl deploy' uploads and runs an IBM managed workflow: the workload needs "
+                                       "runtime: {type: managed_workflow}. For a run on a backend from here, use "
+                                       "'qwl submit' or 'qwl run'.")
+                    args.dry_run, approval = False, None
+                    if not args.no_run and _uses_qpu_time(a, args):     # the same check as 'qwl submit' makes
+                        approval = _approved(a, args) or {"code": args.approve, "digests": {}}
+                    return _show_run(agent.deploy(a, approval, run=not args.no_run,
+                                                  ignore_conflicts=args.ignore_conflicts), args.json)
                 if args.cmd == "submit":
                     a = _analyze(args)
                     if a.access != "cloud":
@@ -549,7 +575,9 @@ def main(argv=None):
                 print("machine:   " + (f"every circuit was checked against {machine['backend']} and compiles for it"
                                        if machine.get("checked") else
                                        f"the circuits were not checked against the machine ({machine.get('reason')})"))
-            if a.access == "cloud" and a.runtime == "client":
+            if a.access == "cloud" and a.runtime == "managed_workflow":
+                print(f"approval:  {planned['approval_code']}  (pass it to qwl deploy as --approve CODE)")
+            elif a.access == "cloud" and a.runtime == "client":
                 print(f"approval:  {planned['approval_code']}  (pass it to qwl submit or qwl run as --approve CODE)")
             elif a.access == "qrmi":
                 print(f"approval:  {planned['approval_code']}  (pass it to qwl run as --approve CODE)")
@@ -569,7 +597,18 @@ def main(argv=None):
                 print(qc.draw(output="text", fold=100, idle_wires=not args.compiled))
                 print()
         elif args.cmd == "compile":
-            for rel in write(a, args.output):
+            approval = None
+            if a.runtime == "managed_workflow" and _uses_qpu_time(a, argparse.Namespace(dry_run=False)):
+                if args.approve:                    # a bundle that may run: tied to the plan somebody approved
+                    approval = _approved(a, args) or {"code": args.approve, "digests": {}}
+                else:
+                    print(f"note: this workflow uses QPU time on {a.doc['target'].get('backend')}. Compiled without "
+                          "the approval code of its plan, deploy.py uploads it (--no-run) but does not run it. To "
+                          "run it: 'qwl deploy --approve CODE', or compile again with --approve CODE.", file=sys.stderr)
+            elif args.approve:
+                raise QwlError("--approve is for a managed workflow that uses QPU time; this workload needs no code "
+                               "to be compiled")
+            for rel in write(a, args.output, approval=approval):
                 print(os.path.join(args.output, rel))
         elif args.cmd == "run":
             return _run(a, args)

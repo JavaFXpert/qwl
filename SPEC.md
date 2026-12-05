@@ -1068,6 +1068,42 @@ missing in the job fails it at once with `cannot start: ...`.
 on one node for at most 24 hours with no outbound network access, and the
 validator applies the limits it can check.
 
+**Deploying, and collecting the result.** `qwl deploy FILE` compiles the
+bundle into a run folder of its own, uploads the workflow and starts it, and
+returns at once with the run's ID and IBM's job ID, both on record. It says
+what it uploads: the title, the files and the packages. `qwl collect RUN`
+(and `qwl_collect`) then asks IBM where the job stands and, once it has ended,
+downloads the result into the run's record. If the download fails, the run
+stays collectable: the result is kept at IBM, the error says which host was
+not reached, and the next `qwl collect` fetches it. `--no-run` uploads only.
+
+**A workflow that uses QPU time needs the approval code of its plan**, as a
+run on a backend does. `qwl plan` for a managed workflow lists what would be
+uploaded and, for an IBM backend, ends with the approval code. For a managed
+workflow the code covers, beyond the document, the built circuits and the
+files the workload names (section 14): the generated entrypoint, the included
+files and wheels, and the list of packages IBM is asked to install. `qwl
+deploy` needs `--approve CODE` to run such a workflow (or a yes at a
+terminal); uploading alone needs no code. `qwl compile` takes `--approve CODE`
+too. Compiled without it, a workflow for an IBM backend gets a `deploy.py`
+that uploads (`--no-run`) and refuses to run, saying why. A workflow whose
+quantum tasks are simulated inside the managed environment needs no code.
+
+The entrypoint of an approved workflow carries the hashes of the planned
+circuits. It builds its circuits where it runs, at IBM, and compares each with
+the plan before its first task. If one differs, it stops with `cannot start:
+circuit '...' as built here is not what the approved plan holds`, and no QPU
+time is used. (The canonical form is text that Qiskit writes; a different
+Qiskit version in IBM's environment could write the same circuit differently,
+and the message names both versions.)
+
+**The generated files work on their own.** `python deploy.py` uploads, runs,
+prints the job's ID as soon as the job exists, waits and prints the result.
+`--no-wait` stops after printing the ID. `--job JOB_ID` fetches the result of
+a job started earlier and uploads and runs nothing; that is how to get a
+result whose download failed. `--record FILE` writes what happens to a JSON
+file as it happens.
+
 This deploys the *whole workload* as a managed workflow. To *call* a workflow
 that is already uploaded from inside another workload, use `invoke` with
 `service: managed_workflow`.
@@ -1432,7 +1468,8 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
 | `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--resume [RUN_ID]`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. Every run is kept under `.qwl/NAME/runs/` (section 10). After the run it prints the run's ID and the seed it used, on standard error. |
-| `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. |
+| `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. For a managed workflow that uses QPU time, `--approve CODE` gives a `deploy.py` that may run it; without the code it only uploads (9.3). |
+| `qwl deploy FILE` | Upload a workload as an IBM managed workflow and start it, without waiting: prints the run's ID and IBM's job ID, and `qwl collect RUN` fetches the result (9.3). Needs `--approve CODE` (or a yes at a terminal) when the workflow uses QPU time. `--no-run` uploads only and needs no code. `--ignore-conflicts`, `--json`, `--home DIR`. |
 | `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
 | `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). `--json`. |
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
@@ -1573,7 +1610,7 @@ managed-workflow service.
 | QPU through QRMI | `qpu_access: qrmi` | The generated script for a `sample` task run on IBM hardware through `qrmi` 0.28.1 from a Claude session, with the plugin's variables set by hand, and as `sbatch job.sbatch` with the Slurm stand-in setting them (100-shot Bell pairs on `ibm_kingston`); the second way also from a Grok Bot's terminal. The closed loop of example 10 has run the second way too: at 3 sites from a Claude session (two quantum jobs with the solver between them, the exact energy), and at 16 sites from a Grok Bot's terminal with `--detach` (seven quantum jobs, each collected by a later process; energy −17.2114 against the exact −17.2947, where random bitstrings in the same number give −15.13). The names it imports are checked against the installed `qrmi` by a test. Re-attachment and `--detach` through QRMI: run on IBM hardware from a Claude session, a `sample` job and an `estimate` job each submitted by one process and collected by a later one; also tested with a simulated device in QRMI's place (the closed loop, one job per call) and with QRMI's own job class and a stand-in resource. `execute` through QRMI, estimator options other than the defaults there, and a job inside a session the plugin acquired, are Generated |
 | Running a Slurm workload in one step | `qwl run`, `qwl_simulate` | Run on simulators through the stand-in: one job per task and one job for all, the jobs and job files returned to an agent, and the refusal of a hardware run without its plan's approval code. Run on a Grok Bot through `qwl_simulate`, from a request in English (reported results): two chained jobs, completed, with the job files shown. Not run where `sbatch` is a real Slurm, and not on hardware by this route |
 | Slurm stand-in | `qwl slurm-standin` | Run: directives, output files, dependencies, time limit, `--wait`, cancelling, `srun`, and the QRMI variables for `--qpu` (stand-in key). With a real key, from a Claude session: a job that requested a QPU found the resource and loaded the backend through QRMI, and a generated `job.sbatch` with `--qpu=ibm_kingston` ran a Bell pair on that machine. On a Grok Bot (reported results): a fresh install, the pipeline's three chained jobs on a simulator, and the same Bell pair on hardware |
-| Deploying a workload as a managed workflow | `runtime: managed_workflow` | Generated |
+| Deploying a workload as a managed workflow | `runtime: managed_workflow`, `qwl deploy`, `qwl collect` | The generated `deploy.py`, `qwl deploy` and `qwl collect` run against a stand-in for IBM's client (dependency conflicts, the approval code, a result whose download fails and is collected later); the entrypoint run with a stand-in for `qiskit_serverless` around a simulated device. Not run at IBM by the test suite |
 
 ### Not modelled in 0.3
 

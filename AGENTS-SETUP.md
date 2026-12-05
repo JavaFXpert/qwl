@@ -1173,6 +1173,14 @@ and outputs, so two runs can be compared.
 3. **The skill's rule.** The agent is told to wait for your explicit yes.
 4. **Your agent's own approval rule** on `qwl_submit`.
 
+A workload deployed as an IBM managed workflow is under the same rule. The
+tools do not deploy one: `qwl deploy` does, and for a workflow that uses QPU
+time it needs the approval code of its plan. That code also covers what is
+uploaded: the entrypoint, the included files and the packages IBM installs.
+A `deploy.py` written by `qwl compile` without the code uploads such a
+workflow and refuses to run it. `qwl_collect` follows a deployed run and
+fetches its result; it uploads and runs nothing.
+
 The second point stops a changed workload from being submitted; it does not by
 itself prove a person saw the plan. That is what points 1, 3 and 4 are for, and
 point 4 is the one enforced outside the model. Use it.

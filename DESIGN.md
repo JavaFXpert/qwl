@@ -1026,7 +1026,9 @@ workloads can run code on its machine, as any agent with a terminal can.
 
 **The approval code guards the tools, not the machine.** Someone, or an agent,
 with a terminal and the IBM key can run the generated script directly
-(section 7).
+(section 7). A managed workflow's `deploy.py` is a generated file too: compiled
+without the plan's code it refuses to run a workflow that uses QPU time, which
+stops an accident, not somebody who edits the file.
 
 **The validator does not see everything.** Circuits from OpenQASM, files, the
 library and Python are not inspected. A few checks on observables and on
