@@ -62,7 +62,13 @@ and stop.
    not ready (its status is `maintenance`, say) accepts a job and may hold it:
    prefer a ready one, and if there is none, or the status changed since the
    plan, say so and let the person choose. Then call `qwl_plan` with the
-   backend. Show them the plan: which
+   backend. When an account is set up, the plan also checks the circuits
+   against that machine (`machine`). If the plan is not `valid`, its `errors`
+   name what the machine does not support, such as a `for` loop or too many
+   qubits: fix the workload and go back to step 3. If it has `refused` and no
+   `approval_code`, the latest simulation failed what the workload says to
+   expect: tell the person, fix the workload and simulate again. Planning with
+   `allow_failed_expect` is their decision, never yours. Show them the plan: which
    backend, how many jobs are waiting on it (the plan's `queue`), which tasks,
    how many shots, and its `approval_code`. Then call `qwl_dry_run` for that
    plan, unless they said not to or there is none to be had (IBM offers dry
@@ -76,8 +82,9 @@ and stop.
    A `minimize` task on a quantum computer needs more said before you ask. It
    is one job per evaluation, a dry run does not price it, and it is not
    submitted and left: a process on the machine where the tools run stays alive
-   for the whole loop, and if it is interrupted the loop starts again from its
-   first evaluation and pays again. `mode: session` holds the quantum computer
+   for the whole loop. If it is interrupted, `qwl_collect` with `resume=true`
+   continues it: every evaluation is recorded as it completes, so only the
+   evaluations that had not been made are run, and none is paid for twice. `mode: session` holds the quantum computer
    for the whole loop, which IBM may charge as time held, not as time used. So
    offer the cheaper way first: tune on a simulator, then run one job on the
    quantum computer with the tuned values written into `bind`. If they want

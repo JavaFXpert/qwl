@@ -468,6 +468,9 @@ workload.qwl.yaml   profiles (-f)   --set   --backend / --simulator
 | `codegen` | Lower the analysed workload to one Python script |
 | `targets` | The files around the script: Slurm jobs, the managed-workflow bundle, requirements, the plan |
 | `report` | Machine-readable accounts of a workload, and the approval code |
+| `build` | Build every circuit in a process of its own, write each in a canonical form for the approval code, and save them for the run a plan approves |
+| `preflight` | Checks of the classical side (packages, functions, arguments, programs); copied into the generated script |
+| `runs` | One directory per run, and which run `--resume` continues; copied into the generated script |
 | `pretty` | Terminal rendering of outputs: histograms as bars |
 | `agent`, `mcp_server` | What an agent can do with a workload, and the server that offers it (section 8) |
 | `ibm` | Read-only questions to IBM, run in a process of their own |
@@ -972,7 +975,7 @@ of them, and is the place to look for a particular construct.
   packages and syntax-checked, and not executed, because it needs credentials,
   hardware, a cluster or a service.
 
-**The test suite** (`pytest tests`) has four parts:
+**The test suite** (`pytest tests`) has these parts:
 
 | File | Covers |
 |---|---|
@@ -980,6 +983,13 @@ of them, and is the place to look for a particular construct.
 | `test_agent.py` | The agent operations and the server, driven by the official MCP client library; runs that are followed, interrupted and resumed; the approval code; and that the skill, the setup guide and the server name the same tools |
 | `test_standin.py` | The Slurm stand-in, and the generated Slurm files run unchanged through it |
 | `test_tutorials.py` | Every workload printed in a tutorial is valid and gives what the text says it gives |
+| `test_approval.py` | What the approval code covers, circuits that change between builds, the plan's check against a machine's `Target` (made in the test), and that an approved run is given the circuits of its plan |
+| `test_preflight.py` | Missing packages, misspelt functions and arguments that do not fit are found before any task runs, also as a Slurm job |
+| `test_expect.py` | `expect`: its static checks, its evaluation after a run, and the hardware plan that is refused when the simulation failed |
+| `test_resume.py` | An interrupted `minimize` and an interrupted iteration of a `repeat` are continued without evaluating, or paying, twice |
+
+The tests never reach IBM: `conftest.py` hides the machine's IBM key and sends
+any network attempt to a port nobody listens on.
 
 **Stand-ins where the real thing cannot be in a test.** A script built for an
 IBM backend is run whole against a stand-in for IBM's service around a

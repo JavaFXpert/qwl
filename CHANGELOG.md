@@ -38,6 +38,28 @@ time); on a machine without Qiskit nothing is built and a note says so. A hardwa
 whose circuit comes out differently on each build no longer validates until its parameters are
 frozen.
 
+### Every run has a seed, and records it
+
+Two runs of the same workload on a simulator used to give different answers, with nothing to
+repeat either of them by, unless the document set `target.seed`.
+
+* A run of a document with no `target.seed` now chooses a seed, writes it to the run record
+  (`run.json` in the state directory) and prints it after the run. `qwl run --seed N`, the
+  generated script's `--seed N` and the `seed` argument of the `qwl_simulate` tool repeat a
+  recorded run exactly.
+* The seed reaches everything random in a run: simulator sampling, the transpiler,
+  `initial: {random: {}}` of a `minimize` that has no seed of its own, and Python's and NumPy's
+  global random generators.
+* A `compute` function that has a parameter named `seed` is now given one, unless the workload
+  passes `seed` in `args`.
+* A seed written in the document always wins and behaves as before.
+
+**What changes for existing workloads.** Nothing changes for a workload that sets `target.seed`,
+except that a `minimize` with `initial: {random: {}}` (no seed of its own) and a `compute`
+function with a `seed` parameter now follow that seed instead of drawing fresh values. A workload
+without a seed still gives different results from run to run, as before; the difference is that
+each run can now be repeated. To get one fixed result every time, write `target: {seed: N}`.
+
 ### Every run is kept
 
 `qwl run` kept one state directory per workload, so each run replaced the results of the one
@@ -63,53 +85,6 @@ export `QWL_STATE_DIR` from `runtime.state_dir`: that folder now holds `runs/` a
 A script started with `QWL_STATE_DIR` set behaves as before, with one difference: starting a
 new run in a directory that already holds one moves the earlier run's files into `earlier/`
 there instead of deleting them. `--force` no longer deletes anything either.
-
-### Every run has a seed, and records it
-
-Two runs of the same workload on a simulator used to give different answers, with nothing to
-repeat either of them by, unless the document set `target.seed`.
-
-* A run of a document with no `target.seed` now chooses a seed, writes it to the run record
-  (`run.json` in the state directory) and prints it after the run. `qwl run --seed N`, the
-  generated script's `--seed N` and the `seed` argument of the `qwl_simulate` tool repeat a
-  recorded run exactly.
-* The seed reaches everything random in a run: simulator sampling, the transpiler,
-  `initial: {random: {}}` of a `minimize` that has no seed of its own, and Python's and NumPy's
-  global random generators.
-* A `compute` function that has a parameter named `seed` is now given one, unless the workload
-  passes `seed` in `args`.
-* A seed written in the document always wins and behaves as before.
-
-**What changes for existing workloads.** Nothing changes for a workload that sets `target.seed`,
-except that a `minimize` with `initial: {random: {}}` (no seed of its own) and a `compute`
-function with a `seed` parameter now follow that seed instead of drawing fresh values. A workload
-without a seed still gives different results from run to run, as before; the difference is that
-each run can now be repeated. To get one fixed result every time, write `target: {seed: N}`.
-
-### The classical side is checked before any quantum task runs
-
-`validate` and `plan` accepted workloads whose classical steps could not run: a package under
-`requires` that was not installed, a misspelt `compute` function. The quantum task ran first, so
-on hardware the typo surfaced after a queue wait and QPU time.
-
-* A preflight now checks that every package under `requires.python` is installed and satisfies
-  its version specifier, that every `compute` module, Python circuit source and Python
-  observable imports and its function exists, and that the arguments fit the function's
-  signature. It also covers what was checked before: launch programs and MPI launchers.
-* It runs in `qwl validate` and `qwl plan` (and the `qwl_validate` and `qwl_plan` tools), and
-  at the start of every run before the first task. `python workload.py --preflight` runs it
-  alone.
-* Slurm, one job per task: `submit.sh` submits `qwl-preflight.sbatch` first, in the jobs' own
-  environment, and every task's job depends on it. The stand-in runs it too.
-* Messages carry their place, for example `tasks.post: compute 'steps:psot': module 'steps' has
-  no 'psot'; did you mean 'post'?`, and a missing package keeps the
-  `pip install -r requirements.txt` hint.
-
-**What changes for existing workloads.** `qwl validate` now reports a missing package or
-function as an error for a workload that runs on this machine (the `client` runtime); for
-`slurm` and `managed_workflow` workloads it is a note. Generated scripts import the workload's
-own modules when they are first used, not when the script starts. Slurm pipelines have one more
-job.
 
 ### A workload can say what a correct result looks like: `expect`
 
@@ -155,6 +130,31 @@ listed no job IDs.
 
 **What changes for existing workloads.** A local run of a workload with `minimize` now prints
 progress lines on standard error (not with `-q`). Results are unchanged.
+
+### The classical side is checked before any quantum task runs
+
+`validate` and `plan` accepted workloads whose classical steps could not run: a package under
+`requires` that was not installed, a misspelt `compute` function. The quantum task ran first, so
+on hardware the typo surfaced after a queue wait and QPU time.
+
+* A preflight now checks that every package under `requires.python` is installed and satisfies
+  its version specifier, that every `compute` module, Python circuit source and Python
+  observable imports and its function exists, and that the arguments fit the function's
+  signature. It also covers what was checked before: launch programs and MPI launchers.
+* It runs in `qwl validate` and `qwl plan` (and the `qwl_validate` and `qwl_plan` tools), and
+  at the start of every run before the first task. `python workload.py --preflight` runs it
+  alone.
+* Slurm, one job per task: `submit.sh` submits `qwl-preflight.sbatch` first, in the jobs' own
+  environment, and every task's job depends on it. The stand-in runs it too.
+* Messages carry their place, for example `tasks.post: compute 'steps:psot': module 'steps' has
+  no 'psot'; did you mean 'post'?`, and a missing package keeps the
+  `pip install -r requirements.txt` hint.
+
+**What changes for existing workloads.** `qwl validate` now reports a missing package or
+function as an error for a workload that runs on this machine (the `client` runtime); for
+`slurm` and `managed_workflow` workloads it is a note. Generated scripts import the workload's
+own modules when they are first used, not when the script starts. Slurm pipelines have one more
+job.
 
 ### The Slurm stand-in reports what each job used, and what it did not test
 

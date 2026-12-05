@@ -1493,6 +1493,12 @@ managed-workflow service.
 | Batch and session modes | `target.mode` | Run (device simulator) |
 | Batch mode submits independent tasks before waiting | `target.mode: batch` | Run (order checked in the event log) |
 | Reproducible local runs | `target.seed` | Run |
+| A seed for every run, recorded, and a run repeated from it | `--seed`, `seed` of `qwl_simulate`, `run.json` | Run (ideal and device simulators, the stand-in for Slurm) |
+| A directory and record per run; `--resume` by run | `.qwl/<name>/runs`, `qwl collect`, `qwl runs prune` | Run |
+| The approval code covers the built circuits and the files a workload names; a run is given the circuits of its plan | `qwl validate`, `qwl plan`, `qwl submit` | Run up to the point where a process would start; the generated script run on a simulator with saved circuits |
+| A plan checks the circuits against the machine | `qwl plan --backend` | Stand-in: IBM's service replaced by a backend whose `Target` the test makes. Once against IBM from the development session (`ibm_kingston`, read-only: its queue and its `Target`) |
+| What a correct result looks like | `expect` | Run (ideal simulator, the stand-in for Slurm); the refusal of a hardware plan run up to the plan |
+| An interrupted `minimize` continued from its record | `<task>.evals.jsonl`, `--resume` | Run on the ideal simulator; the hardware path with a counting stand-in for IBM's service |
 | Feedback within a shot: mid-circuit measurement, feed-forward, reset, loops | `measure`, `if`, `reset`, `for`, `while` | Run. Mid-circuit measurement with `if` also run on IBM hardware from a Claude session (teleportation) |
 | Feedback between jobs, with stopping conditions; nested | `repeat` | Run |
 | Directed execution: Executor, `QuantumProgram`, samplex items | `execute` | Run (device simulator) |
@@ -1506,7 +1512,7 @@ managed-workflow service.
 | Observables read from and written to JSON | `observables.*.file`, `files` | Run |
 | MPI launch of external programs | `launch` `mpi` | Generated |
 | Dry runs | `dry_run`, `--dry-run` | Run on a device simulator (flow and report). Run against IBM from a Grok Bot: after the report was changed to wait for IBM's calculation, it returned a final figure (2 seconds, 0.0327 resource units, status "complete") |
-| Preflight, event log, strict JSON, brief errors | section 10 | Run |
+| Preflight (packages, functions, arguments, programs), event log, strict JSON, brief errors | section 10 | Run, also as a job of the stand-in for Slurm |
 | Machine-readable validation and plans | `--json` | Run |
 | Agent server: handshake, tools, validate-fix-simulate, refused submission | `qwl mcp` | Run, driven by the official MCP client library |
 | Agent runs in the background: follow, interrupt, resume | `qwl_submit`, `qwl_collect` | Run with a classical workload. Submitting and collecting also run on IBM hardware from a Grok Bot; interrupting and resuming a hardware run is not confirmed |
