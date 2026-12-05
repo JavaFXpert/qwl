@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 
+from . import build
 from .loader import QwlError
 from .validate import QUANTUM, Analysis
 
@@ -18,24 +20,120 @@ def finding(text) -> dict:
     return {"where": m.group(1), "message": m.group(2)} if m else {"where": None, "message": text}
 
 
-def approval_code(a: Analysis) -> str:
-    """Identifies exactly one effective document: workload, profiles, inputs and target together."""
+def _module_file(base, module):
+    """The source file of a Python module the workload names, found without importing it: beside the workload,
+    or else an installed one (-> None; ``_installed`` then says which version)."""
+    parts = module.split(".")
+    for candidate in (os.path.join(base, *parts) + ".py", os.path.join(base, *parts, "__init__.py")):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _installed(module):
+    from importlib import metadata
+
+    top = module.split(".")[0]
+    try:
+        names = metadata.packages_distributions().get(top) or [top.replace("_", "-")]
+        return "installed " + " ".join(f"{n} {metadata.version(n)}" for n in sorted(set(names)))
+    except Exception:
+        return "installed, version unknown"
+
+
+def files_of(a: Analysis) -> dict:
+    """What the workload names outside the document, each with the hash of its contents: OpenQASM and QPY
+    files, observable files, the source of every Python module it calls, and the programs and scripts its
+    ``launch`` tasks start. Python modules that are installed packages are recorded by version."""
+    doc = a.doc
+    base = os.path.dirname(os.path.abspath(doc.get("x-source", ".")))
+    found = {}
+
+    def file(label, path):
+        full = path if os.path.isabs(path) else os.path.join(base, path)
+        try:
+            with open(full, "rb") as fh:
+                found[label] = hashlib.sha256(fh.read()).hexdigest()
+        except OSError:
+            found[label] = "missing"
+
+    def module(ref):
+        name = str(ref).split(":")[0]
+        source = _module_file(base, name)
+        if source is not None:
+            file(f"python:{name}", source)
+        else:
+            found[f"python:{name}"] = _installed(name)
+
+    def instructions(ops):
+        for op in ops if isinstance(ops, list) else []:
+            if isinstance(op, dict):
+                if isinstance(op.get("instruction"), dict) and ":" in str(op["instruction"].get("python", "")):
+                    module(op["instruction"]["python"])
+                for body in ("then", "else", "do", "box"):
+                    instructions(op.get(body))
+
+    for spec in (doc.get("circuits") or {}).values():
+        for key in ("qasm_file", "qpy_file"):
+            if key in spec:
+                file(spec[key], spec[key])
+        if "python" in spec:
+            module(spec["python"])
+        instructions(spec.get("ops"))
+    for spec in (doc.get("observables") or {}).values():
+        if "file" in spec:
+            file(spec["file"], spec["file"])
+        if "python" in spec:
+            module(spec["python"])
+    for t in a.tasks.values():
+        if t["type"] == "compute":
+            module(t["call"])
+        elif t["type"] == "launch":
+            for word in t["run"]:
+                if isinstance(word, str) and "${" not in word and os.path.isfile(os.path.join(base, word)):
+                    file(word, word)
+    return dict(sorted(found.items()))
+
+
+def approval_code(a: Analysis, circuits=None) -> str:
+    """Identifies exactly what would run: the effective document (workload, profiles, inputs and target),
+    every circuit as it is built (the hash of its canonical form, see ``qwl.build``), and the contents of
+    every file the workload names (``files_of``).
+
+    ``circuits`` ({name: hash}) stands for circuits that were built and saved earlier, with a plan; without
+    it the circuits are built now. Where they cannot be built (Qiskit is not installed), the code covers the
+    document and the files.
+    """
     effective = {k: v for k, v in a.surface.items() if k != "x-source"}
-    return hashlib.sha256(json.dumps(effective, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    if circuits is None:
+        built = build.ensure(a)
+        circuits = {n: c.get("sha256") for n, c in built["circuits"].items()} if built["built"] else None
+    covered = {"document": effective, "circuits": circuits, "files": files_of(a)}
+    return hashlib.sha256(json.dumps(covered, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
 def invalid(problems) -> dict:
     return {"valid": False, "errors": [finding(p) for p in problems], "notes": []}
 
 
+def where(a: Analysis) -> str:
+    """The target in a few words."""
+    target = a.doc["target"]
+    sim = target.get("sim") or {}
+    return {"ideal": "ideal simulator", "device": f"device simulator ({sim.get('fake') or 'aer'})",
+            "cloud": f"IBM backend {target.get('backend')}",
+            "qrmi": f"IBM backend {target.get('backend')} via QRMI"}[a.access]
+
+
 def describe(a: Analysis) -> dict:
     """What a valid workload is and where each part of it would run."""
     if not a.ok:
         return invalid(a.errors)
+    build.check(a)                          # the circuits are built: what that finds is part of the answer
+    if not a.ok:
+        return invalid(a.errors)
     doc, target = a.doc, a.doc["target"]
     sim = target.get("sim") or {}
-    where = {"ideal": "ideal simulator", "device": f"device simulator ({sim.get('fake') or 'aer'})",
-             "cloud": f"IBM backend {target.get('backend')}", "qrmi": f"IBM backend {target.get('backend')} via QRMI"}
 
     def task(name):
         t = a.tasks[name]
@@ -51,18 +149,32 @@ def describe(a: Analysis) -> dict:
     return {
         "valid": True, "errors": [], "notes": list(a.warnings),
         "name": doc["name"],
-        "target": {"kind": a.access, "description": where[a.access], "backend": target.get("backend"),
+        "target": {"kind": a.access, "description": where(a), "backend": target.get("backend"),
                    "simulator": sim.get("fake") or sim.get("kind"), "mode": target.get("mode", "job"),
                    "dry_run": bool(target.get("dry_run"))},
         "runtime": a.runtime,
         "uses_qpu": bool(quantum) and not a.local,
         "inputs": {k: v["default"] for k, v in doc["inputs"].items()},
         "circuits": sorted(a.circuits),
+        "circuit_details": _details(a),
         "tasks": [task(n) for n in a.order],
         "outputs": sorted(doc.get("outputs") or {}),
         "packages": {k: v for k, v in sorted(a.packages.items())},
         "approval_code": approval_code(a),
     }
+
+
+def _details(a: Analysis) -> dict:
+    """Each circuit as it was built: its size, and the hash the approval code covers."""
+    built = build.ensure(a)
+    out = {}
+    for name, found in built["circuits"].items():
+        if "error" in found:
+            continue
+        out[name] = {k: found[k] for k in ("qubits", "two_qubit_gates", "depth", "sha256", "form") if k in found}
+        if "compiled" in found:
+            out[name]["compiled"] = {k: found["compiled"][k] for k in ("qubits_used", "two_qubit_gates", "depth")}
+    return out
 
 
 def from_error(e: QwlError) -> dict:

@@ -45,7 +45,7 @@ circuits:
       - if: "c[0] == 1"            # feed-forward on a measured bit or register (register c by default)
         then:
           - x: 2
-      - for: 3                     # repeat the body 3 times
+      - for: 3                     # repeat the body 3 times (simulators only: IBM machines refuse loops)
         do:
           - h: 0
       - measure_all                # measure every qubit into a new register `meas`
@@ -60,6 +60,8 @@ A circuit can instead be OpenQASM 3 text: `mycircuit: {qasm3: "OPENQASM 3.0; ...
 
 A sampled circuit must measure. A circuit used with `estimate` or `minimize`
 normally has no measurements.
+Validation builds every circuit. One that `python:` code builds differently each time is an
+error on hardware: save its fitted parameters to a file. A hardware plan says what the machine cannot run.
 
 ## Observables
 
@@ -150,11 +152,9 @@ the `simulator` / `backend` tool arguments). `mode` is `job` (default), `batch`
 (independent jobs queue together) or `session` (use for `minimize` and `repeat`).
 Error-mitigation `options` on `sample`/`estimate` are spelled as in
 qiskit-ibm-runtime and have no effect on the ideal simulator.
-
-A simulator run with no seed chooses one and reports it (`seed` in the result).
-To repeat that run exactly, give the same seed back (`seed` to `qwl_simulate`,
-`--seed N` to `qwl run`). Every run is kept with its seed and outputs; `qwl_collect`
-(`qwl collect`) lists them. A `compute` function with a `seed` parameter receives one.
+A simulator run with no seed chooses one and returns it (`seed`). Give it back (`seed` to `qwl_simulate`,
+`--seed N` to `qwl run`) to repeat that run exactly; a `compute` function with a `seed` parameter is given
+one. Every run is kept, and `qwl_collect` lists them with seed and outputs.
 
 Never put an API key or token in a workload.
 

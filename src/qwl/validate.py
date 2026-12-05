@@ -75,6 +75,8 @@ class Analysis:
     access: str = "ideal"                             # ideal | device | cloud | qrmi
     runtime: str = "client"
     packages: dict = field(default_factory=dict)      # pip name -> specifier
+    built: dict | None = None                         # the circuits as built (qwl.build.ensure), once they have been
+    checked: bool = False                             # whether what building found is in errors and warnings
 
     @property
     def ok(self):

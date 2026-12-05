@@ -967,7 +967,9 @@ Things this showed:
   to a result from a quantum computer, in two pastes and a yes.
 * **The approval code was the one in the quick start.** The same document on
   the same machine gives the same code in any session, on any machine. It
-  identifies a plan; it is not a secret, and it is not used up.
+  identifies a plan; it is not a secret, and it is not used up. (Since then the
+  code also covers the circuits as built and the files a workload names, so
+  the codes recorded in this guide are those of the QWL of their day.)
 * **On the command line a plan carries no queue figure.** `qwl_plan` adds one;
   `qwl plan` contacts nobody. Claude said so and gave the figure from
   `qwl backends`.
@@ -1107,7 +1109,7 @@ inside a session, which this does not.
 | `qwl_validate` | Checks a document; errors say where and how to fix | no | no |
 | `qwl_draw` | Text drawings of the circuits | no | no |
 | `qwl_simulate` | Runs on a local simulator, returns the outputs. A workload for Slurm is run as its jobs, by the machine's Slurm or QWL's stand-in, and the jobs and job files are returned too | no | no |
-| `qwl_plan` | What would run where; returns the `approval_code` and the backend's queue | only to read the queue, when an account is set up | no |
+| `qwl_plan` | What would run where, with each circuit's size; returns the `approval_code`, the backend's queue, and what the machine does not support in the circuits | only to read the queue and the machine's description, when an account is set up | no |
 | `qwl_backends` | The machines your account can use: those ready to run a job first, least busy first | yes, read-only | no |
 | `qwl_dry_run` | IBM validates and prices the jobs | yes | no |
 | `qwl_submit` | Submits the first job and stops; returns a `run_id`, the IBM job ID and status `waiting` | yes | **yes** |
@@ -1152,8 +1154,11 @@ and outputs, so two runs can be compared.
 1. **Off by default.** `qwl_submit` works only if you started the server with
    `--allow-submit`.
 2. **Plan binds submit.** `qwl_submit` needs the `approval_code` that `qwl_plan`
-   returned for exactly that document, inputs and backend. An agent cannot plan
-   one workload and submit another. The command line makes the same check:
+   returned for exactly that document, inputs and backend. The code also covers
+   the circuits as they are built and the files the workload names (its Python
+   modules, OpenQASM files), and the run is sent the circuits the plan saved.
+   An agent cannot plan one workload and submit another, and a circuit cannot
+   change between the plan and the run. The command line makes the same check:
    `qwl run` on an IBM backend needs `--approve CODE` from `qwl plan`, or a yes
    typed by a person at a terminal.
 3. **The skill's rule.** The agent is told to wait for your explicit yes.

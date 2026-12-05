@@ -1057,6 +1057,7 @@ directory**) holds:
 | `<task>.job.json` | after a job is submitted, before waiting for it | The job ID and, inside repeats, the iteration it belongs to. Written for tasks on real backends and for `invoke`. |
 | `<repeat>.loop.pkl` | after each iteration | Iteration number, state and that iteration's task outputs. |
 | `<task>/` | by a `launch` task | Its `files`. |
+| `circuits.pkl` | at the start of a run that was approved from a plan | The circuits of that plan, which are the ones the run sends. `--resume` uses them. |
 | `backend.json` | when the script connects to an IBM backend | The backend's name. With `least_busy`, this is the machine that was chosen, and `--resume` reads it to stay there. |
 | `fingerprint` | at start | Identifies the workload and input values the directory belongs to. |
 | `run.json` | at start, and when the run ends | The run record: the run's ID, the workload's name, when it started and finished, its `status` (`running`, `completed`, `partial` when only some tasks have run, `waiting` for a job, `failed`, `interrupted`), the target, the input values, the seed with where it came from (`document`, `--seed`, or `chosen for this run`), the fingerprint, and the error of a run that failed. |
@@ -1197,8 +1198,39 @@ get a suggestion.
   under `sample` and `execute` only.
 
 Circuits from external sources (`qasm3`, files, `library`, `python`) are not
-inspected, so checks that need their parameters or width apply only to `ops`
-circuits.
+inspected statically, so checks that need their parameters or width apply only
+to `ops` circuits.
+
+*Built circuits.* `qwl validate` and `qwl plan` then build every circuit,
+whatever its source, in a process of their own (so nothing a workload's code
+does can disturb QWL, and an edited module is read afresh):
+
+* a circuit that cannot be built is an error that names it, with what Python
+  or the OpenQASM importer said;
+* a circuit that Python code of the workload builds is built twice, in two
+  processes. Code can build a different circuit each time it runs while giving
+  the same one within a process: a fit that starts from a random point is the
+  usual cause. If the two builds differ, that is an error for a hardware target
+  and a note for a simulator: "circuit `lucj` changes from one build to the
+  next ... Freeze its parameters". Save the fitted values to a file and have
+  the function read them;
+* each built circuit is written in a **canonical form**, and the hash of that
+  form goes into the approval code (section 14). The canonical form is the
+  circuit as OpenQASM 3, exported by Qiskit with fixed settings; box
+  annotations are written out with every field. The text is the same in every
+  process for the same circuit. QPY is not used for this, because Qiskit writes
+  random identifiers into it (for parameters and for custom gates), so the
+  same circuit gives different bytes each time. A circuit OpenQASM 3 cannot
+  express is written as a plain listing of its operations instead;
+* the built circuits are saved (a pickle, the private format the state
+  directory uses), so that a run approved from a plan is given those circuits.
+
+Where a run would not build the circuits on this machine (a simulator target
+under `slurm` or `managed_workflow`), what building finds is a note, not an
+error. Without Qiskit installed nothing is built, and a note says so.
+`qwl compile`, `qwl show` and `qwl run` on a simulator do not build in advance;
+the script builds as it runs. `QWL_BUILD_TIMEOUT` (seconds, default 300)
+limits a building process.
 
 Four things are not checked yet, and fail when the workload is built
 ([issue 45](https://github.com/JavaFXpert/qwl/issues/45)):
@@ -1215,8 +1247,8 @@ Four things are not checked yet, and fail when the workload is built
 | Command | What it does |
 |---|---|
 | `qwl new NAME` | Write a starter workload, `NAME.qwl.yaml`. |
-| `qwl validate FILE` | Check a workload. |
-| `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, packages and artifacts. |
+| `qwl validate FILE` | Check a workload, and build its circuits (section 13). |
+| `qwl plan FILE` | Show the target, the tasks in execution order, where each runs, each circuit's size as built (qubits, two-qubit gates, depth) and as compiled for the target, packages and artifacts. For an IBM backend, when an account is set up, one question to IBM gives the queue and checks every built circuit against the machine (below); the plan ends with the approval code. |
 | `qwl draw FILE [CIRCUIT]` | Draw the circuits as text. `--compiled` draws them as compiled for the target. |
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
 | `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--resume [RUN_ID]`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. Every run is kept under `.qwl/NAME/runs/` (section 10). After the run it prints the run's ID and the seed it used, on standard error. |
@@ -1234,28 +1266,65 @@ Four things are not checked yet, and fail when the workload is built
 All but `new`, `schema`, `card`, `status`, `backends` and `mcp` accept `-f PROFILE` (repeatable),
 `--set name=value`, `--backend NAME` and `--simulator KIND`.
 
+**A plan checks the circuits against the machine.** For an IBM backend with an
+account set up where QWL runs, `qwl plan` asks IBM about the backend once. The
+answer gives the queue and the backend's `Target`, and every built circuit is
+checked against it: a control-flow construct the machine does not offer
+(`for_loop`, `while_loop`, `if_else`, `switch_case`), more qubits than it has,
+or a circuit that cannot be compiled for it is a **plan error** that names the
+circuit and the operation, and there is then no approval code. The check looks
+at the built circuit, so a loop written in OpenQASM 3 is caught like one
+written as `for:`. A circuit that passes is listed with its size once compiled
+for that machine. Without an account, or when IBM does not answer, the plan
+says the circuits were not checked against the machine, and notes any loops,
+which IBM machines generally refuse.
+
 **Runs that use QPU time are tied to a plan.** For an IBM backend, `qwl plan`
-ends with an approval code: twelve characters derived from the workload as it
-would run, with its profiles, inputs and backend. `qwl run` on an IBM backend
-then needs one of two things. At a terminal, it prints the plan and asks for a
+ends with an approval code: twelve characters derived from what would run.
+The code covers three things: the effective document (the workload with its
+profiles, inputs and backend); every circuit as it is built (the hash of its
+canonical form, section 13); and the contents of every file the workload
+names: `qasm_file`, `qpy_file` and observable `file`s, the source of every
+Python module named by a circuit, an observable, an `instruction` or a
+`compute` task, and the program or script files a `launch` task names. A
+Python module that is an installed package is covered by its version; modules
+that a named module imports are not followed. The plan also saves the built
+circuits under its code (in `plans/` under QWL's home). `qwl run` on an IBM
+backend then needs one of two things. At a terminal, it prints the plan and asks for a
 yes. Anywhere else (a script, an AI agent's shell) it needs `--approve CODE`
-with that code, and refuses if the workload, inputs or backend have changed
-since the plan. Simulators and dry runs need neither. The check is the one the
-agent tool `qwl_submit` makes. It ties a submission to a plan; it does not
-stop someone from running the generated script directly.
+with that code, and refuses if the workload, inputs, backend, a file the
+workload names or a circuit it builds has changed since the plan. Simulators
+and dry runs need neither. The check is the one the agent tool `qwl_submit`
+makes. It ties a submission to a plan; it does not stop someone from running
+the generated script directly.
+
+**The run is given the circuits of the plan.** An approved run does not build
+its circuits again: `qwl run`, `qwl submit` and `qwl_submit` hand the script
+the circuits the plan saved (`QWL_CIRCUITS`, with the file's hash in
+`QWL_CIRCUITS_SHA256`), after checking that the saved circuits are the ones the
+code covers, and the script refuses a file whose hash has changed. The run
+keeps its own copy (`circuits.pkl` in its directory), which `--resume` uses.
+Where no plan is saved under the code (it was made on another machine), the
+circuits are built again and compared with the code, and a mismatch refuses
+the run.
 
 `qwl validate --json` and `qwl plan --json` print a machine-readable result and
 exit 0 or 1: `valid`, `errors` (each with `where` and `message`), `notes`, and
 for a valid workload its name, target, tasks in execution order with where each
-runs, inputs, outputs, packages, and an `approval_code` that identifies the
-effective document (workload, profiles, inputs and target together).
+runs, inputs, outputs, packages, `circuit_details` (each circuit's qubits,
+two-qubit gates, depth and the hash of its canonical form; in a plan also its
+size as compiled) and the `approval_code`. A plan for an IBM backend adds
+`queue` and `machine` (what the backend made of each circuit, or why it was
+not asked). The `qwl_validate` and `qwl_plan` tools return the same objects.
 
 Environment variables read by the generated script: `QWL_STATE_DIR` (the
 directory of this run, when whoever starts the script chooses it), `QWL_RUN_ID`,
 `QWL_BASE_DIR` (where relative paths and user modules are resolved),
 `QWL_MPI_LAUNCHER`, `QWL_USAGE_WAIT`, `QWL_QUIET`, `QWL_BRIEF_ERRORS`, and
 `QWL_SEED` (the seed of the run, for the jobs of one Slurm run to share; the
-script's own `--seed` comes first).
+script's own `--seed` comes first), and `QWL_CIRCUITS` with
+`QWL_CIRCUITS_SHA256` (the saved circuits of an approved plan, to use in place
+of building them).
 
 ## 15. Coverage
 

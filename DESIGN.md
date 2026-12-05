@@ -711,9 +711,11 @@ Everything up to a plan is free and contacts nobody, or only reads. A run on a
 QPU costs money and cannot be undone. The design keeps the two apart.
 
 **A plan has a code.** For an IBM backend, `qwl plan` ends with an approval
-code: twelve characters derived from the effective document, which is the
-workload with its profiles, inputs and target. Change any of them and the code
-changes.
+code: twelve characters derived from what would run: the effective document
+(the workload with its profiles, inputs and target), every circuit as it is
+built, and the contents of the files the workload names. Change any of them
+and the code changes. The plan saves the built circuits, and the approved run
+is given those circuits; it does not build its own.
 
 **A hardware run needs that plan.** At a terminal, `qwl run` on an IBM backend
 prints the plan and asks for a yes. Anywhere else, a script or an agent's

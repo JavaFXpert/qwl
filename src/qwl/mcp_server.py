@@ -60,8 +60,10 @@ TOOLS = [
                     "instead of inspecting the credentials yourself.",
      "inputSchema": _schema({})},
     {"name": "qwl_validate", "fn": agent.validate, "read_only": True,
-     "description": "Check a QWL workload without running anything. Returns valid=true with a summary, or "
-                    "valid=false with errors, each saying where the problem is and how to fix it.",
+     "description": "Check a QWL workload without running anything. Every circuit is built, so a circuit that "
+                    "cannot be built, or one that Python code builds differently each time, is reported. Returns "
+                    "valid=true with a summary (including each circuit's size), or valid=false with errors, each "
+                    "saying where the problem is and how to fix it.",
      "inputSchema": _schema({**_DOC, "backend": _BACKEND, "simulator": _SIMULATOR})},
     {"name": "qwl_draw", "fn": agent.draw, "read_only": True,
      "description": "Draw the workload's circuits as text diagrams, to show the person what was built.",
@@ -81,10 +83,14 @@ TOOLS = [
                                       "description": "Repeat an earlier run exactly: the 'seed' that run returned. "
                                                      "Leave it out and the run chooses a seed and returns it."}})},
     {"name": "qwl_plan", "fn": agent.plan, "read_only": True,
-     "description": "Describe what would run, where and in what order. For an IBM backend it also returns the "
-                    "approval_code that qwl_submit requires and, when an IBM account is set up, how many jobs "
-                    "are waiting on that backend right now ('queue'). Show the plan to the person before "
-                    "submitting.",
+     "description": "Describe what would run, where and in what order, with each circuit's size as built and as "
+                    "compiled for the target. For an IBM backend, when an IBM account is set up, it also returns "
+                    "how many jobs are waiting on that backend right now ('queue') and checks every circuit "
+                    "against the machine ('machine'): a construct the machine does not support, such as a 'for' "
+                    "loop, is an error and there is then no plan to approve. A valid plan returns the "
+                    "approval_code that qwl_submit requires. The code covers the document, the circuits as built "
+                    "and the files the workload names; the run is sent the circuits of this plan. Show the plan "
+                    "to the person before submitting.",
      "inputSchema": _schema({**_DOC, "backend": _BACKEND, "simulator": _SIMULATOR})},
     {"name": "qwl_backends", "fn": agent.backends, "read_only": True, "open_world": True,
      "description": "List the IBM quantum computers this account can use, least busy first: name, number of "
@@ -102,7 +108,8 @@ TOOLS = [
     {"name": "qwl_submit", "fn": agent.submit, "read_only": False, "open_world": True,
      "description": "Start the workload on an IBM quantum computer. THIS USES QPU TIME, WHICH MAY COST MONEY. "
                     "Call it only after the person has seen the plan from qwl_plan and explicitly approved it, "
-                    "and pass that plan's approval_code with the same document, inputs and backend. It submits the "
+                    "and pass that plan's approval_code with the same document, inputs and backend. It is refused "
+                    "if the document, a file it names or a circuit it builds has changed since that plan. It submits the "
                     "first job and returns the run_id, the IBM job ID and status 'waiting'. Nothing keeps running "
                     "to wait for the queue: the result is fetched by qwl_collect.",
      "inputSchema": _schema({**_DOC, "backend": _BACKEND,

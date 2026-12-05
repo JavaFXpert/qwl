@@ -473,10 +473,10 @@ def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
     held = agent.plan(document=BELL, backend="ibm_kingston")["queue"]
     assert "'maintenance', not 'active'" in held["warning"] and "before they approve" in held["warning"]
     canned[0].update(status="active", ready=True)
-    assert asked[-1] == ["--name", "ibm_kingston"]
+    assert asked[-1][:3] == ["--name", "ibm_kingston", "--circuits"]     # the same question carries the circuits
     assert online["approval_code"] == offline["approval_code"]           # the queue is information, not part of the plan
     picked = agent.plan(document=BELL.replace("  seed: 37", "  seed: 37\n  min_qubits: 100"), backend="least_busy")
-    assert asked[-1] == ["--name", "least_busy", "--min-qubits", "100"] and "chosen again when the run starts" in picked["queue"]["note"]
+    assert asked[-1][:4] == ["--name", "least_busy", "--min-qubits", "100"] and "chosen again when the run starts" in picked["queue"]["note"]
     assert "queue" not in agent.plan(document=BELL)                      # a simulator has no queue
 
     def failing(arguments, timeout=90):

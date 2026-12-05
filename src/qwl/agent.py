@@ -17,13 +17,14 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import time
 
 import yaml
 
-from . import __version__, report, runs, targets
+from . import __version__, build, report, runs, targets
 from .loader import QwlError, load
 from .validate import analyze
 
@@ -67,10 +68,14 @@ def _source(document, path) -> pathlib.Path:
     return p
 
 
-def _analysis(document, path, inputs, backend=None, simulator=None):
-    """-> (source path, Analysis); raises QwlError with every problem found."""
+def _analysis(document, path, inputs, backend=None, simulator=None, built=False, compiled=False):
+    """-> (source path, Analysis); raises QwlError with every problem found. With ``built`` the circuits are
+    built as well (in a process of their own), and what that finds counts: a circuit that cannot be built, or
+    one that changes from one build to the next."""
     src = _source(document, path)
     a = analyze(load(src, sets=dict(inputs) if inputs else None, backend=backend, simulator=simulator))
+    if a.ok and built:
+        build.check(a, compiled=compiled)
     if not a.ok:
         raise QwlError(a.errors)
     return src, a
@@ -91,7 +96,7 @@ def _guard(fn):
 @_guard
 def validate(document=None, path=None, inputs=None, backend=None, simulator=None) -> dict:
     """Check a workload without running anything."""
-    _, a = _analysis(document, path, inputs, backend, simulator)
+    _, a = _analysis(document, path, inputs, backend, simulator, built=True)
     return report.describe(a)
 
 
@@ -202,21 +207,35 @@ def backends(min_qubits=None) -> dict:
                     "hold it until that ends. Queue lengths and statuses change from minute to minute."}
 
 
-def _queue(a) -> dict:
-    """How busy the planned backend is right now; never fails the plan."""
+def _queue(a) -> tuple:
+    """How busy the planned backend is right now, and what it makes of the built circuits; never fails the plan.
+
+    -> (queue, machine). One question to IBM answers both: ``machine`` says, for each circuit, what the backend's
+    Target does not support and how large the circuit is once compiled for it.
+    """
     target = a.doc["target"]
     name = target.get("backend")
+    no = lambda reason: ({"checked": False, "reason": reason}, {"checked": False, "reason": reason})  # noqa: E731
     if not account_configured():
-        return {"checked": False, "reason": "no IBM Quantum account is set up where QWL runs"}
+        return no("no IBM Quantum account is set up where QWL runs")
     if not credentials()["usable"]:
-        return {"checked": False, "reason": "the IBM credentials here cannot be used; call qwl_status for what is wrong"}
+        return no("the IBM credentials here cannot be used; call qwl_status for what is wrong")
     arguments = ["--name", name] + (["--min-qubits", str(target["min_qubits"])] if "min_qubits" in target else [])
+    built = build.ensure(a)
+    if built["built"]:
+        tp = {c: {**(target.get("transpile") or {}), **(a.doc["circuits"][c].get("transpile") or {})} for c in a.circuits}
+        if "seed" in target:
+            tp = {c: {"seed_transpiler": target["seed"], **options} for c, options in tp.items()}
+        spec = pathlib.Path(built["file"]).with_name("machine.json")
+        options = {"use_fractional_gates": True} if target.get("use_fractional_gates") else {}
+        spec.write_text(json.dumps({"transpile": tp, "backend_options": options}))
+        arguments += ["--circuits", built["file"], "--spec", str(spec)]
     try:
-        found = _ask_ibm(arguments, timeout=60)
+        found = _ask_ibm(arguments, timeout=180 if built["built"] else 60)
     except ToolError as e:
-        return {"checked": False, "reason": str(e)[:300]}
+        return no(str(e)[:300])
     if not found:
-        return {"checked": False, "reason": "no operational backend matched"}
+        return no("no operational backend matched")
     row = found[0]
     out = {"checked": True, "backend": row["name"], "qubits": row["qubits"], "operational": row["operational"],
            "pending_jobs": row["pending_jobs"], "status": row["status"], "ready": row.get("ready")}
@@ -225,6 +244,104 @@ def _queue(a) -> dict:
     if row["operational"] and not row.get("ready"):
         out["warning"] = (f"{row['name']} is operational but its status is '{row['status']}', not 'active': it "
                           "accepts a job and may hold it until that ends. Tell the person before they approve.")
+    if "circuits" in row:
+        machine = {"checked": True, "backend": row["name"], "circuits": row["circuits"]}
+    else:
+        machine = {"checked": False, "reason": row.get("circuits_not_checked") or built.get("reason")
+                   or "the backend's answer did not include a check of the circuits"}
+    return out, machine
+
+
+def _save_plan(a, code):
+    """Keep the circuits a plan was made from, under its approval code, so that the run it approves is given
+    those circuits and not new ones. Nothing secret is written."""
+    built = build.ensure(a)
+    if not built["built"]:
+        return None
+    folder = home() / "plans" / code
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(built["file"], folder / "circuits.pkl")
+    manifest = {"approval_code": code, "name": a.doc["name"], "backend": a.doc["target"].get("backend"),
+                "made": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                "circuits": {n: c["sha256"] for n, c in built["circuits"].items()},
+                "file_sha256": built["file_sha256"], "files": report.files_of(a)}
+    (folder / "plan.json").write_text(json.dumps(manifest, indent=2))
+    return folder
+
+
+MISMATCH = ("does not match this document, inputs and backend, the files the workload names, or the circuits it "
+            "builds")
+
+
+def approved_circuits(a, code, problem=None) -> dict | None:
+    """Check an approval code against the workload as it is now; -> the circuits to run, or None where circuits
+    cannot be built here. Raises ToolError (``problem`` is its text) when the code does not cover this run.
+
+    The circuits a plan saved under the code are used as they are, after checking that they are the ones the
+    code covers. Without a saved plan the circuits are built now, and the code has to cover what was built.
+    """
+    problem = problem or ("approval_code " + MISMATCH + ". Call qwl_plan with exactly what you intend to run, show "
+                          "the person the plan, and submit only after they approve it.")
+    folder = home() / "plans" / str(code)
+    if re.fullmatch(r"[0-9a-f]{12}", str(code or "")) and (folder / "plan.json").is_file():
+        try:
+            manifest = json.loads((folder / "plan.json").read_text())
+            data = (folder / "circuits.pkl").read_bytes()
+        except (OSError, ValueError):
+            manifest, data = None, b""
+        if manifest is not None:
+            if report.approval_code(a, circuits=manifest.get("circuits")) != code:
+                raise ToolError(problem)            # the document, an input, the backend or a file has changed since
+            import hashlib
+
+            differ = build.verify(folder / "circuits.pkl", manifest["circuits"]) \
+                if hashlib.sha256(data).hexdigest() == manifest.get("file_sha256") else ["the saved file"]
+            if differ:
+                raise ToolError("the circuits saved with this plan are no longer the ones the plan described "
+                                f"({', '.join(differ)}). Plan again, and approve the new plan.")
+            return {"file": str(folder / "circuits.pkl"), "sha256": manifest["file_sha256"],
+                    "from": f"the plan made {manifest.get('made')}"}
+    if code is None or report.approval_code(a) != code:
+        raise ToolError(problem)
+    if not a.built or not a.built["built"]:
+        return None
+    return {"file": a.built["file"], "sha256": a.built["file_sha256"], "from": "built for this run"}
+
+
+def plan_of(a) -> dict:
+    """What would run, where and in what order, with the circuits as built and, for an IBM backend, what the
+    machine makes of them and the approval code. The same answer for the command line and for the tools."""
+    build.check(a, compiled=a.access == "device")
+    if not a.ok:
+        return report.invalid(a.errors)
+    out = report.describe(a)
+    built = a.built
+    if a.access == "cloud":
+        out["queue"], out["machine"] = _queue(a)
+        refused = []
+        for name, found in (out["machine"].get("circuits") or {}).items():
+            where = out["machine"]["backend"]
+            refused += [{"where": f"circuits.{name}", "message": f"circuit '{name}' {problem}"}
+                        for problem in found.get("errors") or []]
+            if found.get("compiled") and name in built["circuits"]:
+                built["circuits"][name]["compiled"] = found["compiled"]
+                built["circuits"][name]["compiled_for"] = where
+        if refused:                         # the machine would refuse this: no plan to approve
+            return {"valid": False, "errors": refused, "notes": out["notes"], "queue": out["queue"],
+                    "machine": out["machine"]}
+        out["circuit_details"] = report._details(a)
+    if not a.local and not (out.get("machine") or {}).get("checked"):
+        why = (out.get("machine") or {}).get("reason") or "this plan does not reach the machine"
+        for name, found in built["circuits"].items():
+            loops = sorted(op for op in (found.get("operations") or {}) if op in build.CONTROL_FLOW and op != "if_else")
+            if loops:
+                out["notes"].append(f"circuits.{name}: uses {', '.join(loops)}, which IBM machines generally refuse. "
+                                    f"It was not checked against {a.doc['target'].get('backend')} ({why})")
+    out["plan"] = targets.plan(a, notes=out["notes"])
+    if out["uses_qpu"] and a.runtime in ("client", "slurm"):
+        _save_plan(a, out["approval_code"])
+        out["next"] = ("Show this plan to the person and wait for their explicit approval. Only then call "
+                       "qwl_submit with the same document, inputs and backend, and this approval_code.")
     return out
 
 
@@ -232,14 +349,7 @@ def _queue(a) -> dict:
 def plan(document=None, path=None, inputs=None, backend=None, simulator=None) -> dict:
     """What would run, where and in what order, and the approval code a QPU submission needs."""
     _, a = _analysis(document, path, inputs, backend, simulator)
-    out = report.describe(a)
-    out["plan"] = targets.plan(a)
-    if a.access == "cloud":
-        out["queue"] = _queue(a)
-    if out["uses_qpu"]:
-        out["next"] = ("Show this plan to the person and wait for their explicit approval. Only then call "
-                       "qwl_submit with the same document, inputs and backend, and this approval_code.")
-    return out
+    return plan_of(a)
 
 
 @_guard
@@ -284,7 +394,7 @@ def _env(run_dir):
 def _note_run(a, run_dir, **more):
     """Record a run that is not a hardware submission (a simulation, a dry run), so that it is listed with the others."""
     record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": None if a.local else a.doc["target"].get("backend"),
-              "target": report.describe(a)["target"]["description"],
+              "target": report.where(a),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), **more}
     (run_dir / "run.json").write_text(json.dumps(record, indent=2))
 
@@ -353,12 +463,12 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
         raise ToolError("simulate runs on a simulator only")
     if a.runtime == "slurm":
         run_dir, ran = _slurm(a, timeout_seconds, seed)
-        return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": ran["outputs"],
+        return {"ok": True, "simulator": report.where(a), "outputs": ran["outputs"],
                 "run_id": run_dir.name, "seed": _seed_of(run_dir),
                 "slurm": {"scheduler": ran["scheduler"], "jobs": ran["jobs"], "job_files": ran["job_files"]},
                 "notes": list(a.warnings), "files": str(run_dir)}
     run_dir, outputs = _foreground(a, [] if seed is None else ["--seed", str(seed)], timeout_seconds)
-    return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": outputs,
+    return {"ok": True, "simulator": report.where(a), "outputs": outputs,
             "run_id": run_dir.name, "seed": _seed_of(run_dir), "notes": list(a.warnings), "files": str(run_dir)}
 
 
@@ -384,14 +494,12 @@ def submit(document=None, path=None, inputs=None, backend=None, approval_code=No
     if not ALLOW_SUBMIT:
         raise ToolError("submitting to a QPU is switched off on this server. The person who runs it turns it on by "
                         "starting it with 'qwl mcp --allow-submit'. Tell them; do not look for another way to run it.")
-    if approval_code != report.approval_code(a):
-        raise ToolError("approval_code does not match this document, inputs and backend. Call qwl_plan with exactly "
-                        "what you intend to run, show the person the plan, and submit only after they approve it.")
-    return start(a)
+    return start(a, approved_circuits(a, approval_code), approval_code)
 
 
-def start(a) -> dict:
-    """Submit a workload that has been checked and approved; -> where its run stands. Callers do the approving."""
+def start(a, circuits=None, code=None) -> dict:
+    """Submit a workload that has been checked and approved; -> where its run stands. Callers do the approving:
+    ``circuits`` is what ``approved_circuits`` gave for the approval ``code``, and those circuits are the ones sent."""
     from .cli import _missing
 
     if a.access != "cloud":
@@ -401,10 +509,14 @@ def start(a) -> dict:
     _require(a, _missing)
     run_dir = _new_run(a)
     record = {"run_id": run_dir.name, "name": a.doc["name"], "backend": a.doc["target"].get("backend"),
-              "kind": "hardware", "target": report.describe(a)["target"]["description"],
-              "approval_code": report.approval_code(a),
+              "kind": "hardware", "target": report.where(a),
+              "approval_code": code if code is not None else report.approval_code(a),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "command": _build(a, run_dir)}
+    if circuits:                              # the circuits of the approved plan travel with the run
+        kept = run_dir / "build" / "circuits.pkl"
+        shutil.copyfile(circuits["file"], kept)
+        record["circuits"] = {"file": str(kept), "sha256": circuits["sha256"], "from": circuits["from"]}
     _launch(run_dir, record, ["--detach"])
     _settle(record["pid"])                    # long enough to submit; nobody waits here for the queue
     state = _state(run_dir.name)
@@ -430,8 +542,11 @@ def _machine(requested, events) -> dict:
 
 def _launch(run_dir, record, extra):
     """Start the generated script detached from this process, so it outlives the conversation."""
+    env = _env(run_dir)
+    if record.get("circuits"):                # also when the run is continued: the same circuits, checked again
+        env.update(QWL_CIRCUITS=record["circuits"]["file"], QWL_CIRCUITS_SHA256=record["circuits"]["sha256"])
     with open(run_dir / "stdout.json", "w") as out, open(run_dir / "log.txt", "a") as log:
-        proc = subprocess.Popen(record["command"] + extra, env=_env(run_dir), stdout=out, stderr=log,
+        proc = subprocess.Popen(record["command"] + extra, env=env, stdout=out, stderr=log,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
     record["pid"] = proc.pid
     (run_dir / "run.json").write_text(json.dumps(record, indent=2))

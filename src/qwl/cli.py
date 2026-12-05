@@ -6,12 +6,13 @@ import argparse
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import warnings
 
-from . import __version__, report, runs, targets
+from . import __version__, build, report, runs, targets
 from .codegen import DRIVER_MARK, generate, run_fingerprint
 from .loader import QwlError, load, parse_sets
 from .pretty import render
@@ -43,10 +44,13 @@ outputs:
 '''
 
 
-def _analyze(args, quiet=False):
+def _analyze(args, quiet=False, built=False):
+    """The workload, checked. With ``built`` its circuits are built as well, and what that finds counts."""
     doc = load(args.workload, profiles=args.profile, sets=parse_sets(args.set),
                backend=args.backend, simulator=args.simulator)
     a = analyze(doc)
+    if a.ok and built:
+        build.check(a)
     if not a.ok:
         raise QwlError(a.errors)
     if not quiet:
@@ -115,22 +119,40 @@ def _uses_qpu_time(a, args) -> bool:
 
 
 def _approved(a, args):
-    """A run that uses QPU time is tied to a plan somebody saw: the same check as the agent tools make."""
-    expected = report.approval_code(a)
-    if args.approve == expected:
-        return
+    """A run that uses QPU time is tied to a plan somebody saw: the same check as the agent tools make.
+    -> the circuits of that plan, which are the ones the run is given (None where they cannot be built here)."""
+    from . import agent
+
     if args.approve is not None:
-        raise QwlError("--approve does not match this workload, inputs and backend. Run 'qwl plan' with exactly what "
-                       "you intend to run, and pass the approval code it shows.")
+        try:
+            return agent.approved_circuits(a, args.approve, problem=(
+                "--approve " + agent.MISMATCH + ". Run 'qwl plan' with exactly what you intend to run, and pass "
+                "the approval code it shows."))
+        except agent.ToolError as e:
+            raise QwlError(str(e)) from None
     if sys.stdin.isatty() and sys.stdout.isatty():          # a person at a terminal: show the plan and ask
-        print(targets.plan(a), end="")
+        planned = agent.plan_of(a)
+        if not planned["valid"]:
+            raise QwlError([f"{e['where']}: {e['message']}" if e["where"] else e["message"] for e in planned["errors"]])
+        print(planned["plan"], end="")
         answer = input(f"\nThis uses QPU time on {a.doc['target'].get('backend')}. Submit? [y/N] ")
         if answer.strip().lower() in ("y", "yes"):
-            return
+            return agent.approved_circuits(a, planned["approval_code"])
         raise QwlError("not submitted")
     raise QwlError("this run uses QPU time, so it needs the approval code of its plan. Run 'qwl plan' with the same "
                    "workload, inputs and backend, show the person the plan, and only after they approve it run again "
                    "with --approve CODE. A dry run (--dry-run) needs no code.")
+
+
+def _hand_over(circuits, outdir, env):
+    """Put the approved circuits beside the generated script and tell the script to use them, not build new ones."""
+    if not circuits:
+        return
+    os.makedirs(outdir, exist_ok=True)
+    kept = os.path.abspath(os.path.join(outdir, "circuits.pkl"))
+    if os.path.abspath(circuits["file"]) != kept:
+        shutil.copyfile(circuits["file"], kept)
+    env.update(QWL_CIRCUITS=kept, QWL_CIRCUITS_SHA256=circuits["sha256"])
 
 
 def _show_run(state, as_json) -> int:
@@ -199,7 +221,7 @@ def _summary(record, quiet, state_dir=None):
           file=sys.stderr)
 
 
-def _run_slurm(a, args, outdir):
+def _run_slurm(a, args, outdir, circuits=None):
     """A workload for Slurm: submit its job files to this machine's scheduler, or to the stand-in, and wait."""
     from . import slurm_run
 
@@ -215,6 +237,7 @@ def _run_slurm(a, args, outdir):
     if extra and a.doc["runtime"].get("coupling", "tight") != "tight":
         raise QwlError(slurm_run.LOOSE_OPTIONS)
     state_dir = _open_run(a, args, slurm_run.state_root(a, outdir), env)
+    _hand_over(circuits, outdir, env)
     try:
         result = slurm_run.run(a, outdir, state_dir, env, extra, write=write)
     except slurm_run.SlurmRunError as e:
@@ -237,15 +260,14 @@ def _run(a, args):
     if a.runtime not in ("client", "slurm"):
         raise QwlError(f"'qwl run' executes on this machine; this workload's runtime is '{a.runtime}'. "
                        "Use 'qwl compile' and submit the generated files.")
-    if _uses_qpu_time(a, args):
-        _approved(a, args)
+    circuits = _approved(a, args) if _uses_qpu_time(a, args) else None
     missing = _missing(a)
     if missing:
         raise QwlError("this workload needs packages that are not installed: " + ", ".join(missing)
                        + "\n  install them with:  pip install " + " ".join(f'"{m}{a.packages[m]}"' for m in missing))
     outdir = args.output or os.path.join(".qwl", "build", a.doc["name"])
     if a.runtime == "slurm":
-        return _run_slurm(a, args, outdir)
+        return _run_slurm(a, args, outdir, circuits)
     write(a, outdir)
     cmd = [sys.executable, os.path.join(outdir, "workload.py")]
     if args.task:
@@ -264,6 +286,7 @@ def _run(a, args):
         env["QWL_BRIEF_ERRORS"] = "1"
     rt = a.doc.get("runtime") or {}
     state_dir = _open_run(a, args, os.path.expandvars(rt.get("state_dir") or os.path.join(".qwl", a.doc["name"])), env)
+    _hand_over(circuits, outdir, env)
     proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, text=True)
     _summary(_record(state_dir), args.quiet, state_dir)
     if proc.returncode != 0:
@@ -436,8 +459,9 @@ def main(argv=None):
                         raise QwlError("'qwl submit' is for IBM backends: name one with --backend. "
                                        "Simulators run at once with 'qwl run'.")
                     args.dry_run = False
-                    _approved(a, args)              # the same check as 'qwl run' and the qwl_submit tool
-                    return _show_run(agent.start(a), args.json)
+                    circuits = _approved(a, args)   # the same check as 'qwl run' and the qwl_submit tool
+                    code = args.approve or report.approval_code(a)
+                    return _show_run(agent.start(a, circuits, code), args.json)
                 agent.ALLOW_SUBMIT = True           # the approval code was the gate when the run was submitted
                 return _show_run(agent.collect(args.run, resume=args.resume), args.json)
             except agent.ToolError as e:
@@ -450,12 +474,12 @@ def main(argv=None):
             mcp_server.serve(allow_submit=args.allow_submit)
             return 0
         if args.cmd in ("validate", "plan") and args.json:
+            from . import agent
+
             try:
                 a = analyze(load(args.workload, profiles=args.profile, sets=parse_sets(args.set),
                                  backend=args.backend, simulator=args.simulator))
-                out = report.describe(a)
-                if out["valid"] and args.cmd == "plan":
-                    out["plan"] = targets.plan(a)
+                out = agent.plan_of(a) if a.ok and args.cmd == "plan" else report.describe(a)
             except QwlError as e:
                 out = report.from_error(e)
             print(json.dumps(out, indent=2, default=str))
@@ -469,15 +493,30 @@ def main(argv=None):
                 fh.write(STARTER.format(file=path, name=name))
             print(f"wrote {path}\nnext:  qwl run {path}")
             return 0
-        a = _analyze(args, quiet=args.cmd in ("plan", "show", "draw"))
+        a = _analyze(args, quiet=args.cmd in ("plan", "show", "draw"), built=args.cmd == "validate")
         if args.cmd == "validate":
             print(f"{args.workload}: valid ({len(a.tasks)} task(s), {len(a.circuits)} circuit(s))")
         elif args.cmd == "plan":
-            print(targets.plan(a), end="")
+            from . import agent
+
+            planned = agent.plan_of(a)              # the same answer the qwl_plan tool gives
+            if not planned["valid"]:
+                raise QwlError([f"{e['where']}: {e['message']}" if e["where"] else e["message"]
+                                for e in planned["errors"]])
+            print(planned["plan"], end="")
+            queue = planned.get("queue") or {}
+            if queue.get("checked"):
+                print(f"queue:     {queue['backend']}: {queue['pending_jobs']} job(s) waiting, status {queue['status']}"
+                      + (f"\n           {queue['warning']}" if queue.get("warning") else ""))
+            if a.access == "cloud":
+                machine = planned.get("machine") or {}
+                print("machine:   " + (f"every circuit was checked against {machine['backend']} and compiles for it"
+                                       if machine.get("checked") else
+                                       f"the circuits were not checked against the machine ({machine.get('reason')})"))
             if a.access == "cloud" and a.runtime == "client":
-                print(f"approval:  {report.approval_code(a)}  (pass it to qwl submit or qwl run as --approve CODE)")
+                print(f"approval:  {planned['approval_code']}  (pass it to qwl submit or qwl run as --approve CODE)")
             elif a.access == "qrmi":
-                print(f"approval:  {report.approval_code(a)}  (pass it to qwl run as --approve CODE)")
+                print(f"approval:  {planned['approval_code']}  (pass it to qwl run as --approve CODE)")
         elif args.cmd == "show":
             code = generate(a)
             print(code if args.all else code[:code.index(DRIVER_MARK)].rstrip()

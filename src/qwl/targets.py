@@ -199,8 +199,16 @@ def copy_includes(a: Analysis, outdir):
     return missing
 
 
-def plan(a: Analysis) -> str:
-    """Human-readable account of what the compiler will do."""
+def _size(found) -> str:
+    two = found["two_qubit_gates"]
+    qubits = found.get("qubits_used", found["qubits"])
+    return (f"{qubits} qubit{'' if qubits == 1 else 's'}, {two} two-qubit gate{'' if two == 1 else 's'}, "
+            f"depth {found['depth']}")
+
+
+def plan(a: Analysis, notes=None) -> str:
+    """Human-readable account of what the compiler will do. When the circuits have been built (``a.built``),
+    it lists each one's size, as written and as compiled for the target."""
     doc, rt = a.doc, a.doc.get("runtime") or {"type": "client"}
     target = doc["target"]
     sim = target.get("sim") or {}
@@ -233,8 +241,20 @@ def plan(a: Analysis) -> str:
 
     for n in a.order:
         row(n)
-    if a.warnings:
-        L += ["", "notes:"] + [f"  - {w}" for w in a.warnings]
+    built = (a.built or {}).get("circuits") or {}
+    if any("error" not in found for found in built.values()):
+        L += ["", "circuits, as built:"]
+        wide = max(len(n) for n in built) + 2
+        for name, found in built.items():
+            if "error" in found:
+                continue
+            L.append(f"  {name:<{wide}} {_size({**found, 'qubits_used': found['qubits']})}")
+            if found.get("compiled"):
+                on = found.get("compiled_for") or (sim.get("fake") or "the simulator")
+                L.append(f"  {'':<{wide}} compiled for {on}: {_size(found['compiled'])}")
+    notes = a.warnings if notes is None else notes
+    if notes:
+        L += ["", "notes:"] + [f"  - {w}" for w in notes]
     L += ["", "packages:  " + ", ".join(f"{k}{v}" for k, v in sorted(a.packages.items()))]
     arts = ["workload.py", "workload.json", "requirements.txt"]
     if rt["type"] == "slurm":
