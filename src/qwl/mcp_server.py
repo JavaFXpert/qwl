@@ -78,7 +78,8 @@ TOOLS = [
                     "A backend named in the document is replaced by the ideal simulator for this run. A workload "
                     "with 'runtime: {type: slurm}' is run as its Slurm jobs, by this machine's Slurm or, where "
                     "there is none, by QWL's stand-in; the result then has 'slurm', with the scheduler used, the "
-                    "jobs and the job files. The result has the 'seed' the run used: the same document, inputs "
+                    "jobs (with the stand-in: what each used beside what it requested, and 'not_tested', what a job "
+                    "that completes there has not shown about a real cluster) and the job files. The result has the 'seed' the run used: the same document, inputs "
                     "and seed give the same outputs again. If the workload states expectations ('expect'), the "
                     "result has 'expectations' (each passed, failed or not evaluated, with the reason) and "
                     "'expectations_passed'; the outputs are returned either way.",

@@ -217,7 +217,9 @@ def test_slurm_jobs_wait_for_a_preflight_job_in_their_own_environment(tmp_path, 
         agent.simulate(path=str(path))                                        # the stand-in runs the preflight job too
     jobs = sorted((tmp_path / "standin" / "jobs").iterdir(), key=lambda p: int(p.name))
     states = [json.loads((j / "job.json").read_text()) for j in jobs]
-    assert [(j["name"], j["state"]) for j in states] == [("pre-preflight", "FAILED")]     # no task's job was started
+    assert [(j["name"], j["state"], j["started"] is not None) for j in states] == [
+        ("pre-preflight", "FAILED", True), ("pre-s", "PENDING", False), ("pre-p", "PENDING", False)]
+    assert {j["reason"] for j in states[1:]} == {"DependencyNeverSatisfied"}              # no task's job was started
     (run_dir,) = (agent.home() / "runs").iterdir()
     assert not list((run_dir / "state").glob("*.pkl"))                        # so nothing was sampled
 

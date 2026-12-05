@@ -155,3 +155,24 @@ listed no job IDs.
 
 **What changes for existing workloads.** A local run of a workload with `minimize` now prints
 progress lines on standard error (not with `-q`). Results are unchanged.
+
+### The Slurm stand-in reports what each job used, and what it did not test
+
+The run summary said only `scheduler QWL's Slurm stand-in` and listed jobs as `COMPLETED`,
+which reads as "this will work on the cluster". A job that allocated 3 GB with `memory: 1G`
+completed, and two independent jobs ran one after the other.
+
+* The stand-in measures each job's peak memory (all its processes together), CPU time and wall
+  time, and records and prints them beside what the job requested.
+* A job that goes over its memory request is ended with the state `OUT_OF_MEMORY`, as Slurm
+  names it, and the run fails. `QWL_STANDIN_MEMORY=warn` lets the job finish and only reports
+  the overrun.
+* Every run summary, and the `qwl_simulate` result (`slurm.not_tested`), lists what the
+  stand-in did not test.
+* Jobs whose dependencies are met run at the same time, as far as the CPUs they request fit the
+  machine (`QWL_STANDIN_CPUS`; 1 runs one job at a time).
+* A job that exceeds its `walltime` is still cancelled, as before.
+
+**What changes for existing workloads.** A workload whose job uses more memory than its
+`resources.memory` now fails on the stand-in, as it would on a cluster. Independent jobs run
+side by side, so a run through the stand-in can use more of the machine at once.

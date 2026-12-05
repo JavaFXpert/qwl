@@ -14,9 +14,14 @@ What it does, as Slurm and the SPANK plugin for QRMI do:
 * for ``--qpu=NAMES``, sets the variables QRMI reads, from a ``qrmi_config.json`` in the format the
   plugin uses. QRMI itself is not replaced: the job talks to the real library.
 
-What it does not do: schedule, queue, limit CPUs or memory, span nodes, or acquire the QPU (the
-real plugin opens a session for the job; here each quantum job is submitted on its own).
-It is a test of the generated files, not of a cluster.
+* measures what each job used (the peak memory of its processes, CPU time and wall time), records it
+  beside what the job requested, and ends a job that goes over its memory request as Slurm would
+  (``OUT_OF_MEMORY``; set ``QWL_STANDIN_MEMORY=warn`` to only report it);
+* runs jobs whose dependencies are met at the same time, as long as the CPUs they request fit this
+  machine (``QWL_STANDIN_CPUS`` sets how many that is; 1 runs one job at a time).
+
+What it does not do is listed in ``NOT_TESTED``, and every run summary says so: a job that
+completes here has shown that the generated files work, not that a cluster will run it.
 """
 
 from __future__ import annotations
@@ -36,7 +41,12 @@ from . import __version__
 
 NAME = "qwl slurm stand-in"
 ACTIVE = ("PENDING", "RUNNING")
-SHORT = {"PENDING": "PD", "RUNNING": "R", "COMPLETED": "CD", "FAILED": "F", "TIMEOUT": "TO", "CANCELLED": "CA"}
+SHORT = {"PENDING": "PD", "RUNNING": "R", "COMPLETED": "CD", "FAILED": "F", "TIMEOUT": "TO", "CANCELLED": "CA",
+         "OUT_OF_MEMORY": "OOM"}
+# What a job that completes here has not shown. Said in every run summary.
+NOT_TESTED = ("queueing and scheduling (partitions, accounts, QOS)", "CPU and GPU limits", "nodes and MPI across them",
+              "the cluster's own software and file systems",
+              "acquiring the QPU through the scheduler (each quantum job is submitted on its own)")
 PROGRAMS = ("sbatch", "srun", "squeue", "sacct", "scancel")
 
 # Options that take a value, so that "--name value" and "-x value" are read correctly. Anything else
@@ -69,8 +79,13 @@ Read and acted on:
       --parsable              print the job id only
       --qpu=names             Comma separated list of QPU resources to use.
 
-Read, recorded and not enforced: partition, account, qos, nodes, ntasks, cpus-per-task, mem, gres
-and any other option written as --name=value.
+      --mem=size              memory for the job (M by default; K, M, G, T); a job that uses more is ended
+                              with state OUT_OF_MEMORY (QWL_STANDIN_MEMORY=warn: only reported)
+  -c, --cpus-per-task, -n, --ntasks   how many CPUs the job occupies: jobs run side by side while the
+                              CPUs they ask for fit this machine (QWL_STANDIN_CPUS)
+
+Read, recorded and not enforced: partition, account, qos, nodes, gres and any other option written
+as --name=value. What each job used (memory, CPU time, wall time) is recorded beside its requests.
 """
 
 
@@ -234,6 +249,83 @@ def _dependency(text) -> list:
     return out
 
 
+def memory_bytes(text) -> int:
+    """A Slurm memory size: megabytes unless it ends in K, M, G or T."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([KMGT]?)B?\s*", str(text), re.I)
+    if not m:
+        raise StandinError(f"Invalid --mem specification: '{text}'")
+    return int(float(m.group(1)) * {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}[(m.group(2) or "M").upper()])
+
+
+def requested(opts) -> dict:
+    """What a job asks for that the stand-in acts on or compares with what it used."""
+    cpus = int(opts.get("cpus-per-task") or 1) * int(opts.get("ntasks") or 1)
+    memory = None
+    if opts.get("mem"):
+        memory = memory_bytes(opts["mem"])
+    elif opts.get("mem-per-cpu"):
+        memory = memory_bytes(opts["mem-per-cpu"]) * cpus
+    return {"cpus": cpus, "memory_bytes": memory}
+
+
+def _tree_memory(leader) -> int:
+    """Resident memory, in bytes, of every process of the job (the processes of its session). 0 where the
+    system does not say (no /proc); the largest process is then read once the job has ended."""
+    total, page = 0, os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+    try:
+        pids = [n for n in os.listdir("/proc") if n.isdigit()]
+    except OSError:
+        return 0
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/stat") as fh:
+                fields = fh.read().rsplit(")", 1)[1].split()
+            if int(fields[3]) != leader:            # the session: every process the job started is in it
+                continue
+            with open(f"/proc/{pid}/statm") as fh:
+                total += int(fh.read().split()[1]) * page
+        except (OSError, ValueError, IndexError):
+            continue                                # it ended while we were looking
+    return total
+
+
+def _children_usage() -> tuple:
+    """(CPU seconds, largest resident memory in bytes) of the processes this one has started and seen end."""
+    try:
+        import resource
+
+        used = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return used.ru_utime + used.ru_stime, used.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    except Exception:
+        return 0.0, 0
+
+
+def _size(n) -> str:
+    return f"{n / (1 << 30):.1f} GB" if n >= 1 << 30 else f"{n / (1 << 20):.0f} MB"
+
+
+def _slot(jid, cpus):
+    """Wait until the CPUs this job asks for are free on this machine, then mark it running. Jobs whose
+    dependencies are met run side by side, as on a cluster, and not more of them than the machine has CPUs for."""
+    import fcntl
+
+    limit = int(os.environ.get("QWL_STANDIN_CPUS") or os.cpu_count() or 1)
+    waiting = False
+    while True:
+        with open(os.path.join(root(), "slots.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if read(jid)["state"] == "CANCELLED":
+                return False
+            busy = sum(job.get("cpus", 1) for job in jobs() if job["state"] == "RUNNING" and job["id"] != jid)
+            if busy == 0 or busy + cpus <= limit:
+                update(jid, state="RUNNING", reason="None", started=time.time(), cpus=cpus)
+                return True
+        if not waiting:
+            waiting = True
+            update(jid, reason="Resources")
+        time.sleep(0.1)
+
+
 def _pattern(text, job) -> str:
     table = {"j": str(job["id"]), "x": job["name"], "u": job["user"], "N": job["host"], "%": "%"}
     return re.sub(r"%([jxuN%])", lambda m: table[m.group(1)], text)
@@ -302,6 +394,7 @@ def sbatch(argv) -> int:
         if name in opts:
             raise StandinError(f"the {NAME} does not offer {what}")
     limit = seconds(str(opts["time"])) if "time" in opts else None
+    asks = requested(opts)                           # read now, so that a size that cannot be read stops the submission
     dependency = _dependency(str(opts["dependency"])) if opts.get("dependency") else []
     wait = bool(opts.pop("wait", False)) or os.environ.get("SBATCH_WAIT", "") not in ("", "0")
     parsable = bool(opts.pop("parsable", False))
@@ -316,6 +409,7 @@ def sbatch(argv) -> int:
            "host": socket.gethostname(), "script": os.path.abspath(script), "args": args,
            "submit_dir": submit_dir, "workdir": os.path.abspath(str(opts.get("chdir") or submit_dir)),
            "options": {k: v for k, v in opts.items()}, "dependency": dependency, "time_limit": limit,
+           "cpus": asks["cpus"], "memory_limit": asks["memory_bytes"],
            "qpu": [n.strip() for n in str(opts["qpu"]).split(",") if n.strip()] if opts.get("qpu") else [],
            "submitted": time.time(), "started": None, "ended": None, "exit_code": None, "pid": None}
     job["output"] = os.path.join(job["workdir"], _pattern(str(opts.get("output") or "slurm-%j.out"), job))
@@ -338,11 +432,14 @@ def run_job(jid) -> int:
         while True:
             if read(jid)["state"] == "CANCELLED":
                 return 1
-            states = [read(d)["state"] for d in dep["jobs"]]
-            if not any(s in ACTIVE for s in states):
+            before = [read(d) for d in dep["jobs"]]
+            states = [d["state"] for d in before]
+            # A job that will never start (one it depends on failed) is not worth waiting for.
+            never = [d["state"] == "PENDING" and d.get("reason") == "DependencyNeverSatisfied" for d in before]
+            if not any(s in ACTIVE and not n for s, n in zip(states, never)):
                 break
             time.sleep(0.2)
-        if dep["type"] == "afterok" and any(s != "COMPLETED" for s in states):
+        if any(never) or (dep["type"] == "afterok" and any(s != "COMPLETED" for s in states)):
             update(jid, reason="DependencyNeverSatisfied")     # Slurm leaves such a job pending; it never runs
             print(f"job {jid}: not started, a job it depends on did not succeed", file=sys.stderr)
             return 1
@@ -371,8 +468,10 @@ def run_job(jid) -> int:
                     update(jid, state="FAILED", reason="QpuConfiguration", exit_code=1, ended=time.time())
                     return 1
                 env.update(qpu_env)
-            if read(jid)["state"] == "CANCELLED":
+            if not _slot(jid, job.get("cpus", 1)):
                 return 1
+            cpu_before, _ = _children_usage()
+            began = time.monotonic()
             try:
                 proc = subprocess.Popen([os.path.join(_job_dir(jid), "script")] + job["args"], cwd=job["workdir"],
                                         env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
@@ -381,32 +480,64 @@ def run_job(jid) -> int:
                 err.write(f"slurmstepd: error: execve(): {job['script']}: {e.strerror}\n".encode())
                 update(jid, state="FAILED", reason="None", exit_code=127, ended=time.time())
                 return 127
-            update(jid, state="RUNNING", reason="None", pid=proc.pid, started=time.time(),
-                   qpu_resources=granted, qpu_ignored=ignored)
-            try:
-                code = proc.wait(timeout=job["time_limit"])
+            if update(jid, pid=proc.pid, qpu_resources=granted, qpu_ignored=ignored)["state"] == "CANCELLED":
+                _kill(proc.pid)                     # cancelled in the moment it was being started
+            memory_limit, enforce = job.get("memory_limit"), os.environ.get("QWL_STANDIN_MEMORY", "enforce") != "warn"
+            deadline = began + job["time_limit"] if job["time_limit"] else None
+            peak, state = 0, None
+            while proc.poll() is None:              # watch the job: its memory, and its time limit
+                peak = max(peak, _tree_memory(proc.pid))
+                if memory_limit and enforce and peak > memory_limit:
+                    _kill(proc.pid, lambda: proc.poll() is not None)
+                    state = "OUT_OF_MEMORY"
+                    err.write((f"slurmstepd: error: Detected 1 oom_kill event in StepId={jid}.batch. Some of the step "
+                               f"tasks have been OOM Killed.\n{NAME}: job {jid} used {_size(peak)} and asked for "
+                               f"{_size(memory_limit)}\n").encode())
+                    break
+                if deadline and time.monotonic() > deadline:
+                    _kill(proc.pid, lambda: proc.poll() is not None)
+                    state = "TIMEOUT"
+                    err.write(f"slurmstepd: error: *** JOB {jid} ON {job['host']} CANCELLED DUE TO TIME LIMIT ***\n"
+                              .encode())
+                    break
+                time.sleep(0.05)
+            code = proc.wait()
+            wall = time.monotonic() - began
+            cpu_after, largest = _children_usage()
+            peak = max(peak, largest if peak == 0 else 0)   # a job too short to be watched: its largest process
+            over = bool(memory_limit) and peak > memory_limit
+            if state is None:
                 state = "COMPLETED" if code == 0 else "FAILED"
-            except subprocess.TimeoutExpired:
-                _kill(proc.pid)
-                code = proc.wait()
-                state = "TIMEOUT"
-                err.write(f"slurmstepd: error: *** JOB {jid} ON {job['host']} CANCELLED DUE TO TIME LIMIT ***\n"
-                          .encode())
+                if over and enforce and state == "COMPLETED":       # it was over before we could look
+                    state = "OUT_OF_MEMORY"
+                    err.write(f"{NAME}: job {jid} used {_size(peak)} and asked for {_size(memory_limit)}\n".encode())
+            usage = {"wall_seconds": round(wall, 2), "cpu_seconds": round(max(0.0, cpu_after - cpu_before), 2),
+                     "peak_memory_bytes": peak,
+                     "requested": {"memory_bytes": memory_limit, "cpus": job.get("cpus", 1), "seconds": job["time_limit"]}}
+            if over:
+                usage["over_memory"] = (f"peak {_size(peak)} of {_size(memory_limit)} requested: a real cluster would "
+                                        "kill this job")
+            if wall > 1 and usage["cpu_seconds"] / wall > job.get("cpus", 1) * 1.25:
+                usage["over_cpus"] = (f"used {usage['cpu_seconds'] / wall:.1f} CPUs of {job.get('cpus', 1)} requested: "
+                                      "a real cluster would hold it to what it requested")
         finally:
             if err is not out:
                 err.close()
-    final = update(jid, state=state, reason="TimeLimit" if state == "TIMEOUT" else "None",
-                   exit_code=code, ended=time.time(), pid=None)
+    reason = {"TIMEOUT": "TimeLimit", "OUT_OF_MEMORY": "OutOfMemory"}.get(state, "None")
+    final = update(jid, state=state, reason=reason, exit_code=code, ended=time.time(), pid=None, usage=usage)
     return 0 if final["state"] == "COMPLETED" else (code if code > 0 else 1)
 
 
-def _kill(pid):
+def _kill(pid, ended=None):
+    """End a job's processes: ask, then insist. ``ended`` says whether the job's own process is gone already."""
     try:
         os.killpg(pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         return
     for _ in range(20):
         time.sleep(0.1)
+        if ended is not None and ended():
+            break
         try:
             os.killpg(pid, 0)
         except (ProcessLookupError, PermissionError):
@@ -473,9 +604,11 @@ def sacct(argv) -> int:
     for job in _selected(opts):
         code = job["exit_code"]
         exit_code = "0:0" if code in (None, 0) else (f"0:{-code}" if code < 0 else f"{code}:0")
+        if job["state"] == "OUT_OF_MEMORY":
+            exit_code = "0:125"                      # as Slurm reports a job its memory limit ended
         rows.append((str(job["id"]), job["name"], job["state"], exit_code))
     for row in rows:
-        print("|".join(row) if opts.get("parsable2") else f"{row[0]:<8} {row[1][:24]:<24} {row[2]:<10} {row[3]}")
+        print("|".join(row) if opts.get("parsable2") else f"{row[0]:<8} {row[1][:24]:<24} {row[2]:<13} {row[3]}")
     return 0
 
 
