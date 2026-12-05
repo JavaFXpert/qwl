@@ -104,7 +104,7 @@ def _build_bell():
 ...
 def task_readout(S, mode, _loop=None):
     ...
-    sampler = BackendSamplerV2(backend=mode, options={'seed_simulator': 37})
+    sampler = BackendSamplerV2(backend=mode, options={'seed_simulator': _sim_seed('readout', _loop)})
     job = sampler.run(pubs, shots=1024)
     result = job.result()
 ```
@@ -229,8 +229,9 @@ x_field: [-0.103581, 2.44779, 3.80706, 2.3624, 0.0774945]
 x_field_error: [0.339479, 0.0417494, 0.0486132, 0.045708, 0.20557]
 ```
 
-Now the values carry device noise and sampling error (yours will differ, since
-this run is not seeded), and the `options` are applied: the script uses the IBM
+Now the values carry device noise and sampling error (yours will differ: the
+run chose its own seed, which it prints, and `--seed` with that number repeats
+it), and the `options` are applied: the script uses the IBM
 `Estimator` with twirling and zero-noise extrapolation, exactly as it will on
 hardware. `qwl show ... --simulator FakeManilaV2` shows the difference in the
 generated code.

@@ -288,15 +288,18 @@ def _new_run(a) -> pathlib.Path:
     return run_dir
 
 
-def _slurm(a, timeout):
+def _slurm(a, timeout, seed=None):
     """A workload for Slurm, on a simulator: its jobs are run by this machine's scheduler or by the stand-in."""
     from . import slurm_run
     from .cli import _missing, write
 
     _require(a, _missing)
     run_dir = _new_run(a)
+    env = _env(run_dir)
+    if seed is not None:
+        env.update(QWL_SEED=str(seed), QWL_SEED_FROM="--seed")
     try:
-        result = slurm_run.run(a, run_dir / "build", run_dir / "state", _env(run_dir), timeout=timeout, write=write)
+        result = slurm_run.run(a, run_dir / "build", run_dir / "state", env, timeout=timeout, write=write)
     except slurm_run.SlurmRunError as e:
         raise ToolError(str(e)[-3000:]) from None
     return run_dir, result
@@ -318,9 +321,19 @@ def _foreground(a, extra, timeout):
     return run_dir, json.loads(proc.stdout)
 
 
+def _seed_of(run_dir):
+    """The seed a run recorded, so that it can be repeated."""
+    try:
+        return json.loads((run_dir / "state" / "run.json").read_text()).get("seed")
+    except (OSError, ValueError):
+        return None
+
+
 @_guard
-def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seconds=300) -> dict:
+def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seconds=300, seed=None) -> dict:
     """Run the workload on a local simulator and return its outputs. Never contacts IBM."""
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2 ** 32):
+        raise ToolError("'seed' is a whole number from 0 to 4294967295")
     src = _source(document, path)
     surface = load(src, sets=dict(inputs) if inputs else None)
     named = (surface.get("target") or {})
@@ -329,13 +342,14 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
     if not a.local:
         raise ToolError("simulate runs on a simulator only")
     if a.runtime == "slurm":
-        run_dir, ran = _slurm(a, timeout_seconds)
+        run_dir, ran = _slurm(a, timeout_seconds, seed)
         return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": ran["outputs"],
+                "seed": _seed_of(run_dir),
                 "slurm": {"scheduler": ran["scheduler"], "jobs": ran["jobs"], "job_files": ran["job_files"]},
                 "notes": list(a.warnings), "files": str(run_dir)}
-    run_dir, outputs = _foreground(a, [], timeout_seconds)
+    run_dir, outputs = _foreground(a, [] if seed is None else ["--seed", str(seed)], timeout_seconds)
     return {"ok": True, "simulator": report.describe(a)["target"]["description"], "outputs": outputs,
-            "notes": list(a.warnings), "files": str(run_dir)}
+            "seed": _seed_of(run_dir), "notes": list(a.warnings), "files": str(run_dir)}
 
 
 @_guard

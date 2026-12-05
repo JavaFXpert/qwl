@@ -1151,6 +1151,167 @@ def module(script, name):
     return mod
 
 
+# ------------------------------------------------------------------- seeds
+COIN = """
+qwl: "0.3"
+name: coin
+circuits:
+  c:
+    qubits: 3
+    ops:
+      - h: [0, 1, 2]
+      - measure_all
+tasks:
+  s: {sample: c, shots: 4000}
+  again: {sample: c, shots: 4000}
+outputs:
+  h: ${tasks.s.counts}
+  again: ${tasks.again.counts}
+"""
+
+
+def record(tmp_path):
+    return json.loads((tmp_path / "state" / "run.json").read_text())
+
+
+@ideal
+def test_a_run_without_a_seed_chooses_one_records_it_and_repeats_with_it(tmp_path):
+    """Two identical simulator runs used to give different answers, with nothing to repeat either of them by."""
+    script = build(workload(tmp_path, COIN), tmp_path)
+    execute(script, tmp_path)
+    first, a = outputs(tmp_path), record(tmp_path)
+    execute(script, tmp_path)
+    second, b = outputs(tmp_path), record(tmp_path)
+    assert a["seed"] != b["seed"] and first != second                       # two runs, two seeds, both on record
+    assert a["seed_from"] == b["seed_from"] == "chosen for this run" and 0 <= a["seed"] < 2 ** 32
+    execute(script, tmp_path, ["--seed", str(a["seed"])])
+    assert outputs(tmp_path) == first and record(tmp_path) == {**a, "seed_from": "--seed"}     # the first run, again
+    assert first["h"] != first["again"]                  # a seed chosen for the run gives each task its own randomness
+    started = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()][0]
+    assert started["event"] == "run_started" and started["seed"] == a["seed"]
+    proc = execute(script, tmp_path, ["--seed", "-1"], expect=2)
+    assert "whole number from 0 to 4294967295" in proc.stderr
+
+
+@ideal
+def test_a_seed_in_the_document_always_wins_and_means_what_it_did(tmp_path):
+    script = build(workload(tmp_path, COIN + "target: {seed: 11}\n"), tmp_path)
+    assert "SEED = 11" in script.read_text()
+    execute(script, tmp_path)
+    first = outputs(tmp_path)
+    proc = execute(script, tmp_path, ["--seed", "12"])
+    assert outputs(tmp_path) == first and "--seed 12 is not used" in proc.stderr
+    assert record(tmp_path)["seed"] == 11 and record(tmp_path)["seed_from"] == "document"
+    assert first["h"] == first["again"]                  # as before: the written seed is the seed of every task
+
+
+SEEDED = """
+qwl: "0.3"
+name: seeded
+circuits:
+  ansatz:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+tasks:
+  search:
+    minimize: z
+    circuit: ansatz
+    initial: {random: {}}
+    optimizer: {max_iterations: 3}
+  rounds:
+    repeat:
+      draw: {compute: {python: "dice:draw"}, args: {sides: 1000000}}
+      loose: {compute: {python: "dice:loose"}}
+      fixed: {compute: {python: "dice:draw"}, args: {sides: 1000000, seed: 5}}
+    max_iterations: 2
+    state: {seen: []}
+    update: {seen: "${tasks.draw.result}"}
+outputs:
+  start: ${tasks.search.history[0]}
+  draw: ${tasks.draw.result}
+  loose: ${tasks.loose.result}
+  fixed: ${tasks.fixed.result}
+"""
+DICE = """
+import random
+
+import numpy as np
+
+CALLS = []
+
+
+def draw(sides, seed=None):
+    CALLS.append(seed)
+    return {"seed": seed, "value": int(np.random.default_rng(seed).integers(sides)), "calls": list(CALLS)}
+
+
+def loose():
+    return [float(np.random.rand()), random.random()]            # the global generators
+"""
+
+
+@ideal
+def test_classical_randomness_follows_the_seed_too(tmp_path):
+    """A random starting point, a compute function that takes 'seed', and code that uses the global generators."""
+    (tmp_path / "dice.py").write_text(DICE)
+    script = build(workload(tmp_path, SEEDED), tmp_path)
+    execute(script, tmp_path, ["--seed", "21"])
+    first = outputs(tmp_path)
+    execute(script, tmp_path, ["--seed", "21"])
+    assert outputs(tmp_path) == first
+    execute(script, tmp_path, ["--seed", "22"])
+    other = outputs(tmp_path)
+    assert other["start"] != first["start"] and other["draw"]["value"] != first["draw"]["value"]
+    assert other["loose"] != first["loose"]
+    seeds = [n for n in first["draw"]["calls"] if n != 5]    # one per iteration of the repeat, and not the same one
+    assert len(seeds) == 2 and seeds[0] != seeds[1] and all(isinstance(n, int) for n in seeds)
+    assert first["fixed"]["seed"] == other["fixed"]["seed"] == 5            # a seed the workload passes is left alone
+    assert first["fixed"]["value"] == other["fixed"]["value"]
+
+
+@scripts
+def test_a_resumed_run_keeps_the_seed_it_started_with(tmp_path):
+    shutil.copy(DATA / "flaky.py", tmp_path / "flaky.py")
+    log, flag = tmp_path / "calls.log", tmp_path / "fail.flag"
+    script = build(workload(tmp_path, FLAKY.format(log=str(log), flag=str(flag))), tmp_path)
+    flag.write_text("x")
+    execute(script, tmp_path, ["--seed", "31"], expect=1)
+    flag.unlink()
+    proc = execute(script, tmp_path, ["--resume", "--seed", "32"])
+    assert record(tmp_path)["seed"] == 31 and "started with seed 31 and keeps it" in proc.stderr
+
+
+@device
+def test_a_device_simulator_repeats_with_the_seed_of_the_run(tmp_path):
+    script = build(workload(tmp_path, COIN), tmp_path, simulator="FakeManilaV2")
+    assert "options=_seeded({}, 's', _loop)" in script.read_text()
+    execute(script, tmp_path, ["--seed", "41"])
+    first = outputs(tmp_path)
+    execute(script, tmp_path, ["--seed", "41"])
+    assert outputs(tmp_path) == first and first["h"] != first["again"]
+    execute(script, tmp_path)
+    assert outputs(tmp_path) != first
+
+
+@ideal
+def test_qwl_run_takes_a_seed_and_says_which_one_a_run_used(tmp_path):
+    workload(tmp_path, COIN, "coin.qwl.yaml")
+    proc = qwl("run", "coin.qwl.yaml", cwd=tmp_path)
+    seed = json.loads((tmp_path / ".qwl" / "coin" / "run.json").read_text())["seed"]
+    assert f"seed       {seed}  (chosen for this run; --seed {seed} repeats it)" in proc.stderr
+    again = qwl("run", "coin.qwl.yaml", "--seed", seed, cwd=tmp_path)
+    assert again.stdout == proc.stdout and "(given with --seed)" in again.stderr
+    assert "seed" not in qwl("run", "coin.qwl.yaml", "-q", cwd=tmp_path).stderr
+    refused = qwl("run", "coin.qwl.yaml", "--seed", 2 ** 32, cwd=tmp_path)
+    assert refused.returncode == 1 and "whole number from 0 to 4294967295" in refused.stderr
+    said = qwl("run", EX / "01-bell.qwl.yaml", cwd=tmp_path).stderr
+    assert "seed       37  (set by target.seed in the document)" in said
+
+
 @ideal
 def test_run_bell_on_the_ideal_simulator(tmp_path):
     out = run_local("01-bell.qwl.yaml", tmp_path)
@@ -1222,7 +1383,8 @@ def test_device_estimates_apply_the_options(tmp_path):
     plain = workload(tmp_path, "tasks: {energy: {options: {resilience: {zne_mitigation: false}}}}\n", "no-zne.yaml")
     out = run_local("03-estimate.qwl.yaml", tmp_path, profiles=["device", plain], sets=["points=3"])
     script = (tmp_path / "build" / "workload.py").read_text()
-    assert "'resilience_level': 1" in script and "precision=0.02" in script and "'seed_simulator': 7" in script
+    assert "'resilience_level': 1" in script and "precision=0.02" in script
+    assert "SEED = 7 " in script and "options=_seeded({" in script       # the document's seed reaches the simulator
     for k, (zz, xf) in enumerate(exact_estimate_values(3)):
         assert abs(out["zz_chain"][k] - zz) < 0.35 and abs(out["x_field"][k] - xf) < 0.35
     assert any(abs(out["zz_chain"][k] - zz) > 1e-4 for k, (zz, _) in enumerate(exact_estimate_values(3)))

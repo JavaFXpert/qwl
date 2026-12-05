@@ -23,7 +23,7 @@ qwl: "0.3"
 name: {name}
 
 target:
-  seed: 7                    # makes the simulated run repeat exactly; delete for fresh randomness
+  seed: 7                    # every run gives the same counts; delete it and each run chooses and records its own
 
 circuits:
   bell:
@@ -154,6 +154,31 @@ def _show_run(state, as_json) -> int:
     return 1 if state.get("status") == "failed" else 0
 
 
+def _state_dir(a):
+    """Where a run from this directory keeps its record and results."""
+    rt = a.doc.get("runtime") or {}
+    return os.path.expandvars(os.environ.get("QWL_STATE_DIR") or rt.get("state_dir") or os.path.join(".qwl", a.doc["name"]))
+
+
+def _record(state_dir) -> dict:
+    """What a run recorded about itself (run.json in its state directory); {} when there is none."""
+    try:
+        with open(os.path.join(state_dir, "run.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _summary(record, quiet):
+    """One line after a run about the run itself: the seed that repeats it."""
+    if quiet or record.get("seed") is None:
+        return
+    said = {"document": "set by target.seed in the document",
+            "--seed": "given with --seed"}.get(record.get("seed_from"))
+    print(f"seed       {record['seed']}  (" + (said or f"chosen for this run; --seed {record['seed']} repeats it") + ")",
+          file=sys.stderr)
+
+
 def _run_slurm(a, args, outdir):
     """A workload for Slurm: submit its job files to this machine's scheduler, or to the stand-in, and wait."""
     from . import slurm_run
@@ -165,11 +190,14 @@ def _run_slurm(a, args, outdir):
     env.setdefault("PYTHONWARNINGS", "ignore")
     if not args.verbose:
         env["QWL_BRIEF_ERRORS"] = "1"
+    if args.seed is not None:                   # the jobs of one run share it through the environment
+        env.update(QWL_SEED=str(args.seed), QWL_SEED_FROM="--seed")
     try:
         result = slurm_run.run(a, outdir, os.path.join(".qwl", a.doc["name"]), env, extra, write=write)
     except slurm_run.SlurmRunError as e:
         raise QwlError(str(e)) from None
     print(slurm_run.report(result), file=sys.stderr)
+    _summary(_record(result["state_dir"]), args.quiet)
     if result["outputs"] is None:
         return 0
     if args.json or not sys.stdout.isatty():
@@ -180,6 +208,8 @@ def _run_slurm(a, args, outdir):
 
 
 def _run(a, args):
+    if args.seed is not None and not 0 <= args.seed < 2 ** 32:
+        raise QwlError("--seed takes a whole number from 0 to 4294967295")
     if a.runtime not in ("client", "slurm"):
         raise QwlError(f"'qwl run' executes on this machine; this workload's runtime is '{a.runtime}'. "
                        "Use 'qwl compile' and submit the generated files.")
@@ -199,6 +229,8 @@ def _run(a, args):
     for flag in ("resume", "dry_run", "force", "detach"):
         if getattr(args, flag):
             cmd.append("--" + flag.replace("_", "-"))
+    if args.seed is not None:
+        cmd += ["--seed", str(args.seed)]
     env = dict(os.environ)
     env.setdefault("PYTHONWARNINGS", "ignore")
     quiet = args.quiet or (a.local and not args.verbose)
@@ -210,6 +242,7 @@ def _run(a, args):
     if proc.returncode != 0:
         sys.stdout.write(proc.stdout)
         return proc.returncode
+    _summary(_record(_state_dir(a)), args.quiet)
     text = proc.stdout.strip()
     if not text:
         return 0
@@ -258,6 +291,9 @@ def main(argv=None):
     r.add_argument("--approve", metavar="CODE",
                    help="the approval code 'qwl plan' shows; needed to run on an IBM backend without a prompt")
     r.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")
+    r.add_argument("--seed", type=int, metavar="N",
+                   help="the seed of this run; a run without one chooses a seed and records it, and --seed N "
+                        "repeats that run exactly (a seed written in the document wins)")
     r.add_argument("--json", action="store_true", help="print outputs as JSON even on a terminal")
     r.add_argument("-q", "--quiet", action="store_true", help="no progress messages")
     r.add_argument("-v", "--verbose", action="store_true", help="progress messages for local runs too, and full tracebacks")

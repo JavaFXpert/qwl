@@ -408,7 +408,9 @@ backend carries a real coupling map, gate durations and a noise model.
 Other parts of `target`:
 
 * **`seed`** seeds transpilation everywhere and sampling on a local simulator,
-  so that a tutorial can print the histogram the reader will get.
+  so that a tutorial can print the histogram the reader will get. A run of a
+  document without one chooses a seed, records it and prints it, so any
+  simulator run can be repeated with `--seed`.
 * **`mode`** is `job`, `batch` or `session`, shared by all quantum tasks of a
   process. In batch mode, independent tasks submit before any waits.
 * **A dry run is a different kind of outcome.** IBM validates and prices the

@@ -171,6 +171,22 @@ def test_simulate_from_text_and_from_a_file_with_its_own_code():
 
 
 @ideal
+def test_simulate_returns_the_seed_and_repeats_a_run_given_it():
+    coin = yaml.safe_dump({k: v for k, v in yaml.safe_load(BELL).items() if k != "target"})     # no seed written
+    first, second = agent.simulate(document=coin), agent.simulate(document=coin)
+    assert first["seed"] != second["seed"] and first["outputs"] != second["outputs"]
+    again = agent.simulate(document=coin, seed=first["seed"])
+    assert again["outputs"] == first["outputs"] and again["seed"] == first["seed"]
+    assert agent.simulate(document=BELL)["seed"] == 37                       # the document's own
+    with pytest.raises(agent.ToolError, match="whole number from 0 to 4294967295"):
+        agent.simulate(document=coin, seed=-3)
+    tool = mcp_server._BY_NAME["qwl_simulate"]
+    assert tool["inputSchema"]["properties"]["seed"]["maximum"] == 2 ** 32 - 1
+    called = rpc("tools/call", {"name": "qwl_simulate", "arguments": {"document": coin, "seed": first["seed"]}})
+    assert called["result"]["structuredContent"]["outputs"] == first["outputs"]
+
+
+@ideal
 def test_simulate_never_uses_a_backend_named_in_the_document():
     on_hardware = BELL.replace("  seed: 37", "  seed: 37\n  backend: ibm_kingston")
     assert agent.validate(document=on_hardware)["uses_qpu"] is True

@@ -302,6 +302,20 @@ def test_the_simulate_tool_runs_a_slurm_workload_and_returns_its_jobs(no_slurm):
     assert on_hardware["ok"] and "--qpu" not in "".join(on_hardware["slurm"]["job_files"].values())
 
 
+@ideal
+def test_the_jobs_of_a_slurm_run_share_one_seed_and_a_run_repeats_with_it(no_slurm):
+    from qwl import agent
+
+    loose = JOBS.replace("shots: 1000", "shots: 4000")
+    assert loose != JOBS and "seed" not in loose
+    first, second = agent.simulate(document=loose), agent.simulate(document=loose)
+    assert first["seed"] != second["seed"] and first["outputs"] != second["outputs"]
+    assert agent.simulate(document=loose, seed=first["seed"])["outputs"] == first["outputs"]
+    tight = loose.replace("coupling: loose", "coupling: tight")
+    one = agent.simulate(document=tight)
+    assert agent.simulate(document=tight, seed=one["seed"])["outputs"] == one["outputs"]
+
+
 def test_a_slurm_run_on_hardware_needs_its_plans_approval_code(no_slurm, capsys, monkeypatch):
     (no_slurm / "w.qwl.yaml").write_text(JOBS.replace("runtime:", "target: {backend: ibm_kingston}\nruntime:"))
     submitted = []
