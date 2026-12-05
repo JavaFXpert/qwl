@@ -5,6 +5,26 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Managed workflows declare their Python dependencies
+
+`deploy.py` built `ManagedWorkflow(...)` without `dependencies=`, so the packages under the
+workload's `requires` never reached IBM, and the uploaded workflow failed when its entrypoint
+imported them.
+
+* `deploy.py` now passes `dependencies`: every package under `requires`, and every package the
+  generated entrypoint uses that the managed environment may lack (`qiskit-aer` on a simulator
+  target, an addon a `compute` task calls, `samplomatic`).
+* Each is pinned to the version installed where `qwl compile` runs, unless the document gives a
+  specifier. The same pins are written to `requirements.txt`. The compiler says when a package
+  is not installed and so cannot be pinned.
+* Before uploading, `deploy.py` compares the list with what IBM's environment holds and reports
+  a package IBM ships in another version as a conflict; nothing is then uploaded
+  (`--ignore-conflicts` overrides).
+* The managed entrypoint makes the preflight checks before its first task, as every run does.
+
+**What changes for existing workloads.** A managed workflow's `requirements.txt` now has pinned
+versions for the packages IBM is asked to install. Other runtimes are unchanged.
+
 ### The approval code covers what actually runs, and a plan checks it against the machine
 
 The approval code covered only the YAML document. The circuit that a `python:` source builds,

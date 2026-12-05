@@ -82,6 +82,8 @@ def write(a, outdir):
     if rt == "managed_workflow":
         for rel in targets.copy_includes(a, outdir):
             print(f"warning: runtime.include / circuit file '{rel}' not found; not copied", file=sys.stderr)
+        for note in targets.dependencies(a)[1]:
+            print(f"warning: {note}", file=sys.stderr)
     return sorted(files)
 
 
