@@ -1042,7 +1042,29 @@ The compiler writes `source/entrypoint.py` (the workload, reading its inputs
 with `get_arguments`, reporting stages with `update_status` and saving
 `outputs` with `save_result`), copies `include` and any circuit files into
 `source/`, and writes `deploy.py`, which resolves the compute profile, uploads
-the workflow and starts a run. Managed workflows are a beta service; a job runs
+the workflow and starts a run.
+
+**Dependencies.** `deploy.py` tells IBM which packages to install for the
+workflow (`dependencies=`): every package under the workload's `requires`, and
+every package the generated entrypoint uses that the managed environment may
+lack, such as `qiskit-aer` for a simulator target, an addon a `compute` task
+calls, or `samplomatic`. What the managed environment is built around
+(`qiskit`, `numpy`, `scipy`, `qiskit-ibm-runtime`, `qiskit-ibm-catalog`,
+`qiskit-serverless`) is left to IBM, unless `requires` names one. Each package
+is pinned to the version installed where `qwl compile` runs, so that the
+managed run uses what was validated there; a specifier written in `requires`
+is used as written. The same pins are in the generated `requirements.txt`. A
+package that is not installed where the compiler runs cannot be pinned, and
+the compiler says so.
+
+Before `deploy.py` uploads anything, it compares that list with what IBM's
+environment already holds (the client's `dependency_report`) and prints the
+comparison. A package that IBM ships in another version than the one asked
+for is a conflict: it is reported, nothing is uploaded, and the script exits
+with status 2. `--ignore-conflicts` uploads all the same. The entrypoint makes
+the preflight checks of section 10 before its first task, so a package that is
+missing in the job fails it at once with `cannot start: ...`.
+ Managed workflows are a beta service; a job runs
 on one node for at most 24 hours with no outbound network access, and the
 validator applies the limits it can check.
 
