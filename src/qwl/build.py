@@ -212,12 +212,17 @@ def inspect_module(mod, names, compiled=False) -> tuple:
 
 
 def main(argv=None) -> int:
-    """``python -m qwl.build SCRIPT NAMES.json [--save FILE] [--compiled]``: one JSON object on standard output."""
+    """``python -m qwl.build SCRIPT SPEC.json [--save FILE] [--compiled]``: one JSON object on standard output.
+
+    SPEC is ``{"circuits": [names], "preflight": {"requires", "calls", "commands"}}``. With ``preflight`` the
+    classical side is checked as well, in this process, where the workload's own modules can be imported.
+    """
     import pickle
     import warnings
 
     argv = list(sys.argv[1:] if argv is None else argv)
-    script, names = argv[0], json.loads(pathlib.Path(argv[1]).read_text())
+    script, spec = argv[0], json.loads(pathlib.Path(argv[1]).read_text())
+    names = spec["circuits"]
     save = argv[argv.index("--save") + 1] if "--save" in argv else None
     warnings.simplefilter("ignore")
     real, sys.stdout = sys.stdout, sys.stderr       # whatever the workload's code prints is not the answer
@@ -229,6 +234,15 @@ def main(argv=None) -> int:
         else:
             found, circuits = inspect_module(mod, names, compiled="--compiled" in argv)
             answer = {"circuits": found}
+            if spec.get("preflight"):
+                from .preflight import preflight_problems
+
+                side = spec["preflight"]
+                try:
+                    answer["preflight"] = preflight_problems(side["requires"], side["calls"], side["commands"],
+                                                             mod.BASE, os.environ.get("QWL_MPI_LAUNCHER"))
+                except BaseException as exc:
+                    answer["preflight"] = [f"the classical side could not be checked: {type(exc).__name__}: {exc}"]
             if save and len(circuits) == len(names):
                 data = pickle.dumps(circuits)
                 pathlib.Path(save).write_bytes(data)
@@ -247,12 +261,7 @@ _CACHE = {}          # for workloads without Python-built circuits: one build pe
 
 def _from_python(a) -> list:
     """Circuits that code of the workload's own builds, so that two builds can differ."""
-    out = []
-    for name, info in a.circuits.items():
-        own = [i for i in info.imports if i.split()[1].split(".")[0] not in ("qiskit", "samplomatic", "numpy")]
-        if info.source == "python" or own:
-            out.append(name)
-    return out
+    return [name for name, info in a.circuits.items() if info.own_code]
 
 
 def _worker(script, names_file, extra, env):
@@ -275,7 +284,7 @@ def _answer(proc) -> dict:
 
 def _environment():
     env = {k: v for k, v in os.environ.items() if k not in ("QWL_STATE_DIR", "QWL_CIRCUITS", "QWL_CIRCUITS_SHA256")}
-    env.update(PYTHONWARNINGS="ignore", QWL_QUIET="1")
+    env.update(PYTHONWARNINGS="ignore", QWL_QUIET="1", PYTHONDONTWRITEBYTECODE="1")   # checking leaves no files behind
     return env
 
 
@@ -295,21 +304,24 @@ def ensure(a, compiled=False) -> dict:
             ("skipped", "circuits", "not built or checked here: qiskit is not installed. The approval code covers "
                                     "the document and its files only")]}
         return a.built
-    from .codegen import generate_circuits
+    from .codegen import classical_side, generate_circuits
     from .report import files_of
 
     names = list(a.circuits)
     script_text = generate_circuits(a)
     repeat = _from_python(a)
+    side = classical_side(a)
+    side["calls"] = [c for c in side["calls"] if not c["where"].startswith("circuits.")]    # those are built below
+    cacheable = not repeat and not (side["requires"] or side["calls"] or side["commands"])  # nothing of the machine's
     key = hashlib.sha256(json.dumps([script_text, files_of(a), compiled], sort_keys=True).encode()).hexdigest()
-    if not repeat and key in _CACHE and os.path.exists(_CACHE[key].get("file") or ""):
+    if cacheable and key in _CACHE and os.path.exists(_CACHE[key].get("file") or ""):
         a.built = _CACHE[key]
         return a.built
     folder = pathlib.Path(tempfile.mkdtemp(prefix="qwl-build-"))
     atexit.register(shutil.rmtree, folder, ignore_errors=True)
     (folder / "workload.py").write_text(script_text, encoding="utf-8")
-    (folder / "names.json").write_text(json.dumps(names))
-    (folder / "again.json").write_text(json.dumps(repeat))
+    (folder / "names.json").write_text(json.dumps({"circuits": names, "preflight": side}))
+    (folder / "again.json").write_text(json.dumps({"circuits": repeat}))
     env = _environment()
     first = _worker(folder / "workload.py", folder / "names.json",
                     ["--save", str(folder / "circuits.pkl")] + (["--compiled"] if compiled else []), env)
@@ -332,11 +344,17 @@ def ensure(a, compiled=False) -> dict:
                              "to a file the function reads, so that what is planned is what runs"))
         if "compile_error" in found:
             findings.append(("build", f"circuits.{name}", f"cannot be compiled for the target: {found['compile_error']}"))
+    for problem in one.get("preflight") or []:
+        where, _, message = problem.partition(": ")
+        # A program that is not there yet (a solver still to be built) does not make the document wrong: the run
+        # checks for it at its start, before any task. A package or a function that is missing does.
+        program = message.startswith("program '") or message.startswith("MPI launcher '")
+        findings.append(("program" if program else "environment", where, message))
     complete = all("error" not in found for found in circuits.values())
     a.built = {"built": complete, "reason": None if complete else "a circuit could not be built", "circuits": circuits,
                "file": str(folder / "circuits.pkl") if complete else None, "file_sha256": one.get("file_sha256"),
                "findings": findings, "compiled": compiled}
-    if not repeat and complete:
+    if cacheable and complete:
         _CACHE[key] = a.built
     return a.built
 
@@ -353,6 +371,14 @@ def check(a, compiled=False):
             a.warnings.append(f"{where}: {message}")
         elif kind == "changes":
             (a.errors if hardware else a.warnings).append(f"{where}: {message}")
+        elif kind == "program":
+            a.warnings.append(f"{where}: {message} here; a run checks for it at its start, before any task")
+        elif kind == "environment":         # the classical side: it has to work where it runs
+            if a.runtime == "client":
+                a.errors.append(f"{where}: {message}")
+            else:
+                a.warnings.append(f"{where}: {message} (on this machine; the jobs check again where they run, "
+                                  "before any task)")
         else:
             (a.errors if strict else a.warnings).append(f"{where}: {message}")
     a.checked = True

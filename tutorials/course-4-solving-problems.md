@@ -450,16 +450,19 @@ python workload.py --task check
 The lines of `submit.sh` that hand both to the scheduler:
 
 ```bash
-jid_count=$(sbatch --parsable count.sbatch)
+jid__preflight=$(sbatch --parsable qwl-preflight.sbatch)
+echo "preflight: job ${jid__preflight}"
+jid_count=$(sbatch --parsable --dependency=afterok:${jid__preflight} count.sbatch)
 echo "count: job ${jid_count}"
-jid_check=$(sbatch --parsable --dependency=afterok:${jid_count} check.sbatch)
+jid_check=$(sbatch --parsable --dependency=afterok:${jid__preflight}:${jid_count} check.sbatch)
 echo "check: job ${jid_check}"
 ```
 
 | Job | Task | Ended |
 |---|---|---|
-| 1 | `count` | completed |
-| 2 | `check` | completed |
+| 1 | (preflight) | completed |
+| 2 | `count` | completed |
+| 3 | `check` | completed |
 
 | Result | |
 |---|---|
@@ -486,11 +489,15 @@ the requests: four processors, 8 GB, ten minutes. Below them is the work: run
 this one task of the workload. You did not write this file, and neither did
 the Bot. QWL wrote it from the document.
 
-**The submit script** hands over the jobs in order. The `--dependency=afterok`
-on the second line tells the scheduler to start `check` only when `count` has
-succeeded. That order came from the `needs` in the document.
+**The submit script** hands over the jobs in order. The first is a small job
+QWL adds by itself, the preflight: it checks that the classical side of the
+workload can run where the jobs run, so that a missing package stops
+everything at once and not after the quantum job. The `--dependency=afterok`
+on the other two tells the scheduler to start them only when the jobs they
+name have succeeded: both wait for the preflight, and `check` also waits for
+`count`. That order came from the `needs` in the document.
 
-**The list of jobs.** Two jobs ran, one after the other, and both completed.
+**The list of jobs.** Three jobs ran, one after the other, and all completed.
 The results are the ones lesson 6 gave.
 
 **What actually ran them.** Your Bot's computer is not a supercomputer and has

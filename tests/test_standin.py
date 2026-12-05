@@ -197,9 +197,12 @@ def test_the_pipelines_generated_slurm_files_run_unchanged(slurm, tmp_path):
     assert "srun --kill-on-bad-exit=1" in (build / "workload.py").read_text()
     out = sh(str(build / "submit.sh")).stdout                       # returns at once; Slurm's order does the rest
     where, jobs = out.splitlines()[0], out.splitlines()[1:]
-    assert " ".join(jobs).split() == ["sample:", "job", "1", "diagonalize:", "job", "2", "summary:", "job", "3"]
-    assert finished(3, seconds=120)["state"] == "COMPLETED"
-    assert [standin.read(j)["state"] for j in (1, 2)] == ["COMPLETED", "COMPLETED"]
+    assert " ".join(jobs).split() == ["preflight:", "job", "1", "sample:", "job", "2", "diagonalize:", "job", "3",
+                                      "summary:", "job", "4"]
+    assert finished(4, seconds=120)["state"] == "COMPLETED"
+    assert [standin.read(j)["state"] for j in (1, 2, 3)] == ["COMPLETED"] * 3
+    assert "preflight: ready" in (build / "diagonalization-pipeline-preflight-1.out").read_text()
+    assert standin.read(2)["dependency"] == [{"type": "afterok", "jobs": [1]}]         # every task waits for the preflight
     # The submission made a run of its own under the state directory, and its three jobs shared it.
     run_dir = build / where.removeprefix("run directory: ")
     assert run_dir.parent == build / "state" / "runs" and (build / "state" / "latest").resolve() == run_dir.resolve()
@@ -208,11 +211,11 @@ def test_the_pipelines_generated_slurm_files_run_unchanged(slurm, tmp_path):
     assert json.loads((run_dir / "run.json").read_text())["status"] == "completed"
     assert not (build / "state" / "outputs.json").exists()
     sh(str(build / "submit.sh"))                                    # submitted again: a second run beside the first
-    assert finished(6, seconds=120)["state"] == "COMPLETED"
+    assert finished(8, seconds=120)["state"] == "COMPLETED"
     assert len(list((build / "state" / "runs").iterdir())) == 2
     assert json.loads((run_dir / "outputs.json").read_text())["result"] == result
-    assert "task diagonalize: done" in (build / "diagonalization-pipeline-diagonalize-2.out").read_text()
-    assert standin.read(2)["options"]["ntasks"] == "4"
+    assert "task diagonalize: done" in (build / "diagonalization-pipeline-diagonalize-3.out").read_text()
+    assert standin.read(3)["options"]["ntasks"] == "4"
 
 
 @ideal
@@ -283,9 +286,10 @@ def test_qwl_run_runs_a_slurm_workload_as_its_jobs(no_slurm, capsys):
     assert set(out["histogram"]) == {"00", "11"} and abs(out["zz"] - 1) < 1e-9
     assert "stand-in" in said.err and "count" in said.err and "check" in said.err         # it says what ran the jobs
     monkeypatch_root = os.environ["QWL_SLURM_STANDIN"]
-    first, second = (json.load(open(os.path.join(monkeypatch_root, "jobs", n, "job.json"))) for n in ("1", "2"))
-    assert (first["state"], second["state"]) == ("COMPLETED", "COMPLETED")
-    assert second["dependency"] == [{"type": "afterok", "jobs": [1]}]                       # chained, as submit.sh says
+    checked, first, second = (json.load(open(os.path.join(monkeypatch_root, "jobs", n, "job.json"))) for n in "123")
+    assert (checked["state"], first["state"], second["state"]) == ("COMPLETED", "COMPLETED", "COMPLETED")
+    assert checked["name"] == "bell-jobs-preflight" and first["dependency"] == [{"type": "afterok", "jobs": [1]}]
+    assert second["dependency"] == [{"type": "afterok", "jobs": [1, 2]}]                    # chained, as submit.sh says
     assert first["options"]["cpus-per-task"] == "4" and first["options"]["mem"] == "8G"     # the requests reached it
     # One job for the whole workload, and options for the script passed through it.
     (no_slurm / "t.qwl.yaml").write_text(JOBS.replace("coupling: loose", "coupling: tight"))
@@ -315,10 +319,11 @@ def test_the_simulate_tool_runs_a_slurm_workload_and_returns_its_jobs(no_slurm):
     assert out["ok"] and set(out["outputs"]["histogram"]) == {"00", "11"}
     ran = out["slurm"]
     assert ran["scheduler"] == "stand-in"
-    assert [(j["task"], j["state"]) for j in ran["jobs"]] == [("count", "COMPLETED"), ("check", "COMPLETED")]
-    assert set(ran["job_files"]) == {"count.sbatch", "check.sbatch", "submit.sh"}
+    assert [(j["task"], j["state"]) for j in ran["jobs"]] == [
+        ("preflight", "COMPLETED"), ("count", "COMPLETED"), ("check", "COMPLETED")]
+    assert set(ran["job_files"]) == {"qwl-preflight.sbatch", "count.sbatch", "check.sbatch", "submit.sh"}
     assert "#SBATCH --cpus-per-task=4" in ran["job_files"]["check.sbatch"]
-    assert "--dependency=afterok:${jid_count} check.sbatch" in ran["job_files"]["submit.sh"]
+    assert "--dependency=afterok:${jid__preflight}:${jid_count} check.sbatch" in ran["job_files"]["submit.sh"]
     tight = agent.simulate(document=JOBS.replace("coupling: loose", "coupling: tight"))
     assert set(tight["slurm"]["job_files"]) == {"job.sbatch"} and len(tight["slurm"]["jobs"]) == 1
     # A workload that names a backend is simulated all the same, and never reaches for a QPU.

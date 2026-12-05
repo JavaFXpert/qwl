@@ -18,7 +18,7 @@ import json
 import os
 import pprint
 
-from . import __version__, refs, runs
+from . import __version__, preflight, refs, runs
 from .refs import emit, emit_number, find_refs, whole_ref
 from .validate import QUANTUM, STAGE, Analysis, seconds
 
@@ -42,7 +42,7 @@ class Gen:
     def __init__(self, a: Analysis, managed=False):
         self.a, self.doc, self.managed = a, a.doc, managed
         self.imports = {"import argparse", "import contextlib", "import datetime", "import functools", "import time",
-                        "import hashlib", "import inspect", "import json", "import math", "import os",
+                        "import hashlib", "import importlib", "import inspect", "import json", "import math", "import os",
                         "import pathlib", "import pickle", "import random", "import shutil", "import sys", "import numpy as np",
                         "import qiskit"}
         self.helpers = set()
@@ -57,6 +57,7 @@ class Gen:
         # Batch mode: independent tasks submit their jobs before any of them waits.
         self.batch = self.mode == "batch" and a.access in ("device", "cloud")
         self.commands = {}
+        self.calls = []             # the Python callables the workload names, for the preflight
         fixed = self.target.get("backend") if not self.local else None
         refs.STATIC["backend_name"] = fixed if fixed and fixed != "least_busy" else None
 
@@ -300,12 +301,12 @@ class Gen:
         return L
 
     def t_compute(self, t):
-        mod, attr = t["call"].split(":", 1)
-        self.imports.add(f"import {mod}")
-        L = [self._stage(t, "post_process"), f"result = {mod}.{attr}("]
+        self.calls.append({"where": f"tasks.{t['name']}", "what": "compute", "ref": t["call"],
+                           "args": sorted(t["args"]), "task": t["name"]})
+        L = [self._stage(t, "post_process"), f"result = _function({t['call']!r})("]
         L += [f"    {k}={emit(v)}," for k, v in t["args"].items()]
         if "seed" not in t["args"]:         # a function that takes 'seed' follows the run's seed, unless one is written
-            L.append(f"    **_seed_argument({mod}.{attr}, {t['name']!r}, _loop),")
+            L.append(f"    **_seed_argument(_function({t['call']!r}), {t['name']!r}, _loop),")
         L += [")", "return {'result': result}"]
         return L
 
@@ -533,6 +534,7 @@ class Gen:
         tp, boxing = {}, {}
         for name, info in a.circuits.items():
             self.imports |= info.imports
+            self.calls += info.calls
             spec = self.doc["circuits"][name]
             L += [f"def _build_{name}():"]
             if spec.get("description"):
@@ -603,10 +605,10 @@ class Gen:
                           "        return SparsePauliOp.from_sparse_list([tuple(term) for term in data['terms']],",
                           "                                              num_qubits=data['num_qubits'])"]
                 else:
-                    mod, attr = spec["python"].split(":", 1)
-                    self.imports.add(f"import {mod}")
+                    self.calls.append({"where": f"observables.{name}", "what": "python", "ref": spec["python"],
+                                       "args": sorted(spec.get("args") or {})})
                     kwargs = ", ".join(f"{k}={emit(v)}" for k, v in (spec.get("args") or {}).items())
-                    L.append(f"        return {mod}.{attr}({kwargs})")
+                    L.append(f"        return _function({spec['python']!r})({kwargs})")
             L += ["    raise KeyError(name)", "", ""]
         return L
 
@@ -945,7 +947,14 @@ def _settled(loop, value, tolerance):
                 "def _path(path):", "    return path if os.path.isabs(path) else os.path.join(BASE, path)", "", "",
                 "def _get(value, name):",
                 '    """Select ``name`` from a reference path: a mapping key, or else an attribute."""',
-                "    return value[name] if isinstance(value, dict) else getattr(value, name)", "", ""]
+                "    return value[name] if isinstance(value, dict) else getattr(value, name)", "", "",
+                "@functools.cache", "def _function(ref):",
+                '    """What the workload names as module:attribute (its own code, or a library\'s), imported when first used."""',
+                "    module, _, path = ref.partition(':')",
+                "    found = importlib.import_module(module)",
+                "    for name in path.split('.'):",
+                "        found = getattr(found, name)",
+                "    return found", "", "",]
         if self.managed:
             body += ["_STATUS = {'map': qiskit_serverless.Job.MAPPING, 'optimize': qiskit_serverless.Job.OPTIMIZING_HARDWARE,",
                      "           'execute': qiskit_serverless.Job.EXECUTING_QPU,",
@@ -969,6 +978,9 @@ def _settled(loop, value, tolerance):
                  f"ACCESS = {a.access!r}",
                  f"NEEDS = {needs!r}",
                  f"COMMANDS = {_py(self.commands)}",
+                 f"REQUIRES = {_py(dict((doc.get('requires') or {}).get('python') or {}))}"
+                 "        # requires.python: checked before anything runs",
+                 f"CALLS = {_py(self.calls)}",
                  f"FUNCS = {{{', '.join(f'{n!r}: task_{n}' for n in a.tasks)}}}",
                  f"DEPS = {_py({n: sorted(a.deps[n]) for n in a.order})}",
                  f"USES = {_py(uses)}",
@@ -980,13 +992,16 @@ def _settled(loop, value, tolerance):
         body += ["", "", "# --- run directories: one per run, nothing replaced (the same code 'qwl run' uses) " + "-" * 4]
         for n, piece in enumerate(runs.EMBEDDED):
             body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
+        body += ["", "", "# --- preflight: the classical side is checked before any quantum task (as 'qwl plan' does) " + "-" * 2]
+        for n, piece in enumerate(preflight.EMBEDDED):
+            body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
         if self.managed:
             body += ["", "", "if __name__ == '__main__':",
                      "    INPUTS.update({k: _input(k, v) for k, v in qiskit_serverless.get_arguments().items() if k in INPUTS})",
                      "    qiskit_serverless.save_result(run())"]
         else:
             body += ["", "", "if __name__ == '__main__':", "    main()"]
-        stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "inspect", "json", "math", "os",
+        stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "importlib", "inspect", "json", "math", "os",
                   "pathlib", "pickle", "random", "shlex", "shutil", "subprocess", "sys", "time"}
         first = sorted(i for i in self.imports if i.split()[1].split(".")[0] in stdlib)
         rest = sorted(i for i in self.imports if i not in first and i.startswith("import ")) + \
@@ -1012,11 +1027,18 @@ def _settled(loop, value, tolerance):
                 "def _event(event, **data):", "    pass", "", "",
                 "def _atomic(path, data):", "    path.write_bytes(data)", "", "",
                 "def _path(path):", "    return path if os.path.isabs(path) else os.path.join(BASE, path)", "", "",
-                "def _get(value, name):", "    return value[name] if isinstance(value, dict) else getattr(value, name)", "", ""]
+                "def _get(value, name):", "    return value[name] if isinstance(value, dict) else getattr(value, name)", "", "",
+                "@functools.cache", "def _function(ref):",
+                '    """What the workload names as module:attribute (its own code, or a library\'s), imported when first used."""',
+                "    module, _, path = ref.partition(':')",
+                "    found = importlib.import_module(module)",
+                "    for name in path.split('.'):",
+                "        found = getattr(found, name)",
+                "    return found", "", "",]
         body += target + ["", ""] + mapping
         if "qasm" in self.helpers:
             body += self.HELPERS["qasm"].strip("\n").split("\n") + [""]
-        stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "inspect", "json", "math", "os",
+        stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "importlib", "inspect", "json", "math", "os",
                   "pathlib", "pickle", "random", "shlex", "shutil", "subprocess", "sys", "time"}
         first = sorted(i for i in self.imports if i.split()[1].split(".")[0] in stdlib)
         rest = sorted(i for i in self.imports if i not in first and i.startswith("import ")) + \
@@ -1327,7 +1349,8 @@ def _now():
 
 
 def _preflight(todo):
-    # Find missing programs and launchers before any job is submitted, not after the QPU time is spent.
+    # Find what would stop the run before any job is submitted, not after the QPU time is spent: a package that
+    # is not installed, a function that does not exist or does not take its arguments, a missing program.
     problems = []
     if DRY_RUN and MODE == "session":
         problems.append("dry runs are available in job and batch modes only, not in a session")
@@ -1343,20 +1366,13 @@ def _preflight(todo):
             continue
         if tuple(int(x) for x in found.split(".")[:2] if x.isdigit()) < tuple(int(x) for x in minimum.split(".")):
             problems.append(f"{package} {found} is too old; {minimum} or newer is needed")
-    for top in todo:
-        for name in MEMBERS[top]:
-            command = COMMANDS.get(name)
-            if not command:
-                continue
-            program = command["program"]
-            if program and not shutil.which(program) and not os.path.exists(os.path.join(BASE, program)):
-                problems.append(f"task {name}: program '{program}' was not found")
-            if command["launcher"]:
-                launcher = os.environ.get("QWL_MPI_LAUNCHER", command["launcher"]).split()[0]
-                if not shutil.which(launcher):
-                    problems.append(f"task {name}: MPI launcher '{launcher}' was not found (set QWL_MPI_LAUNCHER)")
+    members = [name for top in todo for name in MEMBERS[top]]
+    calls = [call for call in CALLS if call.get("task") is None or call["task"] in members]
+    commands = {name: COMMANDS[name] for name in members if COMMANDS.get(name)}
+    problems += preflight_problems(REQUIRES, calls, commands, BASE, os.environ.get("QWL_MPI_LAUNCHER"))
     if problems:
-        raise SystemExit("cannot start: " + "; ".join(problems))
+        raise SystemExit("cannot start: " + "; ".join(problems) + preflight_hint(problems))
+    return len(REQUIRES), len(calls), len(commands)
 
 
 def run(only=None, resume=False, force=False, seed=None):
@@ -1503,6 +1519,8 @@ def main(argv=None):
     parser.add_argument("--detach", action="store_true",
                         help="do not wait for a submitted job: record its ID and stop; --resume --detach collects it later")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="override an input")
+    parser.add_argument("--preflight", action="store_true",
+                        help="only check that the classical side can run here (packages, functions, programs), and stop")
     parser.add_argument("--seed", type=int, metavar="N",
                         help="the seed of this run, to repeat a recorded run exactly (a seed in the document wins)")
     args = parser.parse_args(argv)
@@ -1518,6 +1536,12 @@ def main(argv=None):
             parser.error(str(exc))
     DRY_RUN = DRY_RUN or args.dry_run
     DETACH = args.detach
+    if args.preflight:  # as a job of its own, this is what every task's job waits for under Slurm
+        packages, functions, programs = _preflight(ORDER)
+        _event("preflight_passed", packages=packages, functions=functions, programs=programs)
+        print(f"preflight: ready ({packages} package(s), {functions} function(s), {programs} program(s) checked)",
+              file=sys.stderr)
+        return
     try:
         run(only=args.task, resume=args.resume, force=args.force, seed=args.seed)
     except Exception as exc:
@@ -1541,6 +1565,15 @@ def run_fingerprint(a: Analysis) -> str:
     inputs = {k: v["default"] for k, v in a.doc["inputs"].items()}
     text = _document_fingerprint(a.doc) + json.dumps(inputs, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def classical_side(a: Analysis) -> dict:
+    """What the preflight checks, as the generated script holds it: the packages the workload requires, the
+    Python callables it names, and the programs its launch tasks start."""
+    gen = Gen(a)
+    gen.module()
+    return {"requires": dict((a.doc.get("requires") or {}).get("python") or {}), "calls": gen.calls,
+            "commands": gen.commands}
 
 
 def generate_circuits(a: Analysis) -> str:

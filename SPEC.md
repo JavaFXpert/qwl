@@ -889,8 +889,10 @@ runtime:
   sum of the task walltimes, unless `runtime.resources` says otherwise.
   `repeat` requires this coupling. Tasks pass data in memory.
 * `loose` — *workflow style*. Every top-level task is its own job with its own
-  resources. The compiler writes `<task>.sbatch` per task and a `submit.sh`
-  that chains them with `--dependency=afterok`. Only jobs that contain a quantum
+  resources. The compiler writes `<task>.sbatch` per task, `qwl-preflight.sbatch`
+  (a short job that checks the classical side in the jobs' environment, which
+  every task's job waits for; section 10) and a `submit.sh` that chains them
+  with `--dependency=afterok`. Only jobs that contain a quantum
   task request the QPU. Tasks pass data through the directory of the run, which
   must be on a file system every job can see. `submit.sh` makes that directory,
   a new one for every submission, and hands it to the jobs in `QWL_STATE_DIR`,
@@ -1072,10 +1074,35 @@ a state directory you do not trust.
 after profiles and `--set`, and `plan.txt` next to the generated files, so a
 build records exactly what it was built from.
 
-**Before anything is submitted**, the script checks that the program of every
-`launch` task and the MPI launcher it needs can be found, and that an installed
-`qiskit-ibm-runtime` is recent enough, so a missing solver stops the run before
-QPU time is spent rather than after.
+**Before anything is submitted: the preflight.** A workload can be valid and
+still unable to run, because a package is not installed or a function is
+misspelt, and the quantum task comes first. So the classical side is checked
+before any task starts:
+
+* every package under `requires.python` is installed, and satisfies its version
+  specifier where one is given;
+* the module of every `compute` task, Python circuit source, `instruction` and
+  Python observable can be imported, and the function it names exists;
+* the arguments a task passes fit the function's signature, so a missing or
+  misspelt argument is found at once;
+* the program of every `launch` task and the MPI launcher it needs can be
+  found, and an installed `qiskit-ibm-runtime` is recent enough.
+
+The same check runs in three places. `qwl validate` and `qwl plan` make it in
+the process that builds the circuits (section 13), and report what they find
+as errors with their place, such as
+`tasks.post: compute 'steps:psot': module 'steps' has no 'psot'; did you mean
+'post'?`. The generated script makes it at the start of every run and stops
+with `cannot start: ...` before the first task; the failed start is on record
+as a run. `python workload.py --preflight` makes only the check. Under Slurm
+with one job per task, `submit.sh` first submits a small job that runs
+`--preflight` in the jobs' own environment (`modules`, `venv`, `setup`), and
+every task's job waits for it (`--dependency=afterok`); with one job for the
+whole workload the script checks everything at its start. Because the jobs'
+environment can differ from the machine a workload is validated on, what
+`qwl validate` finds for a `slurm` or `managed_workflow` workload is a note,
+not an error. A missing package comes with the hint to
+`pip install -r requirements.txt`.
 
 **Running.** `python workload.py` runs everything, as a new run. `--task NAME`
 runs one top-level task in the latest run of this document and these inputs
@@ -1224,6 +1251,12 @@ does can disturb QWL, and an edited module is read afresh):
   express is written as a plain listing of its operations instead;
 * the built circuits are saved (a pickle, the private format the state
   directory uses), so that a run approved from a plan is given those circuits.
+
+*The classical side.* The same process then makes the preflight checks of
+section 10: required packages, the functions the workload names and the
+arguments it gives them. A `launch` program that is not found is a note here
+(a solver may still have to be built); the run itself stops for it at its
+start.
 
 Where a run would not build the circuits on this machine (a simulator target
 under `slurm` or `managed_workflow`), what building finds is a note, not an

@@ -13,6 +13,9 @@ def requirements(a: Analysis) -> str:
     return "".join(f"{k}{v}\n" for k, v in sorted(a.packages.items()))
 
 
+PREFLIGHT = "qwl-preflight.sbatch"      # no task can have this name: task names have no '-'
+
+
 def _hms(sec):
     d, rem = divmod(int(sec), 86400)
     h, rem = divmod(rem, 3600)
@@ -108,7 +111,15 @@ def slurm(a: Analysis) -> dict:
               '  mkdir -p "$QWL_STATE_DIR"',
               f'  ln -sfn "runs/$(basename "$QWL_STATE_DIR")" "{root}/latest"',
               "fi",
-              'echo "run directory: $QWL_STATE_DIR"', ""]
+              'echo "run directory: $QWL_STATE_DIR"', "",
+              "# First a small job that checks, in the jobs' own environment, that the classical side can run:",
+              "# packages, functions and programs. Every task's job waits for it, so a typo stops the run here",
+              "# and not after the quantum job.",
+              f"jid__preflight=$(sbatch --parsable {PREFLIGHT})",
+              'echo "preflight: job ${jid__preflight}"']
+    L = ["#!/bin/bash"] + _directives(f"{name}-preflight", rt, {"walltime": 600}, [])
+    L += _prelude(rt, a) + ["", "python workload.py --preflight", ""]
+    files[PREFLIGHT] = "\n".join(L)
     for n in a.order:
         t = a.tasks[n]
         res = {**(rt.get("resources") or {}), **(t.get("resources") or {})}
@@ -116,9 +127,7 @@ def slurm(a: Analysis) -> dict:
         L = ["#!/bin/bash"] + _directives(f"{name}-{n}", rt, res, qpu if (is_q and a.access == "qrmi") else [])
         L += _prelude(rt, a) + ["", f"python workload.py --task {n}", ""]
         files[f"{n}.sbatch"] = "\n".join(L)
-        dep = ""
-        if a.deps[n]:
-            dep = " --dependency=afterok:" + ":".join("${jid_%s}" % d for d in sorted(a.deps[n]))
+        dep = " --dependency=afterok:" + ":".join(["${jid__preflight}"] + ["${jid_%s}" % d for d in sorted(a.deps[n])])
         submit.append(f"jid_{n}=$(sbatch --parsable{dep} {n}.sbatch)")
         submit.append(f'echo "{n}: job ${{jid_{n}}}"')
     files["submit.sh"] = "\n".join(submit) + "\n"
