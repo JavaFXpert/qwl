@@ -6,7 +6,7 @@ Two ways to look at a QWL workload without reading its YAML.
 |---|---|
 | `index.html` | The **workload bench**: a page that shows each workload's circuit, tasks, target, observables and YAML, and lets you change its settings with controls instead of editing YAML. It runs as a Claude artifact. |
 | `preview.js` | The **workload preview**: draws one workload as a single PNG (circuit, tasks and settings, observables, inputs, outputs). Runs anywhere, with no artifact needed. |
-| `qwlpy.js` | Helpers both use: find a Python that can read YAML, and run `qwl validate`. |
+| `qwlpy.js` | Helpers both use: find a Python that can read YAML, and run `qwl validate --static`: what the document says, with nothing built, since a workload's own code is not beside a file the bench holds. |
 | `catalog.js` | Writes the bench's **catalog** into `index.html`: the fields of QWL and the options of the primitives, taken from `schema/qwl-0.3.schema.json` and `src/qwl/data/options.json`. |
 | `test/run.js` | A test of the bench page, with every example in `examples/` and the workloads in `test/fixtures/`. |
 | `test/mutants.js` | Breaks the page on purpose, one editor at a time, and makes sure `test/run.js` notices. |

@@ -33,10 +33,12 @@ function loadYAML(py, files) {
   return JSON.parse(out.toString());
 }
 
-// `qwl validate --json` for one file. Never throws: a failure to run is reported as an error.
+// `qwl validate --static --json` for one file: what the document says. (Without --static, validate also builds
+// the circuits and checks the workload's own code, which is not beside a file the bench holds.)
+// Never throws: a failure to run is reported as an error.
 function validate(file) {
   try {
-    return JSON.parse(execFileSync('qwl', ['validate', file, '--json'], { stdio: ['ignore', 'pipe', 'pipe'] }).toString());
+    return JSON.parse(execFileSync('qwl', ['validate', file, '--static', '--json'], { stdio: ['ignore', 'pipe', 'pipe'] }).toString());
   } catch (e) {
     try { return JSON.parse(e.stdout.toString()); } catch { return { valid: false, errors: [{ message: 'qwl validate failed to run' }] }; }
   }
@@ -53,7 +55,8 @@ const VALIDATE_MANY = [
   'out = {}',
   'for f in json.load(sys.stdin):',
   '    try:',
-  '        r = report.describe(analyze(load(f)))',
+  '        a = analyze(load(f))    # what the document says: the page checks that much, and builds nothing',
+  '        r = {"valid": True, "errors": []} if a.ok else report.invalid(a.errors)',
   '    except QwlError as e:',
   '        r = report.from_error(e)',
   '    except Exception as e:',

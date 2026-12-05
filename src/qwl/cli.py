@@ -131,10 +131,12 @@ def _approved(a, args):
         except agent.ToolError as e:
             raise QwlError(str(e)) from None
     if sys.stdin.isatty() and sys.stdout.isatty():          # a person at a terminal: show the plan and ask
-        planned = agent.plan_of(a)
+        planned = agent.plan_of(a, allow_failed_expect=getattr(args, "allow_failed_expect", False))
         if not planned["valid"]:
             raise QwlError([f"{e['where']}: {e['message']}" if e["where"] else e["message"] for e in planned["errors"]])
         print(planned["plan"], end="")
+        if "refused" in planned:
+            raise QwlError(planned["refused"])
         answer = input(f"\nThis uses QPU time on {a.doc['target'].get('backend')}. Submit? [y/N] ")
         if answer.strip().lower() in ("y", "yes"):
             return agent.approved_circuits(a, planned["approval_code"])
@@ -213,12 +215,13 @@ def _summary(record, quiet, state_dir=None):
                "failed": "  failed: its record is kept, and --resume continues it",
                "interrupted": "  interrupted: --resume continues it"}.get(record.get("status"), "")
         print(f"run        {record['run_id']}  ({os.path.relpath(state_dir)}){how}", file=sys.stderr)
-    if record.get("seed") is None:
-        return
-    said = {"document": "set by target.seed in the document",
-            "--seed": "given with --seed"}.get(record.get("seed_from"))
-    print(f"seed       {record['seed']}  (" + (said or f"chosen for this run; --seed {record['seed']} repeats it") + ")",
-          file=sys.stderr)
+    if record.get("seed") is not None:
+        said = {"document": "set by target.seed in the document",
+                "--seed": "given with --seed"}.get(record.get("seed_from"))
+        print(f"seed       {record['seed']}  ("
+              + (said or f"chosen for this run; --seed {record['seed']} repeats it") + ")", file=sys.stderr)
+    for line in report.expectation_summary(record.get("expectations")):     # what the workload said to expect
+        print(line, file=sys.stderr)
 
 
 def _run_slurm(a, args, outdir, circuits=None):
@@ -325,6 +328,13 @@ def main(argv=None):
     pl = common(sub.add_parser("plan", help="show what would run, where, and in what order"))
     for sp in (v, pl):
         sp.add_argument("--json", action="store_true", help="machine-readable result, for programs and AI agents")
+    v.add_argument("--static", action="store_true",
+                   help="check what the document says and stop: circuits are not built and the classical side is "
+                        "not checked (for an editor, or a machine that does not have the workload's own code); "
+                        "the result has no approval code")
+    refused = ("give the approval code although the latest simulator run of this workload failed what it says to "
+               "expect ('expect'); without this a hardware plan has no approval code then")
+    pl.add_argument("--allow-failed-expect", action="store_true", help=refused)
     d = common(sub.add_parser("draw", help="draw the workload's circuits"))
     d.add_argument("circuit", nargs="?", help="one circuit (default: all)")
     d.add_argument("--compiled", action="store_true", help="draw the circuit as compiled for the target")
@@ -352,6 +362,9 @@ def main(argv=None):
     r.add_argument("-v", "--verbose", action="store_true", help="progress messages for local runs too, and full tracebacks")
     sm = common(sub.add_parser("submit", help="submit to an IBM backend without waiting; 'qwl collect' fetches the result"))
     sm.add_argument("--approve", metavar="CODE", help="the approval code 'qwl plan' shows for this run")
+    for sp in (r, sm):
+        sp.add_argument("--allow-failed-expect", action="store_true",
+                        help="at a terminal, where the plan is shown and a yes is asked for: " + refused)
     sm.add_argument("--json", action="store_true", help="machine-readable result")
     co = sub.add_parser("collect", help="where a run stands and its result; without a run, the recent runs: "
                                         "submitted ones and those 'qwl run' made in this directory")
@@ -479,11 +492,17 @@ def main(argv=None):
             try:
                 a = analyze(load(args.workload, profiles=args.profile, sets=parse_sets(args.set),
                                  backend=args.backend, simulator=args.simulator))
-                out = agent.plan_of(a) if a.ok and args.cmd == "plan" else report.describe(a)
+                if args.cmd == "plan" and a.ok:
+                    out = agent.plan_of(a, allow_failed_expect=args.allow_failed_expect)
+                elif args.cmd == "validate" and args.static:        # the document alone: nothing is built
+                    out = report.invalid(a.errors) if not a.ok else {"valid": True, "errors": [],
+                                                                     "notes": list(a.warnings), "name": a.doc["name"]}
+                else:
+                    out = agent.described(a)
             except QwlError as e:
                 out = report.from_error(e)
             print(json.dumps(out, indent=2, default=str))
-            return 0 if out["valid"] else 1
+            return 0 if out["valid"] and "refused" not in out else 1
         if args.cmd == "new":
             path = args.name if args.name.endswith((".yaml", ".yml")) else f"{args.name}.qwl.yaml"
             name = os.path.basename(path).split(".")[0].lower().replace("_", "-")
@@ -493,17 +512,20 @@ def main(argv=None):
                 fh.write(STARTER.format(file=path, name=name))
             print(f"wrote {path}\nnext:  qwl run {path}")
             return 0
-        a = _analyze(args, quiet=args.cmd in ("plan", "show", "draw"), built=args.cmd == "validate")
+        a = _analyze(args, quiet=args.cmd in ("plan", "show", "draw"),
+                     built=args.cmd == "validate" and not args.static)
         if args.cmd == "validate":
             print(f"{args.workload}: valid ({len(a.tasks)} task(s), {len(a.circuits)} circuit(s))")
         elif args.cmd == "plan":
             from . import agent
 
-            planned = agent.plan_of(a)              # the same answer the qwl_plan tool gives
+            planned = agent.plan_of(a, allow_failed_expect=args.allow_failed_expect)   # as the qwl_plan tool answers
             if not planned["valid"]:
                 raise QwlError([f"{e['where']}: {e['message']}" if e["where"] else e["message"]
                                 for e in planned["errors"]])
             print(planned["plan"], end="")
+            if "refused" in planned:
+                raise QwlError(planned["refused"])
             queue = planned.get("queue") or {}
             if queue.get("checked"):
                 print(f"queue:     {queue['backend']}: {queue['pending_jobs']} job(s) waiting, status {queue['status']}"

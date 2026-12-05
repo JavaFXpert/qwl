@@ -177,5 +177,29 @@ def _details(a: Analysis) -> dict:
     return out
 
 
+def expectation_line(result) -> str:
+    """One expectation's result in a line: its name, what was expected, and what was found."""
+    found = ""
+    if "outside_fraction" in result:
+        found = (f" ({100 * result['outside_fraction']:.1f}% of shots on other bitstrings; "
+                 f"{100 * result.get('tolerance', 0):g}% allowed)")
+    elif "value" in result and not isinstance(result["value"], (dict, list)):
+        found = f" (value {result['value']:.6g})" if isinstance(result["value"], float) else f" (value {result['value']!r})"
+    if result.get("reason"):
+        found += f" ({result['reason']})"
+    return f"{result['name']}: {result['expect']}{found}"
+
+
+def expectation_summary(results) -> list:
+    """What a run's expectations came to, for a person: a count, then each one that did not pass."""
+    if not results:
+        return []
+    count = {status: sum(r["status"] == status for r in results) for status in ("passed", "failed", "not evaluated")}
+    said = ", ".join(f"{n} {status}" for status, n in count.items() if n)
+    lines = [f"expect     {said}"]
+    lines += [f"  {r['status']:<14} {expectation_line(r)}" for r in results if r["status"] != "passed"]
+    return lines
+
+
 def from_error(e: QwlError) -> dict:
     return invalid(e.problems)

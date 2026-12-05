@@ -97,7 +97,73 @@ def _guard(fn):
 def validate(document=None, path=None, inputs=None, backend=None, simulator=None) -> dict:
     """Check a workload without running anything."""
     _, a = _analysis(document, path, inputs, backend, simulator, built=True)
-    return report.describe(a)
+    return described(a)
+
+
+def described(a) -> dict:
+    """What a workload is, as 'validate' answers: with what it says to expect, and whether a simulation bore it out."""
+    out = report.describe(a)
+    if out["valid"]:
+        _expected(a, out)
+    return out
+
+
+def _simulated(a):
+    """The record of the latest finished simulator run of this same document (the workload and its inputs,
+    whatever the target) that checked expectations; None if there is none here."""
+    from .codegen import document_id
+
+    wanted, found = document_id(a), []
+    places = list((home() / "runs").glob("*/state/run.json"))
+    for root in runs.local_roots():
+        places += list(root.glob("runs/*/run.json"))
+    for place in places:
+        try:
+            record = json.loads(place.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("document") == wanted and record.get("status") == "completed" \
+                and (record.get("target") or {}).get("kind") in ("ideal", "device") and "expectations" in record:
+            found.append(record)
+    return max(found, key=lambda r: str(r.get("finished") or ""), default=None)
+
+
+def _expected(a, out, allow=False):
+    """Add what the workload says to expect to a description or plan. For hardware: if the latest simulator run
+    of this document failed its expectations, no approval code is given, unless that was explicitly allowed."""
+    declared = a.doc.get("expect") or []
+    if not declared:
+        return
+    info = out["expectations"] = {"declared": len(declared)}
+    last, many = _simulated(a), f"{len(declared)} expectation{'' if len(declared) == 1 else 's'}"
+    if last is None:
+        info["statement"] = (f"This workload states {many}. No finished simulator run of this same document was "
+                             "found here, so it is not known whether a simulation bears them out. Simulate it first.")
+    else:
+        results = last["expectations"]
+        failed = [r for r in results if r["status"] == "failed"]
+        skipped = [r for r in results if r["status"] == "not evaluated"]
+        info["simulated"] = {"run_id": last.get("run_id"), "finished": last.get("finished"),
+                             "target": (last.get("target") or {}).get("simulator"), "passed": not failed,
+                             "results": results}
+        which = f"The latest simulator run of this document ({last.get('run_id')}, finished {str(last.get('finished'))[:19]})"
+        if not failed:
+            info["statement"] = (f"{which} passed {'all ' if not skipped else ''}{len(results) - len(skipped)} of its {many}"
+                                 + (f"; {len(skipped)} could not be evaluated" if skipped else "") + ".")
+        else:
+            info["statement"] = (f"{which} FAILED {len(failed)} of its {many}: "
+                                 + "; ".join(report.expectation_line(r) for r in failed) + ".")
+            if out.get("uses_qpu") and allow:
+                info["statement"] += (" The approval code is given all the same, because that was explicitly asked "
+                                      "for (--allow-failed-expect). Make sure the person knows.")
+            elif out.get("uses_qpu"):
+                out.pop("approval_code", None)
+                out["refused"] = ("No approval code is given for this hardware run. " + info["statement"] + " A run "
+                                  "that fails on a simulator what the workload itself says to expect is not ready "
+                                  "for a quantum computer: fix the workload and simulate it again. If the person "
+                                  "decides to run it all the same, plan again with --allow-failed-expect "
+                                  "(allow_failed_expect: true for the qwl_plan tool).")
+    out["notes"] = list(out.get("notes") or []) + [info["statement"]]
 
 
 # ------------------------------------------------------------------- backends
@@ -308,7 +374,7 @@ def approved_circuits(a, code, problem=None) -> dict | None:
     return {"file": a.built["file"], "sha256": a.built["file_sha256"], "from": "built for this run"}
 
 
-def plan_of(a) -> dict:
+def plan_of(a, allow_failed_expect=False) -> dict:
     """What would run, where and in what order, with the circuits as built and, for an IBM backend, what the
     machine makes of them and the approval code. The same answer for the command line and for the tools."""
     build.check(a, compiled=a.access == "device")
@@ -337,8 +403,11 @@ def plan_of(a) -> dict:
             if loops:
                 out["notes"].append(f"circuits.{name}: uses {', '.join(loops)}, which IBM machines generally refuse. "
                                     f"It was not checked against {a.doc['target'].get('backend')} ({why})")
+    _expected(a, out, allow=allow_failed_expect)
     out["plan"] = targets.plan(a, notes=out["notes"])
-    if out["uses_qpu"] and a.runtime in ("client", "slurm"):
+    if "refused" in out:
+        out["next"] = out["refused"]
+    elif out["uses_qpu"] and a.runtime in ("client", "slurm"):
         _save_plan(a, out["approval_code"])
         out["next"] = ("Show this plan to the person and wait for their explicit approval. Only then call "
                        "qwl_submit with the same document, inputs and backend, and this approval_code.")
@@ -346,10 +415,10 @@ def plan_of(a) -> dict:
 
 
 @_guard
-def plan(document=None, path=None, inputs=None, backend=None, simulator=None) -> dict:
+def plan(document=None, path=None, inputs=None, backend=None, simulator=None, allow_failed_expect=False) -> dict:
     """What would run, where and in what order, and the approval code a QPU submission needs."""
     _, a = _analysis(document, path, inputs, backend, simulator)
-    return plan_of(a)
+    return plan_of(a, allow_failed_expect=bool(allow_failed_expect))
 
 
 @_guard
@@ -443,10 +512,15 @@ def _foreground(a, extra, timeout):
 
 def _seed_of(run_dir):
     """The seed a run recorded, so that it can be repeated."""
-    try:
-        return json.loads((run_dir / "state" / "run.json").read_text()).get("seed")
-    except (OSError, ValueError):
-        return None
+    return _own(run_dir / "state").get("seed")
+
+
+def _checked(run_dir) -> dict:
+    """What a finished run's expectations came to, to go with its outputs: {} when the workload states none."""
+    results = _own(run_dir / "state").get("expectations")
+    if results is None:
+        return {}
+    return {"expectations": results, "expectations_passed": not any(r["status"] == "failed" for r in results)}
 
 
 @_guard
@@ -464,12 +538,13 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
     if a.runtime == "slurm":
         run_dir, ran = _slurm(a, timeout_seconds, seed)
         return {"ok": True, "simulator": report.where(a), "outputs": ran["outputs"],
-                "run_id": run_dir.name, "seed": _seed_of(run_dir),
+                "run_id": run_dir.name, "seed": _seed_of(run_dir), **_checked(run_dir),
                 "slurm": {"scheduler": ran["scheduler"], "jobs": ran["jobs"], "job_files": ran["job_files"]},
                 "notes": list(a.warnings), "files": str(run_dir)}
     run_dir, outputs = _foreground(a, [] if seed is None else ["--seed", str(seed)], timeout_seconds)
     return {"ok": True, "simulator": report.where(a), "outputs": outputs,
-            "run_id": run_dir.name, "seed": _seed_of(run_dir), "notes": list(a.warnings), "files": str(run_dir)}
+            "run_id": run_dir.name, "seed": _seed_of(run_dir), **_checked(run_dir), "notes": list(a.warnings),
+            "files": str(run_dir)}
 
 
 @_guard
@@ -481,8 +556,11 @@ def dry_run(document=None, path=None, inputs=None, backend=None, timeout_seconds
     if "account" not in a.doc["target"]:        # a workload that names its own account is checked when it runs
         _require_credentials()
     run_dir, usage = _foreground(a, ["--dry-run"], timeout_seconds)
-    return {"ok": True, **_machine(a.doc["target"].get("backend"), _events(run_dir / "state")), "usage": usage,
-            "approval_code": report.approval_code(a), "files": str(run_dir)}
+    out = {"ok": True, **_machine(a.doc["target"].get("backend"), _events(run_dir / "state")), "usage": usage,
+           "approval_code": report.approval_code(a), "uses_qpu": True, "files": str(run_dir)}
+    _expected(a, out)                       # a dry run does not hand out a code that a plan would refuse
+    out.pop("uses_qpu")
+    return out
 
 
 @_guard
@@ -634,6 +712,9 @@ def _state(run_id) -> dict:
                             "submitted are fetched by ID, not submitted again.")
     if "run_completed" in kinds and (state_dir / "outputs.json").exists():
         out.update(status="completed", outputs=json.loads((state_dir / "outputs.json").read_text()))
+        if own.get("expectations") is not None:
+            out.update(expectations=own["expectations"],
+                       expectations_passed=not any(r["status"] == "failed" for r in own["expectations"]))
     elif "run_completed" in kinds and (state_dir / "dry-run.json").exists() and kinds[-1] == "run_completed":
         out.update(status="completed", dry_run=json.loads((state_dir / "dry-run.json").read_text()))
     elif _alive(record.get("pid")):

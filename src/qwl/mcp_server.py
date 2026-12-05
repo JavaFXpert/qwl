@@ -21,7 +21,8 @@ INSTRUCTIONS = """\
 QWL is a declarative language for quantum workloads on IBM Quantum computers. To carry out a request:
 1. Call qwl_card once to learn the language, then write the workload as a QWL document (YAML).
 2. Call qwl_validate. Fix every error it reports and validate again.
-3. Call qwl_simulate to check the logic on a simulator. This is free and never contacts IBM.
+3. Call qwl_simulate to check the logic on a simulator. This is free and never contacts IBM. State what a correct
+   result looks like in the workload's 'expect' section, and read 'expectations' in the result.
 4. For a real quantum computer: call qwl_backends if the person has not named a machine or asks how busy they
    are. Call qwl_plan with the backend, show the person the plan (and, if they want a cost estimate, the result
    of qwl_dry_run), and WAIT for their explicit approval.
@@ -78,7 +79,9 @@ TOOLS = [
                     "with 'runtime: {type: slurm}' is run as its Slurm jobs, by this machine's Slurm or, where "
                     "there is none, by QWL's stand-in; the result then has 'slurm', with the scheduler used, the "
                     "jobs and the job files. The result has the 'seed' the run used: the same document, inputs "
-                    "and seed give the same outputs again.",
+                    "and seed give the same outputs again. If the workload states expectations ('expect'), the "
+                    "result has 'expectations' (each passed, failed or not evaluated, with the reason) and "
+                    "'expectations_passed'; the outputs are returned either way.",
      "inputSchema": _schema({**_DOC, "simulator": _SIMULATOR,
                              "timeout_seconds": {"type": "integer", "minimum": 1, "default": 300},
                              "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295,
@@ -91,9 +94,16 @@ TOOLS = [
                     "against the machine ('machine'): a construct the machine does not support, such as a 'for' "
                     "loop, is an error and there is then no plan to approve. A valid plan returns the "
                     "approval_code that qwl_submit requires. The code covers the document, the circuits as built "
-                    "and the files the workload names; the run is sent the circuits of this plan. Show the plan "
-                    "to the person before submitting.",
-     "inputSchema": _schema({**_DOC, "backend": _BACKEND, "simulator": _SIMULATOR})},
+                    "and the files the workload names; the run is sent the circuits of this plan. If the "
+                    "workload states expectations ('expect') and its latest simulator run failed them, the plan "
+                    "says so in 'refused' and gives no approval_code. Show the plan to the person before "
+                    "submitting.",
+     "inputSchema": _schema({**_DOC, "backend": _BACKEND, "simulator": _SIMULATOR,
+                             "allow_failed_expect": {
+                                 "type": "boolean", "default": False,
+                                 "description": "Give the approval code although the latest simulator run of this "
+                                                "workload failed what it says to expect. Only when the person, told "
+                                                "of the failure, decides to run on hardware all the same."}})},
     {"name": "qwl_backends", "fn": agent.backends, "read_only": True, "open_world": True,
      "description": "List the IBM quantum computers this account can use, least busy first: name, number of "
                     "qubits, whether it is operational, and how many jobs are waiting. Read-only; uses the "

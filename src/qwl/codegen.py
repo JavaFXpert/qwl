@@ -855,11 +855,6 @@ def _checkpoint(name, loop, S, done, inner):
         _log(f"repeat {name}: could not checkpoint: {exc}")
 
 
-def _compare(value, op, bound):
-    return {"below": value < bound, "at_most": value <= bound, "above": value > bound,
-            "at_least": value >= bound, "equals": value == bound}[op]
-
-
 def _settled(loop, value, tolerance):
     """True once ``value`` has moved by less than ``tolerance`` since the previous iteration."""
     value = float(value)
@@ -898,6 +893,17 @@ def _settled(loop, value, tolerance):
         dry_tasks = sorted(n for n, t in a.tasks.items() if t.get("dry_run"))
         outputs = doc.get("outputs") or {}
         fingerprint = _document_fingerprint(doc)
+        expect, values = [], []
+        for n, entry in enumerate(doc.get("expect") or []):
+            word = next(k for k in ("below", "at_most", "above", "at_least", "equals", "only_keys") if k in entry)
+            spec = {"name": entry.get("name") or f"expect[{n}]", "word": word,
+                    "text": f"{entry['value']} {word} {entry[word]}"}
+            if "note" in entry:
+                spec["note"] = entry["note"]
+            if word == "only_keys":
+                spec["tolerance"] = entry.get("tolerance", 0)
+            expect.append(spec)
+            values.append(f"        (lambda: {emit(entry['value'])}, lambda: {emit(entry[word])}),")
         needs = {}
         if a.access in ("device", "cloud") and any(t["type"] in QUANTUM for t in a.tasks.values()):
             needs["qiskit-ibm-runtime"] = "0.52"
@@ -914,6 +920,8 @@ def _settled(loop, value, tolerance):
                  "simulator": sim_kind if self.local else None}
         body = ["", f"NAME = {doc['name']!r}", *state,
                 f"FINGERPRINT = {fingerprint!r}       # identifies the workload these results belong to",
+                f"DOCUMENT = {_experiment(doc)!r}          # the same, whatever the target: a simulator run and a "
+                "hardware run of one document share it",
                 f"TARGET = {where!r}",
                 f"DRY_RUN = {bool(self.target.get('dry_run', False))}             # --dry-run: price the quantum tasks, run nothing for real",
                 f"DRY_TASKS = {dry_tasks!r}",
@@ -987,7 +995,12 @@ def _settled(loop, value, tolerance):
                  f"MEMBERS = {_py(members)}",
                  f"QUANTUM = {quantum!r}", "", "",
                  "def _outputs(S):",
-                 "    return {" + ", ".join(f"{k!r}: {emit(v)}" for k, v in outputs.items()) + "}", "", ""]
+                 "    return {" + ", ".join(f"{k!r}: {emit(v)}" for k, v in outputs.items()) + "}", "", "",
+                 "# What a correct result looks like ('expect' in the workload), checked after every run.",
+                 f"EXPECT = {_py(expect)}", "", "",
+                 "def _expect_values(S):",
+                 "    # For each expectation: how to read the value, and what it is compared with.",
+                 "    return [", *values, "    ]", "", ""]
         body += DRIVER.strip("\n").split("\n")
         body += ["", "", "# --- run directories: one per run, nothing replaced (the same code 'qwl run' uses) " + "-" * 4]
         for n, piece in enumerate(runs.EMBEDDED):
@@ -1200,6 +1213,87 @@ def _job_id(job):
     return job_id() if callable(job_id) else job_id
 
 
+def _compare(value, op, bound):
+    return {"below": value < bound, "at_most": value <= bound, "above": value > bound,
+            "at_least": value >= bound, "equals": value == bound}[op]
+
+
+def _is_number(value):
+    return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, (bool, np.bool_))
+
+
+def _histograms(value):
+    # The histograms of counts in a value: one for a single circuit, several for a sweep or for several circuits.
+    value = json.loads(json.dumps(value, default=_jsonable))
+    if isinstance(value, dict) and value and all(
+            isinstance(k, str) and isinstance(n, int) and not isinstance(n, bool) for k, n in value.items()):
+        return [value]
+    if isinstance(value, list) and value:
+        found = [_histograms(item) for item in value]
+        return None if any(f is None for f in found) else [h for f in found for h in f]
+    return None
+
+
+def _expectations(S):
+    # Check what the workload says a correct result looks like. Each expectation passes, fails, or cannot be
+    # evaluated (and says why). Nothing here changes the outputs.
+    results = []
+    for spec, (value, bound) in zip(EXPECT, _expect_values(S)):
+        entry = {"name": spec["name"], "expect": spec["text"]}
+        if spec.get("note"):
+            entry["note"] = spec["note"]
+        results.append(entry)
+        try:
+            got, want = value(), bound()
+        except Exception as exc:
+            entry.update(status="not evaluated", reason=f"{type(exc).__name__}: {exc}")
+            continue
+        word = spec["word"]
+        if word == "only_keys":
+            found = _histograms(got)
+            if found is None:
+                entry.update(status="not evaluated", reason="only_keys checks a histogram of counts, and the value is not one")
+                continue
+            allowed, worst, stray = {key.replace(" ", "") for key in want}, 0.0, {}
+            for histogram in found:
+                outside = {k: n for k, n in histogram.items() if k.replace(" ", "") not in allowed}
+                fraction = sum(outside.values()) / (sum(histogram.values()) or 1)
+                if fraction >= worst:
+                    worst, stray = fraction, outside
+            entry.update(status="passed" if worst <= spec["tolerance"] else "failed", outside_fraction=worst,
+                         tolerance=spec["tolerance"])
+            if stray:
+                entry["outside"] = dict(sorted(stray.items(), key=lambda item: -item[1])[:5])
+        elif word == "equals":
+            got, want = (json.loads(json.dumps(x, default=_jsonable)) for x in (got, want))
+            entry.update(status="passed" if got == want else "failed")
+            if len(json.dumps([got, want])) < 400:
+                entry.update(value=got, compared_with=want)
+        elif not (_is_number(got) and _is_number(want)):
+            odd = got if not _is_number(got) else want
+            entry.update(status="not evaluated", reason=("the value" if not _is_number(got) else "what it is compared with")
+                         + f" is {type(odd).__name__}, not a number")
+        elif got != got or want != want:
+            entry.update(status="not evaluated", reason="a number to compare is NaN")
+        else:
+            entry.update(status="passed" if _compare(got, word, want) else "failed", value=float(got),
+                         compared_with=float(want))
+    return results
+
+
+def _checked(S):
+    # Evaluate the expectations, and put the result in the run's record, its event log and expect.json.
+    if not EXPECT:
+        return
+    results = _expectations(S)
+    _atomic(STATE_DIR / "expect.json", (_dumps(results) + "\n").encode())
+    _record(expectations=json.loads(_dumps(results)))
+    count = {status: sum(r["status"] == status for r in results) for status in ("passed", "failed", "not evaluated")}
+    _event("expectations", passed=count["passed"], failed=count["failed"], not_evaluated=count["not evaluated"])
+    for r in results:
+        _log(f"expect {r['name']}: {r['status']}" + (f" ({r['reason']})" if r.get("reason") else ""))
+
+
 def _is_dry(name):
     return DRY_RUN or name in DRY_TASKS
 
@@ -1387,8 +1481,9 @@ def run(only=None, resume=False, force=False, seed=None):
         started = json.loads((STATE_DIR / "run.json").read_text()).get("started")
     except (OSError, ValueError):
         started = None
+    document = hashlib.sha256((DOCUMENT + json.dumps(INPUTS, sort_keys=True, default=str)).encode()).hexdigest()[:16]
     _record(run_id=os.environ.get("QWL_RUN_ID") or STATE_DIR.name, workload=NAME, started=started or _now(),
-            fingerprint=current, target=TARGET, inputs=INPUTS, seed=SEED, seed_from=SEED_FROM,
+            fingerprint=current, document=document, target=TARGET, inputs=INPUTS, seed=SEED, seed_from=SEED_FROM,
             status="running", pid=os.getpid(), finished=None, error=None, waiting=None)
     _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN, seed=SEED)
     try:
@@ -1498,6 +1593,7 @@ def _run(only, resume, todo):
         outputs = _outputs(S)
         text = _dumps(outputs)
         _atomic(STATE_DIR / "outputs.json", (text + "\n").encode())
+        _checked(S)  # a failed expectation is reported; the outputs are kept and printed all the same
         print(text)
         return json.loads(text)
     return None
@@ -1552,6 +1648,21 @@ def main(argv=None):
         raise SystemExit(f"error: {where}{type(exc).__name__}: {exc}{hint}")
 '''
 
+
+
+def _experiment(doc) -> str:
+    """Identifies a document whatever its target and inputs: what a simulator run and a hardware run of the same
+    workload have in common. The inputs are added by ``document_id`` (and by the script, which may be given others)."""
+    canonical = json.dumps({k: v for k, v in doc.items() if k not in ("x-source", "target", "inputs")},
+                           sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
+def document_id(a: Analysis) -> str:
+    """The ``document`` a run of this workload records: the workload and its inputs, without the target."""
+    inputs = {k: v["default"] for k, v in a.doc["inputs"].items()}
+    text = _experiment(a.doc) + json.dumps(inputs, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _document_fingerprint(doc) -> str:

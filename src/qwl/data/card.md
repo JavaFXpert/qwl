@@ -16,10 +16,14 @@ circuits: {...}       # name -> circuit
 observables: {...}    # name -> observable   (only for estimate / minimize)
 tasks: {...}          # name -> task; each task has exactly ONE verb
 outputs: {...}        # name -> reference to the values that are the answer
+expect: [...]         # what a correct result looks like: checked after every run, each reported passed or failed
 ```
 
 Names of circuits, observables, tasks and inputs are lowercase identifiers
 (`a-z`, digits, `_`; starting with a letter). Unknown keys are errors.
+Always write `expect`: it is how the outputs are checked against the request. One comparison per entry:
+`expect: [{value: "${tasks.readout.counts}", only_keys: ["00", "11"], tolerance: 0.05}, {value: "${tasks.e.values.zz}", above: 0.9}]`
+(`below`, `at_most`, `above`, `at_least`, `equals`; either side may be a reference; optional `name`, `note`).
 
 An input may be written as a constant expression (`angle: pi/3`, `n: 2**10`):
 QWL turns it into that number, here and in `--set angle=pi/6`.
@@ -153,8 +157,7 @@ the `simulator` / `backend` tool arguments). `mode` is `job` (default), `batch`
 Error-mitigation `options` on `sample`/`estimate` are spelled as in
 qiskit-ibm-runtime and have no effect on the ideal simulator.
 A simulator run with no seed chooses one and returns it (`seed`). Give it back (`seed` to `qwl_simulate`,
-`--seed N` to `qwl run`) to repeat that run exactly; a `compute` function with a `seed` parameter is given
-one. Every run is kept, and `qwl_collect` lists them with seed and outputs.
+`--seed N` to `qwl run`) to repeat that run exactly. `qwl_collect` lists every run with its seed and outputs.
 
 Never put an API key or token in a workload.
 
