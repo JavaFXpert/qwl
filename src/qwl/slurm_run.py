@@ -21,6 +21,10 @@ class SlurmRunError(Exception):
     pass
 
 
+LOOSE_OPTIONS = ("with one job per task (coupling: loose), run options such as --resume are given to the jobs "
+                 "themselves: use 'qwl compile' and submit the files")
+
+
 def scheduler(env) -> tuple:
     """-> ("slurm" | "stand-in", env). Puts the stand-in on PATH when this machine has no sbatch."""
     env = dict(env)
@@ -35,8 +39,18 @@ def scheduler(env) -> tuple:
     return ("stand-in" if "stand-in" in said else "slurm"), env
 
 
+def state_root(a, outdir) -> pathlib.Path:
+    """Where the runs of a Slurm workload are kept: ``runtime.state_dir`` (beside the job files unless it is
+    absolute), or ``.qwl/<name>`` in the directory ``qwl run`` was called from."""
+    given = (a.doc.get("runtime") or {}).get("state_dir")
+    if not given:
+        return pathlib.Path(".qwl", a.doc["name"]).resolve()
+    path = pathlib.Path(os.path.expandvars(given))
+    return path if path.is_absolute() else pathlib.Path(outdir).resolve() / path
+
+
 def run(a, outdir, state_dir, env, extra=(), timeout=None, write=None) -> dict:
-    """Compile ``a`` into ``outdir``, submit its jobs and wait for them.
+    """Compile ``a`` into ``outdir``, submit its jobs with ``state_dir`` as the directory of this run, and wait.
 
     -> {"scheduler", "jobs": [{"job", "task", "name", "state"}], "job_files": {name: text}, "outputs", "output_files"}
     """
@@ -46,12 +60,10 @@ def run(a, outdir, state_dir, env, extra=(), timeout=None, write=None) -> dict:
     kind, env = scheduler(env)
     if not (rt.get("venv") or rt.get("modules")):       # the job files say "python": make it the one running this
         env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
-    if rt.get("state_dir"):                              # the job files export it themselves, relative to the submit dir
-        state = pathlib.Path(os.path.expandvars(rt["state_dir"]))
-        state = state if state.is_absolute() else outdir / state
-    else:
-        state = pathlib.Path(state_dir).resolve()
-        env["QWL_STATE_DIR"] = str(state)
+    state = pathlib.Path(state_dir).resolve()            # the directory of this run: every job reads and writes it
+    state.mkdir(parents=True, exist_ok=True)
+    env["QWL_STATE_DIR"] = str(state)
+    env.setdefault("QWL_RUN_ID", state.name)
     tight = rt.get("coupling", "tight") == "tight"
     if not tight and "seed" not in a.doc["target"] and "QWL_SEED" not in env:
         env["QWL_SEED"] = str(int.from_bytes(os.urandom(4), "big"))      # one seed for all the jobs of this run
@@ -59,8 +71,7 @@ def run(a, outdir, state_dir, env, extra=(), timeout=None, write=None) -> dict:
         command = ["sbatch", "--wait", "--parsable", "job.sbatch", *extra]
     else:
         if extra:
-            raise SlurmRunError("with one job per task (coupling: loose), run options such as --resume are given to "
-                                "the jobs themselves: use 'qwl compile' and submit the files")
+            raise SlurmRunError(LOOSE_OPTIONS)
         command = ["bash", "submit.sh"]
         env["SBATCH_WAIT"] = "1"                         # each sbatch returns when its job has ended
     try:

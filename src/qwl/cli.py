@@ -11,8 +11,8 @@ import sys
 import tempfile
 import warnings
 
-from . import __version__, report, targets
-from .codegen import DRIVER_MARK, generate
+from . import __version__, report, runs, targets
+from .codegen import DRIVER_MARK, generate, run_fingerprint
 from .loader import QwlError, load, parse_sets
 from .pretty import render
 from .schema import export
@@ -138,10 +138,13 @@ def _show_run(state, as_json) -> int:
     if as_json or not sys.stdout.isatty():
         print(json.dumps(state, indent=2, default=str))
     elif "runs" in state:
-        for run in state["runs"] or [{"run_id": "(no runs recorded here)", "status": "", "backend": ""}]:
-            print(f"{run['run_id']:<44} {run['status']:<12} {run.get('backend') or ''}")
+        for run in state["runs"] or [{"run_id": "(no runs recorded here)", "status": ""}]:
+            seed = f"  seed {run['seed']}" if run.get("seed") is not None else ""
+            print(f"{run['run_id']:<44} {run['status']:<12} {(run.get('started') or '')[:19]:<20}"
+                  f"{run.get('target') or run.get('backend') or ''}{seed}")
     else:
-        print(f"run {state['run_id']} on {state.get('backend')}: {state['status']}")
+        print(f"run {state['run_id']} on {state.get('target') or state.get('backend')}: {state['status']}"
+              + (f"  (seed {state['seed']})" if state.get("seed") is not None else ""))
         for job in state.get("jobs", []):
             print(f"  job {job['job_id']}  (task {job['task']})")
         if state["status"] == "completed":
@@ -154,10 +157,20 @@ def _show_run(state, as_json) -> int:
     return 1 if state.get("status") == "failed" else 0
 
 
-def _state_dir(a):
-    """Where a run from this directory keeps its record and results."""
-    rt = a.doc.get("runtime") or {}
-    return os.path.expandvars(os.environ.get("QWL_STATE_DIR") or rt.get("state_dir") or os.path.join(".qwl", a.doc["name"]))
+def _open_run(a, args, root, env):
+    """Choose the directory of this run, as the generated script would, and tell the script: a new one, or with
+    --resume the run being continued. -> the directory. One named from outside (QWL_STATE_DIR) is left alone."""
+    if os.environ.get("QWL_STATE_DIR"):
+        return os.path.expandvars(os.environ["QWL_STATE_DIR"])
+    try:
+        run_dir, note = runs.run_open(root, a.doc["name"], run_fingerprint(a), resume=args.resume, only=args.task,
+                                      force=args.force)
+    except runs.RunChoice as e:
+        raise QwlError(str(e)) from None
+    if note and not args.quiet:
+        print(note, file=sys.stderr)
+    env.update(QWL_STATE_DIR=str(run_dir), QWL_RUN_ID=run_dir.name)
+    return str(run_dir)
 
 
 def _record(state_dir) -> dict:
@@ -169,9 +182,16 @@ def _record(state_dir) -> dict:
         return {}
 
 
-def _summary(record, quiet):
-    """One line after a run about the run itself: the seed that repeats it."""
-    if quiet or record.get("seed") is None:
+def _summary(record, quiet, state_dir=None):
+    """A few lines after a run about the run itself: its ID and where its record is, and the seed that repeats it."""
+    if quiet:
+        return
+    if record.get("run_id") and state_dir:
+        how = {"completed": "", "partial": "", "waiting": "  waiting for a job",
+               "failed": "  failed: its record is kept, and --resume continues it",
+               "interrupted": "  interrupted: --resume continues it"}.get(record.get("status"), "")
+        print(f"run        {record['run_id']}  ({os.path.relpath(state_dir)}){how}", file=sys.stderr)
+    if record.get("seed") is None:
         return
     said = {"document": "set by target.seed in the document",
             "--seed": "given with --seed"}.get(record.get("seed_from"))
@@ -192,12 +212,16 @@ def _run_slurm(a, args, outdir):
         env["QWL_BRIEF_ERRORS"] = "1"
     if args.seed is not None:                   # the jobs of one run share it through the environment
         env.update(QWL_SEED=str(args.seed), QWL_SEED_FROM="--seed")
+    if extra and a.doc["runtime"].get("coupling", "tight") != "tight":
+        raise QwlError(slurm_run.LOOSE_OPTIONS)
+    state_dir = _open_run(a, args, slurm_run.state_root(a, outdir), env)
     try:
-        result = slurm_run.run(a, outdir, os.path.join(".qwl", a.doc["name"]), env, extra, write=write)
+        result = slurm_run.run(a, outdir, state_dir, env, extra, write=write)
     except slurm_run.SlurmRunError as e:
+        _summary(_record(state_dir), args.quiet, state_dir)
         raise QwlError(str(e)) from None
     print(slurm_run.report(result), file=sys.stderr)
-    _summary(_record(result["state_dir"]), args.quiet)
+    _summary(_record(result["state_dir"]), args.quiet, result["state_dir"])
     if result["outputs"] is None:
         return 0
     if args.json or not sys.stdout.isatty():
@@ -238,11 +262,13 @@ def _run(a, args):
         env["QWL_QUIET"] = "1"
     if not args.verbose:
         env["QWL_BRIEF_ERRORS"] = "1"
+    rt = a.doc.get("runtime") or {}
+    state_dir = _open_run(a, args, os.path.expandvars(rt.get("state_dir") or os.path.join(".qwl", a.doc["name"])), env)
     proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, text=True)
+    _summary(_record(state_dir), args.quiet, state_dir)
     if proc.returncode != 0:
         sys.stdout.write(proc.stdout)
         return proc.returncode
-    _summary(_record(_state_dir(a)), args.quiet)
     text = proc.stdout.strip()
     if not text:
         return 0
@@ -284,13 +310,17 @@ def main(argv=None):
     r = common(sub.add_parser("run", help="run on this machine"))
     r.add_argument("-o", "--output", help="where to write the generated files (default: .qwl/build/NAME)")
     r.add_argument("--task", help="run a single task")
-    r.add_argument("--resume", action="store_true", help="continue an interrupted run")
+    r.add_argument("--resume", nargs="?", const=True, default=False, metavar="RUN_ID",
+                   help="continue an interrupted run: RUN_ID, or without one the latest run of this workload "
+                        "and these inputs that did not finish")
     r.add_argument("--dry-run", action="store_true", help="price the quantum tasks instead of running them")
     r.add_argument("--detach", action="store_true",
                    help="on an IBM backend: submit, record the job ID and stop; collect later with --resume --detach")
     r.add_argument("--approve", metavar="CODE",
                    help="the approval code 'qwl plan' shows; needed to run on an IBM backend without a prompt")
-    r.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")
+    r.add_argument("--force", action="store_true",
+                   help="with --resume: continue a run made from another version of the workload or other inputs; "
+                        "without: start a new run although one is waiting for a job")
     r.add_argument("--seed", type=int, metavar="N",
                    help="the seed of this run; a run without one chooses a seed and records it, and --seed N "
                         "repeats that run exactly (a seed written in the document wins)")
@@ -300,12 +330,19 @@ def main(argv=None):
     sm = common(sub.add_parser("submit", help="submit to an IBM backend without waiting; 'qwl collect' fetches the result"))
     sm.add_argument("--approve", metavar="CODE", help="the approval code 'qwl plan' shows for this run")
     sm.add_argument("--json", action="store_true", help="machine-readable result")
-    co = sub.add_parser("collect", help="where a submitted run stands, and its result once the job has finished")
-    co.add_argument("run", nargs="?", help="a run ID from 'qwl submit' (default: list recent runs)")
+    co = sub.add_parser("collect", help="where a run stands and its result; without a run, the recent runs: "
+                                        "submitted ones and those 'qwl run' made in this directory")
+    co.add_argument("run", nargs="?", help="a run ID from 'qwl submit' or 'qwl run' (default: list recent runs)")
     co.add_argument("--resume", action="store_true", help="continue a run that failed or was interrupted")
     co.add_argument("--json", action="store_true", help="machine-readable result")
     co.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
     sm.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
+    ru = sub.add_parser("runs", help="look after the runs 'qwl run' keeps in this directory (.qwl/NAME/runs)")
+    ru.add_argument("action", choices=["prune"], help="prune: remove finished runs; nothing is ever removed unasked")
+    ru.add_argument("name", nargs="?", help="only the runs of this workload (default: every workload run from here)")
+    ru.add_argument("--keep", type=int, metavar="N", help="keep the newest N runs of each workload, remove the rest")
+    ru.add_argument("--older-than", metavar="AGE", help="remove runs that ended longer ago than this, e.g. 12h or 30d")
+    ru.add_argument("--dry-run", action="store_true", help="only say what would be removed")
     c = common(sub.add_parser("compile", help="write the Qiskit script and deployment files"))
     c.add_argument("-o", "--output", default="build", help="output directory (default: build)")
     sub.add_parser("schema", help="print the JSON Schema of the language")
@@ -365,6 +402,27 @@ def main(argv=None):
                 print(f"wrote {made['config']}: jobs that ask for --qpu={','.join(made['qpus_added'])} reach IBM "
                       "through QRMI with the key in QISKIT_IBM_TOKEN, and use QPU time. Nothing asks first.")
             print(f"this is a stand-in, not Slurm. To use it:\n  export PATH={made['bin']}:$PATH")
+            return 0
+        if args.cmd == "runs":
+            import re
+
+            if args.keep is None and args.older_than is None:
+                raise QwlError("say what to remove: --keep N (all but the newest N runs of each workload) or "
+                               "--older-than AGE (such as 30d). Nothing is removed without one of them.")
+            if args.keep is not None and args.keep < 0:
+                raise QwlError("--keep takes a number of runs, 0 or more")
+            age = None
+            if args.older_than is not None:
+                m = re.fullmatch(r"(\d+)\s*([smhd])", args.older_than)
+                if not m:
+                    raise QwlError(f"--older-than takes an age such as 90s, 30m, 12h or 30d, not '{args.older_than}'")
+                age = int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+            roots = [r for r in runs.local_roots() if args.name in (None, r.name)]
+            if not roots:
+                raise QwlError("no runs are kept here" + (f" for a workload named '{args.name}'" if args.name else ""))
+            for root in roots:
+                for run_id in runs.prune(root, keep=args.keep, older_than=age, dry_run=args.dry_run):
+                    print(("would remove " if args.dry_run else "removed ") + str(root / "runs" / run_id))
             return 0
         if args.cmd in ("submit", "collect"):
             from . import agent

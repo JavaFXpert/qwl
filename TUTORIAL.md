@@ -487,7 +487,7 @@ $ sbatch build/job.sbatch          # on the cluster
 | Who schedules the QPU | nobody | Slurm grants the QPU with the allocation; IBM's service queues each job |
 | Who schedules the solver | your shell | Slurm (48 CPUs in the same allocation) |
 | How samples reach the solver | a Python object in one process | the same: one process inside the allocation |
-| What survives a crash | checkpoints in `.qwl/` | checkpoints on `/scratch`; `sbatch job.sbatch --resume` continues |
+| What survives a crash | the run's own folder under `.qwl/` | the run's own folder on `/scratch`; `sbatch job.sbatch --resume` continues |
 
 No cluster at hand? `qwl slurm-standin ~/slurm` writes an `sbatch` and an
 `srun` that run these files on your own machine; put `~/slurm/bin` first on

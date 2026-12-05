@@ -550,7 +550,8 @@ missing solver stops the run before QPU time is spent, not after.
 A hybrid workload waits on a queue, runs for hours and is interrupted. The
 design assumes that, and keeps enough on disk to go on without paying twice.
 
-The state directory (default `.qwl/<name>`) holds:
+Every run has a state directory of its own, `.qwl/<name>/runs/<run id>`, and
+`.qwl/<name>/latest` points at the newest. It holds:
 
 | File | Written | For |
 |---|---|---|
@@ -558,7 +559,8 @@ The state directory (default `.qwl/<name>`) holds:
 | `<task>.job.json` | after a job is submitted, before waiting | fetching the job again by its ID |
 | `<repeat>.loop.pkl` | after each iteration | continuing a loop |
 | `backend.json` | on connecting to an IBM backend | staying on the machine `least_busy` chose |
-| `fingerprint` | at start | refusing a directory that belongs to another workload or other inputs |
+| `fingerprint` | at start | never continuing a run of another version of the workload or of other inputs |
+| `run.json` | at start and at the end | the run record: ID, times, status, target, inputs, seed |
 | `events.jsonl` | as things happen | a timestamped record of the run |
 | `outputs.json`, `dry-run.json` | at the end | the result, or the usage report |
 
@@ -575,9 +577,12 @@ The rules that follow from it:
 * **A job stays at IBM when its script stops.** QRMI's job handle would stop a
   job when the process lets go of it; the generated script turns that off, so
   that the cluster path can stop and go on as the cloud path can.
-* **One directory per workload, guarded by a fingerprint.** A directory per
-  run could not mix two runs' results, and it could not resume. The
-  fingerprint keeps the first property; `--force` overrides it.
+* **One directory per run, found again by a fingerprint.** An earlier design
+  kept one directory per workload, which could resume but let each run
+  replace the last one's results, and refused a run of an edited document. Now
+  every run has its own directory and record, nothing is replaced, and
+  `--resume` finds the run to continue by the fingerprint of the document and
+  its inputs, or is given the run's ID.
 * **Writes are atomic**, and the outputs are strict JSON: a NaN is written as
   `null`, with a note.
 
@@ -675,7 +680,6 @@ tasks:
 set -euo pipefail
 source $HOME/.venvs/qwl/bin/activate
 cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"
-export QWL_STATE_DIR=/scratch/$USER/qwl/diagonalization
 
 python workload.py "$@"
 ```

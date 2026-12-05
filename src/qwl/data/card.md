@@ -153,7 +153,8 @@ qiskit-ibm-runtime and have no effect on the ideal simulator.
 
 A simulator run with no seed chooses one and reports it (`seed` in the result).
 To repeat that run exactly, give the same seed back (`seed` to `qwl_simulate`,
-`--seed N` to `qwl run`). A `compute` function with a `seed` parameter receives one.
+`--seed N` to `qwl run`). Every run is kept with its seed and outputs; `qwl_collect`
+(`qwl collect`) lists them. A `compute` function with a `seed` parameter receives one.
 
 Never put an API key or token in a workload.
 

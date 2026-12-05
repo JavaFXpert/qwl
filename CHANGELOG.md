@@ -5,6 +5,32 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Every run is kept
+
+`qwl run` kept one state directory per workload, so each run replaced the results of the one
+before, and a run of an edited document was refused with a message that pointed towards deleting
+the directory.
+
+* Every run now has a directory of its own, `.qwl/<name>/runs/<run id>/`, with a record
+  (`run.json`: ID, times, status, target, inputs, seed), its event log, task results and
+  outputs. `.qwl/<name>/latest` points at the newest run. Nothing a run wrote is replaced.
+* `--resume` continues the latest run of this document and these inputs that did not finish;
+  `--resume RUN_ID` names the run. A run of another version of the document or of other inputs
+  is never picked up, and is no longer a reason to refuse: a plain run is always a new run.
+* `qwl collect` and the `qwl_collect` tool list local runs and simulations beside hardware
+  runs, with run ID, time, target, seed, status and outputs.
+* Slurm: each run's jobs read and write only that run's directory. `submit.sh` makes a new
+  run directory for every submission; `QWL_STATE_DIR` still chooses it from outside.
+* `qwl runs prune --keep N | --older-than AGE` removes finished runs when asked. Nothing is
+  removed automatically.
+
+**What changes for existing workloads.** Results are now in `.qwl/<name>/latest/outputs.json`
+(or the run's own folder), not `.qwl/<name>/outputs.json`. Generated Slurm job files no longer
+export `QWL_STATE_DIR` from `runtime.state_dir`: that folder now holds `runs/` and `latest`.
+A script started with `QWL_STATE_DIR` set behaves as before, with one difference: starting a
+new run in a directory that already holds one moves the earlier run's files into `earlier/`
+there instead of deleting them. `--force` no longer deletes anything either.
+
 ### Every run has a seed, and records it
 
 Two runs of the same workload on a simulator used to give different answers, with nothing to

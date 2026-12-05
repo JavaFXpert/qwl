@@ -447,7 +447,7 @@ cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"
 python workload.py --task check
 ```
 
-The script that hands both to the scheduler, `submit.sh`:
+The lines of `submit.sh` that hand both to the scheduler:
 
 ```bash
 jid_count=$(sbatch --parsable count.sbatch)

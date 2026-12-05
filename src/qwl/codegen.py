@@ -18,7 +18,7 @@ import json
 import os
 import pprint
 
-from . import __version__, refs
+from . import __version__, refs, runs
 from .refs import emit, emit_number, find_refs, whole_ref
 from .validate import QUANTUM, STAGE, Analysis, seconds
 
@@ -465,8 +465,9 @@ class Gen:
                   "    if resource is None:",
                   f"        raise RuntimeError('QRMI resource {name} is not available to this job; '",
                   "                           'check the --qpu request and the site qrmi_config.json')",
-                  "    STATE_DIR.mkdir(parents=True, exist_ok=True)",
-                  f"    _atomic(STATE_DIR / 'backend.json', json.dumps({{'backend': {name!r}}}).encode())",
+                  "    if STATE_DIR is not None:",
+                  "        STATE_DIR.mkdir(parents=True, exist_ok=True)",
+                  f"        _atomic(STATE_DIR / 'backend.json', json.dumps({{'backend': {name!r}}}).encode())",
                   "    return resource",
                   "", "",
                   "@functools.cache", "def _backend():",
@@ -488,7 +489,7 @@ class Gen:
             if frac:
                 kw.append("use_fractional_gates=True")
             again = ", use_fractional_gates=True" if frac else ""
-            L += ["    chosen = STATE_DIR / 'backend.json'",
+            L += ["    chosen = (STATE_DIR or STATE_ROOT) / 'backend.json'",
                   "    if RESUME and chosen.exists():  # a resumed run stays on the machine it chose the first time",
                   f"        backend = _service().backend(json.loads(chosen.read_text())['backend']{again})",
                   "    else:",
@@ -501,9 +502,10 @@ class Gen:
                 kw.append(f"calibration_id={t['calibration_id']!r}")
             L.append(f"    backend = _service().backend({', '.join(kw)})")
         L += ["    _log(f'backend: {backend.name}')",
-              "    STATE_DIR.mkdir(parents=True, exist_ok=True)",
-              "    _atomic(STATE_DIR / 'backend.json', json.dumps({'backend': backend.name}).encode())",
-              "    _event('backend_selected', backend=backend.name)",
+              "    if STATE_DIR is not None:  # inside a run: the record says which machine it is on",
+              "        STATE_DIR.mkdir(parents=True, exist_ok=True)",
+              "        _atomic(STATE_DIR / 'backend.json', json.dumps({'backend': backend.name}).encode())",
+              "        _event('backend_selected', backend=backend.name)",
               "    if getattr(backend, 'is_mock', False):  # a mock device returns random data",
               "        global DRY_RUN",
               "        DRY_RUN = True",
@@ -861,18 +863,22 @@ def _settled(loop, value, tolerance):
         src_dir = os.path.dirname(os.path.abspath(doc.get("x-source", ".")))
         if self.managed:
             base = "os.path.dirname(os.path.abspath(__file__))"
-            state = f"os.environ.get('QWL_STATE_DIR', '/tmp/qwl/{doc['name']}')"
+            root = f"os.environ.get('QWL_STATE_DIR', '/tmp/qwl/{doc['name']}')"
+            state = [f"STATE_ROOT = pathlib.Path(os.path.expandvars({root}))",
+                     "STATE_DIR = STATE_ROOT          # a managed workflow job has one run, in one directory"]
         else:
             base = f"os.environ.get('QWL_BASE_DIR', {src_dir!r})"
             sd = self.rt.get("state_dir", os.path.join(".qwl", doc["name"]))
-            state = f"os.environ.get('QWL_STATE_DIR', {sd!r})"
+            state = [f"STATE_ROOT = pathlib.Path(os.path.expandvars({sd!r}))       # every run has a directory of its own under runs/",
+                     "# The directory of this run. Whoever starts the script may name it (QWL_STATE_DIR); otherwise it is",
+                     "# chosen when the run starts: a new one, or with --resume the one being continued.",
+                     "STATE_DIR = pathlib.Path(os.path.expandvars(os.environ['QWL_STATE_DIR'])) if os.environ.get('QWL_STATE_DIR') else None"]
         members = {n: [n] + a.descendants(n) for n in a.order}
         quantum = sorted(n for n in a.order if any(a.tasks[m]["type"] in QUANTUM for m in members[n]))
         uses = {n: sorted(u for u in a.uses.get(n, ()) if u not in a.descendants(n)) for n in a.tasks}
         dry_tasks = sorted(n for n, t in a.tasks.items() if t.get("dry_run"))
         outputs = doc.get("outputs") or {}
-        canonical = json.dumps({k: v for k, v in doc.items() if k != "x-source"}, sort_keys=True, default=str)
-        fingerprint = hashlib.sha256(canonical.encode()).hexdigest()[:16]
+        fingerprint = _document_fingerprint(doc)
         needs = {}
         if a.access in ("device", "cloud") and any(t["type"] in QUANTUM for t in a.tasks.values()):
             needs["qiskit-ibm-runtime"] = "0.52"
@@ -884,9 +890,12 @@ def _settled(loop, value, tolerance):
         if doc.get("description"):
             H += [doc["description"].strip(), ""]
         H += ["Do not edit: change the workload document and recompile.", '"""']
-        body = ["", f"NAME = {doc['name']!r}",
-                f"STATE_DIR = pathlib.Path(os.path.expandvars({state}))",
+        sim_kind = (self.sim or {}).get("fake") or (self.sim or {}).get("kind")
+        where = {"kind": a.access, "backend": None if self.local else self.target.get("backend"),
+                 "simulator": sim_kind if self.local else None}
+        body = ["", f"NAME = {doc['name']!r}", *state,
                 f"FINGERPRINT = {fingerprint!r}       # identifies the workload these results belong to",
+                f"TARGET = {where!r}",
                 f"DRY_RUN = {bool(self.target.get('dry_run', False))}             # --dry-run: price the quantum tasks, run nothing for real",
                 f"DRY_TASKS = {dry_tasks!r}",
                 f"SEED = {self.seed!r}" + " " * 12
@@ -951,6 +960,9 @@ def _settled(loop, value, tolerance):
                  "def _outputs(S):",
                  "    return {" + ", ".join(f"{k!r}: {emit(v)}" for k, v in outputs.items()) + "}", "", ""]
         body += DRIVER.strip("\n").split("\n")
+        body += ["", "", "# --- run directories: one per run, nothing replaced (the same code 'qwl run' uses) " + "-" * 4]
+        for n, piece in enumerate(runs.EMBEDDED):
+            body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
         if self.managed:
             body += ["", "", "if __name__ == '__main__':",
                      "    INPUTS.update({k: _input(k, v) for k, v in qiskit_serverless.get_arguments().items() if k in INPUTS})",
@@ -1029,6 +1041,8 @@ def _atomic(path, data):
 
 def _event(event, **data):
     # Append one timestamped line to the run log in the state directory.
+    if STATE_DIR is None:
+        return  # not inside a run (a circuit is being drawn or checked)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     entry = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(), "event": event, **data}
     with open(STATE_DIR / "events.jsonl", "a", encoding="utf-8") as log:
@@ -1216,26 +1230,55 @@ def _closure(name, seen=None):
     return seen
 
 
-def _guard(reuse, force):
-    # Tie the state directory to one workload and one set of parameters.
-    current = hashlib.sha256((FINGERPRINT + json.dumps(INPUTS, sort_keys=True, default=str)).encode()).hexdigest()[:16]
-    mark = STATE_DIR / "fingerprint"
-    if reuse:
-        if mark.exists() and mark.read_text().strip() != current and not force:
-            raise SystemExit(f"{STATE_DIR} holds results of a different workload or of different inputs. "
-                             "Use a fresh state directory (QWL_STATE_DIR), or --force to reuse these results.")
-    elif STATE_DIR.exists():  # a fresh run: drop results, job records, checkpoints and the log of earlier runs
-        log = STATE_DIR / "events.jsonl"
-        last = json.loads(log.read_text().splitlines()[-1]) if log.exists() and log.read_text().strip() else {}
-        if last.get("event") == "run_waiting" and not force:  # starting over would lose the job and pay for another
-            raise SystemExit(f"{STATE_DIR} holds a run that is waiting for job {last.get('job_id')}. Collect it with "
-                             "--resume --detach. To start over instead, pass --force: the record of that job is "
-                             "dropped, and the job itself is not cancelled.")
-        for pattern in ("*.pkl", "*.job.json", "outputs.json", "dry-run.json", "events.jsonl", "run.json"):
-            for old in STATE_DIR.glob(pattern):
-                old.unlink()
+def _fingerprint():
+    # Identifies one workload document together with one set of input values.
+    return hashlib.sha256((FINGERPRINT + json.dumps(INPUTS, sort_keys=True, default=str)).encode()).hexdigest()[:16]
+
+
+def _open_run(resume, only, force):
+    # Decide which directory this run works in, and make sure it belongs to this workload and these inputs.
+    # Results of earlier runs are never replaced: a new run gets a directory of its own.
+    global STATE_DIR
+    current, reuse = _fingerprint(), bool(resume) or only is not None
+    if STATE_DIR is None:
+        try:
+            STATE_DIR, note = run_open(STATE_ROOT, NAME, current, resume=resume, only=only, force=force)
+        except RunChoice as problem:
+            raise SystemExit(str(problem)) from None
+        if note:
+            _log(note)
+    else:  # the directory was named by whoever started the script: it holds this one run
+        mark = STATE_DIR / "fingerprint"
+        if reuse:
+            if mark.exists() and mark.read_text().strip() != current and not force:
+                raise SystemExit(f"{STATE_DIR} holds a run of a different version of this workload, or of different "
+                                 "inputs, so it is not continued. It is kept as it is. Start a new run instead: run "
+                                 "without --resume (and without --task), or name another directory in QWL_STATE_DIR.")
+        elif STATE_DIR.exists():
+            log = STATE_DIR / "events.jsonl"
+            last = json.loads(log.read_text().splitlines()[-1]) if log.exists() and log.read_text().strip() else {}
+            if last.get("event") == "run_waiting" and not force:  # starting over could pay for a second job
+                raise SystemExit(f"{STATE_DIR} holds a run that is waiting for job {last.get('job_id')}. Collect it "
+                                 "with --resume --detach. To start another run instead, pass --force: the record of "
+                                 "that run is kept (under 'earlier'), and its job is not cancelled.")
+            names = ("outputs.json", "dry-run.json", "run.json", "fingerprint", "backend.json")
+            earlier = [item for item in STATE_DIR.iterdir()
+                       if item.name in names or item.name in FUNCS or item.suffix in (".pkl", ".jsonl")
+                       or item.name.endswith(".job.json")]
+            if any(item.name != "fingerprint" for item in earlier):
+                stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+                aside = STATE_DIR / "earlier" / f"{stamp}-{os.urandom(2).hex()}"
+                aside.mkdir(parents=True)
+                for item in earlier:  # the run that was here before is moved aside, not deleted
+                    os.replace(item, aside / item.name)
+                _log(f"the earlier run in {STATE_DIR} is kept in {aside}")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    mark.write_text(current + "\n")
+    (STATE_DIR / "fingerprint").write_text(current + "\n")
+    return current
+
+
+def _now():
+    return datetime.datetime.now().astimezone().isoformat()
 
 
 def _preflight(todo):
@@ -1276,19 +1319,31 @@ def run(only=None, resume=False, force=False, seed=None):
     global RESUME
     RESUME = resume
     todo = ORDER if only is None else [only]
-    _preflight(todo)
-    _guard(reuse=resume or only is not None, force=force)
+    current = _open_run(resume, only, force)
+    resume = bool(resume)
     _choose_seed(seed, resume, reuse=resume or only is not None)
-    _record(workload=NAME, seed=SEED, seed_from=SEED_FROM, inputs=INPUTS)
+    try:
+        started = json.loads((STATE_DIR / "run.json").read_text()).get("started")
+    except (OSError, ValueError):
+        started = None
+    _record(run_id=os.environ.get("QWL_RUN_ID") or STATE_DIR.name, workload=NAME, started=started or _now(),
+            fingerprint=current, target=TARGET, inputs=INPUTS, seed=SEED, seed_from=SEED_FROM,
+            status="running", pid=os.getpid(), finished=None, error=None, waiting=None)
     _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN, seed=SEED)
     try:
+        _preflight(todo)
         outcome = _run(only, resume, todo)
     except _Waiting as waiting:
         return _paused(waiting)
     except BaseException as exc:
-        _event("run_interrupted" if isinstance(exc, KeyboardInterrupt) else "run_failed", error=str(exc))
+        stopped = isinstance(exc, KeyboardInterrupt)
+        _event("run_interrupted" if stopped else "run_failed", error=str(exc))
+        _record(status="interrupted" if stopped else "failed", pid=None, finished=_now(),
+                error=f"{type(exc).__name__}: {exc}")
         raise
     _event("run_completed")
+    # One task of several (--task) ends this process, not the run: the run is complete when every task has a result.
+    _record(status="completed" if outcome is not None else "partial", pid=None, finished=_now())
     return outcome
 
 
@@ -1312,6 +1367,7 @@ def _paused(waiting):
                           "backend": json.loads(chosen.read_text())["backend"] if chosen.exists() else None},
               "next": "run again with --resume --detach: it collects this job if it has finished, and goes on"}
     _event("run_waiting", **report["waiting"])
+    _record(status="waiting", pid=None, waiting=report["waiting"])
     _log(f"task {waiting.task}: job {report['waiting']['job_id']} is {status}; stopping here (--detach)")
     print(_dumps(report))
     return report
@@ -1390,11 +1446,15 @@ def main(argv=None):
     global DRY_RUN, DETACH
     parser = argparse.ArgumentParser(description=f"Run the '{NAME}' workload.")
     parser.add_argument("--task", choices=ORDER, help="run one task, reading upstream results from the state directory")
-    parser.add_argument("--resume", action="store_true",
-                        help="continue an interrupted run: keep finished tasks and loop iterations, re-attach to submitted jobs")
+    parser.add_argument("--resume", nargs="?", const=True, default=False, metavar="RUN_ID",
+                        help="continue an interrupted run: keep finished tasks and loop iterations, re-attach to "
+                             "submitted jobs. Without RUN_ID: the latest run of this workload and these inputs "
+                             "that did not finish")
     parser.add_argument("--dry-run", action="store_true",
                         help="price the quantum tasks as IBM dry runs; nothing that needs their results runs")
-    parser.add_argument("--force", action="store_true", help="reuse a state directory written for other inputs")
+    parser.add_argument("--force", action="store_true",
+                        help="with --resume: continue a run made from another version of the workload or other "
+                             "inputs; without: start a new run although one is waiting for a job")
     parser.add_argument("--detach", action="store_true",
                         help="do not wait for a submitted job: record its ID and stop; --resume --detach collects it later")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="override an input")
@@ -1423,6 +1483,19 @@ def main(argv=None):
         raise SystemExit(f"error: {where}{type(exc).__name__}: {exc}{hint}")
 '''
 
+
+
+def _document_fingerprint(doc) -> str:
+    canonical = json.dumps({k: v for k, v in doc.items() if k != "x-source"}, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
+def run_fingerprint(a: Analysis) -> str:
+    """What identifies the runs of one document with one set of inputs: the value the generated script works out
+    for itself (``_fingerprint``) and writes into each run's record."""
+    inputs = {k: v["default"] for k, v in a.doc["inputs"].items()}
+    text = _document_fingerprint(a.doc) + json.dumps(inputs, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def generate(a: Analysis, managed=False) -> str:

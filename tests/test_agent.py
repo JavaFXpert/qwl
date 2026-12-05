@@ -187,6 +187,50 @@ def test_simulate_returns_the_seed_and_repeats_a_run_given_it():
 
 
 @ideal
+def test_collect_lists_simulations_and_local_runs_beside_hardware_runs(tmp_path, monkeypatch, capsys):
+    """Every run is on record: the ones the tools made, and the ones 'qwl run' made in the current directory."""
+    monkeypatch.chdir(tmp_path)
+    simulated = agent.simulate(document=BELL)
+    (tmp_path / "bell.qwl.yaml").write_text(BELL.replace("shots: 1024", "shots: 64"))
+    assert cli.main(["run", "bell.qwl.yaml", "--json", "-q"]) == 0
+    capsys.readouterr()
+    (local_dir,) = (tmp_path / ".qwl" / "bell" / "runs").iterdir()
+    hardware = agent.home() / "runs" / "bell-on-hardware"                    # a submitted run, as its record reads
+    (hardware / "state").mkdir(parents=True)
+    (hardware / "run.json").write_text(json.dumps(
+        {"run_id": "bell-on-hardware", "name": "bell", "backend": "ibm_kingston", "started": "then", "pid": None}))
+    (hardware / "state" / "events.jsonl").write_text(json.dumps(
+        {"event": "run_waiting", "task": "readout", "job_id": "d1abc", "job_status": "QUEUED"}) + "\n")
+
+    listed = {r["run_id"]: r for r in agent.collect()["runs"]}
+    assert set(listed) == {simulated["run_id"], local_dir.name, "bell-on-hardware"}
+    mine, local, queued = listed[simulated["run_id"]], listed[local_dir.name], listed["bell-on-hardware"]
+    assert mine["status"] == "completed" and mine["outputs"] == simulated["outputs"] and mine["seed"] == 37
+    assert mine["kind"] == local["kind"] == "simulation" and mine["target"] == local["target"] == "ideal simulator"
+    assert sum(local["outputs"]["histogram"].values()) == 64 and local["files"] == str(local_dir)
+    assert local["started"] and local["finished"] and local["inputs"] == {}
+    assert queued["status"] == "waiting" and queued["kind"] == "hardware" and queued["backend"] == "ibm_kingston"
+
+    assert agent.collect(local_dir.name)["outputs"] == local["outputs"]
+    with pytest.raises(agent.ToolError, match="nothing to continue"):
+        agent.collect(local_dir.name, resume=True)                           # a local run is continued by 'qwl run'
+    record = json.loads((local_dir / "run.json").read_text())
+    (local_dir / "run.json").write_text(json.dumps(dict(record, status="failed")))
+    (local_dir / "events.jsonl").write_text(json.dumps({"event": "run_started"}) + "\n"
+                                            + json.dumps({"event": "run_failed"}) + "\n")
+    stopped = agent.collect(local_dir.name)
+    assert stopped["status"] == "failed" and f"--resume {local_dir.name}" in stopped["next"]
+    with pytest.raises(agent.ToolError, match=f"qwl run <the workload file> --resume {local_dir.name}"):
+        agent.collect(local_dir.name, resume=True)
+    with pytest.raises(agent.ToolError, match="no run"):
+        agent.collect("../bell")
+    tool = rpc("tools/call", {"name": "qwl_collect", "arguments": {}})["result"]["structuredContent"]
+    assert {r["run_id"] for r in tool["runs"]} == set(listed)
+    assert cli.main(["collect"]) == 0                                        # not a terminal: the same listing, as JSON
+    assert {r["run_id"] for r in json.loads(capsys.readouterr().out)["runs"]} == set(listed)
+
+
+@ideal
 def test_simulate_never_uses_a_backend_named_in_the_document():
     on_hardware = BELL.replace("  seed: 37", "  seed: 37\n  backend: ibm_kingston")
     assert agent.validate(document=on_hardware)["uses_qpu"] is True
@@ -671,14 +715,24 @@ def test_the_command_line_ties_a_hardware_run_to_its_plan(monkeypatch, capsys, t
     """qwl run on an IBM backend needs the approval code of its plan, as qwl_submit does; simulators and dry runs do not."""
     if not have("qiskit_ibm_runtime"):
         pytest.skip("qiskit-ibm-runtime not installed")
+    from qwl.codegen import run_fingerprint
+
     bell = tmp_path / "bell.qwl.yaml"
     bell.write_text(BELL)
+    monkeypatch.chdir(tmp_path)
     started = []
 
     class Finished:
         returncode, stdout = 0, ""
 
-    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **kw: started.append(cmd) or Finished())
+    def run(cmd, env=None, **kw):                        # stands in for the script: it records its run, runs nothing
+        started.append(cmd)
+        a = analyze(load(bell, backend="ibm_kingston"))
+        record = {"fingerprint": run_fingerprint(a), "status": "interrupted", "started": str(len(started))}
+        pathlib.Path(env["QWL_STATE_DIR"], "run.json").write_text(json.dumps(record))
+        return Finished()
+
+    monkeypatch.setattr(cli.subprocess, "run", run)
     out = str(tmp_path / "build")
     on_hardware = ["run", str(bell), "--backend", "ibm_kingston", "-o", out]
 
