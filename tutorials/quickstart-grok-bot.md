@@ -256,7 +256,7 @@ IBM side, if your plan offers one.
 
 * **The Bot says saving changed the skill.** The message tells it to copy the
   downloaded file over the saved one. Nothing more is needed.
-* **Fewer than ten tools, or none.** Ask the Bot for the `qwl` server's start
+* **Fewer than eleven tools, or none.** Ask the Bot for the `qwl` server's start
   command and compare it with the one in the message.
 * **Credentials "not set" after Part B, step 1.** Send the step 2 message: it
   makes the server pass the two variables through.

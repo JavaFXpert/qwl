@@ -530,6 +530,9 @@ def main(argv=None):
     m = sub.add_parser("mcp", help="serve QWL to AI agents over the Model Context Protocol (stdio)")
     m.add_argument("--allow-submit", action="store_true",
                    help="let agents submit to IBM QPUs (uses QPU time); off unless you turn it on")
+    m.add_argument("--allow-templates", action="store_true",
+                   help="let agents submit runs under approval templates a person approved here (uses QPU time "
+                        "within each template's budget); off unless you turn it on, and not turned on by --allow-submit")
     m.add_argument("--home", metavar="DIR", help="where agent workloads and runs are kept (default ~/.qwl/agent)")
     for sp in (pl, c, dp):
         sp.add_argument("--wheelhouse", metavar="DIR",
@@ -650,7 +653,7 @@ def main(argv=None):
 
             if args.home:
                 os.environ["QWL_HOME"] = args.home
-            mcp_server.serve(allow_submit=args.allow_submit)
+            mcp_server.serve(allow_submit=args.allow_submit, allow_templates=args.allow_templates)
             return 0
         if args.cmd in ("validate", "plan") and args.json:
             from . import agent

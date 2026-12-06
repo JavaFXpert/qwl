@@ -4,7 +4,8 @@ Start it with ``qwl mcp``. It speaks MCP over standard input and output
 (JSON-RPC 2.0, one message per line) and needs no package beyond QWL itself.
 Tools that only inspect or simulate are always available. ``qwl_submit``, the
 one tool that uses QPU time, works only when the server was started with
-``--allow-submit``.
+``--allow-submit`` (runs with the approval code of a plan the person saw) or
+``--allow-templates`` (runs under a template a person approved at a terminal).
 """
 
 from __future__ import annotations
@@ -29,6 +30,11 @@ QWL is a declarative language for quantum workloads on IBM Quantum computers. To
 5. Only after approval, call qwl_submit with the approval_code from that plan. It submits and returns the IBM job
    ID; nothing waits on the queue. Call qwl_collect later to fetch the result: jobs can queue for a long time, so
    "waiting" is normal and it is normal to come back later.
+Runs under an approval template: a person may have approved a template at a terminal (qwl_templates lists them),
+which lets runs of one workload, with inputs inside its rules, on its machines and within its budget, be submitted
+without a plan each time. When asked for such a run, call qwl_submit with template=CODE, the backend and the inputs,
+and no approval_code. Use a template only for the runs it was approved for, never to get round a plan the person has
+not approved; a refusal names the check that failed. Templates cannot be approved, changed or revoked here.
 If a tool reports a problem with the IBM account or credentials, call qwl_status and tell the person what it says.
 Never submit to a QPU on your own initiative, never put an API key in a workload or in the conversation, and never
 read the person's IBM credentials yourself, even to diagnose a problem."""
@@ -130,10 +136,27 @@ TOOLS = [
                     "and pass that plan's approval_code with the same document, inputs and backend. It is refused "
                     "if the document, a file it names or a circuit it builds has changed since that plan. It submits the "
                     "first job and returns the run_id, the IBM job ID and status 'waiting'. Nothing keeps running "
-                    "to wait for the queue: the result is fetched by qwl_collect.",
+                    "to wait for the queue: the result is fetched by qwl_collect. Instead of an approval code it "
+                    "takes 'template', the code of a template a person approved, when the server allows templates: "
+                    "the run is then checked against the template (workload, machine, inputs, approved circuits, "
+                    "budget) and refused, naming the check, if it is outside it.",
      "inputSchema": _schema({**_DOC, "backend": _BACKEND,
-                             "approval_code": {"type": "string", "description": "From qwl_plan for this exact run."}},
-                            ["backend", "approval_code"])},
+                             "approval_code": {"type": "string", "description": "From qwl_plan for this exact run."},
+                             "template": {"type": "string",
+                                          "description": "Instead of approval_code: the code of an approved template "
+                                                         "(qwl_templates) that covers this run. Leave out document "
+                                                         "and path to run the template's own workload."},
+                             "requester": {"type": "string", "maxLength": 200,
+                                           "description": "With template: who asked for the run, recorded in the "
+                                                          "template's ledger as given (it is not verified)."}},
+                            ["backend"])},
+    {"name": "qwl_templates", "fn": agent.templates_listed, "read_only": True,
+     "description": "The approval templates a person has approved on this machine, and whether this server may run "
+                    "under them ('enabled'). For each: its code and state (active, revoked, expired), the workload, "
+                    "the inputs a run may set with their rules, the inputs fixed at the workload's values, the "
+                    "machines, the budget, the expiry, and how much of today's budget (UTC) is used and left. "
+                    "Reads files only; contacts nobody, and approves, changes or submits nothing.",
+     "inputSchema": _schema({})},
     {"name": "qwl_collect", "fn": agent.collect, "read_only": False,
      "description": "Progress and results of a submitted run: the backend it is on (for least_busy, the machine that "
                     "was chosen), IBM job IDs, finished tasks and, once complete, the outputs. For a run that is "
@@ -202,14 +225,16 @@ def handle(message):
     return {"jsonrpc": "2.0", "id": ident, "result": result}
 
 
-def serve(allow_submit=False, stdin=None, stdout=None):
+def serve(allow_submit=False, stdin=None, stdout=None, allow_templates=False):
     """Serve MCP on standard input and output until the client closes the connection."""
     agent.ALLOW_SUBMIT = bool(allow_submit)
+    agent.ALLOW_TEMPLATES = bool(allow_templates)
     stdin = stdin or sys.stdin
     wire = stdout or sys.stdout
     sys.stdout = sys.stderr                                # nothing but protocol messages may reach the wire
     print(f"qwl {__version__} MCP server ready; QPU submission {'ENABLED' if allow_submit else 'disabled'}; "
-          f"files under {agent.home()}", file=sys.stderr, flush=True)
+          f"runs under templates {'ENABLED' if allow_templates else 'disabled'}; files under {agent.home()}",
+          file=sys.stderr, flush=True)
     for line in stdin:
         line = line.strip()
         if not line:

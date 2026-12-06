@@ -607,29 +607,44 @@ def settled(code, reservation):
                  and x["event"] in ("settled", "released")), None)
 
 
-def submit(code, a, given, start) -> dict:
+def workload_of(code, given, backend):
+    """The template's own workload, with its profiles, loaded with a run's inputs and backend. Raises QwlError."""
+    folder, record = find(code)
+    t = read(folder / "template.yaml")
+    t["x-source"] = record["template_file"]
+    a = analyze(_load(t, sets=_sets(given), backend=backend))
+    if not a.ok:
+        raise QwlError(a.errors)
+    return a
+
+
+def submit(code, a, given, start, requester=None) -> dict:
     """Submit a run under a template: checks 1 to 7, then ``start`` (``agent.start``) with the approved circuits.
-    Every decision goes into the template's ledger."""
+    Every decision goes into the template's ledger. ``requester`` is who the caller says asked for the run: it is
+    recorded, not verified."""
+    said = {"requester": requester} if requester is not None else {}
     try:
         ok = authorize(code, a, given)
     except Refused as exc:
         if exc.check > 1 or (store() / str(code) / "template.json").is_file():
             _ledger(store() / str(code), event="refused", check=exc.check, why=exc.why, inputs=given,
-                    backend=a.doc["target"].get("backend"))
+                    backend=a.doc["target"].get("backend"), **said)
         raise
     folder, record = ok["folder"], ok["record"]
     try:
         rid = reserve(folder, record, ok["cap"])
     except Refused as exc:
-        _ledger(folder, event="refused", check=7, why=exc.why, inputs=given, backend=a.doc["target"].get("backend"))
+        _ledger(folder, event="refused", check=7, why=exc.why, inputs=given, backend=a.doc["target"].get("backend"),
+                **said)
         raise
     hold_to(a, ok["cap"])
     try:
         run = start(a, ok["circuits"], code, template={"code": code, "reservation": rid, "inputs": given,
-                                                      "combination": ok["combination"], "reserved_seconds": ok["cap"]})
+                                                      "combination": ok["combination"], "reserved_seconds": ok["cap"],
+                                                      **said})
     except BaseException as exc:
         _ledger(folder, event="released", reservation=rid, why=f"{type(exc).__name__}: {exc}")
         raise
     _ledger(folder, event="started", reservation=rid, run_id=run.get("run_id"), backend=a.doc["target"].get("backend"),
-            inputs=given)
+            inputs=given, **said)
     return run

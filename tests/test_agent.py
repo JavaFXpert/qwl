@@ -40,6 +40,7 @@ client = pytest.mark.skipif(not have("mcp", "qiskit", "qiskit_aer"), reason="the
 def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", False)
+    monkeypatch.setattr(agent, "ALLOW_TEMPLATES", False)
 
 
 # ------------------------------------------------------------ reports
@@ -268,7 +269,7 @@ def test_submit_is_off_unless_the_operator_turned_it_on_and_needs_the_planned_co
     with pytest.raises(agent.ToolError, match="switched off on this server"):
         agent.submit(document=BELL, backend="ibm_kingston", approval_code=code)
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
-    with pytest.raises(agent.ToolError, match="approval_code does not match"):
+    with pytest.raises(agent.ToolError, match="give exactly one of 'approval_code'"):           # no code at all
         agent.submit(document=BELL, backend="ibm_kingston", approval_code=None)
     with pytest.raises(agent.ToolError, match="approval_code does not match"):                    # another machine
         agent.submit(document=BELL, backend="ibm_fez", approval_code=code)
@@ -758,13 +759,14 @@ def test_mcp_protocol_basics():
     assert rpc("resources/list")["error"]["code"] == -32601
     tools = rpc("tools/list")["result"]["tools"]
     assert [t["name"] for t in tools] == ["qwl_card", "qwl_status", "qwl_validate", "qwl_draw", "qwl_simulate", "qwl_plan",
-                                          "qwl_backends", "qwl_dry_run", "qwl_submit", "qwl_collect"]
+                                          "qwl_backends", "qwl_dry_run", "qwl_submit", "qwl_templates", "qwl_collect"]
     listing = next(t for t in tools if t["name"] == "qwl_backends")
     assert listing["annotations"]["readOnlyHint"] is True and "submits nothing" in listing["description"]
     for t in tools:
         assert t["inputSchema"]["type"] == "object" and t["description"]
     submit = next(t for t in tools if t["name"] == "qwl_submit")
-    assert "USES QPU TIME" in submit["description"] and submit["inputSchema"]["required"] == ["backend", "approval_code"]
+    assert "USES QPU TIME" in submit["description"] and submit["inputSchema"]["required"] == ["backend"]
+    assert {"approval_code", "template"} <= set(submit["inputSchema"]["properties"])     # one of the two, checked
     assert submit["annotations"]["readOnlyHint"] is False
 
 
@@ -826,7 +828,7 @@ def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
                 return field(init, "server_info", "serverInfo").name, names, first, fixed, simulated, planned, refused, wrong
 
     server, names, first, fixed, simulated, planned, refused, wrong = asyncio.run(conversation([]))
-    assert server == "qwl" and "qwl_submit" in names and len(names) == 10
+    assert server == "qwl" and "qwl_submit" in names and len(names) == 11
     assert first["valid"] is False and "unknown gate 'cnot'" in first["errors"][0]["message"]
     assert "cx" in first["errors"][0]["message"]                               # the message carries the fix
     assert fixed["valid"] is True

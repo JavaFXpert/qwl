@@ -1559,7 +1559,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts a network has to allow (`ibm_hosts` for runs on a backend; `hosts` feature by feature: the job service, managed workflows, the Functions catalog, and the storage their results are downloaded from, whose host depends on the region), and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. `--online` does contact IBM, with questions that only read, and adds `ibm_online`: the plan of the instance in use, and for each service (the job service, dry runs, managed workflows, the Functions catalog) whether the account can use it, as `yes`, `no` or `unknown`, with what that rests on. Nothing is uploaded, run or created to find out: a dry run is known from whether IBM offers the instance a mock device, managed workflows from whether one is already uploaded, and what reading cannot settle is `unknown`. The `qwl_status` tool takes `online: true` for the same. |
 | `qwl backends` | List the IBM backends your account can use: qubits, jobs waiting, status. Machines that are operational with status `active` come first, least busy first; one that is operational with another status, such as `maintenance`, accepts jobs but may hold them, and is marked. `--min-qubits N`, `--json`. Read-only; needs an IBM account. |
 | `qwl slurm-standin DIR` | Write `sbatch`, `srun`, `squeue`, `sacct` and `scancel` into `DIR/bin`: commands that run the generated Slurm files on this machine (section 9.2). `--qpu NAMES` also writes a QRMI configuration for those IBM backends, after which a job that requests one uses QPU time. Not Slurm, and it says so. |
-| `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
+| `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs with the approval code of a plan; `--allow-templates` lets them submit runs under approved templates (14.1), and neither turns on the other; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
 
 All but `new`, `schema`, `card`, `status`, `backends` and `mcp` accept `-f PROFILE` (repeatable),
 `--set name=value`, `--backend NAME` and `--simulator KIND`.
@@ -1740,6 +1740,22 @@ has not been settled. `qwl template show CODE` gives the UTC day's total so
 far as `today`. Settling reads local files only: nothing is asked of IBM.
 Jobs of a managed workflow, and the evaluations of a `minimize`, do not
 record usage yet.
+
+**Agents and templates.** The MCP server (`qwl mcp`) takes runs under
+templates only when started with `--allow-templates`. That switch and
+`--allow-submit` are separate: neither turns on the other. With it,
+`qwl_submit` takes `template` (the template's code) instead of
+`approval_code`, never both, and makes every check above; leaving out
+`document` and `path` runs the template's own workload, with its profiles.
+A refusal is an error that names the check. `requester`, a text of at most
+200 characters, is recorded with the run and in the ledger as given; it is
+not verified. `qwl_templates`, a tool that reads files only, lists the
+templates with their state, workload, input rules, machines, budget,
+expiry, and the UTC day's use and what is left of it, and says whether the
+server allows runs under them (`enabled`). No tool approves, changes or
+revokes a template. A server that allows templates and not submission still
+follows and continues runs under a template with `qwl_collect`, and no
+others.
 
 ## 15. Coverage
 

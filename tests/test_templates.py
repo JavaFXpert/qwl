@@ -500,7 +500,8 @@ def hosted_run(home, code, reservation, events, status="completed", run_id="r1")
     (run_dir / "run.json").write_text(json.dumps({
         "run_id": run_id, "name": "rabi", "backend": "ibm_kingston", "kind": "hardware", "pid": None,
         "template": {"code": code, "reservation": reservation, "reserved_seconds": 20}}))
-    lines = [{"event": "run_started"}] + events + [{"event": "run_completed" if status == "completed" else "run_failed"}]
+    end = {"completed": "run_completed", "failed": "run_failed"}.get(status)
+    lines = [{"event": "run_started"}] + events + ([{"event": end}] if end else [])
     (run_dir / "state" / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines))
     if status == "completed":
         (run_dir / "state" / "outputs.json").write_text(json.dumps({"histogram": {"0": 100}}))
@@ -582,3 +583,124 @@ def test_a_stopped_template_run_is_continued_only_while_its_template_covers_it(a
     with pytest.raises(ToolError, match=f"its template {code} is revoked"):
         agent.collect(stopped, resume=True)
     assert continued == ["stopped"]
+
+
+# ---------------------------------------------------------------- part 5: templates through the MCP server
+def call(name, **arguments):
+    from qwl import mcp_server
+
+    reply = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": name, "arguments": arguments}})["result"]
+    return reply["isError"], reply["structuredContent"]
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """The switches as a server started without either has them; a test turns on what it needs."""
+    from qwl import agent
+
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", False)
+    monkeypatch.setattr(agent, "ALLOW_TEMPLATES", False)
+    started = []
+    monkeypatch.setattr(agent, "start", lambda a, circuits=None, code=None, template=None: started.append(
+        {"a": a, "circuits": circuits, "code": code, "template": template}) or {"run_id": "run-1", "status": "waiting"})
+    return agent, started
+
+
+def test_runs_under_a_template_need_their_own_switch(approved, server, monkeypatch):
+    agent, started = server
+    asked = {"template": approved["code"], "backend": "ibm_kingston", "inputs": {"shots": 500}}
+    failed, out = call("qwl_submit", **asked)
+    assert failed and "runs under a template are switched off" in out["error"]
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)               # --allow-submit does not turn templates on
+    failed, out = call("qwl_submit", **asked)
+    assert failed and "qwl mcp --allow-templates" in out["error"] and started == []
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", False)
+    monkeypatch.setattr(agent, "ALLOW_TEMPLATES", True)            # nor does --allow-templates allow a plan's code
+    failed, out = call("qwl_submit", document=WORKLOAD, backend="ibm_kingston", approval_code="0" * 12)
+    assert failed and "submitting to a QPU is switched off" in out["error"] and started == []
+
+
+def test_an_agent_submits_a_run_the_template_covers(approved, server, monkeypatch):
+    agent, started = server
+    monkeypatch.setattr(agent, "ALLOW_TEMPLATES", True)
+    failed, out = call("qwl_submit", template=approved["code"], backend="ibm_fez",
+                       inputs={"rounds": 3, "shots": 700}, requester="ticket 42")
+    assert not failed and out == {"run_id": "run-1", "status": "waiting"}
+    (run,) = started
+    assert run["code"] == approved["code"] and run["a"].doc["target"]["backend"] == "ibm_fez"
+    assert run["circuits"]["sha256"] == approved["combinations"][templates.key({"rounds": 3})]["sha256"]
+    assert run["template"]["requester"] == "ticket 42" and run["a"].doc["target"]["max_execution_time"] == 20
+    assert templates.show(approved["code"])["ledger"][-1] | {"at": None} == {
+        "at": None, "event": "started", "reservation": run["template"]["reservation"], "run_id": "run-1",
+        "backend": "ibm_fez", "inputs": {"rounds": 3, "shots": 700}, "requester": "ticket 42"}
+
+
+@pytest.mark.parametrize("arguments, said", [
+    ({"inputs": {"shots": 99999}}, "not submitted (check 4): input 'shots' = 99999 is outside its rule"),
+    ({"inputs": {"basis": "z"}}, "not submitted (check 4): input 'basis' is fixed by the template"),
+    ({"backend": "ibm_torino"}, "not submitted (check 3)"),
+    ({"document": WORKLOAD.replace('shots: "${inputs.shots}"', "shots: 100000")},
+     "not submitted (check 2): the document of this run is not the template's workload"),
+    ({"approval_code": "0" * 12}, "give exactly one of 'approval_code'"),
+    ({"template": None}, "give exactly one of 'approval_code'"),
+    ({"requester": "x" * 201}, "at most 200 characters"),
+])
+def test_an_agent_is_told_which_check_refused_its_run(approved, server, monkeypatch, arguments, said):
+    agent, started = server
+    monkeypatch.setattr(agent, "ALLOW_TEMPLATES", True)
+    asked = {"template": approved["code"], "backend": "ibm_kingston", **arguments}
+    failed, out = call("qwl_submit", **{k: v for k, v in asked.items() if v is not None})
+    assert failed and said in out["error"] and started == []
+
+
+def test_qwl_templates_lists_what_an_agent_may_run_and_changes_nothing(approved, server, home, monkeypatch):
+    from qwl import mcp_server
+
+    agent, _ = server
+    folder = home / "templates" / approved["code"]
+    templates.reserve(folder, approved, 20)
+    before = (folder / "ledger.jsonl").read_text()
+    failed, out = call("qwl_templates")
+    assert not failed and out["enabled"] is False
+    (listed,) = out["templates"]
+    assert listed["code"] == approved["code"] and listed["state"] == "active"
+    assert listed["workload"].endswith("rabi.qwl.yaml") and listed["backends"] == ["ibm_kingston", "ibm_fez"]
+    assert listed["inputs"]["rounds"] == {"kind": "structural", "rule": {"one_of": [1, 2, 3]}}
+    assert listed["today"]["seconds"] == 20 and listed["left_today"] == {"seconds": 580}
+    assert (folder / "ledger.jsonl").read_text() == before
+    tool = next(t for t in mcp_server._listing() if t["name"] == "qwl_templates")
+    assert tool["annotations"]["readOnlyHint"] is True
+    monkeypatch.setattr(agent, "ALLOW_TEMPLATES", True)
+    assert call("qwl_templates")[1]["enabled"] is True and call("qwl_status")[1]["templates_enabled"] is True
+    assert not any(word in t["name"] for t in mcp_server._listing() for word in ("approve", "revoke"))
+
+
+def test_a_template_run_is_collected_on_a_server_that_allows_templates_only(approved, server, home, monkeypatch):
+    agent, _ = server
+    monkeypatch.setattr(agent, "ALLOW_TEMPLATES", True)
+    continued = []
+    monkeypatch.setattr(agent, "_continue", lambda run_id: continued.append(run_id) or agent._state(run_id))
+    waiting = {"event": "run_waiting", "task": "scan", "job_id": "job-1", "job_status": "QUEUED"}
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    run = hosted_run(home, code, templates.reserve(folder, approved, 20), [SUBMITTED, waiting], status="waiting")
+    agent.collect(run)
+    assert continued == [run]                                     # its job is looked at and fetched
+    other = hosted_run(home, code, "none", [SUBMITTED, waiting], status="waiting", run_id="by-code")
+    record = json.loads((home / "runs" / other / "run.json").read_text())
+    record.pop("template")
+    (home / "runs" / other / "run.json").write_text(json.dumps(record))
+    assert "submitting is switched off" in agent.collect(other)["note"] and continued == [run]
+
+
+def test_qwl_mcp_allow_templates_turns_on_templates_and_nothing_else(tmp_path):
+    import subprocess
+    import sys
+
+    proc = subprocess.Popen([sys.executable, "-m", "qwl.cli", "mcp", "--allow-templates", "--home", str(tmp_path / "h")],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    asked = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "qwl_status", "arguments": {}}}
+    out, err = proc.communicate(json.dumps(asked) + "\n", timeout=60)
+    status = json.loads(out)["result"]["structuredContent"]
+    assert status["templates_enabled"] is True and status["submit_enabled"] is False
+    assert "QPU submission disabled; runs under templates ENABLED" in err

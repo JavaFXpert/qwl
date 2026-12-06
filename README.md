@@ -92,13 +92,14 @@ qwl run hello.qwl.yaml
 ## Use it from an AI agent
 
 QWL is also the step between a request in English and a run on a quantum
-computer. `qwl mcp` serves ten tools over the Model Context Protocol, so an
+computer. `qwl mcp` serves eleven tools over the Model Context Protocol, so an
 agent such as Grok Bot or Claude can write a workload, have it checked, simulate
 it, show you the plan, and submit to a QPU only after you approve.
 
 ```
 qwl mcp                    # define, validate, draw, simulate, plan
 qwl mcp --allow-submit     # also submit to IBM QPUs, after your approval
+qwl mcp --allow-templates  # also submit runs under templates you approved
 ```
 
 The server needs nothing beyond this package. Submission is off unless you turn
@@ -163,7 +164,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (300 tests) runs every local path on simulators: all examples
+The test suite (312 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
