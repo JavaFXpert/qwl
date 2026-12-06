@@ -832,8 +832,9 @@ def main(argv=None):
                     approval = _approved(a, args) or {"code": args.approve, "digests": {}}
                 else:
                     print(f"note: this workflow uses QPU time on {a.doc['target'].get('backend')}. Compiled without "
-                          "the approval code of its plan, deploy.py uploads it (--no-run) but does not run it. To "
-                          "run it: 'qwl deploy --approve CODE', or compile again with --approve CODE.", file=sys.stderr)
+                          "the approval code of its plan, deploy.py uploads it (--no-run) but does not run it, and "
+                          "the uploaded workflow refuses to start if a program calls it. To run it: 'qwl deploy "
+                          "--approve CODE', or compile again with --approve CODE.", file=sys.stderr)
             elif args.approve:
                 raise QwlError("--approve is for a managed workflow that uses QPU time; this workload needs no code "
                                "to be compiled")

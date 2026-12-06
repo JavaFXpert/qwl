@@ -39,8 +39,10 @@ def _lit(value, indent=4):
 
 
 class Gen:
-    def __init__(self, a: Analysis, managed=False, approved=None, wheels=None, sources=None):
+    def __init__(self, a: Analysis, managed=False, approved=None, wheels=None, sources=None, qpu=None, approval=None):
         self.a, self.doc, self.managed = a, a.doc, managed
+        self.qpu = qpu if managed else None         # the backend a managed workflow uses QPU time on
+        self.approval = approval if managed else None   # and the approval code of the plan it was compiled with
         self.job_limit = None if managed else getattr(a, "job_limit", None)   # a run under a template: its bound
         self.metered = a.access == "cloud" and not managed      # jobs on an IBM backend record what IBM charged
         self.wheels = dict(wheels or {})            # wheel file -> SHA-256: what a managed workflow uploads
@@ -1222,6 +1224,11 @@ def _settled(loop, value, tolerance):
                  "# The circuits of the plan this script was approved from, each by the hash of its canonical form. They",
                  "# are compared with the circuits built here before any task runs. Empty: nothing to compare with.",
                  f"APPROVED_CIRCUITS = {_py(self.approved)}",
+                 "# A managed workflow that uses QPU time: the backend, and the approval code of the plan it was compiled",
+                 "# with. IBM runs an uploaded workflow for any program that calls it and does not ask for QWL's code, so",
+                 "# one compiled without the code (uploaded with 'qwl deploy --no-run') refuses to start. None elsewhere.",
+                 f"MANAGED_QPU = {self.qpu!r}",
+                 f"APPROVAL = {self.approval!r}",
                  f"PLANNED_WITH = {_qiskit_version()!r}        # the Qiskit that built them for the plan", "", "",
                  "# What a correct result looks like ('expect' in the workload), checked after every run.",
                  f"EXPECT = {_py(expect)}", "", "",
@@ -1740,6 +1747,17 @@ def _preflight(todo):
     return len(NEEDS) + len(REQUIRES), len(calls), len(commands)
 
 
+def _check_approval():
+    # A managed workflow that uses QPU time runs only as compiled with the approval code of its plan. deploy.py
+    # does not run one compiled without it, but uploads it; at IBM any program with the key can then call it, and
+    # IBM does not ask for QWL's code. So it is checked here, where it runs, before anything else.
+    if MANAGED_QPU and not APPROVAL:
+        raise SystemExit(
+            f"cannot start: this workflow uses QPU time on {MANAGED_QPU} and was compiled without the approval code "
+            "of its plan, so it was uploaded to be looked at, not run: nothing was run and no QPU time was used. "
+            "Plan it ('qwl plan'), and upload it again with the plan's code ('qwl deploy --approve CODE').")
+
+
 def _check_circuits():
     # A run approved from a plan runs the circuits of that plan. Where they are built again, away from where
     # the plan was made, each is compared with the plan first: before any task, so before any QPU time.
@@ -1773,6 +1791,7 @@ def run(only=None, resume=False, force=False, seed=None):
             status="running", pid=os.getpid(), finished=None, error=None, waiting=None)
     _event("run_started", workload=NAME, task=only, resume=resume, dry_run=DRY_RUN, seed=SEED)
     try:
+        _check_approval()
         _preflight(todo)
         _check_circuits()
         outcome = _run(only, resume, todo)
@@ -1991,10 +2010,13 @@ def generate_circuits(a: Analysis) -> str:
     return Gen(a).circuits_module()
 
 
-def generate(a: Analysis, managed=False, approved=None, wheels=None, sources=None) -> str:
+def generate(a: Analysis, managed=False, approved=None, wheels=None, sources=None, qpu=None, approval=None) -> str:
     """The workload as a script. ``approved`` ({circuit: hash}) is for a script that builds its circuits away from
     where the plan was made (a managed workflow builds them at IBM): before any task runs, it compares each
     circuit it builds with the one of the approved plan, and stops if they differ. ``wheels`` ({file: SHA-256}) is
     for a managed workflow's entrypoint: the wheels uploaded with it, checked and installed before anything else;
-    ``sources`` ({path: SHA-256}) the files uploaded beside it, checked before anything is imported from them."""
-    return Gen(a, managed=managed, approved=approved, wheels=wheels, sources=sources).module()
+    ``sources`` ({path: SHA-256}) the files uploaded beside it, checked before anything is imported from them.
+    ``qpu`` is the backend a managed workflow uses QPU time on, and ``approval`` the code of the plan it is compiled
+    with: without the code, such a workflow refuses to start where it runs."""
+    return Gen(a, managed=managed, approved=approved, wheels=wheels, sources=sources, qpu=qpu,
+               approval=approval).module()

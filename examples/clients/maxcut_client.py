@@ -1,9 +1,9 @@
 """Call the uploaded maxcut-vqe managed workflow from a program, such as a web app's server.
 
-The workflow is uploaded once, from 15-maxcut-vqe.qwl.yaml with profiles/maxcut-managed.yaml (``qwl deploy
-... --no-run``, or with ``--approve CODE`` to run it once as well). After that, each call here starts a job at
-IBM with the graph it is given and returns at once; the job's ID is all a later request needs to see how it
-stands and fetch its result. The IBM key stays on the server: IBM's client reads it from QISKIT_IBM_TOKEN.
+The workflow is uploaded once, from 15-maxcut-vqe.qwl.yaml with profiles/maxcut-managed.yaml, with the approval
+code of its plan (``qwl deploy ... --approve CODE``, which also runs it once): uploaded without the code, it
+refuses to start. After that, each call here starts a job at IBM with the graph it is given and returns at
+once; the job's ID is all a later request needs to see how it stands and fetch its result. The IBM key stays on the server: IBM's client reads it from QISKIT_IBM_TOKEN.
 
 Each job uses QPU time. IBM does not ask for QWL's approval code when a workflow is run, so whoever can reach
 start() spends QPU time: put it behind your own sign-in and limits. What a job costs is fixed by the workflow

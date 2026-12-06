@@ -178,14 +178,20 @@ def managed(a: Analysis, approval=None) -> dict:
     build += [f"        {k}," for k in kw] + ["    )"]
     build.append("    return workflow")
     pins = _literal(planned)
-    qpu = doc["target"].get("backend") if a.access == "cloud" and not doc["target"].get("dry_run") else None
+    qpu = _qpu(a)
     text = DEPLOY.replace("@TITLE@", repr(title)).replace("@NAME@", title).replace("@VERSION@", __version__) \
         .replace("@QPU@", repr(qpu)).replace("@APPROVAL@", repr((approval or {}).get("code"))) \
         .replace("@WHEELS@", pins).replace("@SOURCES@", _literal(sources(a))).replace("@BUILD@", "\n".join(build)) \
         .replace("@NETWORK_HINT@", inspect.getsource(hosts.network_hint).rstrip("\n"))
     return {"deploy.py": text,
             "source/entrypoint.py": generate(a, managed=True, approved=(approval or {}).get("digests"), wheels=planned,
-                                             sources=sources(a))}
+                                             sources=sources(a), qpu=qpu, approval=(approval or {}).get("code"))}
+
+
+def _qpu(a: Analysis):
+    """The IBM backend a managed workflow uses QPU time on, or None (a simulator, or a dry run)."""
+    target = a.doc["target"]
+    return target.get("backend") if a.access == "cloud" and not target.get("dry_run") else None
 
 
 def _literal(mapping):
@@ -198,7 +204,8 @@ def managed_cover(a: Analysis) -> dict:
     import hashlib
 
     planned = wheels.planned(a)
-    return {"entrypoint": hashlib.sha256(generate(a, managed=True, wheels=planned, sources=sources(a)).encode()).hexdigest(),
+    entrypoint = generate(a, managed=True, wheels=planned, sources=sources(a), qpu=_qpu(a))     # as compiled without the code
+    return {"entrypoint": hashlib.sha256(entrypoint.encode()).hexdigest(),
             "wheels": planned}
 
 
