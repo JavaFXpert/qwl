@@ -3,8 +3,8 @@
 Where QWL stands, how a person tries the newest work, and the rules a new Claude session follows here.
 Read this first in a new session. It was written on 2026-12-06, after pull requests 72 to 86, and
 brought up to date the same day: after the owner tried the approval templates (pull requests 87, 88)
-and a managed workflow on a real QPU, and again after pull requests 91 to 94 (two fixes found then,
-and a stand-in for IBM's managed-workflow service).
+and a managed workflow on a real QPU, and again after pull requests 91 to 100 (fixes found then, and a
+stand-in for IBM's managed-workflow service, which the owner then tried on a simulator and on a QPU).
 
 ## Rules for a session working on this repository
 
@@ -52,12 +52,17 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   `deploy.py` runs unchanged against it, and `qwl deploy FILE --standin DIR` sends a workflow there,
   with `qwl collect` following it. Jobs get IBM's versions of the packages they use from IBM's image
   (Python 3.12, made once under `DIR/envs`; `--python current` uses this Python). Without `--qpu` a
-  job has no credentials and reaches this machine only. What a job used is reported beside its
-  compute profile, not enforced. A collected stand-in run that simulated its quantum tasks counts
+  job has no credentials and reaches this machine only. With `--qpu NAMES` a job may use those
+  backends only (by name, in a listing, and as `least_busy`; pull request 97), and `deploy.py` still
+  runs such a workflow only with its plan's approval code. What a job used is reported beside its
+  compute profile, or as it is without one, not enforced. A collected stand-in run that simulated its quantum tasks counts
   as a simulation of its document (the owner's decision; pull request 94 says so). Agents reach it
   through `qwl_simulate` on a server started with `qwl mcp --managed-standin DIR`. SPEC.md 9.3.
 * **`qwl collect` on a managed run** names the tasks once the workflow has completed, and says that
-  QPU usage is not fetched for a workflow on an IBM backend (pull request 92).
+  QPU usage is not fetched for a workflow on an IBM backend (pull request 92). For a stand-in run on
+  a QPU it names the QPU jobs the workflow submitted from this machine (pull request 100).
+* **`qwl collect` prints a run's expectations,** as `qwl run` does, for every kind of run (pull
+  request 98).
 * **The validator refuses an index past the end of a sweep** (`counts[20]` on 5 points) where the
   sweep's shape is known from the document and the run's inputs (pull request 91). SPEC.md 8.2.
 * **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
@@ -89,6 +94,21 @@ correlation 0.975; both expectations passed, and the seed came back. The workloa
 Mac (`~/qwl-try/managed-qpu/`), not in the repository. At the time a managed workflow could not be
 simulated on a person's own computer, so its plan noted that no simulator run of it existed. The
 stand-in (below) now gives one.
+
+Later the same day, **the managed-workflow stand-in** on the owner's Mac, driven from a Claude
+session through Remote Control:
+
+* On a simulator (`~/qwl-standin`, Python 3.12 with IBM's `qiskit` 2.5.2): the same Bell workflow,
+  `--simulator ideal`, completed and passed both expectations. The hardware plan then named that run
+  as its simulation and gave its code. A copy with an impossible expectation, run on the stand-in,
+  made the plan give no code and name the run.
+* On `ibm_kingston` (`~/qwl-standin-qpu`, set up with `--qpu ibm_kingston`): with the owner's yes to
+  the plan's code `e2f29beac3f2`, `qwl deploy --standin ... --approve` ran the workflow on the Mac
+  and its one QPU job (`dcar844o36ts73d4jvcg`, 1024 shots) on `ibm_kingston`, and nowhere else. 23
+  seconds for the job; ZZ correlation 0.994, both expectations passed. A stand-in job gets past its
+  network guard to IBM's sign-in and job service with a saved account.
+* Found and fixed: `collect` printed no expectations (98), said nothing of what a job used without
+  a compute profile (99), and said a stand-in run's QPU jobs were "submitted at IBM" (100).
 
 ## Trying the approval templates (for a person, on their own computer)
 
@@ -192,6 +212,11 @@ not shown. To run the generated files by hand instead: `qwl compile WORKFLOW.qwl
 then `PYTHONPATH=~/qwl-standin/lib python build/deploy.py`. Each job's folder, with its log and
 `usage.json`, is under `~/qwl-standin/jobs/`.
 
+To let jobs use a QPU, set up a second stand-in with `--qpu NAME`, so the first stays QPU-free for
+simulations and agents (`qwl mcp --managed-standin` refuses one with a QPU). Plan the workflow for
+that backend, show the person the plan and its code, and only after their yes run
+`qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin-qpu --approve CODE`.
+
 ## Still open
 
 * **Dry-run price check.** Pricing each template run with an IBM dry run before it is submitted, and
@@ -199,8 +224,14 @@ then `PYTHONPATH=~/qwl-standin/lib python build/deploy.py`. Each job's folder, w
 * **Closing a session or batch on `revoke --cancel`.** It matches the installed
   `qiskit-ibm-runtime` (0.52.1) and is tested with stand-ins, not against IBM. A failure is reported
   and the jobs are still cancelled.
-* **The managed-workflow stand-in with `--qpu`** has not been run: a stand-in job on a real backend
-  (it would use QPU time, so only with the owner's yes to a plan and its code).
+* **QWL does not fetch the QPU usage of a managed workflow's jobs**, at IBM or on the stand-in;
+  `collect` says so. Left on purpose for now: templates (which settle from usage) take client runs
+  only, and IBM's console shows the usage. If it is wanted, the sturdier way is for `collect` to ask
+  IBM for each QPU job's usage by its ID until the figure is final, as it does for ordinary runs. A
+  stand-in run's job IDs are already on record (`standin.qpu_jobs`). For a run at IBM, the
+  entrypoint would have to report its job IDs with its result, which changes every managed
+  workflow's approval code once. Recording usage inside the entrypoint instead would often come
+  back empty: IBM's figure is seldom final when a job's result arrives.
 * **The ledger's `started` time came about 90 seconds after the run began** (15:55:48 against
   15:54:18 on 2026-12-06). It is written when the submission returns; why that took so long was
   not looked into.
