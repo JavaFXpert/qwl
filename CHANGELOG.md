@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### An index past the end of a sweep is refused before the run
+
+* `${tasks.scan.counts[20]}` on a 5-point sweep was valid. The run then failed with
+  `IndexError: list index out of range` once every task had finished: on a QPU, after its time was
+  spent. The validator now works out a sample or estimate task's sweep shape from the document and
+  the run's inputs (`--set` included; one level for parameters that advance together, one per swept
+  parameter with `sweep: grid`) and refuses an index of `counts`, `samples`, `registers.<name>`,
+  `values.<observable>` or `std_errors.<observable>` outside it, negative indexes included. A sweep
+  only the run knows (bound from a task's result, or nested lists) is left to the run. SPEC.md 8.2.
+* A workload with such an index could not have finished; one that could is unaffected. Approval
+  codes are unchanged.
+
 ### The handoff note, after a managed workflow ran on a real QPU
 
 * `HANDOFF.md` says how the managed workflow on `ibm_kingston` went and takes it off the open list,

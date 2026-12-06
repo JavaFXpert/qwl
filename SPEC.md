@@ -592,7 +592,10 @@ run:                                                 # several circuits in one j
 
 The validator knows these shapes. `${tasks.readout.counts[0]}` on a single-point
 circuit is rejected with "counts is the histogram itself", and an output of a
-list-form task used without an index is rejected too.
+list-form task used without an index is rejected too. So is an index past the
+end of a sweep, `${tasks.scan.counts[20]}` on five points, when the number of
+points is known from the document and the run's inputs (`--set` included);
+when only the run can tell, the run reports it.
 
 ### 8.3 `estimate`
 

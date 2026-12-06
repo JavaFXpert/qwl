@@ -536,8 +536,39 @@ def _sweep(bind, info):
     return verdict
 
 
+def _sweep_shape(entry, info, inputs):
+    """The shape of a sample or estimate entry's results with the inputs a run has: () at a single point, (n,) for
+    parameters that advance together, one length per swept parameter with 'sweep: grid'. None when only the run
+    can tell."""
+    bind = entry.get("bind")
+    if bind is None:
+        return ()
+    if whole_ref(bind) is not None or info is None or not info.params_known:
+        return None
+
+    def now(value):
+        ref = whole_ref(value)
+        if ref is not None and ref.root == "inputs" and len(ref.path) == 1 and ref.head in inputs:
+            return inputs[ref.head]["default"]
+        return value
+
+    sizes = []
+    for key, value in bind.items():
+        value = {k: now(v) for k, v in value.items()} if isinstance(value, dict) else now(value)
+        if isinstance(value, list) and key in info.scalars and any(isinstance(x, list) for x in value):
+            return None                                     # a sweep of more than one level, written as nested lists
+        n = _points(key, value, info)
+        if n is None:
+            return None
+        if n:
+            sizes.append(n)
+    if entry.get("sweep") == "grid":
+        return tuple(sizes)
+    return (sizes[0],) if sizes and len(set(sizes)) == 1 else (() if not sizes else None)
+
+
 def _check_shape(r, task, a, where, E):
-    """Catch references that index a sample/estimate/execute output the wrong way round."""
+    """Catch references that index a sample/estimate/execute output the wrong way round, or past its end."""
     verb, name = task["type"], task["name"]
     out, rest = r.path[1][1], list(r.path[2:])
     if verb not in ("sample", "estimate", "execute") or out not in ("counts", "samples", "registers", "values", "std_errors"):
@@ -564,15 +595,30 @@ def _check_shape(r, task, a, where, E):
         if kind == "idx":
             E(f"{where}: {r.text} - '{out}' is keyed by observable name, e.g. "
               f"${{tasks.{name}.{out}.{names[0] if names else '<observable>'}}}")
-        elif key not in names:
+            return
+        if key not in names:
             close = difflib.get_close_matches(str(key), names, n=1)
             E(f"{where}: {r.text} - task '{name}' has no observable '{key}'"
               + (f"; did you mean '{close[0]}'?" if close else f"; it has {names}"))
+            return
     elif verb == "sample" and out in ("counts", "samples") and rest[0][0] == "idx" \
             and _sweep(entry.get("bind"), info) is False:
         what = "the histogram itself" if out == "counts" else "the BitArray itself"
         E(f"{where}: {r.text} - this circuit is run at a single point, so '{out}' is {what}, not a list; "
           f"drop the [{rest[0][1]}]")
+        return
+    if verb == "execute":
+        return
+    indexes = rest if out in ("counts", "samples") else rest[1:]       # values, std_errors, registers: a name first
+    shape = _sweep_shape(entry, info, a.doc.get("inputs") or {})
+    for level, (size, (kind, i)) in enumerate(zip(shape or (), indexes)):
+        if kind != "idx":
+            return
+        if not -size <= i < size:
+            grid = f" along swept level {level + 1}" if len(shape) > 1 else ""
+            E(f"{where}: {r.text} - task '{name}' has {size} sweep point(s){grid} with the inputs this run has, "
+              f"so the index runs from {-size} to {size - 1}")
+            return
 
 
 def _toposort(names, deps, E, what="tasks"):
