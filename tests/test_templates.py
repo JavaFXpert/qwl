@@ -302,6 +302,25 @@ def test_each_check_of_a_template_run(folder, approved, home, monkeypatch):
     assert checks == [3, 4, 2, 5, 1]
 
 
+@pytest.mark.parametrize("text", [
+    WORKLOAD.replace('shots: "${inputs.shots}"', "shots: 100000"),          # a fixed value, past the rule for it
+    WORKLOAD.replace("outputs:", "outputs:\n  extra: ${inputs.shots}"),     # any other change to the document
+])
+def test_a_run_is_refused_unless_its_document_is_the_templates_workload(folder, approved, home, text):
+    """Found while adding the MCP side: the checks covered the template's own workload file, not the document of
+    the run, so another document, with 100000 shots written into its task, was submitted with approved circuits."""
+    (folder / "other").mkdir()
+    (folder / "other" / "rabi.qwl.yaml").write_text(text)
+    starts = Starts()
+    a = analyze(load(folder / "other" / "rabi.qwl.yaml", backend="ibm_kingston"))
+    with pytest.raises(templates.Refused, match="check 2.*not the template's workload"):
+        templates.submit(approved["code"], a, {}, starts)
+    assert starts.calls == [] and templates.show(approved["code"])["ledger"][-1]["check"] == 2
+    a, given = run_of(folder, shots=500)                           # the template's own workload is still taken
+    templates.submit(approved["code"], a, given, starts)
+    assert len(starts.calls) == 1
+
+
 def test_a_template_run_is_one_job_for_now(folder, home, person):
     (folder / "rabi.qwl.yaml").write_text(WORKLOAD.replace("outputs:", "  again:\n    sample: turn\n"
                                                            "    bind: {theta: 0.1}\n    shots: 10\noutputs:"))

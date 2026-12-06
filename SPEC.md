@@ -1689,7 +1689,11 @@ and a refusal says which one failed (`not submitted (check N): ...`):
 
 1. The template is approved here, active, and not expired.
 2. The workload, its profiles and the files it names are the ones the
-   template covers: its code is worked out again and has to match.
+   template covers: its code is worked out again and has to match. The
+   run's own document has to be that workload, loaded with the template's
+   profiles and the run's inputs and backend, naming the same files with the
+   same contents. Any other document is refused, even one that differs only
+   in a value the template fixes.
 3. The run's backend is on the template's list.
 4. Every input the run sets is a templated one and satisfies its rule, and so
    does the value each templated input will have (the workload's own value,

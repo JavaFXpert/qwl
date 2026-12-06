@@ -92,10 +92,10 @@ def read(path) -> dict:
     return doc
 
 
-def _load(t, sets=None):
+def _load(t, sets=None, backend=None):
     base = os.path.dirname(t["x-source"])
     profiles = [os.path.join(base, p) for p in t.get("profiles") or []]
-    return load(os.path.join(base, t["workload"]), profiles=profiles, sets=sets, backend=t["backends"][0])
+    return load(os.path.join(base, t["workload"]), profiles=profiles, sets=sets, backend=backend or t["backends"][0])
 
 
 def _sets(values) -> Sets:
@@ -484,6 +484,14 @@ def authorize(code, a, given) -> dict:
         value = _effective(a.doc, name)
         if not fits(item["rule"], value):
             raise Refused(4, f"input '{name}' would be {value!r}, outside its rule {item['rule']}")
+    try:                                                                         # 2, for this run's document
+        own = analyze(_load(t, sets=_sets(given), backend=backend))
+    except QwlError as exc:
+        raise Refused(2, f"the template's workload cannot be read with this run's inputs: {exc}") from None
+    if not own.ok or _what_runs(own) != _what_runs(a):
+        raise Refused(2, "the document of this run is not the template's workload with this run's inputs: the "
+                         "template covers its own workload file, its profiles and the files it names, and nothing "
+                         "else. Give that file (or no document) and set only the templated inputs")
     structural = {n: _effective(a.doc, n) for n, item in rules.items() if item["kind"] == "structural"}
     key_, combination = _combination(record, structural)
     if combination is None:
@@ -504,6 +512,13 @@ def authorize(code, a, given) -> dict:
     return {"folder": folder, "record": record, "combination": key_, "cap": cap,
             "circuits": {"code": code, "file": str(path), "sha256": combination["sha256"],
                          "digests": dict(combination["circuits"]), "from": f"template {code}"}}
+
+
+def _what_runs(a):
+    """What decides a run, beside the circuits: the effective document and the contents of the files it names."""
+    from .report import files_of
+
+    return {k: v for k, v in a.surface.items() if k != "x-source"}, files_of(a)
 
 
 def hold_to(a, cap):
