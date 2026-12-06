@@ -346,14 +346,133 @@ def test_a_workload_that_calls_an_ibm_function_cannot_run_under_a_template(folde
     assert starts.calls == []
 
 
-def test_a_template_run_is_one_job_for_now(folder, home, person):
+def test_the_jobs_of_a_run_share_its_budget(folder, home, person):
     (folder / "rabi.qwl.yaml").write_text(WORKLOAD.replace("outputs:", "  again:\n    sample: turn\n"
                                                            "    bind: {theta: 0.1}\n    shots: 10\noutputs:"))
     path = written(folder)
-    record = templates.approve(path, templates.plan(path)["code"])
+    found = templates.plan(path)
+    assert found["jobs"] == 2 and found["per_job"] == 10
+    record = templates.approve(path, found["code"])
     a, given = run_of(folder)
-    with pytest.raises(templates.Refused, match="check 6.*one job on the machine"):
-        templates.submit(record["code"], a, given, Starts())
+    starts = Starts()
+    templates.submit(record["code"], a, given, starts)
+    (run,) = starts.calls
+    assert run["a"].doc["target"]["max_execution_time"] == 10 and run["a"].job_limit == 2
+    assert run["template"]["reserved_seconds"] == 20
+
+
+LOOPS = """
+qwl: "0.3"
+name: loops
+inputs:
+  rounds: 2
+  shots: 100
+target: {mode: session, max_time: 1h}
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+      - measure_all
+observables:
+  z: {paulis: {Z: 1.0}}
+tasks:
+  outer:
+    repeat:
+      look: {sample: turn, bind: {theta: 0.3}, shots: "${inputs.shots}"}
+      best:
+        minimize: z
+        circuit: turn
+        initial: [0.1]
+        optimizer: {method: COBYLA, max_iterations: 5}
+    max_iterations: ${inputs.rounds}
+outputs:
+  energy: ${tasks.best.value}
+"""
+
+
+def loops_template(folder, **change):
+    (folder / "loops.qwl.yaml").write_text(change.pop("text", LOOPS))
+    t = template(workload="loops.qwl.yaml", inputs={"rounds": {"type": "integer", "min": 1, "max": 4},
+                                                     "shots": {"type": "integer", "min": 10, "max": 1000}},
+                 budget={"per_run_seconds": 240, "per_day_seconds": 2400})
+    t.update(change)
+    path = folder / "loops.template.yaml"
+    path.write_text(json.dumps(t))
+    return path
+
+
+def test_loops_and_sessions_are_held_to_the_worst_case_of_their_bounds(folder, home, person):
+    path = loops_template(folder)
+    found = templates.plan(path)
+    assert found["valid"], found["errors"]
+    assert found["jobs"] == 4 * (1 + 5) and found["per_job"] == 10 and found["mode"] == "session"
+    record = templates.approve(path, found["code"])
+    given = parse_sets(["rounds=2"])
+    a = analyze(load(folder / "loops.qwl.yaml", sets=given, backend="ibm_kingston"))
+    starts = Starts()
+    templates.submit(record["code"], a, dict(given), starts)
+    (run,) = starts.calls
+    target = run["a"].doc["target"]                          # this run's own bound: 2 rounds of 1 + 5 jobs
+    assert run["a"].job_limit == 12 and target["max_execution_time"] == 20 and target["max_time"] == 240
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda text: text.replace("optimizer: {method: COBYLA, max_iterations: 5}", "optimizer: {method: COBYLA}"),
+     "tasks.best: a minimize under a template needs optimizer.max_iterations"),
+    (lambda text: text.replace("max_iterations: ${inputs.rounds}", "max_iterations: ${tasks.look.counts}"),
+     "tasks.outer: a repeat under a template needs max_iterations as a number or an input"),
+])
+def test_a_loop_without_a_bound_cannot_run_under_a_template(folder, home, change, said):
+    found = templates.plan(loops_template(folder, text=change(LOOPS)))
+    assert not found["valid"] and any(e.startswith(said) for e in found["errors"])
+
+
+def test_a_budget_too_small_for_every_job_to_get_a_second_is_refused(folder):
+    path = loops_template(folder, budget={"per_run_seconds": 20, "per_day_seconds": 2400})
+    found = templates.plan(path)
+    assert not found["valid"] and any("a run can submit up to 24 jobs, and per_run_seconds 20 leaves each less "
+                                      "than a second" in e for e in found["errors"])
+
+
+def test_the_script_of_a_template_run_submits_no_more_jobs_than_it_was_held_to(folder, tmp_path, monkeypatch):
+    import importlib.util
+
+    from qwl.codegen import generate
+
+    if importlib.util.find_spec("qiskit_ibm_runtime") is None or importlib.util.find_spec("scipy") is None:
+        pytest.skip("qiskit-ibm-runtime and scipy not installed")
+    loops_template(folder)
+    a = analyze(load(folder / "loops.qwl.yaml", backend="ibm_kingston"))
+    templates.hold_to(a, 240, 20, 12)
+    text = generate(a)
+    assert "JOB_LIMIT = 12" in text and "    _one_more_job('look')" in text
+    assert "(_one_more_job('best'), _Metered('best', estimator.run(" in text
+    assert "lambda job_id: _Metered('best', _service().job(job_id), _loop)" in text
+    script = tmp_path / "loops_script.py"
+    script.write_text(text)
+    spec = importlib.util.spec_from_file_location("loops_script", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.STATE_DIR = tmp_path / "state"
+    mod.STATE_DIR.mkdir()
+    events = mod.STATE_DIR / "events.jsonl"
+    events.write_text("".join(json.dumps({"event": "job_submitted", "job_id": f"j{n}"}) + "\n" for n in range(11)))
+    mod._one_more_job("best")                                          # the twelfth
+    events.write_text(events.read_text() + json.dumps({"event": "job_submitted", "job_id": "j11"}) + "\n")
+    with pytest.raises(RuntimeError, match="task best: not submitted: this run has submitted 12 job"):
+        mod._one_more_job("best")
+    events.write_text("")
+    (mod.STATE_DIR / "template-stopped").write_text("its approval template abc is revoked, so no further job ...")
+    with pytest.raises(RuntimeError, match="task best: not submitted: its approval template abc is revoked"):
+        mod._one_more_job("best")
+    monkeypatch.setattr(mod.time, "sleep", lambda seconds: None)
+    job = mod._Metered("best", Charged(seconds=1.5))
+    assert job.result() == "the result" and mod._job_id(job) == "job-1"
+    assert usage_events(mod)[-1] == {"task": "best", "job_id": "job-1", "status": "completed", "seconds": 1.5}
+    plain = analyze(load(folder / "loops.qwl.yaml", backend="ibm_kingston"))
+    assert "JOB_LIMIT" not in generate(plain) and "_one_more_job" not in generate(plain)   # only under a template
 
 
 def test_the_days_budget_is_reserved_and_held(folder, home, person):
@@ -826,3 +945,21 @@ def test_a_template_is_not_planned_for_a_workload_that_fails_its_expectations(fo
                "A template is a standing approval" in e for e in found["errors"])
     (simulated / "run.json").write_text(json.dumps({**record, "expectations": judged(True)}))
     assert templates.plan(path)["valid"]
+
+
+def test_a_run_under_a_template_that_has_ended_is_collected_and_submits_nothing_more(approved, home, monkeypatch):
+    from qwl import agent
+
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    continued = []
+    monkeypatch.setattr(agent, "_continue", lambda run_id: continued.append(run_id) or agent._state(run_id))
+    waiting = {"event": "run_waiting", "task": "scan", "job_id": "job-1", "job_status": "QUEUED"}
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    run = hosted_run(home, code, templates.reserve(folder, approved, 20), [SUBMITTED, waiting], status="waiting")
+    stopped = home / "runs" / run / "state" / "template-stopped"
+    agent.collect(run)
+    assert continued == [run] and not stopped.exists()
+    templates.revoke(code)
+    agent.collect(run)                                  # its result is still fetched; its script submits no more
+    assert continued == [run, run]
+    assert stopped.read_text() == f"its approval template {code} is revoked, so no further job is submitted under it"

@@ -13,6 +13,7 @@ import hashlib
 import itertools
 import json
 import os
+import re
 
 import jsonschema
 import yaml
@@ -174,6 +175,50 @@ def _count(rule):
     return rule["max"] - rule["min"] + 1 if rule["type"] == "integer" else None
 
 
+ONE_JOB = ("sample", "estimate", "execute", "learn_noise", "calibrate")
+_INPUT = re.compile(r"^\$\{inputs\.([a-z][a-z0-9_]*)\}$")
+
+
+class _Unbounded(Exception):
+    pass
+
+
+def _bound(value, doc, worst=None):
+    """A loop's bound as a number: written as one, or an input's value (its largest allowed with ``worst``)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    m = _INPUT.match(value) if isinstance(value, str) else None
+    if m is None:
+        return None
+    n = (worst or {}).get(m.group(1), _effective(doc, m.group(1)))
+    return int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and float(n).is_integer() else None
+
+
+def jobs_at_most(a, worst=None) -> int:
+    """The most jobs the workload can submit in one run: one for each quantum task, a minimize's max_iterations
+    evaluations (the script stops one that asks for more), and a repeat's body max_iterations times. Raises
+    _Unbounded, saying why, for a loop without a bound."""
+    def count(name):
+        t = a.tasks[name]
+        if t["type"] in ONE_JOB:
+            return 1
+        if t["type"] == "minimize":
+            opt = t.get("optimizer") or {}
+            n = _bound((opt.get("options") or {}).get("maxiter", opt.get("max_iterations")), a.doc, worst)
+            if n is None:
+                raise _Unbounded(f"tasks.{name}: a minimize under a template needs optimizer.max_iterations, a "
+                                 "number: it bounds the evaluations, each a job")
+            return n
+        if t["type"] == "repeat":
+            n = _bound(t["max_iterations"], a.doc, worst)
+            if n is None:
+                raise _Unbounded(f"tasks.{name}: a repeat under a template needs max_iterations as a number or an "
+                                 "input: it bounds the jobs of the loop")
+            return n * sum(count(child["name"]) for child in t["tasks"])
+        return 0
+    return sum(count(name) for name in a.tasks if a.parent.get(name) is None)
+
+
 def plan(path) -> dict:
     """What approving the template would cover, and its code; -> {"valid", "errors", ...}. Builds every circuit
     each structural combination gives. Contacts nobody."""
@@ -192,6 +237,20 @@ def plan(path) -> dict:
     if a.access != "cloud":
         errors.append("workload: a template is for runs on an IBM backend")
     errors += uncovered(a)
+    worst = {}                                   # the largest value each templated input may take
+    for name, rule in (t.get("inputs") or {}).items():
+        numbers = [v for v in rule.get("one_of", [rule.get("max")]) if isinstance(v, (int, float))
+                   and not isinstance(v, bool)]
+        if numbers:
+            worst[name] = max(numbers)
+    jobs = None
+    try:
+        jobs = jobs_at_most(a, worst)
+    except _Unbounded as exc:
+        errors.append(str(exc))
+    if jobs and t["budget"]["per_run_seconds"] // jobs < 1:
+        errors.append(f"budget: a run can submit up to {jobs} jobs, and per_run_seconds "
+                      f"{t['budget']['per_run_seconds']} leaves each less than a second, so it cannot be held to")
     for name in t["backends"]:
         if name == "least_busy":
             errors.append("backends: least_busy is not accepted: a run under a template names its machine")
@@ -278,7 +337,8 @@ def plan(path) -> dict:
            "template": _covered_template(t), "inputs": inputs,
            "fixed": sorted(n for n in declared if n not in rules), "combinations": len(combinations),
            "largest": largest[1] if largest else None, "backends": t["backends"], "budget": budget,
-           "expires": t["expires"]}
+           "expires": t["expires"], "jobs": jobs, "per_job": budget["per_run_seconds"] // jobs if jobs else None,
+           "mode": a.doc["target"].get("mode", "job")}
     out["code"] = code(t, a, combinations)
     out["circuits"] = combinations
     out["saved"] = saved
@@ -578,14 +638,16 @@ def authorize(code, a, given) -> dict:
     if called:                                                                  # 6, for templates approved before
         raise Refused(6, f"task {called[0]} calls an IBM Function, whose QPU time a template can neither cap nor "
                          "count")
-    quantum = [n for n, t_ in a.tasks.items() if t_["type"] in ("sample", "estimate", "execute", "learn_noise",
-                                                                  "calibrate", "minimize", "repeat")]
-    mode = a.doc["target"].get("mode", "job")
-    if len(quantum) != 1 or a.tasks[quantum[0]]["type"] in ("minimize", "repeat") or mode != "job":   # 6
-        raise Refused(6, "a run under a template is, for now, one job on the machine: one quantum task, no loops "
-                         "and no session or batch, so that the per-run budget can be held to")
-    cap = max(1, int(record["budget"]["per_run_seconds"]))
-    return {"folder": folder, "record": record, "combination": key_, "cap": cap,
+    cap = int(record["budget"]["per_run_seconds"])
+    try:
+        jobs = jobs_at_most(a)
+    except _Unbounded as exc:
+        raise Refused(6, str(exc)) from None
+    if jobs and cap // jobs < 1:
+        raise Refused(6, f"this run can submit up to {jobs} jobs, and {cap} QPU seconds a run leaves each less than "
+                         "a second")
+    return {"folder": folder, "record": record, "combination": key_, "cap": cap, "jobs": jobs,
+            "per_job": cap // jobs if jobs else cap,
             "circuits": {"code": code, "file": str(path), "sha256": combination["sha256"],
                          "digests": dict(combination["circuits"]), "from": f"template {code}"}}
 
@@ -597,16 +659,25 @@ def _what_runs(a):
     return {k: v for k, v in a.surface.items() if k != "x-source"}, files_of(a)
 
 
-def hold_to(a, cap):
-    """Cap every job of the run at ``cap`` QPU seconds (IBM's max_execution_time), whatever the workload says."""
+def hold_to(a, cap, per_job=None, jobs=None):
+    """Hold the run to ``cap`` QPU seconds, whatever the workload says: every job gets IBM's max_execution_time of at
+    most ``per_job`` (its share of the cap, with at most ``jobs`` jobs, which the script then counts), and a session
+    or batch, charged for the time it is held, gets max_time of at most the cap."""
+    from .validate import seconds
+
+    per_job = per_job or cap
     target = a.doc["target"]
-    target["max_execution_time"] = min(int(target.get("max_execution_time") or cap), cap)
+    target["max_execution_time"] = min(int(target.get("max_execution_time") or per_job), per_job)
+    if target.get("mode", "job") in ("session", "batch"):
+        target["max_time"] = min(seconds(target.get("max_time") or cap), cap)
     for t in a.tasks.values():
         opts = t.get("options")
         if isinstance(opts, dict):
             for holder in (opts, opts.get("environment") if isinstance(opts.get("environment"), dict) else None):
                 if holder is not None and "max_execution_time" in holder:
-                    holder["max_execution_time"] = min(int(holder["max_execution_time"]), cap)
+                    holder["max_execution_time"] = min(int(holder["max_execution_time"]), per_job)
+    if jobs:
+        a.job_limit = jobs
 
 
 class _Lock:
@@ -713,7 +784,7 @@ def submit(code, a, given, start, requester=None) -> dict:
         _ledger(folder, event="refused", check=7, why=exc.why, inputs=given, backend=a.doc["target"].get("backend"),
                 **said)
         raise
-    hold_to(a, ok["cap"])
+    hold_to(a, ok["cap"], ok["per_job"], ok["jobs"])
     try:
         run = start(a, ok["circuits"], code, template={"code": code, "reservation": rid, "inputs": given,
                                                       "combination": ok["combination"], "reserved_seconds": ok["cap"],

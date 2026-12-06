@@ -41,6 +41,8 @@ def _lit(value, indent=4):
 class Gen:
     def __init__(self, a: Analysis, managed=False, approved=None, wheels=None, sources=None):
         self.a, self.doc, self.managed = a, a.doc, managed
+        self.job_limit = None if managed else getattr(a, "job_limit", None)   # a run under a template: its bound
+        self.metered = a.access == "cloud" and not managed      # jobs on an IBM backend record what IBM charged
         self.wheels = dict(wheels or {})            # wheel file -> SHA-256: what a managed workflow uploads
         self.sources = dict(sources or {})          # path -> SHA-256: the files uploaded beside its entrypoint
         self.approved = dict(approved or {})        # circuit -> hash of its canonical form, from an approved plan
@@ -110,7 +112,16 @@ class Gen:
             fetch = f"lambda job_id: _qrmi_job(job_id, {t['type']!r})"
             call = f"_keep({call})"
         L = []
-        if fetch:
+        if self.job_limit and t["type"] != "invoke":         # under a template: no more jobs than it was held to
+            self.helpers.add("limit")
+            if fetch:
+                self.helpers.add("journal")
+                self.detachable.add(name)
+                L += [f"job = _attach({name!r}, _loop, {fetch})", "if job is None:",
+                      f"    _one_more_job({name!r})", f"    job = {call}"]
+            else:
+                L += [f"_one_more_job({name!r})", f"job = {call}"]
+        elif fetch:
             self.helpers.add("journal")
             self.detachable.add(name)       # its job can be fetched again by ID, so nobody has to wait for it
             L.append(f"job = _attach({name!r}, _loop, {fetch}) or {call}")
@@ -130,7 +141,7 @@ class Gen:
         A job on an IBM backend, run from here, also records what IBM charged for it once its result is in."""
         name = t["name"]
         fetch = f"_result({name!r}, job)" if name in self.detachable else "job.result()"
-        if self.a.access == "cloud" and not self.managed and t["type"] != "invoke":
+        if self.metered and t["type"] != "invoke":
             self.helpers.add("usage")
             return f"result = _used({name!r}, job, lambda: {fetch}, _loop)"
         return f"result = {fetch}"
@@ -289,9 +300,16 @@ class Gen:
     def t_calibrate(self, t):
         self.imports.add("from qiskit_ibm_runtime import Calibrator")
         self.helpers.add("journal")
-        return [self._stage(t, "execute"), f"job = {self._primitive('Calibrator', t)}.run()",
-                f"_journal({t['name']!r}, job, _loop)",
-                "job.wait_for_final_state()", "return {'job_id': _job_id(job)}"]
+        L = [self._stage(t, "execute")]
+        if self.job_limit:
+            self.helpers.add("limit")
+            L.append(f"_one_more_job({t['name']!r})")
+        L += [f"job = {self._primitive('Calibrator', t)}.run()", f"_journal({t['name']!r}, job, _loop)",
+              "job.wait_for_final_state()"]
+        if self.metered:
+            self.helpers.add("usage")
+            L.append(f"_charged({t['name']!r}, job, _loop)")
+        return L + ["return {'job_id': _job_id(job)}"]
 
     def t_invoke(self, t):
         cls = "ManagedWorkflowClient" if t["service"] == "managed_workflow" else "QiskitFunctionsCatalog"
@@ -386,6 +404,13 @@ class Gen:
         run = f"estimator.run([(circuit, [observable], [x])]{prec})"
         if self.a.access == "qrmi":
             run = f"_keep({run})"
+        if self.metered:                    # each evaluation's job records what IBM charged for it
+            self.helpers.add("usage")
+            fetch = f"lambda job_id: _Metered({t['name']!r}, _service().job(job_id), _loop)"
+            run = f"_Metered({t['name']!r}, {run}, _loop)"
+        if self.job_limit:
+            self.helpers.add("limit")
+            run = f"(_one_more_job({t['name']!r}), {run})[1]"
         return [self._stage(t, "optimize"),
                 f"circuit = {circuit}",
                 f"observable = {observable}",
@@ -826,6 +851,37 @@ def _charged(name, job, loop):
     final = status not in ("pending", "unavailable")
     _event("job_usage", task=name, job_id=_job_id(job), iteration=_iteration(loop), status=status,
            seconds=usage.get("qpu_charge_time_seconds") if final else None)
+
+
+class _Metered:
+    """A job whose result, once fetched, also records what IBM charged for it (a minimize's evaluations)."""
+
+    def __init__(self, name, job, loop=None):
+        self._name, self._job, self._loop = name, job, loop
+
+    def __getattr__(self, attr):
+        return getattr(self._job, attr)
+
+    def result(self):
+        return _used(self._name, self._job, self._job.result, self._loop)
+''',
+        "limit": '''
+def _one_more_job(name):
+    """A run under an approval template submits at most JOB_LIMIT jobs: the bound that each job's share of the
+    per-run budget was worked out from. Jobs already on record count, so a continued run is held to it too."""
+    stopped = STATE_DIR / "template-stopped"   # written by QWL when the template is no longer active
+    if stopped.exists():
+        raise RuntimeError(f"task {name}: not submitted: {stopped.read_text().strip()}")
+    path, submitted = STATE_DIR / "events.jsonl", 0
+    if path.exists():
+        for line in path.read_text().splitlines():
+            try:
+                submitted += json.loads(line).get("event") == "job_submitted"
+            except ValueError:
+                continue                    # a line cut short by an interruption
+    if submitted >= JOB_LIMIT:
+        raise RuntimeError(f"task {name}: not submitted: this run has submitted {submitted} job(s), as many as its "
+                           f"approval template lets it ({JOB_LIMIT}); each job's time limit was worked out from that")
 ''',
         "qrmi_job": '''
 def _keep(job):
@@ -1085,6 +1141,8 @@ def _settled(loop, value, tolerance):
                 f"TARGET = {where!r}",
                 f"DRY_RUN = {bool(self.target.get('dry_run', False))}             # --dry-run: price the quantum tasks, run nothing for real",
                 f"DRY_TASKS = {dry_tasks!r}",
+                *([f"JOB_LIMIT = {self.job_limit!r}          # the most jobs this run may submit, under its approval "
+                   "template"] if self.job_limit else []),
                 f"SEED = {self.seed!r}" + " " * 12
                 + ("# target.seed: every source of randomness in a run starts from it" if self.seed is not None else
                    "# no target.seed: each run chooses a seed and records it; --seed N repeats a run"),
@@ -1138,7 +1196,7 @@ def _settled(loop, value, tolerance):
         body += ["# --- target " + "-" * 66] + target + ["", ""] + mode + ["", ""]
         body += ["# --- circuits and observables " + "-" * 48] + mapping
         order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "usage",
-                 "qrmi_job", "files", "minimize", "loop")
+                 "limit", "qrmi_job", "files", "minimize", "loop")
         helper_src = "".join(self.HELPERS[h] for h in order if h in self.helpers)
         if helper_src:
             body += ["# --- helpers " + "-" * 65] + helper_src.strip("\n").split("\n") + ["", ""]

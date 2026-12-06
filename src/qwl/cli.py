@@ -159,6 +159,11 @@ def _show_template(found) -> int:
     print(f"machines   {', '.join(found['backends'])}")
     print(f"budget     {budget['per_run_seconds']} QPU seconds a run, {budget['per_day_seconds']} a UTC day"
           + (f", at most {budget['per_day_runs']} runs a day" if budget.get("per_day_runs") else ""))
+    if found.get("jobs"):
+        print(f"jobs       at most {found['jobs']} a run, each held to {found['per_job']} QPU seconds (its share of "
+              "the run's budget; IBM stops a job past it)"
+              + (f"; the {found['mode']} is held to {budget['per_run_seconds']} seconds" if found["mode"] != "job"
+                 else ""))
     print(f"expires    {found['expires']} (UTC), unless revoked before")
     print("\ninputs a run may set:")
     for item in found["inputs"]:
