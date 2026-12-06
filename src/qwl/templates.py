@@ -44,8 +44,10 @@ SCHEMA = {
         "profiles": {"type": "array", "items": {"type": "string"}},
         "inputs": {
             "type": "object", "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
-            "description": "The inputs a run may set, each with its rule. Every other input is fixed.",
+            "description": "The inputs a run may set, each with its rule. Every other input is fixed. 'any' lets a "
+                           "run give any value the workload itself accepts, for an input that only feeds the tasks.",
             "additionalProperties": {"oneOf": [
+                {"const": "any"},
                 {"type": "object", "additionalProperties": False, "required": ["type", "min", "max"],
                  "properties": {"type": {"const": "integer"}, "min": {"type": "integer"}, "max": {"type": "integer"}}},
                 {"type": "object", "additionalProperties": False, "required": ["type", "min", "max"],
@@ -150,7 +152,10 @@ def _same(a, b) -> bool:
 
 
 def fits(rule, value) -> bool:
-    """Whether ``value`` satisfies an input's rule, in type and in range."""
+    """Whether ``value`` satisfies an input's rule, in type and in range. Under 'any', every value does here: the
+    workload's own checks judge it when the run's document is read."""
+    if rule == ANY:
+        return True
     if "one_of" in rule:
         return any(_same(value, v) for v in rule["one_of"])
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -161,7 +166,9 @@ def fits(rule, value) -> bool:
 
 
 def values(rule) -> list:
-    """Every value a finite rule allows; [] for a number range."""
+    """Every value a finite rule allows; [] for a number range or 'any'."""
+    if rule == ANY:
+        return []
     if "one_of" in rule:
         return list(rule["one_of"])
     if rule["type"] == "integer":
@@ -170,11 +177,14 @@ def values(rule) -> list:
 
 
 def _count(rule):
+    if rule == ANY:
+        return None
     if "one_of" in rule:
         return len(rule["one_of"])
     return rule["max"] - rule["min"] + 1 if rule["type"] == "integer" else None
 
 
+ANY = "any"
 ONE_JOB = ("sample", "estimate", "execute", "learn_noise", "calibrate")
 _INPUT = re.compile(r"^\$\{inputs\.([a-z][a-z0-9_]*)\}$")
 
@@ -219,6 +229,33 @@ def jobs_at_most(a, worst=None) -> int:
     return sum(count(name) for name in a.tasks if a.parent.get(name) is None)
 
 
+def _not_any(a) -> dict:
+    """{input: why}, for the run inputs a template cannot let take any value: those that bound a loop (QWL counts a
+    run's jobs from the bound before it starts), name an observable's file, or reach the command or environment of
+    a program a launch task starts (what a run reads or starts must be what the template code covers)."""
+    out = {}
+
+    def mark(value, why):
+        for ref in find_refs(value):
+            if ref.root == "inputs":
+                out.setdefault(ref.head, why)
+
+    for name, t in a.tasks.items():
+        if t["type"] == "minimize":
+            opt = t.get("optimizer") or {}
+            mark([opt.get("max_iterations"), (opt.get("options") or {}).get("maxiter")],
+                 f"it bounds the evaluations of tasks.{name}, from which the run's jobs are counted")
+        elif t["type"] == "repeat":
+            mark(t.get("max_iterations"), f"it bounds the loop of tasks.{name}, from which the run's jobs are counted")
+        elif t["type"] == "launch":
+            mark([t.get("run"), t.get("env")], f"it is part of the command or environment of the program tasks.{name} "
+                                               "starts")
+    for name, spec in (a.doc.get("observables") or {}).items():
+        if isinstance(spec, dict):
+            mark(spec.get("file"), f"it names the file of observables.{name}")
+    return out
+
+
 def plan(path) -> dict:
     """What approving the template would cover, and its code; -> {"valid", "errors", ...}. Builds every circuit
     each structural combination gives. Contacts nobody."""
@@ -239,6 +276,8 @@ def plan(path) -> dict:
     errors += uncovered(a)
     worst = {}                                   # the largest value each templated input may take
     for name, rule in (t.get("inputs") or {}).items():
+        if rule == ANY:
+            continue
         numbers = [v for v in rule.get("one_of", [rule.get("max")]) if isinstance(v, (int, float))
                    and not isinstance(v, bool)]
         if numbers:
@@ -263,13 +302,20 @@ def plan(path) -> dict:
     elif (expires - _today()).days > MAX_DAYS:
         errors.append(f"expires: {t['expires']} is more than {MAX_DAYS} days ahead; the latest allowed is "
                       f"{(_today() + datetime.timedelta(days=MAX_DAYS)).isoformat()}")
-    inputs = []
+    inputs, barred = [], _not_any(a)
     for name, rule in rules.items():
         if name not in declared:
             errors.append(f"inputs.{name}: the workload has no input named '{name}'")
             continue
         default, kind = _default(declared[name]), sorted_kinds[name]
-        if "type" in rule:
+        if rule == ANY:
+            if kind == "structural":
+                errors.append(f"inputs.{name}: 'any' is for an input that only feeds the tasks; this one changes the "
+                              "circuits (it is used outside the tasks), so it needs a finite list of values: one_of, "
+                              "or an integer range, each value's circuits built and approved")
+            elif name in barred:
+                errors.append(f"inputs.{name}: 'any' is not allowed here: {barred[name]}. Give it one_of or a range")
+        elif "type" in rule:
             if rule["min"] > rule["max"]:
                 errors.append(f"inputs.{name}: min is more than max")
             if rule["type"] == "integer" and _kind_of(default) != "integer":
@@ -277,7 +323,7 @@ def plan(path) -> dict:
             if rule["type"] == "number" and _kind_of(default) not in ("integer", "number") \
                     and not (isinstance(default, str) and default.strip()):
                 errors.append(f"inputs.{name}: a number rule, and the workload's value is {default!r}")
-        if kind == "structural" and _count(rule) is None:
+        if kind == "structural" and _count(rule) is None and rule != ANY:
             errors.append(f"inputs.{name}: it changes the circuits (it is used outside the tasks), so it needs a "
                           "finite list of values: one_of, or an integer range")
         inputs.append({"name": name, "kind": kind, "rule": rule, "default": default})
@@ -619,8 +665,10 @@ def authorize(code, a, given) -> dict:
     try:                                                                         # 2, for this run's document
         own = analyze(_load(t, sets=_sets(given), backend=backend))
     except QwlError as exc:
-        raise Refused(2, f"the template's workload cannot be read with this run's inputs: {exc}") from None
-    if not own.ok or _what_runs(own) != _what_runs(a):
+        raise Refused(4, f"the workload refuses this run's inputs: {exc}") from None
+    if not own.ok:
+        raise Refused(4, "the workload refuses this run's inputs: " + "; ".join(own.errors))
+    if _what_runs(own) != _what_runs(a):
         raise Refused(2, "the document of this run is not the template's workload with this run's inputs: the "
                          "template covers its own workload file, its profiles and the files it names, and nothing "
                          "else. Give that file (or no document) and set only the templated inputs")

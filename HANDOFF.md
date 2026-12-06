@@ -7,8 +7,9 @@ and a managed workflow on a real QPU, and again after pull requests 91 to 100 (f
 stand-in for IBM's managed-workflow service, which the owner then tried on a simulator and on a QPU),
 after pull request 102 (a MaxCut VQE example that a program calls with a graph, run at IBM), after
 pull request 103 (the same example, cheaper per call), and after pull request 105 (a managed workflow
-uploaded without its approval code refuses to start). It also holds the plan for a web service on
-Render, which is not built.
+uploaded without its approval code refuses to start), and after pull request 107 (a template rule
+`any`, so a run can give an input such as a graph any value the workload accepts). It also holds the
+plan for a web service on Render, which is not built.
 
 ## Rules for a session working on this repository
 
@@ -58,6 +59,18 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   of several jobs share the budget; a breaker after three runs fail their expectations;
   `revoke --cancel`; agents use templates only on `qwl mcp --allow-templates`. SPEC.md 14.1, the
   design in `design/approval-templates.md`.
+* **A template input may take any value the workload accepts** (pull request 107). Beside a range and
+  `one_of`, a rule may be `any` (`graph: any`): a run gives that input any value, a list, a mapping,
+  text or a number, and the workload's own checks judge it at each run (a refusal is check 4, with
+  their reasons). `qwl template plan` refuses `any` for an input that changes the circuits, bounds a
+  loop (the jobs are counted from it), names an observable's file, or is part of a `launch` task's
+  command or environment. Whatever the value, each job is held to its share of the budget. A text value
+  that looks like a reference (`${env.X}`) stays text. A run whose inputs the workload cannot read is
+  now refused at check 4 with the workload's reasons (it was check 2, with a general message).
+  Existing templates and codes keep their meaning; the format stays at "1". A MaxCut template with
+  `nodes: {one_of: [6]}` and `graph: any` plans (at most 31 jobs a run); it has not been approved.
+  The workload's checks cannot tell whether a graph names a node past `nodes`; MaxCut's own code has
+  to. The ledger keeps each run's inputs, so a large graph makes a large ledger line.
 * **A stand-in for IBM's managed-workflow service.** `qwl managed-standin DIR` writes a
   `qiskit_ibm_catalog` into `DIR/lib` that runs managed workflows on this machine. The generated
   `deploy.py` runs unchanged against it, and `qwl deploy FILE --standin DIR` sends a workflow there,
@@ -281,22 +294,19 @@ given to it as hashes; the IBM key only through its environment. `service/README
    session submitted through `qwl submit` on the service.
 3. *Hardware without a person per call: approval templates.* A template endpoint that submits with a
    template's code; the template approved by a person at a real terminal (a shell on the service's
-   instance, against `QWL_HOME` on its disk), never round its terminal check; the budget set from
-   one measured hardware run of the cheaper MaxCut.
+   instance, against `QWL_HOME` on its disk), never round its terminal check; `graph: any` in the
+   template (pull request 107); the budget set from one measured hardware run of the cheaper MaxCut.
 4. *Hardening.* Deploys interrupt runs in flight (resumable with `qwl collect --resume`, by a person
    today); optional callback to the web app; rate limits; pruning (`qwl runs --keep N`); a US-East
    region.
 
 **Decisions the owner has not made.**
 
-* **A template rule for a list input.** A template input is a number range or `one_of` today, so it
-  cannot accept "any graph". A graph only changes the cost observable, so it is a run input; the rule
-  would be something like `graph: {type: list, max_items: 30}`. It widens what a standing approval
-  covers, so it needs the owner's yes (the template format has its own version; the language's does
-  not change).
 * **Whether the service resumes an interrupted template run on its own.**
 
-Phase 1 needs neither, and touches nothing at IBM: the suggested place to start.
+(The rule for a list input that was here is decided and built: `any`, pull request 107, above.)
+
+Phase 1 needs none of this, and touches nothing at IBM: the suggested place to start.
 
 ## Still open
 
