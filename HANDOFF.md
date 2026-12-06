@@ -289,11 +289,10 @@ given to it as hashes; the IBM key only through its environment. `service/README
 
 **Decisions the owner has not made.**
 
-* **A template rule for a list input.** A template input is a number range or `one_of` today, so it
-  cannot accept "any graph". A graph only changes the cost observable, so it is a run input; the rule
-  would be something like `graph: {type: list, max_items: 30}`. It widens what a standing approval
-  covers, so it needs the owner's yes (the template format has its own version; the language's does
-  not change).
+* ~~A template rule for a list input.~~ Decided and built: a run input's rule may be `any`, any value
+  the workload itself accepts (a graph, a mapping, text), checked by the workload's own rules at each
+  run. `qwl template plan` refuses it for a structural input, a loop's bound, an observable's file and a
+  `launch` task's command or environment. The template format stays at "1". SPEC.md 14.1.
 * **Whether the service resumes an interrupted template run on its own.**
 
 Phase 1 needs neither, and touches nothing at IBM: the suggested place to start.

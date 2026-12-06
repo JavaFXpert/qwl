@@ -1728,6 +1728,7 @@ inputs:                            # an input not listed here is fixed at the wo
   shots:  {type: integer, min: 100, max: 4000}
   theta:  {type: number, min: 0, max: 3.14159}
   rounds: {one_of: [1, 2, 3]}
+  label:  any                      # any value the workload itself accepts (run inputs only)
 backends: [ibm_kingston, ibm_fez]  # the only machines a run may name; least_busy is not accepted
 budget:                            # QPU seconds, as IBM reports usage; the day is the UTC day
   per_run_seconds: 20
@@ -1744,6 +1745,22 @@ input* is referenced anywhere else, such as in `circuits` or `target`: each
 value may give a different circuit, so it needs a finite list of values
 (`one_of`, or an integer range). The workload's own value of each templated
 input has to satisfy its rule, because a run that does not set it uses it.
+
+**`any`.** A run input's rule may be `any`: a run may give it any value the
+workload accepts, of whatever kind the workload declares (a list, a mapping,
+text, a number), such as the edges of a graph handed to a `compute` task or
+to the function that builds an observable. Nothing is enumerated or built for
+it: the value travels beside the approved circuits. At each run the value is
+put through the workload's own checks, and a value they refuse is refused
+(check 4) with their reasons. `qwl template plan` refuses `any` for a
+structural input, and for a run input that bounds a loop (a `minimize`'s
+`max_iterations` or `options.maxiter`, a `repeat`'s `max_iterations`: the
+jobs of a run are counted from it), that names an observable's `file`, or
+that is part of a `launch` task's command or environment: what a run reads
+from disk or starts has to be what the template code covers. Every other
+value, however large (`shots`, say), is still held to the budget by each
+job's `max_execution_time`, as below. A value is taken as given: a reference
+written inside it (`${...}`) is text, never resolved.
 
 **`qwl template plan`** checks the template and the workload, builds the
 circuits of every combination of the structural inputs' values (at most 64),
@@ -1799,7 +1816,8 @@ and a refusal says which one failed (`not submitted (check N): ...`):
 3. The run's backend is on the template's list.
 4. Every input the run sets is a templated one and satisfies its rule, and so
    does the value each templated input will have (the workload's own value,
-   when the run does not set it).
+   when the run does not set it). The workload, loaded with the run's inputs,
+   has to accept them; if it does not, the refusal gives its reasons.
 5. The saved circuits of this run's structural combination are the approved
    ones (SHA-256 of the file, and the hash of each circuit). The run is handed
    those; it never builds its own.

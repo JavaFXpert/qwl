@@ -1090,3 +1090,113 @@ def test_the_example_template_plans_and_its_runs_outside_it_are_refused(tmp_path
         assert cli.main(["submit", workload, "--template", code, *args]) == 1
         assert f"not submitted (check {check})" in capsys.readouterr().err
     assert [x.get("check") for x in templates.show(code)["ledger"] if x["event"] == "refused"] == [4, 3]
+
+
+# ------------------------------------------------------------------ 'any': a run input of any value the workload takes
+SHAPES = """
+qwl: "0.3"
+name: shapes
+inputs:
+  edges: {type: list, default: [[0, 1], [1, 2]]}
+  label: plain
+  shots: 100
+circuits:
+  pair:
+    qubits: 2
+    ops: [{h: 0}, {cx: [0, 1]}, measure_all]
+tasks:
+  look: {sample: pair, shots: "${inputs.shots}"}
+  said: {compute: {python: "json:dumps"}, args: {obj: {edges: "${inputs.edges}", label: "${inputs.label}"}}}
+outputs:
+  said: ${tasks.said.result}
+  counts: ${tasks.look.counts}
+"""
+
+
+def shapes_template(folder, text=SHAPES, **inputs):
+    (folder / "shapes.qwl.yaml").write_text(text)
+    path = folder / "shapes.template.yaml"
+    path.write_text(json.dumps(template(workload="shapes.qwl.yaml",
+                                        inputs=inputs or {"edges": "any", "label": "any", "shots": "any"})))
+    return path
+
+
+def shapes_run(folder, **sets):
+    given = parse_sets([f"{k}={v}" for k, v in sets.items()])
+    return analyze(load(folder / "shapes.qwl.yaml", sets=given, backend="ibm_kingston")), dict(given)
+
+
+def test_a_run_input_may_take_any_value_the_workload_accepts(folder, home, person, capsys):
+    path = shapes_template(folder)
+    found = templates.plan(path)
+    assert found["valid"], found["errors"]
+    assert {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]} == {
+        "edges": ("run", "any"), "label": ("run", "any"), "shots": ("run", "any")}
+    assert cli.main(["template", "plan", str(path)]) == 0
+    assert "edges        any value the workload accepts" in capsys.readouterr().out
+    code = templates.approve(path, found["code"])["code"]
+    starts = Starts()                       # a graph no list could have named, and text that looks like a reference
+    a, given = shapes_run(folder, edges="[[0, 3, 2.5], [3, 7], [7, 0]]", label="${env.QISKIT_IBM_TOKEN}")
+    templates.submit(code, a, given, starts)
+    (run,) = starts.calls
+    assert templates._effective(run["a"].doc, "edges") == [[0, 3, 2.5], [3, 7], [7, 0]]
+    assert templates._effective(run["a"].doc, "label") == "${env.QISKIT_IBM_TOKEN}"     # text, never resolved
+
+
+def test_a_value_the_workload_refuses_is_refused_with_its_reasons(folder, home, person):
+    path = shapes_template(folder)
+    code = templates.approve(path, templates.plan(path)["code"])["code"]
+    starts = Starts()
+    a, given = shapes_run(folder, edges="not a list")
+    with pytest.raises(templates.Refused, match="check 4") as refused:
+        templates.submit(code, a, given, starts)
+    assert "the workload refuses this run's inputs" in str(refused.value)
+    assert "inputs.edges: 'not a list' is not a list" in str(refused.value) and starts.calls == []
+
+
+def test_any_value_is_still_held_to_the_budget(folder, home, person):
+    path = shapes_template(folder)
+    code = templates.approve(path, templates.plan(path)["code"])["code"]
+    starts = Starts()
+    a, given = shapes_run(folder, shots=10 ** 9)
+    templates.submit(code, a, given, starts)
+    (run,) = starts.calls
+    assert run["a"].doc["target"]["max_execution_time"] == 20 and run["a"].job_limit == 1
+    assert templates.spent(home / "templates" / code)["seconds"] == 20
+
+
+LAUNCHES = SHAPES.replace("  said: {compute:", "  run: {launch: [echo, \"${inputs.label}\"]}\n  said: {compute:")
+FILES = SHAPES.replace("  shots: 100\n", "  shots: 100\n  path: h.json\n").replace(
+    "tasks:\n", "observables:\n  h: {file: \"${inputs.path}\"}\ntasks:\n  e: {estimate: bare, observables: h}\n").replace(
+    "measure_all]", "measure_all]\n  bare: {qubits: 2, ops: [{h: 0}]}")
+
+
+@pytest.mark.parametrize("make, inputs, said", [
+    (lambda folder: shapes_template(folder, text=SHAPES.replace("qubits: 2\n", "qubits: ${inputs.shots}\n")),
+     {"shots": "any"}, "inputs.shots: 'any' is for an input that only feeds the tasks; this one changes the circuits"),
+    (lambda folder: loops_template(folder, inputs={"rounds": "any"}),
+     None, "inputs.rounds: 'any' is not allowed here: it bounds the loop of tasks.outer"),
+    (lambda folder: loops_template(folder, text=LOOPS.replace("max_iterations: 5}", "max_iterations: 5, options: {maxiter: \"${inputs.shots}\"}}"),
+                                   inputs={"shots": "any"}),
+     None, "inputs.shots: 'any' is not allowed here: it bounds the evaluations of tasks.best"),
+    (lambda folder: shapes_template(folder, text=LAUNCHES), {"label": "any"},
+     "inputs.label: 'any' is not allowed here: it is part of the command or environment of the program tasks.run"),
+    (lambda folder: (folder / "h.json").write_text('{"num_qubits": 2, "terms": [["ZZ", [0, 1], 1.0]]}')
+     and shapes_template(folder, text=FILES), {"path": "any"},
+     "inputs.path: 'any' is not allowed here: it names the file of observables.h"),
+])
+def test_any_is_refused_where_the_template_could_no_longer_say_what_a_run_does(folder, make, inputs, said):
+    path = make(folder)
+    if inputs:
+        t = json.loads(path.read_text())
+        t["inputs"] = inputs
+        path.write_text(json.dumps(t))
+    found = templates.plan(path)
+    assert not found["valid"] and any(e.startswith(said) for e in found["errors"]), found["errors"]
+    assert "code" not in found
+
+
+def test_a_template_rule_is_any_or_a_rule_with_its_fields(folder):
+    path = shapes_template(folder, edges="all")
+    with pytest.raises(QwlError):
+        templates.plan(path)

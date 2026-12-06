@@ -64,6 +64,17 @@ under `circuits`. (A circuit cannot receive an input any other way; the validato
 task results inside circuits.) An input in an observable's coefficient counts as a run input: it
 changes what is estimated, within the approved range, and not which circuit runs.
 
+A run input may also be given the rule `any`: every value the workload itself accepts. This is for
+inputs whose shape is the point of the call, such as the graph a MaxCut workload is asked about or
+the data a `compute` task works on, which no list or range could describe. It is safe for the same
+reason a range is: the value never reaches a circuit, so the approved circuits still run, and the
+budget is held by each job's `max_execution_time` whatever the value. Three uses are kept out of it,
+because the template could no longer say what a run does: a loop's bound (the jobs of a run are
+counted from it before the run starts), an observable's `file`, and a `launch` task's command or
+environment (what a run reads or starts has to be what the template code covers). At each run the
+value is checked by the workload's own rules (its declared type, the validator), and a refusal
+gives their reasons.
+
 **Approval builds every circuit that could run.** `qwl template plan` takes every combination of
 the structural inputs' values, builds the circuits for each (in the building process of item 1,
 twice for circuits Python code builds), and records the hash of each circuit's canonical form.

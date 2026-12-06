@@ -5,6 +5,21 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A template can let a run input take any value the workload accepts
+
+* A template input's rule may now be `any` (for example `graph: any`): a run may give that input any value
+  the workload itself accepts, a list, a mapping, text or a number, in place of a value from a list or a
+  range. It is for inputs that only feed the tasks, such as the graph of a MaxCut workload or the data of a
+  `compute` task. At each run the value goes through the workload's own checks, and one they refuse is
+  refused (check 4) with their reasons; a run whose inputs the workload cannot read is now refused under
+  check 4 with those reasons, where it was check 2 with a general message.
+* `qwl template plan` refuses `any` for a structural input (it changes the circuits, so each value has to
+  be built and approved), and for an input that bounds a loop, names an observable's file, or is part of
+  a `launch` task's command or environment.
+* What an approved template's code covers is unchanged: the code still covers the template file, rules
+  included, so a template with `any` has a code of its own. Existing templates and their codes keep their
+  meaning; the template format stays at "1". SPEC.md 14.1.
+
 ### A managed workflow uploaded without its approval code does not use a QPU when called
 
 * `qwl deploy --no-run` (and a bundle compiled without `--approve`) uploads a workflow that uses QPU time

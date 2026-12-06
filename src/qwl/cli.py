@@ -184,7 +184,8 @@ def _show_template(found) -> int:
     print("\ninputs a run may set:")
     for item in found["inputs"]:
         rule = item["rule"]
-        said = (f"one of {', '.join(map(repr, rule['one_of']))}" if "one_of" in rule
+        said = ("any value the workload accepts" if rule == "any"
+                else f"one of {', '.join(map(repr, rule['one_of']))}" if "one_of" in rule
                 else f"{rule['type']} from {rule['min']} to {rule['max']}")
         kind = ("changes the circuits: each value is built and approved" if item["kind"] == "structural"
                 else "travels beside the circuits")
