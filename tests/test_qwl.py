@@ -586,6 +586,42 @@ def test_result_shapes_are_checked_where_they_are_used():
     assert "a 'sample' task publishes" in errors(BASE + "outputs: {a: '${tasks.s.values}'}\n")
 
 
+def test_an_index_past_the_end_of_a_sweep_is_refused_before_the_run():
+    """counts[20] on a 5-point sweep was valid, and failed with an IndexError once the run had ended: on a QPU,
+    after its time was spent. The sweep's length is known from the document and the run's inputs."""
+    two = "tasks: {s: {bind: {theta: [0.1, 0.2]}}}\n"
+    past = errors(BASE, two + "outputs: {a: '${tasks.s.counts[2]}'}")
+    assert "task 's' has 2 sweep point(s) with the inputs this run has, so the index runs from -2 to 1" in past
+    assert "runs from -2 to 1" in errors(BASE, two + "outputs: {a: '${tasks.s.counts[-3]}'}")
+    assert check(BASE, two + "outputs: {a: '${tasks.s.counts[-2]}', b: '${tasks.s.samples[1]}'}").ok
+    assert "runs from -2 to 1" in errors(BASE, two + "outputs: {a: '${tasks.s.registers.meas[2]}'}")
+    est = "tasks: {e: {estimate: c, observables: [zz], bind: {theta: [0.1, 0.2]}}}\n"
+    assert "runs from -2 to 1" in errors(BASE, est + "outputs: {a: '${tasks.e.values.zz[2]}'}")
+    assert check(BASE, est + "outputs: {a: '${tasks.e.std_errors.zz[1]}'}").ok
+
+    # the length comes from an input: the run's value of it decides, as in examples/02-sweep.qwl.yaml
+    swept = "inputs: {n: 5}\ntasks: {s: {bind: {theta: {from: 0, to: pi, points: '${inputs.n}'}}}}\n"
+    assert "has 5 sweep point(s)" in errors(BASE, swept + "outputs: {a: '${tasks.s.counts[20]}'}")
+    assert check(BASE, swept, "inputs: {n: 30}\noutputs: {a: '${tasks.s.counts[20]}'}").ok
+    assert check(BASE, swept + "outputs: {a: '${tasks.s.counts[-1]}'}").ok
+
+    grid = """
+circuits:
+  c2:
+    qubits: 1
+    parameters: [a, b]
+    ops: [{rx(a): 0}, {rz(b): 0}, measure_all]
+tasks:
+  g: {sample: c2, bind: {a: [0, 1, 2], b: {from: 0, to: 1, points: 2}}, sweep: grid}
+"""
+    assert check(BASE, grid, "outputs: {x: '${tasks.g.counts[2][1]}'}").ok
+    assert "2 sweep point(s) along swept level 2" in errors(BASE, grid, "outputs: {x: '${tasks.g.counts[2][2]}'}")
+    assert "3 sweep point(s) along swept level 1" in errors(BASE, grid, "outputs: {x: '${tasks.g.counts[3][0]}'}")
+
+    # a sweep only the run knows is left to the run
+    assert check(BASE, "inputs: {t: [0.1]}\ntasks: {s: {bind: '${inputs.t}'}}\noutputs: {a: '${tasks.s.counts[9]}'}").ok
+
+
 def test_sample_needs_measurements_and_estimate_matching_width():
     assert "has no measurements" in errors(BASE, "circuits: {n: {qubits: 1, ops: [{h: 0}]}}\ntasks: {q: {sample: n}}")
     assert "acts on 2 qubits but circuit 'n' has 3" in errors(
