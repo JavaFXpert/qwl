@@ -124,7 +124,9 @@ def _simulated(a):
         except (OSError, ValueError):
             continue
         if place.name == "managed.json":    # a managed run: what its job said about itself, when it was collected
-            record = {**record["run"], "run_id": place.parent.name} if isinstance(record.get("run"), dict) else None
+            standin = str(record.get("job_id") or "").startswith("standin-")
+            record = {**record["run"], "run_id": place.parent.name, **({"standin": True} if standin else {})} \
+                if isinstance(record.get("run"), dict) else None
         if isinstance(record, dict) and record.get("document") == wanted and record.get("status") == "completed" \
                 and (record.get("target") or {}).get("kind") in ("ideal", "device") and "expectations" in record:
             found.append(record)
@@ -148,8 +150,9 @@ def _expected(a, out, allow=False):
         skipped = [r for r in results if r["status"] == "not evaluated"]
         info["simulated"] = {"run_id": last.get("run_id"), "finished": last.get("finished"),
                              "target": (last.get("target") or {}).get("simulator"), "passed": not failed,
-                             "results": results}
-        which = f"The latest simulator run of this document ({last.get('run_id')}, finished {str(last.get('finished'))[:19]})"
+                             "results": results, **({"standin": True} if last.get("standin") else {})}
+        which = (f"The latest simulator run of this document ({last.get('run_id')}, finished {str(last.get('finished'))[:19]}"
+                 + (", on the managed-workflow stand-in" if last.get("standin") else "") + ")")
         if not failed:
             info["statement"] = (f"{which} passed {'all ' if not skipped else ''}{len(results) - len(skipped)} of its {many}"
                                  + (f"; {len(skipped)} could not be evaluated" if skipped else "") + ".")
@@ -462,7 +465,9 @@ def _build(a, run_dir):
     if a.runtime == "managed_workflow":
         raise ToolError("this workload is an IBM managed workflow (runtime: managed_workflow). It is not run by this "
                         "tool: the person deploys it with 'qwl deploy', which for a quantum computer needs the "
-                        "approval code of its plan, and 'qwl collect' (or qwl_collect) then follows its run.")
+                        "approval code of its plan, and 'qwl collect' (or qwl_collect) then follows its run. To try "
+                        "it on this machine first, without IBM: 'qwl managed-standin DIR', then 'qwl deploy FILE "
+                        "--standin DIR'.")
     if a.runtime != "client":
         raise ToolError(f"this workload's runtime is '{a.runtime}': it is compiled with 'qwl compile' and submitted "
                         "to that system, not run from here")
@@ -679,13 +684,27 @@ def start(a, circuits=None, code=None, template=None) -> dict:
 DEPLOY_TIMEOUT = float(os.environ.get("QWL_DEPLOY_TIMEOUT", "900"))   # seconds an upload, or a look at a job, may take
 
 
-def deploy(a, approval=None, run=True) -> dict:
+def _standin(directory):
+    """A managed-workflow stand-in that 'qwl managed-standin' set up; -> (its folder, its settings)."""
+    root = pathlib.Path(directory).expanduser().resolve()
+    try:
+        settings = json.loads((root / "standin.json").read_text())
+    except (OSError, ValueError):
+        raise ToolError(f"{root} is not a managed-workflow stand-in: set one up with 'qwl managed-standin "
+                        f"{directory}'") from None
+    return root, settings
+
+
+def deploy(a, approval=None, run=True, standin=None) -> dict:
     """Upload a workload as an IBM managed workflow and, unless ``run`` is False, start it; -> where its run
     stands. Callers do the approving: ``approval`` ({"code", "digests"}) is what ``approved_circuits`` gave for
     the plan's code, and a workflow whose quantum tasks use QPU time is not run without it.
 
     It returns as soon as the job exists: the run's ID and the job's ID are on record, and ``collect`` asks
     IBM where the job stands and downloads the result once it is there.
+
+    ``standin``: the folder of a managed-workflow stand-in ('qwl managed-standin'), which the workflow goes to
+    instead of IBM. The approval code is needed all the same.
     """
     from .cli import _missing, write
 
@@ -695,7 +714,14 @@ def deploy(a, approval=None, run=True) -> dict:
     qpu = a.access == "cloud" and not target.get("dry_run")
     if run and qpu and not (approval or {}).get("code"):
         raise ToolError("running this workflow uses QPU time, so it needs the approval code of its plan")
-    if "account" not in target:
+    root = None
+    if standin:
+        root, settings = _standin(standin)
+        if qpu and target.get("backend") not in (settings.get("qpu") or []):
+            raise ToolError(f"the managed-workflow stand-in in {root} was not set up with {target.get('backend')}, so "
+                            "a job there cannot use it. Simulate the workflow there (name no backend), or set the "
+                            f"stand-in up with 'qwl managed-standin {standin} --qpu {target.get('backend')}'.")
+    if "account" not in target and (root is None or qpu):
         _require_credentials()
     _require(a, _missing)
     run_dir = _new_run(a)
@@ -705,7 +731,7 @@ def deploy(a, approval=None, run=True) -> dict:
               "backend": target.get("backend") if qpu else None, "target": report.where(a),
               "title": (a.doc.get("runtime") or {}).get("title", a.doc["name"]),
               "approval_code": (approval or {}).get("code") if qpu else None, "run": bool(run),
-              "tasks": list(a.order),
+              "tasks": list(a.order), **({"standin": str(root)} if root else {}),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     (run_dir / "run.json").write_text(json.dumps(record, indent=2))
     _managed_step(run_dir, ["--no-wait" if run else "--no-run"])
@@ -716,9 +742,16 @@ def _managed_step(run_dir, arguments):
     """Run the generated deploy.py for one step of a managed run (upload and start, or a look at its job). What
     it does goes on record in managed.json as it happens, and what it says into the run's log."""
     command = [sys.executable, str(run_dir / "build" / "deploy.py"), "--record", str(run_dir / "managed.json"), *arguments]
+    env = dict(os.environ)
+    try:
+        standin = json.loads((run_dir / "run.json").read_text()).get("standin")
+    except (OSError, ValueError):
+        standin = None
+    if standin:             # the stand-in's qiskit_ibm_catalog first: deploy.py, unchanged, meets it instead of IBM
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(pathlib.Path(standin) / "lib"), env.get("PYTHONPATH")]))
     try:
         proc = subprocess.run(command, capture_output=True, text=True, timeout=DEPLOY_TIMEOUT,   # warnings stay in the log
-                              env=os.environ, stdin=subprocess.DEVNULL)
+                              env=env, stdin=subprocess.DEVNULL)
         said = proc.stdout + proc.stderr
     except subprocess.TimeoutExpired:
         said = f"deploy.py {' '.join(arguments)} was stopped after {DEPLOY_TIMEOUT:.0f} seconds\n"
@@ -763,7 +796,31 @@ def _managed_state(run_id, run_dir, record) -> dict:
         out.update(status="uploaded", next="The workflow is uploaded and was not run, as asked.")
     else:
         out.update(status="failed", error=told.get("error") or tail or "nothing was uploaded")
+    if record.get("standin") or str(job_id or "").startswith("standin-"):
+        out["standin"] = _standin_report(record.get("standin"), job_id)
+        if out.get("status") == "waiting":
+            out["next"] = ("The workflow's job is on the managed-workflow stand-in, on this machine, and nothing here is "
+                           "waiting on it. Call qwl_collect (qwl collect) with this run_id again later: each call asks "
+                           "the stand-in where the job stands and, once it has ended, fetches the result.")
     return out
+
+
+def _standin_report(directory, job_id) -> dict:
+    """What a run on the managed-workflow stand-in has and has not shown, and what its job used."""
+    from . import managed_standin
+
+    told = {"directory": directory, "note": "Run on this machine by the managed-workflow stand-in, not at IBM.",
+            "not_tested": list(managed_standin.NOT_TESTED)}
+    if directory and job_id:
+        try:
+            usage = json.loads((pathlib.Path(directory) / "jobs" / job_id / "usage.json").read_text())
+        except (OSError, ValueError):
+            usage = None
+        if usage:
+            told["usage"] = {k: usage.get(k) for k in ("cpu_seconds", "wall_seconds", "peak_memory_bytes",
+                                                        "average_cpus", "requested", "notes")}
+            told["not_tested"] = usage.get("not_tested") or told["not_tested"]
+    return told
 
 
 def _events(state_dir) -> list:

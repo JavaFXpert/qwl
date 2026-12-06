@@ -241,3 +241,86 @@ def test_the_command_says_what_it_set_up(tmp_path, capsys):
     assert "@JOB_SERVICE@" not in (tmp_path / "s" / "job-lib" / "sitecustomize.py").read_text()
     assert cli.main(["managed-standin", str(tmp_path / "q"), "--qpu", "ibm_kingston", "--python", "current"]) == 0
     assert "use QPU time; deploy.py runs a workflow that does only with the approval code" in capsys.readouterr().out
+
+
+# ------------------------------------------------- qwl deploy --standin, qwl collect, and what a run there counts as
+def collected(run_id):
+    from qwl import agent
+
+    for _ in range(300):
+        state = agent.collect(run_id)
+        if state["status"] != "waiting":
+            return state
+        time.sleep(0.2)
+    raise AssertionError(f"run {run_id} did not end: {state}")
+
+
+def test_qwl_deploy_sends_a_workflow_to_the_stand_in_and_collect_follows_it_there(tmp_path, standin, monkeypatch, capsys):
+    """No IBM account is needed: the conftest hides the credentials, and the run completes all the same."""
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    a, _ = compiled(tmp_path, SIMULATED)
+    started = agent.deploy(a, standin=str(standin))
+    assert started["jobs"][0]["job_id"].startswith("standin-") and started["standin"]["directory"] == str(standin)
+    if started["status"] == "waiting":
+        assert "on the managed-workflow stand-in, on this machine" in started["next"]
+    state = collected(started["run_id"])
+    assert state["status"] == "completed", state
+    assert state["outputs"] == {"energy": 100.0} and state["tasks_completed"] == ["s", "e"]
+    assert state["standin"]["directory"] == str(standin)
+    assert state["standin"]["not_tested"] == list(managed_standin.NOT_TESTED)
+    assert any("of the 4 GB asked for" in n for n in state["standin"]["usage"]["notes"])
+    assert "usage_not_reported" not in state                         # nothing ran on a QPU
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    assert cli._show_run(state, False) == 0
+    out = capsys.readouterr().out
+    assert f"stand-in  run on this machine by the managed-workflow stand-in in {standin}, not at IBM" in out
+    assert "(reported, not enforced)" in out and "not shown IBM's full image" in out
+
+
+def test_qwl_deploy_refuses_a_stand_in_that_does_not_have_the_workflows_backend(tmp_path, standin, monkeypatch):
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    a, _ = compiled(tmp_path, ON_A_QPU, backend="ibm_kingston")
+    with pytest.raises(agent.ToolError, match="was not set up with ibm_kingston"):
+        agent.deploy(a, approval={"code": "x", "digests": {}}, standin=str(standin))
+    with pytest.raises(agent.ToolError, match="is not a managed-workflow stand-in"):
+        agent.deploy(analyze_text(tmp_path, SIMULATED), standin=str(tmp_path / "nowhere"))
+    assert not any((standin / "jobs").iterdir())
+
+
+def analyze_text(tmp_path, text):
+    from qwl.loader import load
+    from qwl.validate import analyze
+
+    path = tmp_path / "n2.qwl.yaml"
+    path.write_text(text)
+    return analyze(load(path))
+
+
+FAILS_ITS_EXPECTATION = SIMULATED + """expect:
+  - name: enough
+    value: ${tasks.e.result}
+    at_least: 1000
+"""
+
+
+def test_a_stand_in_run_that_failed_its_expectations_stops_a_hardware_plan_of_the_same_document(tmp_path, standin, monkeypatch):
+    """A collected stand-in run that simulated its quantum tasks counts as a simulation of its document."""
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")       # the plan needs one; nothing is sent
+    monkeypatch.setattr(agent, "_ask_ibm", lambda arguments, timeout=90: (_ for _ in ()).throw(agent.ToolError("no")))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "chem.py").write_text(CHEM)
+    a = analyze_text(tmp_path, FAILS_ITS_EXPECTATION)
+    state = collected(agent.deploy(a, standin=str(standin))["run_id"])
+    assert state["status"] == "completed" and state["expectations_passed"] is False
+    planned = agent.plan(path=str(tmp_path / "n2.qwl.yaml"), backend="ibm_kingston")
+    assert "approval_code" not in planned and "refused" in planned
+    assert planned["expectations"]["simulated"]["run_id"] == state["run_id"]
+    assert planned["expectations"]["simulated"]["standin"] is True
+    assert "on the managed-workflow stand-in) FAILED 1 of its 1 expectation" in planned["expectations"]["statement"]

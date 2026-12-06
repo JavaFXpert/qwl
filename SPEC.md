@@ -1222,6 +1222,17 @@ has not shown:
 Jobs can be cancelled. `QiskitFunctionsCatalog` is refused: catalog functions
 run only at IBM.
 
+`qwl deploy FILE --standin DIR` sends the workflow to the stand-in in `DIR`
+instead of IBM, and `qwl collect RUN` follows it there. No IBM account is
+needed, unless the workflow uses a backend the stand-in was set up with. A
+workflow for a backend the stand-in was not set up with is refused before
+anything is uploaded. The run's record says where it ran: `standin` holds the
+stand-in's folder, what the job used beside its compute profile, and
+`not_tested`. `qwl collect` prints them. Like a run at IBM, a collected stand-in
+run that simulated its quantum tasks counts as a simulation of its document for
+the rule of section 10.1. The plan names the run, and says it was on the
+stand-in.
+
 This deploys the *whole workload* as a managed workflow. To *call* a workflow
 that is already uploaded from inside another workload, use `invoke` with
 `service: managed_workflow`, in a workload that runs from here: `invoke` is an
@@ -1597,7 +1608,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl show FILE` | Print the Qiskit code the workload becomes. `--all` includes the driver. |
 | `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--resume [RUN_ID]`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. Every run is kept under `.qwl/NAME/runs/` (section 10). After the run it prints the run's ID and the seed it used, on standard error. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. For a managed workflow that uses QPU time, `--approve CODE` gives a `deploy.py` that may run it; without the code it only uploads (9.3). |
-| `qwl deploy FILE` | Upload a workload as an IBM managed workflow and start it, without waiting: prints the run's ID and IBM's job ID, and `qwl collect RUN` fetches the result (9.3). Needs `--approve CODE` (or a yes at a terminal) when the workflow uses QPU time. `--no-run` uploads only and needs no code. `--wheelhouse DIR` and `--ignore-conflicts` (also on `qwl plan` and `qwl compile`) decide where the wheels for what IBM's environment lacks come from, and whether a version the workload asks for may replace IBM's (9.3). `--json`, `--home DIR`. |
+| `qwl deploy FILE` | Upload a workload as an IBM managed workflow and start it, without waiting: prints the run's ID and IBM's job ID, and `qwl collect RUN` fetches the result (9.3). Needs `--approve CODE` (or a yes at a terminal) when the workflow uses QPU time. `--no-run` uploads only and needs no code. `--standin DIR` deploys to the managed-workflow stand-in in `DIR` (`qwl managed-standin`), on this machine, instead of IBM. `--wheelhouse DIR` and `--ignore-conflicts` (also on `qwl plan` and `qwl compile`) decide where the wheels for what IBM's environment lacks come from, and whether a version the workload asks for may replace IBM's (9.3). `--json`, `--home DIR`. |
 | `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal), or an approved template (`--template CODE`, 14.1). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
 | `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). A run on an IBM backend shows its QPU `usage` as IBM reports it, and a run under an approval template is settled in the template's ledger (14.1). `--json`. |
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
