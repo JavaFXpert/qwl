@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The stand-in holds `least_busy` to its backends
+
+* A managed workflow with `target.backend: least_busy`, run by hand (`deploy.py`) on a stand-in set up
+  with `--qpu`, asked IBM's service for the least busy machine of the whole account. The stand-in limited
+  only a backend asked for by name. It now holds `least_busy` and the backend listing to the backends it
+  was set up with as well. (`qwl deploy --standin` already refused such a workflow before upload.) SPEC.md 9.3.
+* No change to the language, to the generated files or to approval codes.
+
 ### Agents simulate managed workflows on the stand-in
 
 * `qwl mcp --managed-standin DIR` lets `qwl_simulate` run a managed workflow on the managed-workflow

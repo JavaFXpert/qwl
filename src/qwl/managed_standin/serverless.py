@@ -78,11 +78,22 @@ def get_runtime_service(*args, **kw):
                            "'qwl managed-standin DIR --qpu NAME' (QPU time is then used, after the plan is approved).")
     from qiskit_ibm_runtime import QiskitRuntimeService
 
+    def only_allowed(filters):
+        return lambda b: b.name in allowed and (filters is None or filters(b))
+
     class StandinService(QiskitRuntimeService):
+        """IBM's service, with every way of choosing a backend held to the ones the stand-in allows."""
+
         def backend(self, name=None, *a, **k):
             if name not in allowed:
                 raise RuntimeError(f"the QWL managed-workflow stand-in allows only {', '.join(allowed)}, "
                                    f"not {name!r}")
             return super().backend(name, *a, **k)
+
+        def backends(self, *a, filters=None, **k):
+            return super().backends(*a, filters=only_allowed(filters), **k)
+
+        def least_busy(self, *a, filters=None, **k):
+            return super().least_busy(*a, filters=only_allowed(filters), **k)
 
     return StandinService(*args, **kw)
