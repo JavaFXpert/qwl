@@ -130,6 +130,38 @@ class Service:
             await self.collect_pending()
 
 
+async def _queue_advice(found: dict, listing: asyncio.Task) -> dict | None:
+    """When the planned machine has jobs waiting (or is not ready), say what that means for the wait, and which
+    ready machines with enough qubits have fewer jobs waiting now. ``listing`` is the list of backends, asked for
+    while the plan was being made; it is not waited for when there is nothing to advise."""
+    queue = found.get("queue") or {}
+    waiting = queue.get("pending_jobs")
+    if not queue.get("checked") or waiting is None or (waiting == 0 and queue.get("ready", True)):
+        listing.cancel()
+        return None
+    name, needed = queue.get("backend"), max([c.get("qubits") or 0 for c in (found.get("circuit_details") or {}).values()]
+                                             or [0])
+    try:
+        machines = await listing
+    except EngineError:
+        machines = None
+    quieter = [{"name": m["name"], "qubits": m.get("qubits"), "pending_jobs": m.get("pending_jobs")}
+               for m in machines or [] if m.get("ready") and m.get("name") != name
+               and (m.get("qubits") or 0) >= needed and (m.get("pending_jobs") or 0) < waiting][:4]
+    note = (f"{name} had {waiting} job(s) waiting when this plan was made"
+            + ("" if queue.get("ready", True) else f", and its status is '{queue.get('status')}'")
+            + ". IBM reports a job as running while it waits at the machine, so the result can take minutes even "
+              "when the circuits run for seconds. ")
+    if quieter:
+        note += ("Ready machines with fewer jobs waiting now: "
+                 + ", ".join(f"{m['name']} ({m['pending_jobs']} waiting)" for m in quieter)
+                 + ". An approval is for one machine: to use another, ask for a plan for it.")
+    else:
+        note += ("No ready machine with enough qubits had fewer jobs waiting." if machines is not None
+                 else "The other machines could not be listed.")
+    return {"backend": name, "pending_jobs": waiting, "status": queue.get("status"), "note": note, "quieter": quieter}
+
+
 def _approval_view(record: dict) -> dict:
     keys = ("approval_code", "state", "workload", "backend", "inputs", "planned_by", "planned_at", "approved_by",
             "approved_at", "expires_at", "used_by_run", "used_at")
@@ -240,10 +272,19 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
         path = service.workload(name)
         service.hardware()
         backend = service.backend(body.backend)
-        found = public(await service.engine.plan(path, body.inputs, backend))
+        listing = asyncio.create_task(service.engine.backends())     # for advice about the queue, if needed
+        try:
+            found = public(await service.engine.plan(path, body.inputs, backend))
+        except BaseException:
+            listing.cancel()
+            raise
         code = found.get("approval_code")
         if not code:
+            listing.cancel()
             return JSONResponse(found, status_code=409 if "refused" in found else 422)
+        advice = await _queue_advice(found, listing)
+        if advice:
+            found["queue_advice"] = advice
         async with service.lock("code:" + code):
             record = service.approvals.load(code)
             if record is None or record["state"] in SPENT or service.expired(record):
@@ -257,6 +298,7 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
             f"Show this plan to a person with an approver key (GET /plans/{code}). Only they can approve it, with "
             f"POST /plans/{code}/approve. Then POST /workloads/{name}/runs with the same inputs and backend and "
             f"this approval_code. An approval allows one run, within {config.approval_hours:g} hours."
+            + (" Before approving, read queue_advice: the machine has a queue." if advice else "")
             if record["state"] == "planned" else
             f"This plan is approved already; POST /workloads/{name}/runs with the same inputs and backend and this "
             "approval_code to run it, once.")
@@ -318,11 +360,8 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
             if (record["workload"], record["backend"], record["inputs"]) != (name, backend, body.inputs):
                 raise HTTPException(409, f"refused: plan {code} was approved for workload {record['workload']} on "
                                          f"{record['backend']} with inputs {record['inputs']}, not for this request")
-            # The machine as it is now, not as it was when the plan was made.
-            machines = {b["name"]: b for b in await service.engine.backends()}
-            machine = machines.get(backend)
-            if machine is None:
-                raise HTTPException(409, f"{backend} is not among the backends this IBM account can use now")
+            # The machine as it is now, not as it was when the plan was made: one question about that machine.
+            machine = await service.engine.backend(backend)
             if not machine.get("operational"):
                 raise HTTPException(409, f"{backend} is not operational now (status '{machine.get('status')}'); "
                                          "nothing was submitted")

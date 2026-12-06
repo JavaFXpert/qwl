@@ -13,11 +13,13 @@ goes ahead only with the approval code of a plan.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import math
 import os
 import pathlib
 import re
+import sys
 
 from .config import SECRET_VARIABLES, Config, redact
 
@@ -100,16 +102,29 @@ class CliEngine:
         return env
 
     async def _qwl(self, *args, timeout: float, account: bool):
+        return await self._run(self.config.qwl, *args, timeout=timeout, account=account)
+
+    def _ibm_command(self) -> tuple:
+        """QWL's read-only questions to IBM (``python -m qwl.ibm``), with the Python the qwl command runs on."""
+        qwl = tuple(self.config.qwl)
+        return (*qwl[:-1], "qwl.ibm") if qwl[-2:] == ("-m", "qwl.cli") else (sys.executable, "-m", "qwl.ibm")
+
+    async def _run(self, command, *args, timeout: float, account: bool):
         self.config.home.mkdir(parents=True, exist_ok=True)
         proc = await asyncio.create_subprocess_exec(
-            *self.config.qwl, *map(str, args), cwd=self.config.home, env=self._env(account),
+            *command, *map(str, args), cwd=self.config.home, env=self._env(account),
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        except asyncio.CancelledError:      # nobody wants the answer any more (a question asked alongside)
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            raise
         except asyncio.TimeoutError:
-            proc.kill()              # a run qwl started on its own goes on: it is in a session of its own
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()          # a run qwl started on its own goes on: it is in a session of its own
             await proc.wait()
-            raise EngineError(f"qwl {args[0]} did not answer within {timeout:.0f} s", status=504) from None
+            raise EngineError(f"{command[-1]} {args[0]} did not answer within {timeout:.0f} s", status=504) from None
         return proc.returncode, out.decode(errors="replace"), err.decode(errors="replace")
 
     # ------------------------------------------------------------------ simulators: never contact IBM
@@ -158,6 +173,27 @@ class CliEngine:
         if rc != 0 or not isinstance(found, dict):
             raise EngineError(_problem(err, out), status=502)
         return found["backends"]
+
+    async def backend(self, name: str) -> dict:
+        """How one backend stands now: one question to IBM about that machine, as 'qwl plan' asks it
+        (python -m qwl.ibm backends --name NAME), rather than the status of every machine. Raises EngineError
+        with status 409 when the account cannot use a machine of that name."""
+        if not BACKEND.fullmatch(name or "") or name == "least_busy":
+            raise EngineError(f"'{name}' is not a backend name")
+        rc, out, err = await self._run(self._ibm_command(), "backends", "--name", name,
+                                       timeout=self.config.ibm_timeout, account=True)
+        lines = out.strip().splitlines()
+        found = _json(lines[-1]) if lines else None
+        if not isinstance(found, dict):
+            raise EngineError(_problem(err, out), status=502)
+        if "error" in found:
+            if "BackendNotFound" in found["error"] or "No backend matches" in found["error"]:
+                raise EngineError(f"{name} is not among the backends this IBM account can use now", status=409)
+            raise EngineError(found["error"], status=502)
+        rows = found.get("backends") or []
+        if len(rows) != 1 or rows[0].get("name") != name:
+            raise EngineError(f"IBM's answer about {name} could not be read", status=502)
+        return rows[0]
 
     async def plan(self, path: pathlib.Path, inputs: dict | None, backend: str) -> dict:
         """The plan of a run on ``backend``, with its approval code unless QWL refuses one. Uses no QPU time."""

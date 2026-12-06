@@ -39,18 +39,34 @@ class StandIn(CliEngine):
     def __init__(self, config, machines=(CHICAGO,), real=False):
         super().__init__(config)
         self.machines, self.real, self.calls, self.states = list(machines), real, [], {}
-        self.submit_delay, self.submit_error = 0, None
+        self.submit_delay, self.submit_error, self.queue, self.listing_error = 0, None, 0, None
 
     async def backends(self):
         self.calls.append("backends")
+        if self.listing_error:
+            raise self.listing_error
         return self.machines
+
+    async def backend(self, name):
+        self.calls.append("backend")
+        for machine in self.machines:
+            if machine["name"] == name:
+                return machine
+        raise EngineError(f"{name} is not among the backends this IBM account can use now", status=409)
 
     async def plan(self, path, inputs, backend):
         self.calls.append("plan")
         if self.real:
             return await super().plan(path, inputs, backend)
         return {"valid": True, "uses_qpu": True, "approval_code": CODE, "plan": "readout: sample bell on ibm_chicago",
-                "inputs": inputs, "files": "/somewhere/on/the/server"}
+                "inputs": inputs, "files": "/somewhere/on/the/server", "circuit_details": {"bell": {"qubits": 2}},
+                "queue": {"checked": True, "backend": backend, "qubits": 120, "operational": True,
+                          "pending_jobs": self.queue, "status": "active", "ready": True}}
+
+    @property
+    def asked(self):
+        """The calls made, without the list of backends a plan asks for alongside (in the background)."""
+        return [c for c in self.calls if c != "backends"]
 
     async def submit(self, path, inputs, backend, approval_code):
         self.calls.append("submit")
@@ -284,7 +300,7 @@ def test_a_plan_nobody_approved_is_refused(make):
         assert r.status_code == 403 and "has not been approved" in r.json()["detail"]
         r = client.post(f"/workloads/{NAME}/runs", json={**RUN, "approval_code": "abcdef012345"})
         assert r.status_code == 403                                  # a code no plan gave
-    assert engine.calls == ["plan"]
+    assert engine.asked == ["plan"]
 
 
 def test_only_an_approver_approves(make):
@@ -385,9 +401,9 @@ def test_the_backend_is_checked_again_before_submitting(make):
         with client:
             approved(client)
             r = client.post(f"/workloads/{NAME}/runs", json=RUN)
-            assert r.status_code == 409 and why in r.json()["detail"]
+            assert r.status_code == 409 and why in (r.json().get("detail") or r.json().get("error"))
             assert client.get(f"/plans/{CODE}").json()["state"] == "approved"     # nothing was spent
-        assert engine.calls == ["plan", "backends"]
+        assert engine.asked == ["plan", "backend"]           # one question, about the planned machine only
         approval_file(make).unlink()
 
 
@@ -402,7 +418,7 @@ def test_qwl_refuses_a_code_that_is_not_from_its_plan(make):
         r = client.post(f"/workloads/{NAME}/runs", json={**RUN, "approval_code": forged})
         assert r.status_code == 403 and "approval" in r.json()["error"].lower()
         assert client.get(f"/plans/{forged}").json()["state"] == "approved"   # QWL refused before submitting
-    assert engine.calls == ["backends", "submit"]
+    assert engine.calls == ["backend", "submit"]
     assert not list(make.home.glob("runs/*")) and not list(make.home.glob("service/runs/*"))
 
 
@@ -423,6 +439,55 @@ def test_plan_gives_the_code_that_qwl_then_accepts(make):
         assert r.status_code == 422 and "IBM Quantum account" in r.json()["error"]
         assert client.get(f"/plans/{code}").json()["state"] == "approved"
     assert not list(make.home.glob("runs/*")) and not list(make.home.glob("service/runs/*"))
+
+
+def test_a_plan_on_a_machine_with_a_queue_says_so(make):
+    fez = dict(CHICAGO, name="ibm_fez", qubits=156, pending_jobs=0)
+    tiny = dict(CHICAGO, name="ibm_tiny", qubits=1, pending_jobs=0)                     # too small for bell
+    busy = dict(CHICAGO, name="ibm_boston", pending_jobs=11)                             # busier
+    held = dict(CHICAGO, name="ibm_held", pending_jobs=0, status="maintenance", ready=False)
+    client, engine = make(hardware=True, machines=[fez, tiny, CHICAGO, busy, held])
+    engine.queue = 3
+    with client:
+        plan = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"}).json()
+        advice = plan["queue_advice"]
+        assert advice["pending_jobs"] == 3 and [m["name"] for m in advice["quieter"]] == ["ibm_fez"]
+        assert "ibm_fez (0 waiting)" in advice["note"] and "waits at the machine" in advice["note"]
+        assert "queue_advice" in plan["next"]
+        assert client.get(f"/plans/{CODE}").json()["plan"]["queue_advice"] == advice     # what the approver sees
+
+        engine.listing_error = EngineError("IBM did not answer", status=502)
+        plan = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"})
+        assert plan.status_code == 200 and "could not be listed" in plan.json()["queue_advice"]["note"]
+
+        engine.queue, engine.listing_error = 0, None
+        plan = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"}).json()
+        assert "queue_advice" not in plan and "queue_advice" not in plan["next"]
+
+
+def test_the_backend_question_asks_about_one_machine(make, monkeypatch):
+    engine = CliEngine(make(hardware=True)[1].config)          # the real engine, with its subprocess replaced
+    asked = []
+
+    def answering(rc, out, err=""):
+        async def run(command, *args, timeout, account):
+            asked.append((command[-2:], args, account))
+            return rc, out, err
+        return run
+
+    row = {"name": "ibm_chicago", "qubits": 120, "operational": True, "pending_jobs": 0, "status": "active"}
+    monkeypatch.setattr(engine, "_run", answering(0, "noise\n" + json.dumps({"backends": [row]})))
+    assert asyncio.run(engine.backend("ibm_chicago")) == row
+    assert asked == [(("-m", "qwl.ibm"), ("backends", "--name", "ibm_chicago"), True)]
+    for out, status in ((json.dumps({"error": "QiskitBackendNotFoundError: 'No backend matches the criteria.'"}), 409),
+                        (json.dumps({"error": "ConnectionError: refused"}), 502), ("not json", 502),
+                        (json.dumps({"backends": [dict(row, name="ibm_fez")]}), 502)):
+        monkeypatch.setattr(engine, "_run", answering(1, out))
+        with pytest.raises(EngineError) as e:
+            asyncio.run(engine.backend("ibm_chicago"))
+        assert e.value.status == status
+    with pytest.raises(EngineError):
+        asyncio.run(engine.backend("least_busy"))
 
 
 # ---------------------------------------------------------------- hardware: following a run
