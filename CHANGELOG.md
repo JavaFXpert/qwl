@@ -5,6 +5,15 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A stand-in job says what it used when its workflow names no compute profile
+
+* A job of the managed-workflow stand-in measured its CPU time and peak memory, but said them only beside
+  a compute profile's CPUs and memory. Without one, the only note was that IBM gives a default profile.
+  It now says what it used (CPU seconds, wall time, CPUs on average, peak memory) whenever there is no
+  size to set it beside. A stand-in set up earlier gets this when `qwl managed-standin DIR` is run again,
+  which keeps its workflows, jobs and Python environments. SPEC.md 9.3.
+* No change to the language, to the generated files or to approval codes.
+
 ### `qwl collect` prints a run's expectations
 
 * `qwl collect RUN` printed a finished run's outputs and not what its expectations came to, which

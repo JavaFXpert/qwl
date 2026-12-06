@@ -112,6 +112,11 @@ def _usage(profile, cpu, wall, peak):
     report = {"cpu_seconds": round(cpu, 2), "wall_seconds": round(wall, 2), "peak_memory_bytes": peak,
               "average_cpus": round(cpu / wall, 2) if wall > 0 else None, "requested": profile, "notes": [],
               "enforced": False}
+    sized = isinstance(profile, dict) and any(isinstance(profile.get(k), (int, float)) for k in ("cpu", "memory"))
+    if not sized:           # nothing to set the figures beside: say them as they are
+        report["notes"].append(f"used {cpu:.2f} CPU seconds in {wall:.2f} s"
+                               + (f" ({report['average_cpus']} CPUs on average)" if report["average_cpus"] else "")
+                               + f" and {_size(peak)} of memory at most")
     if not isinstance(profile, dict) or not profile:
         report["notes"].append("the workflow names no compute profile; IBM gives it its default")
     else:

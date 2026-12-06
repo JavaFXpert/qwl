@@ -1210,8 +1210,8 @@ QPU time, and `deploy.py` still runs such a workflow only with the approval
 code of its plan.
 
 What a job used (CPU time, peak memory, wall time) is written to its
-`usage.json` and its log, beside what its `compute_profile` asks for. It is
-reported, not enforced. Every job's log also lists what a job that ends there
+`usage.json` and its log, beside what its `compute_profile` asks for, or as
+they are when the workflow asks for no size. It is reported, not enforced. Every job's log also lists what a job that ends there
 has not shown:
 
 * IBM's full image;
