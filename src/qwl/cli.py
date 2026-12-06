@@ -313,6 +313,8 @@ def _show_run(state, as_json) -> int:
             print(f"  template {held['code']}: " + (f"settled at {held['settled_seconds']:g} s" if
                   held["settled_seconds"] is not None else f"counts at the {held['reserved_seconds']} s it reserved")
                   + ("" if held.get("state", "active") == "active" else f"; the template is {held['state']}"))
+        for line in report.expectation_summary(state.get("expectations")):     # as 'qwl run' prints them
+            print("  " + line)
         if state["status"] == "completed":
             print(render(state["outputs"]))
         elif state["status"] == "waiting":
