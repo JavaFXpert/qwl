@@ -1670,7 +1670,11 @@ for a managed workflow or Slurm, and not for one with an `invoke` task: an IBM
 Function uses QPU time that a template can neither cap nor count. Planning
 approves nothing. As a hardware plan is (10.1), a template plan is refused, with no code,
 when the latest simulator run of the workload failed what it says to expect;
-there is no override, because a template is a standing approval.
+there is no override, because a template is a standing approval. The plan
+gives the most jobs a run can submit, with the inputs at the largest values
+their rules allow, and each job's share of the per-run budget; it is refused
+for a loop without a bound and for a budget that leaves a job less than a
+second.
 
 **Approving, listing, revoking, expiring.** `qwl template approve TEMPLATE`
 shows the plan and asks the person to type the template's code; anything else
@@ -1706,12 +1710,25 @@ and a refusal says which one failed (`not submitted (check N): ...`):
    ones (SHA-256 of the file, and the hash of each circuit). The run is handed
    those; it never builds its own.
 6. The run has no `invoke` task (a template approved before the plan
-   refused one is held to this here), and it is one job on the machine: one
-   quantum task, no loop, and `mode: job`. (Loops, sessions and batches come later.) Every job of the
-   run gets `max_execution_time` of at most `per_run_seconds`, whatever the
-   workload says. IBM counts that limit in QPU seconds and cancels a job that
-   goes over it, though not to the second: its usage is collected now and
-   then, so a run can go slightly over.
+   refused one is held to this here), and the number of jobs it can submit
+   is bounded: one for each `sample`, `estimate`, `execute`, `learn_noise`
+   and `calibrate` task, `optimizer.max_iterations` (or `options.maxiter`)
+   for each evaluation of a `minimize`, and a `repeat`'s body
+   `max_iterations` times. A loop's bound is a number or an input; anything
+   else is refused. The run's `per_run_seconds` is shared between its jobs:
+   every job gets `max_execution_time` of at most `per_run_seconds` divided
+   by that number (rounded down, and refused under a second), whatever the
+   workload says, and the script refuses to submit more jobs than the bound,
+   counting those already on record when a run is continued. Once the
+   template is no longer active (revoked, expired or suspended), collecting
+   a run under it still fetches the results of jobs already at IBM, and its
+   script submits no further job. An optimiser
+   that would evaluate more than `max_iterations` times is stopped there. In
+   `mode: session` or `batch`, which IBM charges for the time they are held,
+   `target.max_time` is held to `per_run_seconds` as well. IBM counts
+   `max_execution_time` in QPU seconds and cancels a job that goes over it,
+   though not to the second: its usage is collected now and then, so a run
+   can go slightly over.
 7. The day's budget can take the run: `per_run_seconds` is reserved in the
    ledger, under a lock, so that runs started at once cannot overshoot the
    day together. A reservation counts as used until IBM's usage settles it.
@@ -1743,8 +1760,8 @@ would submit that job. `qwl collect RUN --resume` continues a stopped run
 under a template only while the template is active and the run's reservation
 has not been settled. `qwl template show CODE` gives the UTC day's total so
 far as `today`. Settling reads local files only: nothing is asked of IBM.
-Jobs of a managed workflow, and the evaluations of a `minimize`, do not
-record usage yet.
+Each evaluation of a `minimize` and each `calibrate` job records its usage
+too. Jobs of a managed workflow do not.
 
 **The expectations breaker.** When a run under a template that has an
 `expect` section completes and is collected, the ledger records, once,

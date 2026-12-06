@@ -5,6 +5,31 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 6b: runs with more than one job
+
+A run under a template was limited to one job. It can now have several quantum tasks, `minimize`
+and `repeat` loops, and `mode: session` or `batch`, held to the same per-run budget.
+
+* **Every run's jobs are bounded**: one per quantum task, `max_iterations` evaluations per
+  `minimize`, and a `repeat`'s body `max_iterations` times. A loop bound must be a number or an
+  input; the plan works the bound out with the inputs at their largest allowed values and is
+  refused for a loop without one.
+* **The per-run budget is shared between the jobs**: each gets `max_execution_time` of at most
+  `per_run_seconds` divided by the bound for this run. A budget that leaves a job less than a
+  second is refused. Sessions and batches also get `target.max_time` of at most `per_run_seconds`.
+* **The script holds the run to the bound** (`JOB_LIMIT`): it refuses to submit one job more,
+  counting jobs already on record when a run is continued, so an optimiser that would evaluate
+  more than `max_iterations` times stops there.
+* **A run whose template is no longer active submits no further job.** Collecting it still
+  fetches the results of jobs already at IBM; its script refuses the next submission.
+* **Usage is recorded for each `minimize` evaluation and each `calibrate` job**, so runs with
+  them can be settled.
+* `qwl template plan` shows the bound and each job's share.
+
+Scripts of runs that are not under a template are unchanged apart from usage recording on an IBM
+backend. Managed workflows are unchanged. No language change; template and approval codes are
+unchanged.
+
 ### Approval templates, part 6a: the expectations breaker
 
 * **A template suspends itself after three runs in a row fail their expectations.** When a run

@@ -955,6 +955,27 @@ def _settle_template(run_id, out) -> dict:
     return out
 
 
+def _hold_to_template(run_id):
+    """Before a run under a template is taken further: while the template is not active, the run's results can still
+    be fetched, and its script submits no further job (it reads this file before each one)."""
+    from . import templates
+
+    _, state_dir, record = _locate(run_id)
+    held = (record or {}).get("template")
+    if not held:
+        return
+    stopped = pathlib.Path(state_dir) / "template-stopped"
+    try:
+        now = templates.state(templates.find(held["code"])[1])
+    except QwlError:
+        now = "gone"
+    if now == "active":
+        stopped.unlink(missing_ok=True)
+    else:
+        stopped.parent.mkdir(parents=True, exist_ok=True)
+        stopped.write_text(f"its approval template {held['code']} is {now}, so no further job is submitted under it")
+
+
 def _template_allows_resume(run_id):
     """A stopped run under a template is continued only while the template is active and the run's reservation still
     stands: continuing can submit, and what is submitted has to be covered."""
@@ -1018,6 +1039,7 @@ def collect(run_id=None, resume=False) -> dict:
             return _settle_template(run_id, out)
         if resume and stopped:
             _template_allows_resume(run_id)
+        _hold_to_template(run_id)
         out = _continue(run_id)
         if out["status"] == "running":
             out["note"] = "continuing: finished tasks are kept and submitted jobs are fetched by ID"
