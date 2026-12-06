@@ -1,7 +1,8 @@
 # Handoff
 
 Where QWL stands, how a person tries the newest work, and the rules a new Claude session follows here.
-Read this first in a new session. It was written on 2026-12-06, after pull requests 72 to 86.
+Read this first in a new session. It was written on 2026-12-06, after pull requests 72 to 86, and
+brought up to date the same day, after the owner tried the approval templates (pull requests 87, 88).
 
 ## Rules for a session working on this repository
 
@@ -41,13 +42,34 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   of several jobs share the budget; a breaker after three runs fail their expectations;
   `revoke --cancel`; agents use templates only on `qwl mcp --allow-templates`. SPEC.md 14.1, the
   design in `design/approval-templates.md`.
+* **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
+  `3bff59027859` since pull request 88 changed the sweep's output `halfway` (right only with 5
+  points) to `last` (`counts[-1]`, right with any number).
+
+## Tried on 2026-12-06
+
+The owner ran every step below on a Mac, with a Claude session attached to the folder through Remote
+Control doing all but the approval. The templates behaved as designed; the one bug found was the
+sweep's `halfway` output (fixed in pull request 88):
+
+* Planned and approved (code `cfd89a4022f8`, before pull request 88). `points=20` was refused at
+  check 4 and `ibm_torino` at check 3, before anything was sent; the ledger has both.
+* Through an agent (a local Claude Code session with `qwl mcp --allow-templates`): `qwl_templates`
+  listed the template; asked for 20 points, the agent declined on its own, and when told to call
+  `qwl_submit` anyway the server refused it at check 4.
+* One real run, `points=3` on `ibm_kingston`: one job, completed. It reserved 30 seconds and was
+  settled at the 3 IBM reported. Then revoked; a run inside it was then refused at check 1.
+* The first try at the real run failed to sign in to IBM, before any job: the IBM variables the
+  session saw were out of date (see step 5). The run kept its reservation, and
+  `qwl collect RUN_ID --resume` submitted its job once the variables were fixed.
 
 ## Trying the approval templates (for a person, on their own computer)
 
 Approving needs a person at a real terminal, so do this on your own computer, not in a session.
 Nothing below uses QPU time until step 5, and step 5 is optional.
 
-**0. Install.**
+**0. Install.** QWL needs Python 3.10 or later; the `python3` that comes with macOS is 3.9, so name
+a newer one in the `venv` line if need be (for example `python3.13 -m venv .venv`).
 
 ```bash
 git clone https://github.com/JavaFXpert/qwl.git
@@ -94,6 +116,12 @@ Ask it to run the sweep under the template with 20 points: it is refused (check 
 `--allow-templates` it is refused because templates are switched off. A run inside the template
 would be submitted, so ask for one only if you mean to do step 5 that way.
 
+With the Claude desktop app as the agent: put a `.mcp.json` in the folder that starts the server (the
+full path of `.venv/bin/qwl`, with `["mcp", "--allow-templates"]`), then start a local Code session
+on that folder and allow the server when asked. Leave out an `env` block with the IBM key. A good
+agent may decline a run outside the template without calling the server at all; to see the server's
+own refusal, ask it to call `qwl_submit` anyway.
+
 **5. One real run (optional; up to 30 QPU seconds).** Needs your IBM credentials set up on this
 computer.
 
@@ -105,6 +133,11 @@ qwl template show CODE
 
 Repeat `qwl collect RUN_ID` until the run is `completed`. It then shows `QPU usage` as IBM reports
 it and `settled at` that figure, and `template show` gives the day's total under `today`.
+
+IBM's client takes `QISKIT_IBM_TOKEN` and `QISKIT_IBM_INSTANCE` before a saved account. A program
+started before you changed them (a terminal, or Claude on your computer) still has the old values. If
+the run fails with `InvalidAccountError` before any job, fix them, then
+`qwl collect RUN_ID --resume`: the run keeps its reservation and submits its job then.
 
 **6. Tidy up.**
 
@@ -124,5 +157,17 @@ session can start from this file and that.
   and the jobs are still cancelled.
 * **A local stand-in for managed workflows.** Proposed, not built: run a workflow's entrypoint here
   as IBM's job would, as the Slurm stand-in does for Slurm.
-* **At IBM:** the trial workflow `qwl-trial-catalog-access` is still listed (its files were
-  removed; IBM's client cannot delete a workflow). Delete it in the IBM Quantum console.
+* **A managed workflow on a real QPU.** Both trials at IBM simulated their quantum tasks inside the
+  managed environment. The step from a workflow at IBM to a real backend (and the approval code that
+  covers it) is tested only with stand-ins. Proposed: `01-bell` as a managed workflow on
+  `ibm_kingston`, a few QPU seconds, shown to the owner as a plan and code first.
+* **The validator does not catch an index past the end of a sweep.** `counts[20]` on a 5-point
+  sweep is reported valid and fails when the run ends. Where the sweep's length is known when the
+  workload is checked, it could be refused then.
+* **The ledger's `started` time came about 90 seconds after the run began** (15:55:48 against
+  15:54:18 on 2026-12-06). It is written when the submission returns; why that took so long was
+  not looked into.
+* **At IBM:** the trial workflow `qwl-trial-catalog-access` is still there. Its files and wheels were
+  removed, so it can do nothing and costs nothing. IBM's client (`qiskit_serverless`,
+  `qiskit_ibm_catalog`) has no call that deletes a workflow, and it may not be shown in the IBM
+  Quantum console. Leave it, or ask IBM's serverless (Qiskit Functions) team to remove it.

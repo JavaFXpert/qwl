@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The handoff note, after the templates were tried
+
+* `HANDOFF.md` says how the owner's try of the approval templates went, adds what it taught (Python
+  3.10 or later; an agent through the Claude desktop app; which IBM credentials are used, and
+  resuming a run that failed to sign in), corrects what it said about the trial workflow left at IBM
+  (IBM's client cannot delete it, and the console may not show it), and lists three more open
+  items. No change to the language or to any code.
+
 ### The sweep example's last output
 
 * `examples/02-sweep.qwl.yaml` had an output `halfway: ${tasks.scan.counts[2]}`, said to be the
