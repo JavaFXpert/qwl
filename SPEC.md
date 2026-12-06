@@ -1129,6 +1129,17 @@ downloads the result into the run's record. If the download fails, the run
 stays collectable: the result is kept at IBM, the error says which host was
 not reached, and the next `qwl collect` fetches it. `--no-run` uploads only.
 
+**What a run says about itself.** A job's state folder goes with the job, so
+the entrypoint saves its run record beside the outputs, under the key `_qwl`
+(no output can be named so: output names start with a letter). It holds the
+run's seed, how it ended, its document identifier and, when the workload has an
+`expect` section, what each expectation came to. `deploy.py` takes it out of
+the result, prints the seed and the expectations, and keeps it in its record.
+`qwl collect` reports the seed, `expectations` and `expectations_passed` as for
+any run. A collected managed run that simulated its quantum tasks counts as a
+simulation of its document for the rule of section 10.1: if it failed its
+expectations, a hardware plan of the same document gets no approval code.
+
 **A workflow that uses QPU time needs the approval code of its plan**, as a
 run on a backend does. `qwl plan` for a managed workflow lists what would be
 uploaded and, for an IBM backend, ends with the approval code. For a managed
@@ -1252,7 +1263,8 @@ return (`expectations`, and `expectations_passed`).
 
 **Before a hardware run.** `qwl plan` for an IBM backend looks for the latest
 finished simulator run of the same document: the same workload and inputs,
-whatever the target. The plan says in plain words what it found: that the run
+whatever the target. A managed workflow that simulated its quantum tasks
+counts once its result is collected (9.3). The plan says in plain words what it found: that the run
 passed its expectations, that no such run was found (so it is not known), or
 that it failed them. In the last case the plan gives **no approval code**, and
 says so, so the run cannot be submitted through QWL. `--allow-failed-expect`

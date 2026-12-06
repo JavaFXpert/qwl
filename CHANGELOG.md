@@ -5,6 +5,26 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A managed run reports its seed and its expectations
+
+A managed workflow's entrypoint saved its outputs only. Its seed, and what its `expect` section came
+to, stayed in its state folder at IBM, which goes with the job. So `qwl collect` could say
+neither, and a simulation in IBM's environment that failed its expectations did not stop a
+hardware plan of the same document, as a local simulation does.
+
+* **The entrypoint saves its run record beside the outputs**, under `_qwl`: the seed, how the run
+  ended, the document identifier and the expectations. No output can have that name.
+* **`deploy.py` takes it out of the result**, prints the seed and the expectations, and keeps it
+  in its record. The outputs it prints are as before.
+* **`qwl collect` reports `seed`, `expectations` and `expectations_passed`** for a managed run.
+  A collected managed simulation counts as the latest simulation of its document, so if it failed
+  its expectations a hardware plan of that document gets no approval code.
+
+**What changes for existing workloads.** The result a managed job saves at IBM has one more key,
+`_qwl`; whoever reads it with IBM's own tools sees it beside the outputs. Every managed
+workflow's approval code changes, because the entrypoint changed: plan again before deploying.
+There is no language change.
+
 ### A managed workflow runs only with the files of its plan
 
 IBM adds an upload's files to what earlier uploads under the same title left, and nothing removed

@@ -114,7 +114,7 @@ def _simulated(a):
     from .codegen import document_id
 
     wanted, found = document_id(a), []
-    places = list((home() / "runs").glob("*/state/run.json"))
+    places = list((home() / "runs").glob("*/state/run.json")) + list((home() / "runs").glob("*/managed.json"))
     for root in runs.local_roots():
         places += list(root.glob("runs/*/run.json"))
     for place in places:
@@ -122,6 +122,8 @@ def _simulated(a):
             record = json.loads(place.read_text())
         except (OSError, ValueError):
             continue
+        if place.name == "managed.json":    # a managed run: what its job said about itself, when it was collected
+            record = {**record["run"], "run_id": place.parent.name} if isinstance(record.get("run"), dict) else None
         if isinstance(record, dict) and record.get("document") == wanted and record.get("status") == "completed" \
                 and (record.get("target") or {}).get("kind") in ("ideal", "device") and "expectations" in record:
             found.append(record)
@@ -530,7 +532,10 @@ def _seed_of(run_dir):
 
 def _checked(run_dir) -> dict:
     """What a finished run's expectations came to, to go with its outputs: {} when the workload states none."""
-    results = _own(run_dir / "state").get("expectations")
+    return _judged(_own(run_dir / "state").get("expectations"))
+
+
+def _judged(results) -> dict:
     if results is None:
         return {}
     return {"expectations": results, "expectations_passed": not any(r["status"] == "failed" for r in results)}
@@ -681,6 +686,10 @@ def _managed_state(run_id, run_dir, record) -> dict:
     tail = log.read_text()[-1500:].strip() if log.exists() else ""
     if "result" in told:
         out.update(status="completed", outputs=told["result"])
+        facts = told.get("run") if isinstance(told.get("run"), dict) else {}
+        if "seed" in facts:
+            out["seed"] = facts["seed"]
+        out.update(_judged(facts.get("expectations")))
     elif job_id and job_status.split(":")[0].strip().upper() in ("ERROR", "FAILED", "CANCELED", "CANCELLED"):
         out.update(status="failed", error=told.get("error") or tail or None)
     elif job_id:
