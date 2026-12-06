@@ -5,7 +5,8 @@ Read this first in a new session. It was written on 2026-12-06, after pull reque
 brought up to date the same day: after the owner tried the approval templates (pull requests 87, 88)
 and a managed workflow on a real QPU, and again after pull requests 91 to 100 (fixes found then, and a
 stand-in for IBM's managed-workflow service, which the owner then tried on a simulator and on a QPU),
-and after pull request 102 (a MaxCut VQE example that a program calls with a graph, run at IBM).
+after pull request 102 (a MaxCut VQE example that a program calls with a graph, run at IBM), and after
+pull request 103 (the same example, cheaper per call).
 
 ## Rules for a session working on this repository
 
@@ -72,7 +73,10 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   a job with a graph, return its ID, check it later). Only the cost observable depends on the graph,
   so the approved circuit runs with any graph on six nodes; another number of nodes is refused at IBM
   before any QPU time. Evaluations, precision and shots are fixed in the document, not inputs
-  (pull request 102).
+  (pull request 102). Since pull request 103 it asks for no error mitigation, takes 30 evaluations,
+  uses rotations only (six parameters, no two-qubit gates) and starts near an even superposition: on
+  a simulated noisy device it found the largest cut in 12 of 12 runs (four graphs, three seeds), with
+  the average shot closer to it than the earlier settings gave.
 * **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
   `3bff59027859` since pull request 88 changed the sweep's output `halfway` (right only with 5
   points) to `last` (`counts[-1]`, right with any number).
@@ -131,6 +135,10 @@ Later still, **the MaxCut VQE example at IBM** (pull request 102), from the Mac
   8), 70% of shots on a largest cut, the average shot 88% of it; both expectations passed. QPU usage
   was 663 s by the jobs' own figures, read from IBM by hand (QWL does not fetch it for a managed
   workflow). That is about 11 s per evaluation, mostly the estimator's default mitigation.
+* Pull request 103 then made the example cheaper. The new version was simulated again here and on
+  the Mac's stand-in with IBM's versions (both expectations passed; the circuit's hash is again the
+  same under both Qiskits), and `~/qwl-try/maxcut-trial/` holds it. It has not been planned or run at
+  IBM.
 
 ## Trying the approval templates (for a person, on their own computer)
 
@@ -241,11 +249,19 @@ that backend, show the person the plan and its code, and only after their yes ru
 
 ## Still open
 
-* **The MaxCut workflow is uploaded at IBM** (`maxcut-vqe`, with its files), so anyone with the key
-  can run it, and each run costs about 11 minutes of QPU time. Calling it through
-  `clients/maxcut_client.py` with another graph has been done on the stand-in, not at IBM; that is a
-  hardware run and needs the owner's yes. To make calls cheaper: fewer evaluations, the estimator's
-  mitigation off, or an ansatz with fewer parameters, each simulated again before hardware.
+* **The MaxCut workflow uploaded at IBM is the version of pull request 102** (`maxcut-vqe`, with its
+  files: 60 evaluations, mitigation on), so anyone with the key can run it, at about 11 minutes of
+  QPU time a run. Replacing it with the cheaper version needs a new plan and the owner's yes to its
+  code; what that version costs at IBM (expected: a second or two per evaluation) is not measured.
+  Calling it through `clients/maxcut_client.py` with another graph has been done on the stand-in, not
+  at IBM; that is a hardware run and needs the owner's yes.
+* **The start-up time of a managed workflow.** Every job timed so far spent about 3 to 3½ minutes
+  initializing at IBM, each the first run after an upload; whether later calls start sooner is not
+  known. IBM's client has no call that keeps a workflow warm. Measuring it needs no QPU time (a
+  simulator-only copy, started a few times) but runs jobs at IBM, so ask the owner first. For a web
+  app that calls often, running the workload with QWL on the server (client runtime, in a session)
+  starts in seconds, and approval templates then bound what the calls spend, which nothing does for
+  a managed workflow; `service/` is the starting point for that.
 
 * **Dry-run price check.** Pricing each template run with an IBM dry run before it is submitted, and
   refusing one priced over the per-run budget. Optional; not built.
