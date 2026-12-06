@@ -27,4 +27,4 @@ tasks:
 
 outputs:
   histograms: ${tasks.scan.counts}        # a list: one histogram per angle
-  halfway: ${tasks.scan.counts[2]}        # the middle angle, pi/2: close to 50/50
+  last: ${tasks.scan.counts[-1]}          # the last angle, pi: almost all 1, however many points

@@ -134,7 +134,7 @@ tasks:
 
 outputs:
   histograms: ${tasks.scan.counts}
-  halfway: ${tasks.scan.counts[2]}
+  last: ${tasks.scan.counts[-1]}
 ```
 
 * A circuit declares its **parameters**; a gate uses them in parentheses.
@@ -142,7 +142,8 @@ outputs:
   list (`theta: [0, pi/2, pi]`) or as a range, as here: five evenly spaced
   angles from 0 to π, both ends included. Numbers may be written with `pi`.
 * Results take the shape of the sweep: five angles give five histograms, in
-  order. `counts[2]` is the third.
+  order. `counts[2]` is the third, and `counts[-1]` the last, however many
+  points there are.
 * **`inputs`** are values you can change from outside:
 
 ```
@@ -155,7 +156,7 @@ histograms
     1  ██████████████████████████████    488  (48.8%)
   [2]
     1  ████████████████████████████████  1000  (100.0%)
-halfway
+last
   1  ████████████████████████████████  1000  (100.0%)
 ```
 

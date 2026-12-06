@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The sweep example's last output
+
+* `examples/02-sweep.qwl.yaml` had an output `halfway: ${tasks.scan.counts[2]}`, said to be the
+  middle angle, pi/2. That holds only with the default 5 points: with 3 it was the last angle, with
+  9 the third. Found running the example template on `ibm_kingston` with `points=3`. It is now
+  `last: ${tasks.scan.counts[-1]}`, the angle pi, whatever the number of points. A test runs the
+  sweep with 3 and 9 points. `TUTORIAL.md` section 2 shows the new output.
+* SPEC.md section 3 says what the grammar already allowed: a negative index counts from the end.
+* **Approval codes change** for `02-sweep.qwl.yaml` and for templates built on it: the example
+  template's code goes from `cfd89a4022f8` to `3bff59027859`. A plan approved before must be
+  planned again.
+
 ### An example template, and a handoff note
 
 * `examples/sweep.template.yaml`: an approval template for `02-sweep.qwl.yaml`, with one templated
