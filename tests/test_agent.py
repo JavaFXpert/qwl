@@ -174,9 +174,14 @@ def test_simulate_from_text_and_from_a_file_with_its_own_code():
 def test_simulate_returns_the_seed_and_repeats_a_run_given_it():
     coin = yaml.safe_dump({k: v for k, v in yaml.safe_load(BELL).items() if k != "target"})     # no seed written
     first, second = agent.simulate(document=coin), agent.simulate(document=coin)
-    assert first["seed"] != second["seed"] and first["outputs"] != second["outputs"]
+    assert first["seed"] != second["seed"]                  # each run chooses its own seed
     again = agent.simulate(document=coin, seed=first["seed"])
     assert again["outputs"] == first["outputs"] and again["seed"] == first["seed"]
+    # Two seeds can give the same histogram: 9 and 11 both give 525 and 499 for this workload, which made a
+    # comparison of two runs' outputs fail now and then. What a seed promises is that it repeats its run.
+    for seed in (9, 11):
+        one, other = agent.simulate(document=coin, seed=seed), agent.simulate(document=coin, seed=seed)
+        assert one["seed"] == other["seed"] == seed and one["outputs"] == other["outputs"]
     assert agent.simulate(document=BELL)["seed"] == 37                       # the document's own
     with pytest.raises(agent.ToolError, match="whole number from 0 to 4294967295"):
         agent.simulate(document=coin, seed=-3)
