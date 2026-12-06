@@ -13,6 +13,8 @@ import pathlib
 import shlex
 import sys
 
+from .auth import parse
+
 # The environment this service was built and tested with. /health reports any difference.
 PINS = {"qwl": "0.3.0", "qiskit": "2.6.3", "qiskit-aer": "0.18.4", "qiskit-ibm-runtime": "0.52.1"}
 
@@ -33,6 +35,9 @@ class Config:
     simulate_timeout: float = 300.0
     ibm_timeout: float = 240.0       # plan, backends
     qwl: tuple = (sys.executable, "-m", "qwl.cli")
+    planner_keys: dict = dataclasses.field(default_factory=dict)    # name -> SHA-256 of the key
+    approver_keys: dict = dataclasses.field(default_factory=dict)
+    approval_hours: float = 24.0     # how long an approval stays good for its one run
 
     @classmethod
     def from_env(cls, env=None) -> "Config":
@@ -48,6 +53,9 @@ class Config:
             simulate_timeout=float(env.get("QWL_SERVICE_SIMULATE_TIMEOUT", "300")),
             ibm_timeout=float(env.get("QWL_SERVICE_IBM_TIMEOUT", "240")),
             qwl=tuple(shlex.split(command)) if command else (sys.executable, "-m", "qwl.cli"),
+            planner_keys=parse(env.get("QWL_SERVICE_PLANNER_KEYS"), "QWL_SERVICE_PLANNER_KEYS"),
+            approver_keys=parse(env.get("QWL_SERVICE_APPROVER_KEYS"), "QWL_SERVICE_APPROVER_KEYS"),
+            approval_hours=float(env.get("QWL_SERVICE_APPROVAL_HOURS", "24")),
         )
 
 

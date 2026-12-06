@@ -63,6 +63,48 @@ class Workloads:
         return out
 
 
+def _write(path: pathlib.Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    with os.fdopen(fd, "w") as fh:
+        json.dump(record, fh, indent=2, default=str)
+    os.replace(tmp, path)
+
+
+class Approvals:
+    """What became of each plan, under ``<QWL home>/service/approvals/<approval code>.json``.
+
+    A plan's record goes ``planned`` -> ``approved`` (by a named approver) -> ``submitting`` -> ``used`` (by one
+    run). ``submitting`` is written before QWL is asked to submit, so that a submission whose outcome is not
+    known (a crash, a timeout) can never be repeated with the same approval. A plan made again after its
+    approval was used, or had expired, starts a new record; the old one is kept under ``history``.
+    """
+
+    def __init__(self, home: pathlib.Path):
+        self.folder = home / "service" / "approvals"
+
+    def _file(self, code: str) -> pathlib.Path | None:
+        return self.folder / f"{code}.json" if re.fullmatch(r"[0-9a-f]{12}", code or "") else None
+
+    def load(self, code: str) -> dict | None:
+        path = self._file(code)
+        if path is None or not path.is_file():
+            return None
+        return json.loads(path.read_text())
+
+    def save(self, record: dict) -> None:
+        _write(self._file(record["approval_code"]), record)
+
+    def all(self) -> list:
+        found = []
+        for path in sorted(self.folder.glob("*.json")) if self.folder.is_dir() else []:
+            try:
+                found.append(json.loads(path.read_text()))
+            except (OSError, ValueError):
+                continue
+        return sorted(found, key=lambda r: r.get("planned_at") or "", reverse=True)
+
+
 class Runs:
     """One JSON file per hardware run this service submitted, under ``<QWL home>/service/runs``. QWL keeps its
     own record of the run under ``<QWL home>/runs``; this one adds which registered workload it came from and
@@ -83,14 +125,10 @@ class Runs:
         return json.loads(path.read_text())
 
     def save(self, record: dict) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
         path = self._file(record["run_id"])
         if path is None:
             raise ValueError(f"not a run ID: {record['run_id']!r}")
-        fd, tmp = tempfile.mkstemp(dir=self.folder, suffix=".tmp")
-        with os.fdopen(fd, "w") as fh:
-            json.dump(record, fh, indent=2, default=str)
-        os.replace(tmp, path)
+        _write(path, record)
 
     def all(self) -> list:
         if not self.folder.is_dir():
