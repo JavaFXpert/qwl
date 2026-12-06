@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The MaxCut example costs less per call
+
+* `examples/15-maxcut-vqe.qwl.yaml` used about 11 s of QPU time per evaluation at IBM (663 s for one
+  call, 60 evaluations), most of it the estimator's default error mitigation. It now asks for none
+  (`resilience_level: 0`, no measurement twirling), 30 evaluations instead of 60, rotations only
+  (`layers: 0`: six parameters, no two-qubit gates), and starts near an even superposition. On a
+  simulated noisy device, over four graphs and three starting seeds, this found the largest cut every
+  time, and its average shot came closer to it than the earlier settings did (93.7% of it on average,
+  87% at worst, against 89% and 73%).
+* The example's approval code changes, as the document does. No change to the language, to the
+  generated files or to approval codes of other workloads.
+
 ### Example: MaxCut by VQE, called from a program with the graph of its choice
 
 * New example `examples/15-maxcut-vqe.qwl.yaml`, with `examples/lib/maxcut.py`: the largest cut of a graph

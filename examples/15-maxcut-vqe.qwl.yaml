@@ -2,7 +2,8 @@
 # workload (or the managed workflow made from it) passes the graph of its choice each time. Only the
 # cost observable depends on the graph; the ansatz depends on the number of nodes alone, so the circuit
 # an approved plan holds is the one that runs, whatever graph is given. What costs QPU time (the
-# optimiser's evaluations, their precision, the shots of the last sample) is fixed here, not an input.
+# optimiser's evaluations, their precision and mitigation, the shots of the last sample) is fixed here,
+# not an input, and is kept low: a program may call this often.
 #
 #   qwl run 15-maxcut-vqe.qwl.yaml                                              laptop, ideal simulator
 #   qwl run 15-maxcut-vqe.qwl.yaml --set 'graph=[[0,1],[1,2],[2,0],[3,4],[4,5],[5,3],[0,3]]'
@@ -27,7 +28,9 @@ target:
 circuits:
   ansatz:
     python: lib.maxcut:ansatz
-    args: {nodes: "${inputs.nodes}", layers: 1}
+    args: {nodes: "${inputs.nodes}", layers: 0}  # rotations only: the answer is a basis state, which they
+                                                  # reach. layers: 1 adds a line of CZ gates (give it 40
+                                                  # evaluations); on a noisy device it did no better here.
     measure_all: true        # estimate and minimize drop the measurements; sample uses them
 
 observables:
@@ -39,9 +42,12 @@ tasks:
   search:
     minimize: cost
     circuit: ansatz
-    initial: {random: {seed: 5}}
-    optimizer: {method: COBYLA, max_iterations: 60}
+    initial: {random: {seed: 5, low: 1.1, high: 2.0}}   # near pi/2: every node starts on neither side
+    optimizer: {method: COBYLA, max_iterations: 30}
     precision: 0.05
+    options:                 # no error mitigation: the optimiser needs to know which way is down, not the
+      resilience_level: 0    # exact energy, and the answer comes from the sample below
+      twirling: {enable_measure: false}
 
   readout:                   # sample the best state found, and read cuts from it
     sample: ansatz
