@@ -93,6 +93,48 @@ def write(a, outdir, approval=None):
     return sorted(files)
 
 
+def _template(args) -> int:
+    from . import templates
+
+    found = templates.plan(args.template)
+    if args.json:
+        print(json.dumps({k: v for k, v in found.items() if k != "circuits"}, indent=2, default=str))
+        return 0 if found["valid"] else 1
+    if not found["valid"]:
+        for e in found["errors"]:
+            print(f"error: {e}", file=sys.stderr)
+        print("the template is not valid: no code", file=sys.stderr)
+        return 1
+    budget = found["budget"]
+    print(f"template   {found['name']}  (workload {found['workload']})")
+    print(f"machines   {', '.join(found['backends'])}")
+    print(f"budget     {budget['per_run_seconds']} QPU seconds a run, {budget['per_day_seconds']} a UTC day"
+          + (f", at most {budget['per_day_runs']} runs a day" if budget.get("per_day_runs") else ""))
+    print(f"expires    {found['expires']} (UTC), unless revoked before")
+    print("\ninputs a run may set:")
+    for item in found["inputs"]:
+        rule = item["rule"]
+        said = (f"one of {', '.join(map(repr, rule['one_of']))}" if "one_of" in rule
+                else f"{rule['type']} from {rule['min']} to {rule['max']}")
+        kind = ("changes the circuits: each value is built and approved" if item["kind"] == "structural"
+                else "travels beside the circuits")
+        print(f"  {item['name']:<12} {said}  ({kind}; the workload's own value: {item['default']!r})")
+    if not found["inputs"]:
+        print("  none")
+    if found["fixed"]:
+        print(f"fixed at the workload's values: {', '.join(found['fixed'])}")
+    big = found["largest"]
+    print(f"\ncircuits   {found['combinations']} combination(s) of the inputs that change them, every circuit built")
+    if big:
+        print(f"largest    {big['circuit']}: {big['qubits']} qubits, {big['two_qubit_gates']} two-qubit gates, depth "
+              f"{big['depth']}" + (f" (with {', '.join(f'{k}={v!r}' for k, v in big['with'].items())})" if big["with"] else ""))
+    for note in found["notes"]:
+        print(f"note: {note}")
+    print(f"\ntemplate code: {found['code']}")
+    print("Nothing is approved by planning. Show this plan to the person who approves the template.")
+    return 0
+
+
 def _module(a):
     """The generated script as an imported module (importing it runs nothing)."""
     tmp = tempfile.mkdtemp(prefix="qwl-")
@@ -413,6 +455,12 @@ def main(argv=None):
                     help="at a terminal, where the plan is shown and a yes is asked for: " + refused)
     dp.add_argument("--json", action="store_true", help="machine-readable result")
     dp.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
+    tp = sub.add_parser("template", help="approval templates: approve a workload once, for a range of inputs, a list "
+                                         "of machines and a QPU budget")
+    tsub = tp.add_subparsers(dest="action", required=True)
+    tpl = tsub.add_parser("plan", help="show what approving a template would cover, and its code (nothing is approved)")
+    tpl.add_argument("template", help="the template file (qwl_template: \"1\")")
+    tpl.add_argument("--json", action="store_true", help="the plan as JSON")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")
     st = sub.add_parser("status", help="what is installed here and whether IBM credentials are set up (no secrets shown)")
@@ -444,6 +492,8 @@ def main(argv=None):
         os.environ["QWL_IGNORE_CONFLICTS"] = "1"
 
     try:
+        if args.cmd == "template":
+            return _template(args)
         if args.cmd == "schema":
             print(json.dumps(export(), indent=2))
             return 0

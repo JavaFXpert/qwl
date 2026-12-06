@@ -5,6 +5,20 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 1: the template file and its plan
+
+The first step of `design/approval-templates.md`. A template approves one workload for a range of
+inputs, a list of machines and a QPU budget, until a date. This step adds the file and its plan:
+
+* **The template file** (`qwl_template: "1"`), with its own schema: the workload and profiles, a
+  rule for each input a run may set, the machines, the budget in QPU seconds per run and per UTC
+  day, and an expiry at most 90 days ahead. `least_busy` is not accepted.
+* **`qwl template plan TEMPLATE`** sorts the inputs into run inputs and structural ones (those that
+  can change a circuit, which need a finite list of values), builds the circuits of every
+  structural combination (at most 64), and gives the template's code. It approves nothing, and
+  contacts nobody.
+
+Nothing can be submitted under a template yet. Approval codes, and every workload, are unchanged.
 ### A managed run reports its seed and its expectations
 
 A managed workflow's entrypoint saved its outputs only. Its seed, and what its `expect` section came

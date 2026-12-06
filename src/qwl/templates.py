@@ -1,0 +1,303 @@
+"""Approval templates: a person approves a workload once, for a stated range of inputs, a stated set of
+machines and a stated QPU budget (``design/approval-templates.md``).
+
+This module reads and checks a template, sorts the workload's inputs into run inputs and structural inputs,
+builds the circuits of every structural combination, and works out the template's code. Nothing here
+submits anything: a template that is planned is not approved, and approving one is a separate act.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import itertools
+import json
+import os
+
+import jsonschema
+import yaml
+
+from . import build
+from .loader import QwlError, Sets, load
+from .refs import find_refs
+from .validate import analyze
+
+MAX_COMBINATIONS = 64        # structural combinations a person can still read in a plan
+MAX_DAYS = 90                # the longest a template may live
+# Where a reference to an input changes only values that travel beside the circuits. Anywhere else (the
+# circuits, the target, the runtime) it may change what is built or how, so the input is structural.
+RUN_SECTIONS = ("tasks", "outputs", "expect", "observables", "inputs")
+
+_NUMBER = {"type": "number"}
+SCHEMA = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "QWL approval template",
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["qwl_template", "name", "workload", "backends", "budget", "expires"],
+    "properties": {
+        "qwl_template": {"const": "1"},
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
+        "description": {"type": "string"},
+        "workload": {"type": "string", "description": "The workload file, relative to this file."},
+        "profiles": {"type": "array", "items": {"type": "string"}},
+        "inputs": {
+            "type": "object", "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+            "description": "The inputs a run may set, each with its rule. Every other input is fixed.",
+            "additionalProperties": {"oneOf": [
+                {"type": "object", "additionalProperties": False, "required": ["type", "min", "max"],
+                 "properties": {"type": {"const": "integer"}, "min": {"type": "integer"}, "max": {"type": "integer"}}},
+                {"type": "object", "additionalProperties": False, "required": ["type", "min", "max"],
+                 "properties": {"type": {"const": "number"}, "min": _NUMBER, "max": _NUMBER}},
+                {"type": "object", "additionalProperties": False, "required": ["one_of"],
+                 "properties": {"one_of": {"type": "array", "minItems": 1, "uniqueItems": True,
+                                           "items": {"type": ["number", "string", "boolean"]}}}},
+            ]},
+        },
+        "backends": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string", "minLength": 1}},
+        "budget": {
+            "type": "object", "additionalProperties": False, "required": ["per_run_seconds", "per_day_seconds"],
+            "description": "QPU seconds, as IBM reports usage. The day is the UTC day.",
+            "properties": {"per_run_seconds": {"type": "number", "exclusiveMinimum": 0},
+                           "per_day_seconds": {"type": "number", "exclusiveMinimum": 0},
+                           "per_day_runs": {"type": "integer", "minimum": 1}},
+        },
+        "expires": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$",
+                    "description": "The last UTC day a run may start under it; at most 90 days ahead."},
+    },
+}
+
+
+def _today():
+    return datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def read(path) -> dict:
+    """The template file, as written (``expires`` as text); -> {...} with ``x-source``. Raises QwlError."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh)
+    except OSError as exc:
+        raise QwlError(f"{path}: {exc.strerror or exc}") from None
+    except yaml.YAMLError as exc:
+        raise QwlError(f"{path}: not valid YAML: {exc}") from None
+    if not isinstance(doc, dict):
+        raise QwlError(f"{path}: a template is a mapping, starting with qwl_template: \"1\"")
+    if isinstance(doc.get("expires"), (datetime.date, datetime.datetime)):
+        doc["expires"] = doc["expires"].isoformat()[:10]
+    errors = sorted(jsonschema.Draft202012Validator(SCHEMA).iter_errors(doc), key=lambda e: list(e.path))
+    if errors:
+        raise QwlError([f"{'.'.join(map(str, e.path)) or 'template'}: {e.message}" for e in errors])
+    doc["x-source"] = os.path.abspath(path)
+    return doc
+
+
+def _load(t, sets=None):
+    base = os.path.dirname(t["x-source"])
+    profiles = [os.path.join(base, p) for p in t.get("profiles") or []]
+    return load(os.path.join(base, t["workload"]), profiles=profiles, sets=sets, backend=t["backends"][0])
+
+
+def _sets(values) -> Sets:
+    out = Sets()
+    for k, v in values.items():
+        out[k] = v
+    return out
+
+
+def kinds(doc) -> dict:
+    """{input: "structural" | "run"}: structural when a reference to it appears outside RUN_SECTIONS."""
+    out = {name: "run" for name in (doc.get("inputs") or {})}
+    for section, value in doc.items():
+        if section in RUN_SECTIONS or section == "x-source":
+            continue
+        for ref in find_refs(value):
+            if ref.root == "inputs" and ref.head in out:
+                out[ref.head] = "structural"
+    return out
+
+
+def _default(spec):
+    return spec["default"] if isinstance(spec, dict) and "default" in spec else spec
+
+
+def _kind_of(value):
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "text"
+    return type(value).__name__
+
+
+def _same(a, b) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    return type(a) is type(b) and a == b
+
+
+def fits(rule, value) -> bool:
+    """Whether ``value`` satisfies an input's rule, in type and in range."""
+    if "one_of" in rule:
+        return any(_same(value, v) for v in rule["one_of"])
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    if rule["type"] == "integer" and not float(value).is_integer():
+        return False
+    return rule["min"] <= value <= rule["max"]
+
+
+def values(rule) -> list:
+    """Every value a finite rule allows; [] for a number range."""
+    if "one_of" in rule:
+        return list(rule["one_of"])
+    if rule["type"] == "integer":
+        return list(range(rule["min"], rule["max"] + 1))
+    return []
+
+
+def _count(rule):
+    if "one_of" in rule:
+        return len(rule["one_of"])
+    return rule["max"] - rule["min"] + 1 if rule["type"] == "integer" else None
+
+
+def plan(path) -> dict:
+    """What approving the template would cover, and its code; -> {"valid", "errors", ...}. Builds every circuit
+    each structural combination gives. Contacts nobody."""
+    t = read(path)
+    errors, notes = [], []
+    base = _load(t)
+    a = analyze(base)
+    if not a.ok:
+        raise QwlError([f"workload: {e}" for e in a.errors])
+    rules = t.get("inputs") or {}
+    declared = base.get("inputs") or {}
+    sorted_kinds = kinds(base)
+    if a.runtime != "client":
+        errors.append(f"workload: a template is for runs started from here ('qwl submit'); this workload's runtime "
+                      f"is {a.runtime}")
+    if a.access != "cloud":
+        errors.append("workload: a template is for runs on an IBM backend")
+    for name in t["backends"]:
+        if name == "least_busy":
+            errors.append("backends: least_busy is not accepted: a run under a template names its machine")
+    budget = t["budget"]
+    if budget["per_run_seconds"] > budget["per_day_seconds"]:
+        errors.append("budget: per_run_seconds is more than per_day_seconds, so a run could never fit a day")
+    expires = datetime.date.fromisoformat(t["expires"])
+    if expires < _today():
+        errors.append(f"expires: {t['expires']} has passed")
+    elif (expires - _today()).days > MAX_DAYS:
+        errors.append(f"expires: {t['expires']} is more than {MAX_DAYS} days ahead; the latest allowed is "
+                      f"{(_today() + datetime.timedelta(days=MAX_DAYS)).isoformat()}")
+    inputs = []
+    for name, rule in rules.items():
+        if name not in declared:
+            errors.append(f"inputs.{name}: the workload has no input named '{name}'")
+            continue
+        default, kind = _default(declared[name]), sorted_kinds[name]
+        if "type" in rule:
+            if rule["min"] > rule["max"]:
+                errors.append(f"inputs.{name}: min is more than max")
+            if rule["type"] == "integer" and _kind_of(default) != "integer":
+                errors.append(f"inputs.{name}: an integer rule, and the workload's value is {default!r}")
+            if rule["type"] == "number" and _kind_of(default) not in ("integer", "number") \
+                    and not (isinstance(default, str) and default.strip()):
+                errors.append(f"inputs.{name}: a number rule, and the workload's value is {default!r}")
+        if kind == "structural" and _count(rule) is None:
+            errors.append(f"inputs.{name}: it changes the circuits (it is used outside the tasks), so it needs a "
+                          "finite list of values: one_of, or an integer range")
+        inputs.append({"name": name, "kind": kind, "rule": rule, "default": default})
+    if errors:
+        return {"valid": False, "errors": errors, "notes": notes}
+    for item in inputs:
+        number = _number(item["default"])
+        if not fits(item["rule"], number if number is not None else item["default"]):
+            errors.append(f"inputs.{item['name']}: the workload's own value {item['default']!r} is outside the "
+                          "rule; a run that does not set it would use it")
+    structural = [i for i in inputs if i["kind"] == "structural"]
+    total = 1
+    for item in structural:
+        total *= _count(item["rule"])
+    if total > MAX_COMBINATIONS:
+        errors.append(f"inputs: the structural inputs ({', '.join(i['name'] for i in structural)}) give {total} "
+                      f"combinations, each with circuits of its own; at most {MAX_COMBINATIONS} are approved at once")
+    if errors:
+        return {"valid": False, "errors": errors, "notes": notes}
+
+    combinations, largest = {}, None
+    for combo in itertools.product(*[values(i["rule"]) for i in structural]):
+        chosen = dict(zip([i["name"] for i in structural], combo))
+        doc = _load(t, _sets(chosen)) if chosen else base
+        each = analyze(doc)
+        if not each.ok:
+            errors += [f"with {_say(chosen)}: {e}" for e in each.errors]
+            continue
+        built = build.ensure(each)
+        if not built["built"]:
+            errors.append(f"with {_say(chosen)}: the circuits could not be built: {built['reason']}")
+            continue
+        for kind, where, message in built["findings"]:
+            if kind in ("build", "changes"):
+                errors.append(f"with {_say(chosen)}: {where}: {message}")
+        combinations[key(chosen)] = {n: c.get("sha256") for n, c in built["circuits"].items()}
+        for name, c in built["circuits"].items():
+            size = (c.get("qubits") or 0, c.get("two_qubit_gates") or 0, c.get("depth") or 0)
+            if largest is None or size > largest[0]:
+                largest = (size, {"circuit": name, "with": chosen, "qubits": size[0], "two_qubit_gates": size[1],
+                                  "depth": size[2]})
+    if errors:
+        return {"valid": False, "errors": errors, "notes": notes}
+    notes.append("The circuits are not yet checked against the machines: that is done when a run is submitted.")
+    out = {"valid": True, "errors": [], "notes": notes, "name": t["name"], "workload": base["name"],
+           "template": _covered_template(t), "inputs": inputs,
+           "fixed": sorted(n for n in declared if n not in rules), "combinations": len(combinations),
+           "largest": largest[1] if largest else None, "backends": t["backends"], "budget": budget,
+           "expires": t["expires"]}
+    out["code"] = code(t, a, combinations)
+    out["circuits"] = combinations
+    return out
+
+
+def _number(value):
+    from .refs import number_expr
+
+    if isinstance(value, str):
+        return number_expr(value)
+    return None
+
+
+def key(chosen) -> str:
+    """The name of a structural combination: its values, in input order."""
+    return json.dumps(sorted(chosen.items()), default=str)
+
+
+def _say(chosen):
+    return ", ".join(f"{k}={v!r}" for k, v in chosen.items()) or "the workload's own inputs"
+
+
+def _covered_template(t) -> dict:
+    return {k: v for k, v in t.items() if k not in ("x-source", "description")}
+
+
+def code(t, a, combinations) -> str:
+    """The template's code: the workload as written without the values of the templated inputs and without
+    the backend, the template itself, the circuit hashes of every structural combination, and the files the
+    workload names."""
+    from .report import files_of
+
+    document = {k: v for k, v in a.surface.items() if k != "x-source"}
+    document["inputs"] = {name: ({k: v for k, v in spec.items() if k != "default"} if isinstance(spec, dict) else {})
+                          if name in (t.get("inputs") or {}) else spec
+                          for name, spec in (document.get("inputs") or {}).items()}
+    target = dict(document.get("target") or {})
+    target.pop("backend", None)
+    document["target"] = target
+    covered = {"template": _covered_template(t), "document": document, "circuits": combinations, "files": files_of(a)}
+    return hashlib.sha256(json.dumps(covered, sort_keys=True, default=str).encode()).hexdigest()[:12]

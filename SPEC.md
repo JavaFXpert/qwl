@@ -1545,6 +1545,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
 | `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). `--json`. |
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
+| `qwl template plan TEMPLATE` | Show what approving an approval template would cover, and its code (14.1). Approves nothing and contacts nobody. `--json`. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts a network has to allow (`ibm_hosts` for runs on a backend; `hosts` feature by feature: the job service, managed workflows, the Functions catalog, and the storage their results are downloaded from, whose host depends on the region), and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. `--online` does contact IBM, with questions that only read, and adds `ibm_online`: the plan of the instance in use, and for each service (the job service, dry runs, managed workflows, the Functions catalog) whether the account can use it, as `yes`, `no` or `unknown`, with what that rests on. Nothing is uploaded, run or created to find out: a dry run is known from whether IBM offers the instance a mock device, managed workflows from whether one is already uploaded, and what reading cannot settle is `unknown`. The `qwl_status` tool takes `online: true` for the same. |
@@ -1614,6 +1615,53 @@ directory of this run, when whoever starts the script chooses it), `QWL_RUN_ID`,
 script's own `--seed` comes first), and `QWL_CIRCUITS` with
 `QWL_CIRCUITS_SHA256` (the saved circuits of an approved plan, to use in place
 of building them).
+
+### 14.1 Approval templates
+
+An approval code covers one plan: any change of input is a new plan and a new
+approval. A service that runs one fixed workload with inputs its users supply
+needs a person to approve the workload **once**, for a stated range of inputs,
+a stated list of machines and a stated QPU budget. An approval template says
+that. It is a file of its own, beside the workload: policy, not part of the
+experiment, so the language version does not change.
+
+```yaml
+qwl_template: "1"
+name: rabi-service
+workload: rabi.qwl.yaml            # relative to this file
+profiles: [profiles/ibm.yaml]      # optional, applied as -f would
+inputs:                            # an input not listed here is fixed at the workload's own value
+  shots:  {type: integer, min: 100, max: 4000}
+  theta:  {type: number, min: 0, max: 3.14159}
+  rounds: {one_of: [1, 2, 3]}
+backends: [ibm_kingston, ibm_fez]  # the only machines a run may name; least_busy is not accepted
+budget:                            # QPU seconds, as IBM reports usage; the day is the UTC day
+  per_run_seconds: 20
+  per_day_seconds: 600
+  per_day_runs: 200                # optional
+expires: 2027-03-31                # required; at most 90 days ahead
+```
+
+**Inputs are of two kinds.** A *run input* is referenced only in `tasks`,
+`outputs`, `expect` and `observables`: it changes values that travel beside the
+circuits (a `bind` value, `shots`, an argument of a `compute` task), and the
+circuits are the same for every value. It may have a range. A *structural
+input* is referenced anywhere else, such as in `circuits` or `target`: each
+value may give a different circuit, so it needs a finite list of values
+(`one_of`, or an integer range). The workload's own value of each templated
+input has to satisfy its rule, because a run that does not set it uses it.
+
+**`qwl template plan`** checks the template and the workload, builds the
+circuits of every combination of the structural inputs' values (at most 64),
+and gives the template's code: twelve characters covering the workload as
+written without the values of the templated inputs and without the backend,
+the template itself (its rules, machines, budget and expiry), the hash of
+every circuit of every combination, and the files the workload names. A
+template is for a workload run on an IBM backend from here (`qwl submit`), not
+for a managed workflow or Slurm. Planning approves nothing: approving a
+template, and runs under one, come in later steps of
+`design/approval-templates.md`. Until then a template cannot be used to submit
+anything.
 
 ## 15. Coverage
 
