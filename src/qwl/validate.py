@@ -846,6 +846,11 @@ def analyze(surface) -> Analysis:
             if t.get("mpi") and a.runtime == "managed_workflow" and (t.get("resources") or {}).get("nodes", 1) > 1:
                 E(f"{where}: managed workflows run each job on a single node")
         elif verb == "invoke":
+            if a.runtime == "managed_workflow":
+                E(f"{where}: an invoke task cannot run inside a managed workflow: IBM's managed jobs reach only "
+                  "IBM's private network, and the Functions catalog client connects to its public hosts, so the "
+                  "call would hang there. Call the function from a workload run from here, before or after the "
+                  "workflow")
             if t["service"] == "catalog" and "/" not in t["function"]:
                 E(f"{where}.invoke: a catalog function is named provider/title; for a managed workflow you "
                   "uploaded add service: managed_workflow")

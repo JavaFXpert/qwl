@@ -92,7 +92,7 @@ An observable must act on as many qubits as the circuit has.
 | `launch` | `launch: [program, arg, ...]`, `files`, `capture: json` | `result` |
 
 Less common: `execute` (IBM Executor; needs `shots`), `learn_noise`, `calibrate`,
-`invoke` (IBM Functions catalog). See SPEC.md before using them.
+`invoke` (IBM Functions catalog; not inside a managed workflow). See SPEC.md before using them.
 
 Tasks run in the order their references imply, so never write an order.
 
