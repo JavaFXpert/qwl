@@ -5,6 +5,22 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Example: MaxCut by VQE, called from a program with the graph of its choice
+
+* New example `examples/15-maxcut-vqe.qwl.yaml`, with `examples/lib/maxcut.py`: the largest cut of a graph
+  by `minimize` over a hardware-efficient ansatz, a sample of the best state, and a `compute` step that
+  reads the cuts from it. The graph is a `list` input (edges `[i, j]` or `[i, j, weight]`). Two
+  expectations: a largest cut is among the samples, and the average shot cuts at least 75% of it.
+* `examples/profiles/maxcut-managed.yaml` makes it a managed workflow on `ibm_kingston`, in session mode,
+  so the whole search runs at IBM. `examples/clients/maxcut_client.py` is what a web app's server does
+  with it: start a job with a graph and return its ID at once, then report its status and, once it is
+  done, its outputs, seed and expectations. It runs unchanged against the managed-workflow stand-in.
+* Only the cost observable depends on the graph; the ansatz depends on the number of nodes alone. So the
+  approved circuit is the one that runs whatever graph a caller passes, and a caller that passes another
+  number of nodes is refused at IBM before the first task, with no QPU time used (tested). What costs QPU
+  time (evaluations, precision, shots) is fixed in the document, not an input.
+* No change to the language, to the generated files or to approval codes.
+
 ### What `qwl collect` says about a stand-in run on a QPU
 
 * After a managed workflow ran on `ibm_kingston` through the stand-in (`--qpu`), `qwl collect` said its

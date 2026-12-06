@@ -1,0 +1,13 @@
+# Profile for 15-maxcut-vqe: the whole search runs as an IBM managed workflow, next to the QPU.
+# A web app (or any program) then starts it with the graph of its choice and collects the result later:
+#   ManagedWorkflowClient().load("maxcut-vqe").run(graph=[[0, 1], [1, 2], ...])
+# The approval code covers the circuit for `nodes` qubits; another number of nodes changes the circuit,
+# and the workflow refuses it at IBM before using any QPU time. Any graph on that many nodes is accepted.
+target:
+  backend: ibm_kingston
+
+runtime:
+  type: managed_workflow
+  title: maxcut-vqe
+  include: [lib/__init__.py, lib/maxcut.py]       # only the module this workload calls
+  tags: [qwl, maxcut, vqe]

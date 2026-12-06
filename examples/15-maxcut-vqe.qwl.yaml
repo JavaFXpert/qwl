@@ -1,0 +1,72 @@
+# MaxCut by VQE, made to be called with a graph. The graph is an input, so a program that runs this
+# workload (or the managed workflow made from it) passes the graph of its choice each time. Only the
+# cost observable depends on the graph; the ansatz depends on the number of nodes alone, so the circuit
+# an approved plan holds is the one that runs, whatever graph is given. What costs QPU time (the
+# optimiser's evaluations, their precision, the shots of the last sample) is fixed here, not an input.
+#
+#   qwl run 15-maxcut-vqe.qwl.yaml                                              laptop, ideal simulator
+#   qwl run 15-maxcut-vqe.qwl.yaml --set 'graph=[[0,1],[1,2],[2,0],[3,4],[4,5],[5,3],[0,3]]'
+#   qwl deploy 15-maxcut-vqe.qwl.yaml -f profiles/maxcut-managed.yaml --standin DIR --simulator ideal
+#   qwl plan 15-maxcut-vqe.qwl.yaml -f profiles/maxcut-managed.yaml             IBM QPU + managed workflow
+qwl: "0.3"
+name: maxcut-vqe
+description: The largest cut of a graph by VQE, with the graph given when the workload is run.
+
+inputs:
+  nodes: {type: integer, default: 6, description: "Number of nodes, and of qubits"}
+  graph:
+    type: list
+    description: Edges [i, j] or [i, j, weight] on the nodes 0 to nodes - 1
+    default: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0], [0, 3], [1, 4]]
+
+target:
+  seed: 7
+  mode: session              # on an IBM backend, one session holds the QPU for the whole search
+  max_time: 30m
+
+circuits:
+  ansatz:
+    python: lib.maxcut:ansatz
+    args: {nodes: "${inputs.nodes}", layers: 1}
+    measure_all: true        # estimate and minimize drop the measurements; sample uses them
+
+observables:
+  cost:
+    python: lib.maxcut:cost
+    args: {nodes: "${inputs.nodes}", graph: "${inputs.graph}"}
+
+tasks:
+  search:
+    minimize: cost
+    circuit: ansatz
+    initial: {random: {seed: 5}}
+    optimizer: {method: COBYLA, max_iterations: 60}
+    precision: 0.05
+
+  readout:                   # sample the best state found, and read cuts from it
+    sample: ansatz
+    bind: {t: "${tasks.search.parameters}"}
+    shots: 2000
+
+  answer:
+    compute: {python: "lib.maxcut:best_cut"}
+    args: {samples: "${tasks.readout.samples}", nodes: "${inputs.nodes}", graph: "${inputs.graph}"}
+
+outputs:
+  cut: ${tasks.answer.result.cut}                  # the best cut among the samples
+  partition: ${tasks.answer.result.partition}      # the two sides of it
+  largest_cut: ${tasks.answer.result.largest_cut}  # by trying every assignment (graphs up to 20 nodes)
+  mean_cut: ${tasks.answer.result.mean_cut}        # the cut of the average shot: how good the state is
+  share_on_largest: ${tasks.answer.result.share_on_largest}
+  energy: ${tasks.search.value}
+  evaluations: ${tasks.search.evaluations}
+
+expect:
+  - name: found_the_largest_cut
+    value: ${tasks.answer.result.ratio}
+    at_least: 1
+    note: One of the sampled states is a largest cut.
+  - name: better_than_guessing
+    value: ${tasks.answer.result.mean_ratio}
+    at_least: 0.75
+    note: A random assignment cuts half the weight on average; the state the search found should do much better.

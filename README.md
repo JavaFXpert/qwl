@@ -88,6 +88,7 @@ qwl run hello.qwl.yaml
 | Say what a correct result looks like, and have every run check it | `expect` | `14-expectations` |
 | Run the classical side on Slurm with a QPU (QRMI) | `runtime: {type: slurm}` | `profiles/ibm-hpc.yaml` |
 | Run it as an IBM managed workflow | `runtime: {type: managed_workflow}` | `profiles/ibm-managed.yaml` |
+| Deploy a variational algorithm once and call it from a program (a web app), with a new graph each time | `minimize`, a `list` input, a managed workflow | `15-maxcut-vqe`, `profiles/maxcut-managed.yaml`, `clients/maxcut_client.py` |
 
 ## Use it from an AI agent
 
@@ -165,7 +166,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (350 tests) runs every local path on simulators: all examples
+The test suite (356 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
