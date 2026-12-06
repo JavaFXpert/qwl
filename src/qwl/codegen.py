@@ -1141,8 +1141,8 @@ def _settled(loop, value, tolerance):
                 f"TARGET = {where!r}",
                 f"DRY_RUN = {bool(self.target.get('dry_run', False))}             # --dry-run: price the quantum tasks, run nothing for real",
                 f"DRY_TASKS = {dry_tasks!r}",
-                *([f"JOB_LIMIT = {self.job_limit!r}          # the most jobs this run may submit, under its approval "
-                   "template"] if self.job_limit else []),
+                *([(f"JOB_LIMIT = {self.job_limit!r}          # the most jobs this run may submit, under its "
+                    "approval template")] if self.job_limit else []),
                 f"SEED = {self.seed!r}" + " " * 12
                 + ("# target.seed: every source of randomness in a run starts from it" if self.seed is not None else
                    "# no target.seed: each run chooses a seed and records it; --seed N repeats a run"),

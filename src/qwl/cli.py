@@ -125,8 +125,24 @@ def _template(args) -> int:
         print(f"template {args.code} is active again")
         return 0
     if args.action == "revoke":
-        record = templates.revoke(args.code)
-        print(f"template {record['code']} ({record['name']}) is revoked: nothing more is submitted under it")
+        from . import agent
+
+        if not (args.cancel and templates.state(templates.find(args.code)[1]) == "revoked"):
+            record = templates.revoke(args.code)
+            print(f"template {record['code']} ({record['name']}) is revoked: nothing more is submitted under it")
+        if args.cancel:
+            stopped = agent.cancel_template_runs(args.code)
+            for run in stopped:
+                if "error" in run:
+                    print(f"  run {run['run_id']}: not cancelled at IBM: {run['error']}", file=sys.stderr)
+                    continue
+                said = [f"{len(run['cancelled'])} job(s) cancelled", f"{len(run['finished'])} already finished"]
+                said += [f"{len(run['sessions'])} session(s) or batch(es) closed"] if run["sessions"] else []
+                said += [f"not cancelled: {what} ({why})" for what, why in run["failed"].items()]
+                print(f"  run {run['run_id']}: " + "; ".join(said))
+            if not stopped:
+                print("  no run under it was still going")
+            return 1 if any("error" in r or r.get("failed") for r in stopped) else 0
         return 0
     if args.action == "approve":
         if not templates.at_terminal():
@@ -538,6 +554,9 @@ def main(argv=None):
     trs.add_argument("code")
     trv = tsub.add_parser("revoke", help="stop an approved template now (not undone)")
     trv.add_argument("code")
+    trv.add_argument("--cancel", action="store_true",
+                     help="also stop the runs under it that are still going: their jobs queued or running at IBM "
+                          "are cancelled (this asks IBM), and they submit nothing more")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")
     st = sub.add_parser("status", help="what is installed here and whether IBM credentials are set up (no secrets shown)")

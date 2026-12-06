@@ -1553,7 +1553,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
 | `qwl template plan TEMPLATE` | Show what approving an approval template would cover, and its code (14.1). Approves nothing and contacts nobody. `--json`. |
 | `qwl template approve TEMPLATE` | Approve a template: shows its plan, and a person types its code at a terminal (14.1). |
-| `qwl template list`, `show CODE`, `revoke CODE`, `resume CODE` | The approved templates and their state; one with its ledger; stop one now (not undone); let runs start again under one that suspended itself after three runs failed their expectations (a person types its code at a terminal). `--json` for `list`. |
+| `qwl template list`, `show CODE`, `revoke CODE`, `resume CODE` | The approved templates and their state; one with its ledger; stop one now (not undone), and with `--cancel` cancel at IBM the jobs of its runs still going; let runs start again under one that suspended itself after three runs failed their expectations (a person types its code at a terminal). `--json` for `list`. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts a network has to allow (`ibm_hosts` for runs on a backend; `hosts` feature by feature: the job service, managed workflows, the Functions catalog, and the storage their results are downloaded from, whose host depends on the region), and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. `--online` does contact IBM, with questions that only read, and adds `ibm_online`: the plan of the instance in use, and for each service (the job service, dry runs, managed workflows, the Functions catalog) whether the account can use it, as `yes`, `no` or `unknown`, with what that rests on. Nothing is uploaded, run or created to find out: a dry run is known from whether IBM offers the instance a mock device, managed workflows from whether one is already uploaded, and what reading cannot settle is `unknown`. The `qwl_status` tool takes `online: true` for the same. |
@@ -1688,6 +1688,14 @@ the saved circuits of every structural combination, and a ledger of what
 happened under it. A template is `active`, `revoked`, `expired` (once its
 `expires` day, UTC, has passed) or `suspended` (below). `qwl template revoke CODE` stops it at once
 and is not undone; approving the same file again registers it afresh.
+Runs already started under it can still be collected. With `--cancel` (also
+on a template already revoked) they are stopped too: each run that has not
+completed submits no further job, a step of it still working here is
+stopped (only the run's own script is signalled), and its jobs still queued
+or running at IBM are cancelled, with the session or batch they run in.
+Cancelling asks IBM, in a process of its own, through the run's own
+script, so with the run's account; the ledger gets a `cancelled` line for
+each run.
 `qwl template list` and `qwl template show CODE` say what is approved.
 
 **A run under a template.** `qwl submit FILE --backend NAME --template CODE

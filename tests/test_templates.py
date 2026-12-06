@@ -334,8 +334,8 @@ def test_a_workload_that_calls_an_ibm_function_cannot_run_under_a_template(folde
     found = templates.plan(path)
     assert not found["valid"] and "code" not in found
     assert [e for e in found["errors"] if "invoke" in e] == [
-        "tasks.solve: an invoke task calls an IBM Function, which uses QPU time that a template can neither cap nor "
-        "count; a workload with one cannot be run under a template"]
+        ("tasks.solve: an invoke task calls an IBM Function, which uses QPU time that a template can neither cap "
+         "nor count; a workload with one cannot be run under a template")]
     with monkeypatch.context() as before:                    # a template approved before the plan said so
         before.setattr(templates, "uncovered", lambda a: [])
         record = templates.approve(path, templates.plan(path)["code"])
@@ -963,3 +963,108 @@ def test_a_run_under_a_template_that_has_ended_is_collected_and_submits_nothing_
     agent.collect(run)                                  # its result is still fetched; its script submits no more
     assert continued == [run, run]
     assert stopped.read_text() == f"its approval template {code} is revoked, so no further job is submitted under it"
+
+
+# ------------------------------------------------- part 6: revoke --cancel stops the runs still going
+class AtIbm:
+    """A job at a stand-in for IBM that can be cancelled."""
+
+    def __init__(self, job_id, final=False, session=None):
+        self.id, self.final, self.session_id, self.cancelled = job_id, final, session, False
+
+    def in_final_state(self):
+        return self.final
+
+    def cancel(self):
+        self.cancelled = True
+
+
+class Service:
+    def __init__(self, *jobs):
+        self.jobs = {j.id: j for j in jobs}
+
+    def job(self, job_id):
+        if job_id not in self.jobs:
+            raise LookupError(f"no job {job_id}")
+        return self.jobs[job_id]
+
+
+def test_cancelling_a_run_cancels_its_unfinished_jobs_and_closes_its_session(tmp_path):
+    from qwl import cancel
+
+    (tmp_path / "state").mkdir()
+    ids = ["j1", "j2", "j1", "j3"]
+    (tmp_path / "state" / "events.jsonl").write_text(
+        "".join(json.dumps({"event": "job_submitted", "job_id": j}) + "\n" for j in ids) + "cut sho")
+    assert cancel.recorded_jobs(tmp_path / "state") == ["j1", "j2", "j3"]
+    running, done = AtIbm("j1", session="s1"), AtIbm("j2", final=True, session="s1")
+    closed = []
+
+    class Session:
+        def __init__(self, sid):
+            self.sid = sid
+
+        def cancel(self):
+            closed.append(self.sid)
+
+    out = cancel.cancel(tmp_path, service=Service(running, done), session_from_id=lambda sid, service: Session(sid))
+    assert out == {"cancelled": ["j1"], "finished": ["j2"], "sessions": ["s1"],
+                   "failed": {"j3": "LookupError: no job j3"}}
+    assert running.cancelled and not done.cancelled and closed == ["s1"]
+
+
+def test_qwl_cancel_uses_the_runs_own_script_for_ibms_service(tmp_path):
+    import subprocess
+    import sys
+
+    (tmp_path / "build").mkdir()
+    (tmp_path / "state").mkdir()
+    (tmp_path / "build" / "workload.py").write_text(
+        "class _Job:\n"
+        "    session_id = None\n"
+        "    def in_final_state(self):\n        return False\n"
+        "    def cancel(self):\n        open(STATE_DIR / 'cancelled', 'a').write('x')\n"
+        "class _Svc:\n    def job(self, job_id):\n        return _Job()\n"
+        "STATE_DIR = None\n"
+        "def _service():\n    return _Svc()\n")
+    (tmp_path / "state" / "events.jsonl").write_text(json.dumps({"event": "job_submitted", "job_id": "j9"}) + "\n")
+    proc = subprocess.run([sys.executable, "-m", "qwl.cancel", str(tmp_path)], capture_output=True, text=True,
+                          timeout=120, check=False)
+    assert json.loads(proc.stdout.splitlines()[-1]) == {"cancel": {"cancelled": ["j9"], "finished": [],
+                                                                   "sessions": [], "failed": {}}}
+    assert (tmp_path / "state" / "cancelled").read_text() == "x"
+
+
+def test_revoke_cancel_stops_the_runs_still_going_under_a_template(approved, home, capsys, monkeypatch):
+    from qwl import agent
+
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    waiting = {"event": "run_waiting", "task": "scan", "job_id": "job-1", "job_status": "QUEUED"}
+    runs = {}
+    for name, events, status in [("going", [SUBMITTED, waiting], "waiting"), ("done", [SUBMITTED], "completed")]:
+        rid = templates.reserve(folder, approved, 20)
+        runs[name] = hosted_run(home, code, rid, events, status=status, run_id=name)
+        templates._ledger(folder, event="started", reservation=rid, run_id=name)
+    asked = []
+    monkeypatch.setattr(agent, "_cancel_at_ibm", lambda run_dir: asked.append(run_dir.name) or
+                        {"cancelled": ["job-1"], "finished": [], "sessions": [], "failed": {}})
+    with pytest.raises(agent.ToolError, match="is active: revoke it before cancelling"):
+        agent.cancel_template_runs(code)
+    assert cli.main(["template", "revoke", code, "--cancel"]) == 0
+    shown = capsys.readouterr().out
+    assert f"template {code} (rabi-service) is revoked" in shown and "run going: 1 job(s) cancelled" in shown
+    assert asked == ["going"]                                           # the completed run is left alone
+    assert (home / "runs" / "going" / "state" / "template-stopped").exists()
+    line = templates.show(code)["ledger"][-1]
+    assert line["event"] == "cancelled" and line["run_id"] == "going" and line["cancelled"] == ["job-1"]
+    assert cli.main(["template", "revoke", code, "--cancel"]) == 0        # again, for a template already revoked
+    assert asked == ["going", "going"]
+
+
+def test_only_the_runs_own_script_is_ever_stopped(tmp_path):
+    import os
+
+    from qwl import agent
+
+    assert agent._stop_process(tmp_path, os.getpid()) is False          # this test process is not that script
+    assert agent._stop_process(tmp_path, None) is False
