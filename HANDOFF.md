@@ -2,8 +2,9 @@
 
 Where QWL stands, how a person tries the newest work, and the rules a new Claude session follows here.
 Read this first in a new session. It was written on 2026-12-06, after pull requests 72 to 86, and
-brought up to date the same day, after the owner tried the approval templates (pull requests 87, 88)
-and a managed workflow on a real QPU.
+brought up to date the same day: after the owner tried the approval templates (pull requests 87, 88)
+and a managed workflow on a real QPU, and again after pull requests 91 to 94 (two fixes found then,
+and a stand-in for IBM's managed-workflow service).
 
 ## Rules for a session working on this repository
 
@@ -46,6 +47,18 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   of several jobs share the budget; a breaker after three runs fail their expectations;
   `revoke --cancel`; agents use templates only on `qwl mcp --allow-templates`. SPEC.md 14.1, the
   design in `design/approval-templates.md`.
+* **A stand-in for IBM's managed-workflow service.** `qwl managed-standin DIR` writes a
+  `qiskit_ibm_catalog` into `DIR/lib` that runs managed workflows on this machine. The generated
+  `deploy.py` runs unchanged against it, and `qwl deploy FILE --standin DIR` sends a workflow there,
+  with `qwl collect` following it. Jobs get IBM's versions of the packages they use from IBM's image
+  (Python 3.12, made once under `DIR/envs`; `--python current` uses this Python). Without `--qpu` a
+  job has no credentials and reaches this machine only. What a job used is reported beside its
+  compute profile, not enforced. A collected stand-in run that simulated its quantum tasks counts
+  as a simulation of its document (the owner's decision; pull request 94 says so). SPEC.md 9.3.
+* **`qwl collect` on a managed run** names the tasks once the workflow has completed, and says that
+  QPU usage is not fetched for a workflow on an IBM backend (pull request 92).
+* **The validator refuses an index past the end of a sweep** (`counts[20]` on 5 points) where the
+  sweep's shape is known from the document and the run's inputs (pull request 91). SPEC.md 8.2.
 * **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
   `3bff59027859` since pull request 88 changed the sweep's output `halfway` (right only with 5
   points) to `last` (`counts[-1]`, right with any number).
@@ -72,8 +85,9 @@ shots on `ibm_kingston`, and a classical step, all at IBM). Planned, shown to th
 code, approved, then `qwl deploy ... --approve CODE` from the Mac. About 3½ minutes initializing at
 IBM, then the QPU; completed four minutes after it was started. 98.7% of shots on 00 or 11, ZZ
 correlation 0.975; both expectations passed, and the seed came back. The workload is on the owner's
-Mac (`~/qwl-try/managed-qpu/`), not in the repository. A managed workflow cannot be simulated on a
-person's own computer (`qwl run` refuses it), so its plan notes that no simulator run of it exists.
+Mac (`~/qwl-try/managed-qpu/`), not in the repository. At the time a managed workflow could not be
+simulated on a person's own computer, so its plan noted that no simulator run of it existed. The
+stand-in (below) now gives one.
 
 ## Trying the approval templates (for a person, on their own computer)
 
@@ -160,6 +174,23 @@ qwl template revoke CODE
 **What to bring back.** Anything that surprised you, the exact command, and what it printed. A new
 session can start from this file and that.
 
+## Trying the managed-workflow stand-in
+
+On any computer with QWL installed. Nothing here contacts IBM: compile the workflow for a simulator
+(no `backend` in its target). The first job takes a few minutes to make the stand-in's Python
+environment; later jobs reuse it.
+
+```bash
+qwl managed-standin ~/qwl-standin
+qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin
+qwl collect RUN_ID
+```
+
+`collect` shows the outputs, what the job used beside its compute profile, and what a run there has
+not shown. To run the generated files by hand instead: `qwl compile WORKFLOW.qwl.yaml -o build`,
+then `PYTHONPATH=~/qwl-standin/lib python build/deploy.py`. Each job's folder, with its log and
+`usage.json`, is under `~/qwl-standin/jobs/`.
+
 ## Still open
 
 * **Dry-run price check.** Pricing each template run with an IBM dry run before it is submitted, and
@@ -167,21 +198,16 @@ session can start from this file and that.
 * **Closing a session or batch on `revoke --cancel`.** It matches the installed
   `qiskit-ibm-runtime` (0.52.1) and is tested with stand-ins, not against IBM. A failure is reported
   and the jobs are still cancelled.
-* **A local stand-in for managed workflows.** Proposed, not built: run a workflow's entrypoint here
-  as IBM's job would, as the Slurm stand-in does for Slurm.
-* **What `qwl collect` reports for a managed run.** `tasks_completed` is always `[]`, even for a
-  run that completed (`agent.py`, the managed branch of collect), since the per-task events stay at
-  IBM, and there is no QPU usage figure. Listing the workload's tasks once the result is in, and
-  saying that usage is not reported, would read better.
-* **The validator does not catch an index past the end of a sweep.** `counts[20]` on a 5-point
-  sweep is reported valid and fails when the run ends. Where the sweep's length is known when the
-  workload is checked, it could be refused then.
+* **The managed-workflow stand-in with `--qpu`** has not been run: a stand-in job on a real backend
+  (it would use QPU time, so only with the owner's yes to a plan and its code).
+* **Agents cannot reach the stand-in.** The MCP tools have no way to deploy to it; only
+  `qwl deploy --standin` does. A server option (for example `qwl mcp --managed-standin DIR`) would
+  let an agent try a managed workflow here first.
 * **The ledger's `started` time came about 90 seconds after the run began** (15:55:48 against
   15:54:18 on 2026-12-06). It is written when the submission returns; why that took so long was
   not looked into.
-* **At IBM:** the trial workflow `qwl-trial-catalog-access` is still there. Its files and wheels were
-  removed, so it can do nothing and costs nothing. `qwl-trial-bell-qpu` is there too, with its two
-  files (`entrypoint.py`, `analysis.py`) still uploaded; anyone with the account could run it again
-  by name. IBM's client (`qiskit_serverless`, `qiskit_ibm_catalog`) can remove a workflow's files,
-  but has no call that deletes a workflow, and it may not be shown in the IBM Quantum console. Leave
-  them, or ask IBM's serverless (Qiskit Functions) team to remove them.
+* **At IBM:** the trial workflows `qwl-trial-catalog-access` and `qwl-trial-bell-qpu` are still
+  there. The files of both were removed, so they can do nothing and cost nothing. IBM's client
+  (`qiskit_serverless`, `qiskit_ibm_catalog`) can remove a workflow's files, but has no call that
+  deletes a workflow, and it may not be shown in the IBM Quantum console. Leave them, or ask IBM's
+  serverless (Qiskit Functions) team to remove them.
