@@ -5,6 +5,23 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Generated scripts accept qiskit-ibm-runtime 0.51, as in IBM's managed environment
+
+IBM's managed environment has `qiskit-ibm-runtime` 0.51.0, and a generated script asked for 0.52 or
+newer, so a managed workflow that targets a backend or a fake backend refused to start there.
+
+* A script that uses IBM's primitives now needs `qiskit-ibm-runtime>=0.51` (in `requirements.txt`
+  and in the check at its start). Checked before lowering it: every name a script imports from the
+  client exists in 0.51.0, with the same signatures where it matters; the primitives' options are
+  identical to the 0.52.1 snapshot; `qiskit-noise-learning` asks for 0.51 or newer itself; the
+  examples run on the simulators in a copy of IBM's environment; and a dry run of the Bell example
+  from 0.51.0 against IBM was priced as usual, on the mock device, with no QPU time.
+* QWL itself still installs and is checked against 0.52.
+
+**What changes for existing workloads.** `requirements.txt` says `>=0.51`. **The approval code of
+every managed workflow that uses IBM's primitives changes**, because the entrypoint's check
+changed: plan it again before deploying it. Approval codes of other workloads are unchanged.
+
 ### The script checks every package it needs before it starts
 
 A script that learned noise without `qiskit-noise-learning` installed passed its checks at the
@@ -16,7 +33,7 @@ under `requires.python`. Found in IBM's managed environment, which lacks the pac
   `requirements.txt` lists for the script, with the specifier QWL gives it, as it checks
   `requires.python`: `cannot start: qiskit-noise-learning is not installed`, with the hint to
   `pip install -r requirements.txt`. A version that does not fit reads
-  `qiskit-ibm-runtime 0.51.0 is installed, and this script needs >=0.52`.
+  `qiskit-ibm-runtime 0.50.0 is installed, and this script needs >=0.51`.
 * The managed workflow entrypoint does not check `qiskit-ibm-catalog` unless a task invokes a
   function: only `deploy.py` uses it.
 * `--preflight` counts these packages: `preflight: ready (3 package(s), ...)`.
