@@ -5,6 +5,15 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### An example template, and a handoff note
+
+* `examples/sweep.template.yaml`: an approval template for `02-sweep.qwl.yaml`, with one templated
+  input. A test plans it, approves it in the suite's own way, and checks two runs it refuses.
+* `HANDOFF.md`: how a person tries the approval templates on their own computer, step by step,
+  what is still open, and the rules a new session working on QWL follows.
+
+No change to the language or to any code; approval codes are unchanged.
+
 ### Approval templates, part 6c: `revoke --cancel`
 
 * **`qwl template revoke CODE --cancel`** also stops the runs under the template that are still

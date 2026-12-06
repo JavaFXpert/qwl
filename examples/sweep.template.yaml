@@ -1,0 +1,17 @@
+# An approval template for 02-sweep.qwl.yaml: once a person approves it, runs of the sweep with
+# 3 to 9 points, on one of the two machines below, within the budget, need no approval code each.
+# Plan it with:     qwl template plan examples/sweep.template.yaml
+# Approve it with:  qwl template approve examples/sweep.template.yaml   (in a terminal; you type its code)
+# 'expires' must be in the future and at most 90 days ahead: change it to suit the day you approve it.
+qwl_template: "1"
+name: sweep-service
+description: Rotation sweeps of one qubit, at a number of angles chosen per run.
+workload: 02-sweep.qwl.yaml
+inputs:
+  points: {type: integer, min: 3, max: 9}   # how many angles; the circuit is the same for every value
+backends: [ibm_kingston, ibm_fez]           # change these to machines your account can use
+budget:
+  per_run_seconds: 30                       # QPU seconds, as IBM reports usage
+  per_day_seconds: 300                      # the UTC day
+  per_day_runs: 10
+expires: "2027-02-28"
