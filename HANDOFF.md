@@ -54,7 +54,8 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   (Python 3.12, made once under `DIR/envs`; `--python current` uses this Python). Without `--qpu` a
   job has no credentials and reaches this machine only. What a job used is reported beside its
   compute profile, not enforced. A collected stand-in run that simulated its quantum tasks counts
-  as a simulation of its document (the owner's decision; pull request 94 says so). SPEC.md 9.3.
+  as a simulation of its document (the owner's decision; pull request 94 says so). Agents reach it
+  through `qwl_simulate` on a server started with `qwl mcp --managed-standin DIR`. SPEC.md 9.3.
 * **`qwl collect` on a managed run** names the tasks once the workflow has completed, and says that
   QPU usage is not fetched for a workflow on an IBM backend (pull request 92).
 * **The validator refuses an index past the end of a sweep** (`counts[20]` on 5 points) where the
@@ -200,9 +201,6 @@ then `PYTHONPATH=~/qwl-standin/lib python build/deploy.py`. Each job's folder, w
   and the jobs are still cancelled.
 * **The managed-workflow stand-in with `--qpu`** has not been run: a stand-in job on a real backend
   (it would use QPU time, so only with the owner's yes to a plan and its code).
-* **Agents cannot reach the stand-in.** The MCP tools have no way to deploy to it; only
-  `qwl deploy --standin` does. A server option (for example `qwl mcp --managed-standin DIR`) would
-  let an agent try a managed workflow here first.
 * **The ledger's `started` time came about 90 seconds after the run began** (15:55:48 against
   15:54:18 on 2026-12-06). It is written when the submission returns; why that took so long was
   not looked into.

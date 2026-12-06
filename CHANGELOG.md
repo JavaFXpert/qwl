@@ -5,6 +5,20 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Agents simulate managed workflows on the stand-in
+
+* `qwl mcp --managed-standin DIR` lets `qwl_simulate` run a managed workflow on the managed-workflow
+  stand-in in `DIR`, on this machine, as `qwl deploy --standin` does. Without the option,
+  `qwl_simulate` refuses a managed workflow, as before.
+  * The result has the outputs, the seed, the expectations, and `managed_standin`: what the job used,
+    and what a run there has not shown.
+  * A job that outlasts `timeout_seconds` is cancelled. `seed` is not taken; use `target.seed`.
+* The server will not start with a folder that is not a stand-in, or with one set up with `--qpu`:
+  a simulation never reaches IBM. `qwl_status` reports the stand-in as `managed_standin`.
+* Such a run counts as a simulation of its document, as one from `qwl deploy --standin` does: failed
+  expectations there withhold a hardware plan's approval code.
+* No change to the language, to the generated files or to approval codes. SPEC.md 9.3, AGENTS-SETUP.md 2.
+
 ### `qwl deploy --standin DIR`
 
 * `qwl deploy FILE --standin DIR` sends a managed workflow to the stand-in that

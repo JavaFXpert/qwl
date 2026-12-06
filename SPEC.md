@@ -1233,6 +1233,15 @@ run that simulated its quantum tasks counts as a simulation of its document for
 the rule of section 10.1. The plan names the run, and says it was on the
 stand-in.
 
+An agent reaches the stand-in through `qwl_simulate`, on a server started with
+`qwl mcp --managed-standin DIR`. The tool deploys the workflow there, waits up
+to `timeout_seconds` (and cancels the job after that), and returns its outputs,
+seed and expectations, with `managed_standin` (what its job used, and
+`not_tested`). It takes no `seed`; a workflow repeats a run through
+`target.seed`. A server started without the option refuses a managed workflow.
+So does one whose stand-in was set up with `--qpu`, which the server also
+refuses to start with.
+
 This deploys the *whole workload* as a managed workflow. To *call* a workflow
 that is already uploaded from inside another workload, use `invoke` with
 `service: managed_workflow`, in a workload that runs from here: `invoke` is an
@@ -1621,7 +1630,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl backends` | List the IBM backends your account can use: qubits, jobs waiting, status. Machines that are operational with status `active` come first, least busy first; one that is operational with another status, such as `maintenance`, accepts jobs but may hold them, and is marked. `--min-qubits N`, `--json`. Read-only; needs an IBM account. |
 | `qwl managed-standin DIR` | Write a `qiskit_ibm_catalog` into `DIR/lib` that runs managed workflows on this machine: the generated `deploy.py` runs unchanged with `DIR/lib` first on `PYTHONPATH` (section 9.3). `--python image` (default) runs jobs with IBM's versions of the packages they use from IBM's image, `current` with this Python. `--qpu NAMES` lets jobs use those IBM backends (QPU time; the approval code is still needed). Not IBM's service, and it says so. |
 | `qwl slurm-standin DIR` | Write `sbatch`, `srun`, `squeue`, `sacct` and `scancel` into `DIR/bin`: commands that run the generated Slurm files on this machine (section 9.2). `--qpu NAMES` also writes a QRMI configuration for those IBM backends, after which a job that requests one uses QPU time. Not Slurm, and it says so. |
-| `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs with the approval code of a plan; `--allow-templates` lets them submit runs under approved templates (14.1), and neither turns on the other; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
+| `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs with the approval code of a plan; `--allow-templates` lets them submit runs under approved templates (14.1), and neither turns on the other; `--home DIR` sets where agent workloads and runs are kept. `--managed-standin DIR` lets `qwl_simulate` run managed workflows on the managed-workflow stand-in in `DIR` (one set up without `--qpu`; 9.3). See AGENTS-SETUP.md. |
 
 All but `new`, `schema`, `card`, `status`, `backends` and `mcp` accept `-f PROFILE` (repeatable),
 `--set name=value`, `--backend NAME` and `--simulator KIND`.

@@ -324,3 +324,86 @@ def test_a_stand_in_run_that_failed_its_expectations_stops_a_hardware_plan_of_th
     assert planned["expectations"]["simulated"]["run_id"] == state["run_id"]
     assert planned["expectations"]["simulated"]["standin"] is True
     assert "on the managed-workflow stand-in) FAILED 1 of its 1 expectation" in planned["expectations"]["statement"]
+
+
+# ------------------------------------------------- agents: qwl_simulate on a server started with --managed-standin
+def tool(name, **arguments):
+    from qwl import mcp_server
+
+    reply = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": name, "arguments": arguments}})["result"]
+    return reply["isError"], reply["structuredContent"]
+
+
+def test_an_agent_simulates_a_managed_workflow_on_the_servers_stand_in(tmp_path, standin, monkeypatch):
+    """The run counts as a simulation of its document: a hardware plan of it then names it."""
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(agent, "MANAGED_STANDIN", str(standin))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "chem.py").write_text(CHEM)
+    (tmp_path / "n2.qwl.yaml").write_text(FAILS_ITS_EXPECTATION)
+    failed, out = tool("qwl_simulate", path=str(tmp_path / "n2.qwl.yaml"))
+    assert not failed, out
+    assert out["outputs"] == {"energy": 100.0} and out["expectations_passed"] is False and out["seed"] is not None
+    assert out["managed_standin"]["directory"] == str(standin)
+    assert out["managed_standin"]["not_tested"] == list(managed_standin.NOT_TESTED)
+    assert any("on the managed-workflow stand-in, on this machine, not at IBM" in n for n in out["notes"])
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")       # the plan needs one; nothing is sent
+    monkeypatch.setattr(agent, "_ask_ibm", lambda arguments, timeout=90: (_ for _ in ()).throw(agent.ToolError("no")))
+    planned = agent.plan(path=str(tmp_path / "n2.qwl.yaml"), backend="ibm_kingston")
+    assert "approval_code" not in planned and planned["expectations"]["simulated"]["run_id"] == out["run_id"]
+    assert tool("qwl_status")[1]["managed_standin"] == str(standin)
+
+
+def test_an_agent_cannot_simulate_a_managed_workflow_without_a_stand_in_without_a_qpu(tmp_path, monkeypatch):
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    (tmp_path / "chem.py").write_text(CHEM)
+    (tmp_path / "n2.qwl.yaml").write_text(SIMULATED)
+    monkeypatch.setattr(agent, "MANAGED_STANDIN", None)
+    failed, out = tool("qwl_simulate", path=str(tmp_path / "n2.qwl.yaml"))
+    assert failed and "started without one" in out["error"] and "qwl mcp --managed-standin DIR" in out["error"]
+    managed_standin.install(tmp_path / "with-qpu", qpus=["ibm_kingston"], python="current")
+    monkeypatch.setattr(agent, "MANAGED_STANDIN", str(tmp_path / "with-qpu"))
+    failed, out = tool("qwl_simulate", path=str(tmp_path / "n2.qwl.yaml"))
+    assert failed and "was set up with a QPU (ibm_kingston)" in out["error"]
+    assert not any((tmp_path / "with-qpu" / "jobs").iterdir())
+    managed_standin.install(tmp_path / "plain", python="current")
+    monkeypatch.setattr(agent, "MANAGED_STANDIN", str(tmp_path / "plain"))
+    failed, out = tool("qwl_simulate", path=str(tmp_path / "n2.qwl.yaml"), seed=7)
+    assert failed and "takes no 'seed' here" in out["error"]
+
+
+def test_a_managed_workflow_that_outlasts_its_time_is_cancelled_on_the_stand_in(tmp_path, standin, monkeypatch):
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(agent, "MANAGED_STANDIN", str(standin))
+    (tmp_path / "slow.py").write_text(SLOW)
+    (tmp_path / "slow.qwl.yaml").write_text("""
+qwl: "0.3"
+name: slow
+runtime: {type: managed_workflow, title: slow, include: [slow.py]}
+tasks:
+  w: {compute: {python: "slow:wait"}}
+outputs: {w: "${tasks.w.result}"}
+""")
+    failed, out = tool("qwl_simulate", path=str(tmp_path / "slow.qwl.yaml"), timeout_seconds=3)
+    assert failed and "still running on the managed-workflow stand-in after 3 seconds" in out["error"]
+    folder, _ = the_job(standin)
+    for _ in range(300):
+        if json.loads((folder / "job.json").read_text())["status"] == "CANCELED":
+            break
+        time.sleep(0.1)
+    assert json.loads((folder / "job.json").read_text())["status"] == "CANCELED"
+
+
+def test_the_server_will_not_start_with_a_folder_that_is_not_a_stand_in(tmp_path, monkeypatch, capsys):
+    from qwl import agent
+
+    monkeypatch.setattr(agent, "MANAGED_STANDIN", None)
+    assert cli.main(["mcp", "--managed-standin", str(tmp_path / "nowhere")]) == 1
+    assert "is not a managed-workflow stand-in" in capsys.readouterr().err
