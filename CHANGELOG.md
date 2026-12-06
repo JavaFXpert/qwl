@@ -5,6 +5,26 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 5: templates through the MCP server
+
+* **`qwl mcp --allow-templates`** lets agents submit runs under templates a person approved at a
+  terminal. It is a switch of its own: `--allow-submit` does not turn it on, and it does not let
+  an agent submit a plan by approval code.
+* **`qwl_submit` takes `template`** instead of `approval_code` (exactly one of the two; the
+  schema now requires only `backend`). Every check of a template run is made, and a refusal is an
+  error naming the check. Without `document` and `path` the template's own workload runs, with
+  its profiles. `requester`, at most 200 characters, is recorded with the run and in the ledger,
+  not verified.
+* **`qwl_templates`**, read-only, lists the templates: state, workload, input rules, machines,
+  budget, expiry, today's use and what is left, and whether the server allows runs under them.
+  No tool approves, changes or revokes a template.
+* `qwl_status` reports `templates_enabled`. A server with templates allowed and submission
+  not allowed still follows and continues runs under a template with `qwl_collect`.
+* The skill, AGENTS-SETUP.md and README describe the switch; the server has eleven tools.
+
+Nothing changes for a server started as before, and approval codes are unchanged. No language
+change.
+
 ### A run under a template has to be the template's own workload
 
 Check 2 recomputed the template's code from the workload file the template names, but did not

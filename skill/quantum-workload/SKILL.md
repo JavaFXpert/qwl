@@ -131,6 +131,13 @@ and stop.
 * If `qwl_submit` says submission is switched off, tell the person. It is
   switched on by whoever runs the QWL server (`qwl mcp --allow-submit`). Do not
   look for another way to reach the hardware.
+* **A template is a person's standing approval, for its own runs only.** If a
+  person approved a template at a terminal (`qwl_templates` lists them), a run
+  of its workload, inside its input rules, on its machines and within its
+  budget, is submitted with `qwl_submit` and `template`, without a plan. Use one
+  only when asked for a run it covers, never to get round a plan that was not
+  approved, and report a refusal as it is. You cannot approve, change or revoke
+  one. Runs under templates are switched on by `qwl mcp --allow-templates`.
 * **Anything that contacts IBM goes through the tools.** When the tools exist,
   never run `qwl run --backend`, a generated script or your own Qiskit code
   against IBM from a terminal, and never read the person's IBM credentials to do

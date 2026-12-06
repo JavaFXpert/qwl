@@ -29,6 +29,7 @@ from .loader import QwlError, load
 from .validate import analyze
 
 ALLOW_SUBMIT = False        # set by `qwl mcp --allow-submit`
+ALLOW_TEMPLATES = False     # set by `qwl mcp --allow-templates`: runs under an approved template, and nothing else
 STARTED = datetime.datetime.now().astimezone().isoformat(timespec="seconds")    # when this process started
 
 
@@ -584,8 +585,17 @@ def dry_run(document=None, path=None, inputs=None, backend=None, timeout_seconds
 
 
 @_guard
-def submit(document=None, path=None, inputs=None, backend=None, approval_code=None) -> dict:
-    """Submit the workload to an IBM backend without waiting for it. This is the step that uses QPU time."""
+def submit(document=None, path=None, inputs=None, backend=None, approval_code=None, template=None,
+           requester=None) -> dict:
+    """Submit the workload to an IBM backend without waiting for it. This is the step that uses QPU time. It takes
+    the approval code of a plan the person saw, or the code of a template a person approved (``template``)."""
+    if (approval_code is None) == (template is None):
+        raise ToolError("give exactly one of 'approval_code' (from qwl_plan, approved by the person) or 'template' "
+                        "(an approved template, from qwl_templates)")
+    if template is not None:
+        return _submit_templated(document, path, inputs, backend, str(template), requester)
+    if requester is not None:
+        raise ToolError("'requester' is recorded with runs under a template only")
     _, a = _analysis(document, path, inputs, backend, None)
     if a.access != "cloud":
         raise ToolError("submit is for IBM backends; use qwl_simulate for simulators")
@@ -593,6 +603,48 @@ def submit(document=None, path=None, inputs=None, backend=None, approval_code=No
         raise ToolError("submitting to a QPU is switched off on this server. The person who runs it turns it on by "
                         "starting it with 'qwl mcp --allow-submit'. Tell them; do not look for another way to run it.")
     return start(a, approved_circuits(a, approval_code), approval_code)
+
+
+def _submit_templated(document, path, inputs, backend, code, requester) -> dict:
+    """A run under an approved template: the template is the approval, and every one of its checks is made."""
+    from . import templates
+
+    if not ALLOW_TEMPLATES:
+        raise ToolError("runs under a template are switched off on this server. The person who runs it turns them on "
+                        "by starting it with 'qwl mcp --allow-templates'. Tell them; do not look for another way to "
+                        "run it.")
+    if requester is not None and (not isinstance(requester, str) or len(requester) > 200):
+        raise ToolError("'requester' is a short text (at most 200 characters) saying who asked for the run")
+    given = dict(inputs or {})
+    if document is None and path is None:       # the template's own workload, with its profiles
+        a = templates.workload_of(code, given, backend)
+    else:
+        _, a = _analysis(document, path, given, backend, None)
+    if a.access != "cloud":
+        raise ToolError("a template is for runs on an IBM backend: name one of the template's with 'backend'")
+    try:
+        return templates.submit(code, a, given, start, requester=requester)
+    except templates.Refused as exc:
+        raise ToolError(str(exc)) from None
+
+
+def templates_listed() -> dict:
+    """The approved templates, for an agent: what each lets a run set, where, and how much of today's budget is
+    left. Reads files only; approves, changes and submits nothing."""
+    from . import templates
+
+    out = []
+    for item in templates.listed():
+        folder, record = templates.find(item["code"])
+        today, budget = templates.spent(folder), record["budget"]
+        left = {"seconds": max(0, budget["per_day_seconds"] - today["seconds"])}
+        if budget.get("per_day_runs"):
+            left["runs"] = max(0, budget["per_day_runs"] - today["runs"])
+        out.append({"code": record["code"], "name": record["name"], "state": item["state"],
+                    "workload": record["workload"], "profiles": record["profiles"], "inputs": record["inputs"],
+                    "fixed": record["fixed"], "backends": record["backends"], "budget": budget,
+                    "expires": record["expires"], "today": today, "left_today": left})
+    return {"enabled": ALLOW_TEMPLATES, "templates": out}
 
 
 def start(a, circuits=None, code=None, template=None) -> dict:
@@ -952,8 +1004,9 @@ def collect(run_id=None, resume=False) -> dict:
             raise ToolError(out.get("next") or f"run {run_id} has finished; there is nothing to continue")
         return out
     stopped = out["status"] in ("failed", "interrupted")
+    templated = bool((_locate(run_id)[2] or {}).get("template"))
     if out["status"] == "waiting" or (resume and stopped):
-        if not ALLOW_SUBMIT:
+        if not (ALLOW_SUBMIT or (ALLOW_TEMPLATES and templated)):
             if resume and stopped:
                 raise ToolError("resuming may submit the remaining jobs, and submitting is switched off on this server")
             out["note"] = ("not checked: continuing a run may submit its remaining jobs, and submitting is switched "
@@ -992,7 +1045,8 @@ def status(server=True, online=False) -> dict:
     runs = home() / "runs"
     out = {"qwl": __version__, "language": "0.3"}
     if server:                                  # which process answered, and whether its tools may submit
-        out.update(process={"pid": os.getpid(), "started": STARTED}, submit_enabled=ALLOW_SUBMIT)
+        out.update(process={"pid": os.getpid(), "started": STARTED}, submit_enabled=ALLOW_SUBMIT,
+                   templates_enabled=ALLOW_TEMPLATES)
     else:
         out["hardware_runs"] = ("'qwl run' on an IBM backend needs --approve CODE, the approval code 'qwl plan' "
                                 "prints, or a yes typed by a person at a terminal")

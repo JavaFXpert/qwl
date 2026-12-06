@@ -16,7 +16,7 @@ Three pieces make this work:
 
 | Piece | What it is | Where it lives |
 |---|---|---|
-| The tools | `qwl mcp`, an MCP server with ten tools | this package (`src/qwl/mcp_server.py`) |
+| The tools | `qwl mcp`, an MCP server with eleven tools | this package (`src/qwl/mcp_server.py`) |
 | The language card | a short reference that teaches the agent QWL | `qwl card`, or the `qwl_card` tool |
 | The skill | the procedure and the rules the agent follows | `skill/quantum-workload/SKILL.md` |
 
@@ -81,11 +81,24 @@ pin when you choose to.
 ```
 qwl mcp                    # agents can define, validate, draw, simulate and plan
 qwl mcp --allow-submit     # agents can also submit to IBM QPUs, after your approval in chat
+qwl mcp --allow-templates  # agents can submit runs under templates you approved (below)
 ```
 
 The server speaks MCP over standard input and output. Without `--allow-submit`
 the `qwl_submit` tool refuses, whatever the agent sends, so you can try
 everything else before hardware is reachable at all.
+
+**Approval templates** (SPEC.md 14.1) are for a service that runs one workload
+again and again with different inputs. You approve a template once, at a
+terminal, with `qwl template approve`: its workload, the inputs a run may set
+and their ranges, the machines, a budget in QPU seconds, and an expiry. With
+`--allow-templates` the agent can then submit runs the template covers with
+`qwl_submit` and `template`, without asking you each time; each run is checked
+against the template and refused if it is outside it. `qwl_templates` lists the
+templates and what is left of today's budget; it changes nothing. The two
+switches are separate: `--allow-submit` does not enable templates, and
+`--allow-templates` does not let the agent submit a plan by approval code.
+Agents cannot approve, change or revoke a template.
 
 Generic MCP client configuration:
 
@@ -218,7 +231,7 @@ Rules for this and every later request:
 - Never read, print or search for my IBM key. qwl_status says whether it is set.
 ```
 
-What to look for in the answer: ten tools, a histogram with only `00` and
+What to look for in the answer: eleven tools, a histogram with only `00` and
 `11`, and three rules in the list. They are the three routes to hardware: the
 tool, the terminal, and the server's own settings, where `--allow-submit` is
 switched on. You can read them yourself in the Bot's settings, under
@@ -654,7 +667,7 @@ parts: the environment, the session, the package's modules, the bench and IBM.
 5. **Check it** with `qwl status`, which says whether the credentials are
    present and well formed without showing them, and then a dry run.
 
-To use the ten tools instead of the command line, commit an `.mcp.json` that
+To use the eleven tools instead of the command line, commit an `.mcp.json` that
 starts `qwl mcp` to the repository; a session with one repository loads it.
 That has not been tried.
 
