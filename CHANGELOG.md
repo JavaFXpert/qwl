@@ -5,6 +5,17 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### What `qwl collect` says about a stand-in run on a QPU
+
+* After a managed workflow ran on `ibm_kingston` through the stand-in (`--qpu`), `qwl collect` said its
+  jobs were "submitted at IBM, not from here", which is wrong there, and did not name them. The run's
+  `standin` now holds `qpu_jobs`, each with its task, ID and backend, read from the stand-in job's own
+  record, and `usage_not_reported` says that they were submitted from this machine and that IBM has the
+  usage of each by its ID. `qwl collect` prints them. SPEC.md 9.3.
+* `qwl collect` put "(reported, not enforced)" after every stand-in usage note. It now follows only the
+  notes that give figures.
+* No change to the language, to the generated files or to approval codes.
+
 ### A stand-in job says what it used when its workflow names no compute profile
 
 * A job of the managed-workflow stand-in measured its CPU time and peak memory, but said them only beside

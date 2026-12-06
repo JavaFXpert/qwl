@@ -1229,7 +1229,10 @@ needed, unless the workflow uses a backend the stand-in was set up with. A
 workflow for a backend the stand-in was not set up with is refused before
 anything is uploaded. The run's record says where it ran: `standin` holds the
 stand-in's folder, what the job used beside its compute profile, and
-`not_tested`. `qwl collect` prints them. Like a run at IBM, a collected stand-in
+`not_tested`. For a workflow on a backend it also holds `qpu_jobs`: the QPU
+jobs the workflow submitted from this machine, each with its task and backend.
+IBM has the usage of each by its ID; QWL does not fetch it. `qwl collect`
+prints all of these. Like a run at IBM, a collected stand-in
 run that simulated its quantum tasks counts as a simulation of its document for
 the rule of section 10.1. The plan names the run, and says it was on the
 stand-in.

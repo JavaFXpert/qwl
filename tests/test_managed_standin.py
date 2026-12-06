@@ -501,3 +501,40 @@ def test_a_job_says_what_it_used_when_its_workflow_names_no_compute_profile(tmp_
     assert notes[0].startswith("used ") and " CPU seconds in " in notes[0] and " of memory at most" in notes[0]
     assert "the workflow names no compute profile; IBM gives it its default" in notes
     assert notes[0] in (folder / "log.txt").read_text()
+
+
+def test_collect_names_the_qpu_jobs_of_a_stand_in_run_and_says_where_they_were_submitted(tmp_path, monkeypatch, capsys):
+    """After a stand-in run on ibm_kingston, collect said its jobs were 'submitted at IBM, not from here' (they were
+    submitted from this machine) and did not name them; and it put '(reported, not enforced)' after a note that
+    reports nothing."""
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    root = tmp_path / "standin"
+    managed_standin.install(root, qpus=["ibm_kingston"], python="current")
+    job = root / "jobs" / "standin-x"
+    (job / "state").mkdir(parents=True)
+    (job / "state" / "events.jsonl").write_text("\n".join(json.dumps(e) for e in [
+        {"event": "run_started"}, {"event": "backend_selected", "backend": "ibm_kingston"},
+        {"event": "job_submitted", "task": "readout", "job_id": "d1qpujob", "iteration": None},
+        {"event": "run_completed"}]) + "\n")
+    (job / "usage.json").write_text(json.dumps({"notes": [
+        "used 1.82 CPU seconds in 23.15 s (0.08 CPUs on average) and 173 MB of memory at most",
+        "the workflow names no compute profile; IBM gives it its default"], "not_tested": ["IBM's queue"]}))
+    run = tmp_path / "home" / "runs" / "bell-1"
+    run.mkdir(parents=True)
+    (run / "run.json").write_text(json.dumps({"run_id": "bell-1", "name": "bell", "kind": "managed workflow",
+                                              "backend": "ibm_kingston", "target": "IBM backend ibm_kingston",
+                                              "standin": str(root), "tasks": ["readout"]}))
+    (run / "managed.json").write_text(json.dumps({"job_id": "standin-x", "job_status": "DONE",
+                                                  "result": {"zz": 0.99}}))
+    state = agent.collect("bell-1")
+    assert state["standin"]["qpu_jobs"] == [{"task": "readout", "job_id": "d1qpujob", "backend": "ibm_kingston"}]
+    assert "not from here" not in state["usage_not_reported"]
+    assert "submitted from this machine" in state["usage_not_reported"]
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    cli._show_run(state, False)
+    out = capsys.readouterr().out
+    assert "  QPU job   d1qpujob  (task readout, on ibm_kingston)" in out
+    assert "IBM gives it its default (reported" not in out
+    assert "173 MB of memory at most (reported, not enforced)" in out

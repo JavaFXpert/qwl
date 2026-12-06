@@ -298,7 +298,9 @@ def _show_run(state, as_json) -> int:
             print(f"  stand-in  run on this machine by the managed-workflow stand-in in {standin.get('directory')}, "
                   "not at IBM")
             for line in (standin.get("usage") or {}).get("notes") or []:
-                print(f"  usage     {line} (reported, not enforced)")
+                print(f"  usage     {line}" + (" (reported, not enforced)" if line.startswith("used ") else ""))
+            for job in standin.get("qpu_jobs") or []:
+                print(f"  QPU job   {job['job_id']}  (task {job['task']}, on {job['backend']})")
             print(f"  not shown {'; '.join(standin['not_tested'])}")
         if state.get("kind") == "managed workflow" and state.get("tasks_completed"):
             print(f"  tasks completed  {', '.join(state['tasks_completed'])}")

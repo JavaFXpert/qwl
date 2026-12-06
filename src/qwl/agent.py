@@ -858,6 +858,10 @@ def _managed_state(run_id, run_dir, record) -> dict:
         out.update(status="failed", error=told.get("error") or tail or "nothing was uploaded")
     if record.get("standin") or str(job_id or "").startswith("standin-"):
         out["standin"] = _standin_report(record.get("standin"), job_id)
+        if out.get("usage_not_reported"):   # its QPU jobs were submitted from here, by the stand-in's job
+            out["usage_not_reported"] = ("QWL does not fetch the QPU usage of a managed workflow's jobs. On the "
+                                         "stand-in they were submitted from this machine; IBM has the usage of each, "
+                                         "by its ID (standin.qpu_jobs).")
         if out.get("status") == "waiting":
             out["next"] = ("The workflow's job is on the managed-workflow stand-in, on this machine, and nothing here is "
                            "waiting on it. Call qwl_collect (qwl collect) with this run_id again later: each call asks "
@@ -880,6 +884,12 @@ def _standin_report(directory, job_id) -> dict:
             told["usage"] = {k: usage.get(k) for k in ("cpu_seconds", "wall_seconds", "peak_memory_bytes",
                                                         "average_cpus", "requested", "notes")}
             told["not_tested"] = usage.get("not_tested") or told["not_tested"]
+        events = _events(pathlib.Path(directory) / "jobs" / job_id / "state")
+        chosen = [e["backend"] for e in events if e["event"] == "backend_selected"]
+        submitted = [{"task": e.get("task"), "job_id": e.get("job_id"), "backend": chosen[-1] if chosen else None}
+                     for e in events if e["event"] == "job_submitted"]
+        if submitted:                       # the QPU jobs the workflow's job submitted, from this machine
+            told["qpu_jobs"] = submitted
     return told
 
 
