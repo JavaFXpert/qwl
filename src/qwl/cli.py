@@ -83,8 +83,11 @@ def write(a, outdir, approval=None):
     if rt == "managed_workflow":
         for rel in targets.copy_includes(a, outdir):
             print(f"warning: runtime.include / circuit file '{rel}' not found; not copied", file=sys.stderr)
-        for note in targets.dependencies(a)[1]:
-            print(f"warning: {note}", file=sys.stderr)
+        from . import wheels
+
+        wheels.copy_to(a, outdir)
+        for note in wheels.resolve(a)["notes"]:
+            print(f"note: {note}", file=sys.stderr)
     return sorted(files)
 
 
@@ -404,8 +407,6 @@ def main(argv=None):
     dp.add_argument("--approve", metavar="CODE",
                     help="the approval code 'qwl plan' shows; needed to run a workflow that uses QPU time")
     dp.add_argument("--no-run", action="store_true", help="upload only; needs no approval code")
-    dp.add_argument("--ignore-conflicts", action="store_true",
-                    help="upload although a package conflicts with the version IBM's environment holds")
     dp.add_argument("--allow-failed-expect", action="store_true",
                     help="at a terminal, where the plan is shown and a yes is asked for: " + refused)
     dp.add_argument("--json", action="store_true", help="machine-readable result")
@@ -427,7 +428,18 @@ def main(argv=None):
     m.add_argument("--allow-submit", action="store_true",
                    help="let agents submit to IBM QPUs (uses QPU time); off unless you turn it on")
     m.add_argument("--home", metavar="DIR", help="where agent workloads and runs are kept (default ~/.qwl/agent)")
+    for sp in (pl, c, dp):
+        sp.add_argument("--wheelhouse", metavar="DIR",
+                        help="managed workflows: take the wheels for what IBM's environment lacks from this folder "
+                             "only, instead of PyPI (or set QWL_WHEELHOUSE)")
+        sp.add_argument("--ignore-conflicts", action="store_true",
+                        help="managed workflows: upload a package the workload's requires asks for although IBM's "
+                             "environment has another version of it; the uploaded one is used in its place")
     args = p.parse_args(argv)
+    if getattr(args, "wheelhouse", None):           # read where the wheels are worked out, here and in deploy
+        os.environ["QWL_WHEELHOUSE"] = os.path.abspath(args.wheelhouse)
+    if getattr(args, "ignore_conflicts", False):
+        os.environ["QWL_IGNORE_CONFLICTS"] = "1"
 
     try:
         if args.cmd == "schema":
@@ -507,8 +519,7 @@ def main(argv=None):
                     args.dry_run, approval = False, None
                     if not args.no_run and _uses_qpu_time(a, args):     # the same check as 'qwl submit' makes
                         approval = _approved(a, args) or {"code": args.approve, "digests": {}}
-                    return _show_run(agent.deploy(a, approval, run=not args.no_run,
-                                                  ignore_conflicts=args.ignore_conflicts), args.json)
+                    return _show_run(agent.deploy(a, approval, run=not args.no_run), args.json)
                 if args.cmd == "submit":
                     a = _analyze(args)
                     if a.access != "cloud":

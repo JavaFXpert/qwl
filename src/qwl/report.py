@@ -115,7 +115,7 @@ def approval_code(a: Analysis, circuits=None) -> str:
     """Identifies exactly what would run: the effective document (workload, profiles, inputs and target),
     every circuit as it is built (the hash of its canonical form, see ``qwl.build``), and the contents of
     every file the workload names (``files_of``). For a managed workflow it also covers what is uploaded: the
-    generated entrypoint, the included files and wheels, and the list of packages IBM is asked to install.
+    generated entrypoint, the included files, and every wheel uploaded with it (name and SHA-256).
 
     ``circuits`` ({name: hash}) stands for circuits that were built and saved earlier, with a plan; without
     it the circuits are built now. Where they cannot be built (Qiskit is not installed), the code covers the
@@ -126,7 +126,7 @@ def approval_code(a: Analysis, circuits=None) -> str:
         built = build.ensure(a)
         circuits = {n: c.get("sha256") for n, c in built["circuits"].items()} if built["built"] else None
     covered = {"document": effective, "circuits": circuits, "files": files_of(a)}
-    if a.runtime == "managed_workflow":     # a workflow is uploaded: its entrypoint and what IBM installs for it count
+    if a.runtime == "managed_workflow":     # a workflow is uploaded: its entrypoint and its wheels count
         from . import targets
 
         covered["managed"] = targets.managed_cover(a)

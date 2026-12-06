@@ -7,66 +7,24 @@ import shutil
 
 import inspect
 
-from . import __version__, hosts
+from . import __version__, hosts, wheels
 from .codegen import generate
 from .validate import QUANTUM, Analysis, seconds
 
 
-# What IBM's environment for managed workflows is built around. These are there already, in the versions IBM
-# chose, so a workflow does not ask for them (unless the workload's own `requires` names one).
-MANAGED_BASE = {"qiskit", "numpy", "scipy", "qiskit-ibm-runtime", "qiskit-ibm-catalog", "qiskit-serverless"}
-
-
-def _installed(package):
-    """The version of a pip package installed where the compiler runs, or None."""
-    from importlib import metadata
-
-    try:
-        return metadata.version(package.split("[")[0].strip())
-    except metadata.PackageNotFoundError:
-        return None
-
-
-def dependencies(a: Analysis) -> tuple:
-    """What a managed workflow asks IBM to install before it runs; -> (requirement strings, notes).
-
-    The list holds every package under the workload's ``requires``, and every package the generated entrypoint
-    uses that the managed environment may lack (``qiskit-aer`` for a simulator target, an addon a ``compute``
-    task calls, ``samplomatic``). Each is pinned to the version installed where ``qwl compile`` runs, so that
-    the managed run uses what was validated here, unless the document gives a specifier of its own.
-    """
-    pinned, notes = _pinned(a)
-    return list(pinned.values()), notes
-
-
-def _pinned(a: Analysis) -> tuple:
-    """-> ({package: requirement string}, notes), for the packages a managed workflow asks IBM to install."""
-    given = (a.doc.get("requires") or {}).get("python") or {}
-    out, notes = {}, []
-    for name, spec in sorted(a.packages.items()):
-        if name.split("[")[0].lower() in MANAGED_BASE and name not in given:
-            continue
-        if given.get(name):
-            out[name] = f"{name}{given[name]}"          # the document says which versions will do
-            continue
-        version = _installed(name)
-        if version is None:
-            out[name] = f"{name}{spec}"
-            notes.append(f"{name} is not installed here, so the managed workflow asks for it without a version; "
-                         "install it and compile again to pin the version that was checked")
-        else:
-            out[name] = f"{name}=={version}"
-    return out, notes
-
-
 def requirements(a: Analysis) -> str:
-    """requirements.txt. For a managed workflow, the packages IBM is asked to install appear with the same
-    pins as in ``deploy.py``."""
+    """requirements.txt. For a managed workflow: the packages it runs with at IBM, in the versions it gets there
+    (from IBM's image, or uploaded as a wheel), and what deploy.py needs here."""
     packages = dict(sorted(a.packages.items()))
     if a.runtime != "managed_workflow":
         return "".join(f"{k}{v}\n" for k, v in packages.items())
-    pinned = _pinned(a)[0]
-    return "".join(f"{pinned.get(k, k + v)}\n" for k, v in packages.items())
+    found = wheels.resolve(a)
+    lines = ["# What this managed workflow runs with in IBM's managed environment, and what deploy.py needs here.\n"]
+    lines += [f"{name}=={version}  # in IBM's image\n" for name, version in found["image"].items()]
+    lines += [f"{w['name']}=={w['version']}  # uploaded as a wheel ({w['source']})\n" for w in found["wheels"]]
+    if not any(wheels.normalize(w["name"]) == "qiskit-ibm-catalog" for w in found["wheels"]):
+        lines.append("qiskit-ibm-catalog>=0.22  # deploy.py uploads and runs the workflow with it\n")
+    return "".join(lines)
 
 
 PREFLIGHT = "qwl-preflight.sbatch"      # no task can have this name: task names have no '-'
@@ -200,8 +158,8 @@ def managed(a: Analysis, approval=None) -> dict:
     doc, rt = a.doc, a.doc["runtime"]
     title = rt.get("title", doc["name"])
     cp = rt.get("compute_profile")
-    listed, _ = dependencies(a)
-    kw = ["title=TITLE", "entrypoint='entrypoint.py'", "working_dir=str(HERE / 'source')", "dependencies=DEPENDENCIES"]
+    planned = wheels.planned(a)
+    kw = ["title=TITLE", "entrypoint='entrypoint.py'", "working_dir=str(HERE / 'source')"]
     if rt.get("description") or doc.get("description"):
         kw.append(f"description={(rt.get('description') or doc['description']).strip()!r}")
     if rt.get("env_vars"):
@@ -218,26 +176,25 @@ def managed(a: Analysis, approval=None) -> dict:
         kw += ["sizes_map={'default': profile}", "default_size='default'"]
     build.append("    workflow = ManagedWorkflow(")
     build += [f"        {k}," for k in kw] + ["    )"]
-    if rt.get("wheels"):
-        build.append(f"    print('wheels:', client.add_wheels(workflow, {rt['wheels']!r}))")
     build.append("    return workflow")
-    pins = "[" + "".join(f"\n    {d!r}," for d in listed) + ("\n]" if listed else "]")
+    pins = "{" + "".join(f"\n    {k!r}: {v!r}," for k, v in planned.items()) + ("\n}" if planned else "}")
     qpu = doc["target"].get("backend") if a.access == "cloud" and not doc["target"].get("dry_run") else None
     text = DEPLOY.replace("@TITLE@", repr(title)).replace("@NAME@", title).replace("@VERSION@", __version__) \
         .replace("@QPU@", repr(qpu)).replace("@APPROVAL@", repr((approval or {}).get("code"))) \
-        .replace("@DEPENDENCIES@", pins).replace("@BUILD@", "\n".join(build)) \
+        .replace("@WHEELS@", pins).replace("@BUILD@", "\n".join(build)) \
         .replace("@NETWORK_HINT@", inspect.getsource(hosts.network_hint).rstrip("\n"))
     return {"deploy.py": text,
-            "source/entrypoint.py": generate(a, managed=True, approved=(approval or {}).get("digests"))}
+            "source/entrypoint.py": generate(a, managed=True, approved=(approval or {}).get("digests"), wheels=planned)}
 
 
 def managed_cover(a: Analysis) -> dict:
     """What the approval code of a managed workflow covers beyond the document, the circuits and the files it
-    names: the entrypoint as generated, and the packages IBM is asked to install."""
+    names: the entrypoint as generated, and the wheels uploaded with it (file name and SHA-256 of each)."""
     import hashlib
 
-    return {"entrypoint": hashlib.sha256(generate(a, managed=True).encode()).hexdigest(),
-            "dependencies": dependencies(a)[0]}
+    planned = wheels.planned(a)
+    return {"entrypoint": hashlib.sha256(generate(a, managed=True, wheels=planned).encode()).hexdigest(),
+            "wheels": planned}
 
 
 def upload_of(a: Analysis) -> dict:
@@ -253,8 +210,10 @@ def upload_of(a: Analysis) -> dict:
                           if "__pycache__" not in folder and not n.endswith(".pyc")]
         else:
             files.append(rel + ("" if os.path.exists(full) else "  (not found)"))
-    return {"title": rt.get("title", a.doc["name"]), "files": files, "dependencies": dependencies(a)[0],
-            "wheels": list(rt.get("wheels") or []), "compute_profile": rt.get("compute_profile")}
+    found = wheels.resolve(a)
+    return {"title": rt.get("title", a.doc["name"]), "files": files,
+            "wheels": [{k: w[k] for k in ("file", "name", "version", "source", "size", "sha256")} for w in found["wheels"]],
+            "from_image": found["image"], "wheel_notes": found["notes"], "compute_profile": rt.get("compute_profile")}
 
 
 def included(a: Analysis) -> list:
@@ -280,9 +239,10 @@ DEPLOY = '''#!/usr/bin/env python3
 A job's ID is printed as soon as the job exists. If the result cannot be downloaded when the job
 ends, it is kept at IBM, and --job fetches it later.
 
-Before anything is uploaded, the packages the workflow asks for are compared with what IBM's
-environment for managed workflows already holds. A package that IBM ships in another version
-than the one asked for is a conflict: it is reported, and nothing is uploaded.
+Packages IBM's environment lacks travel as wheels, in wheels/ beside this script. Before
+anything is uploaded, each is checked against the plan (its SHA-256); after the upload, every
+other wheel is removed from the workflow's file area at IBM, and the planned ones are put there.
+The entrypoint checks them once more, and installs them, before its first task.
 """
 import argparse
 import json
@@ -296,32 +256,38 @@ TITLE = @TITLE@
 QPU = @QPU@            # the IBM backend its quantum tasks run on; None: they are simulated in the managed environment
 APPROVAL = @APPROVAL@       # the approval code of the plan this bundle was compiled for ('qwl compile --approve'), if any
 
-# What IBM installs for the workflow before it runs: the packages the workload requires, and those its
-# generated code uses that the managed environment may lack. Each is pinned to the version that was
-# installed where 'qwl compile' ran, so the managed run uses what was checked there, unless the workload
-# gives a specifier of its own. The same pins are in requirements.txt.
-DEPENDENCIES = @DEPENDENCIES@
+# The wheels uploaded with the workflow, for the packages IBM's environment lacks: file name -> SHA-256.
+# They are what the plan listed, and what the approval code covers.
+WHEELS = @WHEELS@
 
 
-def conflicts(client):
-    """Compare DEPENDENCIES with IBM's environment; print the comparison; -> the requirements that conflict."""
-    if not DEPENDENCIES:
-        return []
-    report = getattr(client, "dependency_report", None)
-    if report is None:
-        print("dependencies: this qiskit-ibm-catalog cannot compare them with IBM's environment; uploading as listed")
-        return []
-    try:
-        entries = list(report(list(DEPENDENCIES)))
-    except Exception as exc:
-        print(f"dependencies: could not be compared with IBM's environment ({type(exc).__name__}: {exc}); "
-              "uploading as listed")
-        return []
-    print("dependencies, against IBM's environment for managed workflows:")
-    said = {"baked": "there already", "bring": "to be installed", "clash": "CONFLICT"}
-    for entry in entries:
-        print(f"  {entry.requirement:<34} {said.get(entry.status, entry.status):<16} {entry.note}")
-    return [entry.requirement for entry in entries if entry.status == "clash"]
+def unplanned_wheels():
+    """What differs between wheels/ and WHEELS; -> a list of problems, empty when they agree byte for byte."""
+    import hashlib
+
+    folder = HERE / "wheels"
+    present = sorted(p.name for p in folder.glob("*.whl")) if folder.is_dir() else []
+    problems = [f"{n} is missing" for n in sorted(set(WHEELS) - set(present))]
+    problems += [f"{n} is there and was not planned" for n in present if n not in WHEELS]
+    for name in present:
+        if name in WHEELS and hashlib.sha256((folder / name).read_bytes()).hexdigest() != WHEELS[name]:
+            problems.append(f"{name} is not the planned file (its SHA-256 differs)")
+    return problems
+
+
+def put_wheels(client, workflow):
+    """Leave exactly the planned wheels in the workflow's file area at IBM; -> how many were removed."""
+    listing, removing, adding = (getattr(client, n, None) for n in ("list_wheels", "remove_wheels", "add_wheels"))
+    if not (listing and removing and adding):
+        if WHEELS:
+            raise SystemExit("error: this qiskit-ibm-catalog cannot upload wheels; install qiskit-ibm-catalog 0.22 or newer")
+        return 0
+    there = list(listing(workflow) or [])
+    if there:                    # all of them: a file at IBM with a planned name may not hold the planned bytes
+        removing(workflow, there)
+    if WHEELS:
+        adding(workflow, [str(HERE / "wheels" / name) for name in sorted(WHEELS)])
+    return len(there)
 
 
 def build(client):
@@ -413,8 +379,6 @@ def main(argv=None):
                         help="fetch the result of a job started earlier; nothing is uploaded and nothing is run")
     parser.add_argument("--no-wait", action="store_true",
                         help="do not wait for the job: print its ID (with --job: where it stands) and stop")
-    parser.add_argument("--ignore-conflicts", action="store_true",
-                        help="upload although a package conflicts with the version IBM's environment holds")
     parser.add_argument("--record", metavar="FILE",
                         help="also write what happens (the upload, the job's ID, its status, its result) to this "
                              "JSON file, as it happens")
@@ -426,6 +390,12 @@ def main(argv=None):
               "they approve it compile again with --approve CODE, or use 'qwl deploy --approve CODE'. Uploading "
               "alone needs no code: --no-run.", file=sys.stderr)
         return 4
+    unplanned = [] if args.job else unplanned_wheels()
+    if unplanned:
+        said = "not uploaded: the wheels beside deploy.py are not the planned ones: " + "; ".join(unplanned)
+        note(args.record, error=said)
+        print("error: " + said + ". Compile the workflow again.", file=sys.stderr)
+        return 5
     try:
         client = ManagedWorkflowClient()
     except Exception as exc:
@@ -443,19 +413,14 @@ def main(argv=None):
 
     files = uploaded_files()
     print(f"uploading '{TITLE}': the entrypoint and {len(files) - 1} other file(s) of source/ ({', '.join(files)}); "
-          + (f"{len(DEPENDENCIES)} package(s) for IBM to install" if DEPENDENCIES else "no packages for IBM to install")
+          + (f"{len(WHEELS)} wheel(s) ({', '.join(sorted(WHEELS))})" if WHEELS else "no wheels")
           + (f"; its quantum tasks run on {QPU}" if QPU else "; its quantum tasks are simulated in the managed environment"))
-    clashing = conflicts(client)
-    if clashing and not args.ignore_conflicts:
-        said = (f"not uploaded: {len(clashing)} package(s) conflict with what IBM's environment holds: "
-                + ", ".join(clashing))
-        note(args.record, error=said)
-        print(said + ". Give the version IBM ships under the workload's 'requires' and compile again, or pass "
-              "--ignore-conflicts to upload all the same.", file=sys.stderr)
-        return 2
     runnable = client.upload(build(client))
+    removed = put_wheels(client, runnable)
     print("uploaded:", runnable.title)
-    note(args.record, uploaded=runnable.title, files=files, dependencies=list(DEPENDENCIES))
+    if WHEELS or removed:
+        print(f"wheels: {len(WHEELS)} uploaded, {removed} removed from an earlier upload")
+    note(args.record, uploaded=runnable.title, files=files, wheels=sorted(WHEELS))
     if args.no_run:
         return 0
     arguments = {}
@@ -563,10 +528,13 @@ def plan(a: Analysis, notes=None) -> str:
     if rt["type"] == "managed_workflow":
         sent = upload_of(a)
         L += ["", f"managed workflow '{sent['title']}', as it would be uploaded to IBM:",
-              "  files:        " + ", ".join(sent["files"]),
-              "  IBM installs: " + (", ".join(sent["dependencies"]) or "nothing more")]
+              "  files:        " + ", ".join(sent["files"])]
         if sent["wheels"]:
-            L.append("  wheels:       " + ", ".join(sent["wheels"]))
+            L.append("  wheels:       for what IBM's environment lacks; the entrypoint installs exactly these")
+            L += [f"    {w['file']}  ({_kb(w['size'])}, {w['source']}, sha256 {w['sha256'][:12]})" for w in sent["wheels"]]
+        else:
+            L.append("  wheels:       none: IBM's environment has every package it needs")
+        L += [f"  note: {n}" for n in sent["wheel_notes"]]
     L += ["", "packages:  " + ", ".join(f"{k}{v}" for k, v in sorted(a.packages.items()))]
     arts = ["workload.py", "workload.json", "requirements.txt"]
     if rt["type"] == "slurm":
@@ -575,6 +543,10 @@ def plan(a: Analysis, notes=None) -> str:
         arts = ["deploy.py", "source/entrypoint.py", "workload.json", "requirements.txt"]
     L.append("artifacts: " + ", ".join(arts))
     return "\n".join(L) + "\n"
+
+
+def _kb(size):
+    return f"{size / 1e6:.1f} MB" if size >= 1e6 else f"{max(1, round(size / 1e3))} kB"
 
 
 def _depth(a, name):

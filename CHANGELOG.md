@@ -5,6 +5,56 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Managed workflows upload, as wheels, the packages IBM's environment lacks
+
+A managed workflow got none of the packages it needed beyond IBM's environment, in two ways:
+
+* **`deploy.py` asked IBM to install them with `dependencies=`.** The client accepts that and
+  ignores it ("deprecated and no longer installs anything"). A trial at IBM confirmed it: a
+  workflow that needed `qiskit-ibm-catalog` stopped with `cannot start: ... is not installed here`.
+* **`runtime.wheels` were uploaded and never installed.**
+
+So example 08 as a managed workflow, an `invoke` task, or any `requires` package the environment
+lacks could not run there. IBM's way now is to upload such packages as wheels into the workflow's
+file area, and to install them from the entrypoint.
+
+* **IBM's environment is a measured snapshot**, `src/qwl/data/managed-image.json`. It holds 192
+  packages, Python 3.12.15 and glibc 2.34, and `tools/snapshot_managed_image.py` regenerates it
+  with a workflow at IBM that uses no QPU time. IBM's own list leaves out most of it, Qiskit
+  included.
+* **What the environment has is used as it is. Every other package the entrypoint needs is
+  uploaded as a wheel**, together with what it needs in turn.
+  * Each is the version installed here, where that fits the environment. Otherwise it is the
+    newest that fits, and the plan says why. Today that means `qiskit-ibm-catalog 0.22.0`,
+    because 0.22.1 needs `qiskit-serverless~=0.38.1` and IBM has 0.38.0.
+  * Wheels come from PyPI, or with `--wheelhouse DIR` (also `QWL_WHEELHOUSE`) from that folder
+    only. They are kept in QWL's home with the list that was worked out.
+  * A version under `requires` that IBM's environment contradicts is a conflict.
+    `--ignore-conflicts` (on `qwl plan`, `compile` and `deploy`) uploads it in IBM's version's
+    place. `qiskit`, `qiskit-ibm-runtime`, `qiskit-serverless` and `numpy` are never replaced.
+* **The approval code covers every wheel's file name and SHA-256.**
+  * `deploy.py` refuses wheels that are not the planned ones (status 5) before it contacts IBM.
+  * After the upload, it removes every wheel from the workflow's file area, because IBM's
+    installer would install any it found, and then uploads the planned ones.
+  * The entrypoint checks, before anything imports a package, that the file area holds exactly
+    the planned files. Then it installs them offline, first on the path. A difference stops it
+    with `cannot start: the uploaded wheels are not the ones of the plan, ...`, before any QPU
+    time is used.
+* **Other changes:**
+  * `dependencies=` and the comparison with IBM's `dependency_report` are gone, and so is
+    `deploy.py --ignore-conflicts`.
+  * `requirements.txt` for a managed workflow lists each package with the version it has at IBM.
+  * The plan lists the wheels.
+  * The warnings `deploy.py` prints are kept in the run's log instead of being silenced.
+  * The `ibm` and `hpc` extras name `packaging`, which works out the wheels.
+
+**What changes for existing workloads.** **Every managed workflow's approval code changes**: it
+covers the wheels instead of the list of packages for IBM to install, and the entrypoint changed.
+Plan a managed workflow again before deploying it. Planning and compiling one that needs a
+package outside IBM's environment now downloads that package's wheel. `runtime.wheels` are now
+installed, as documented. Approval codes of other workloads are unchanged. There is no language
+change.
+
 ### Generated scripts accept qiskit-ibm-runtime 0.51, as in IBM's managed environment
 
 IBM's managed environment has `qiskit-ibm-runtime` 0.51.0, and a generated script asked for 0.52 or

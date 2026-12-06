@@ -620,7 +620,7 @@ def start(a, circuits=None, code=None) -> dict:
 DEPLOY_TIMEOUT = float(os.environ.get("QWL_DEPLOY_TIMEOUT", "900"))   # seconds an upload, or a look at a job, may take
 
 
-def deploy(a, approval=None, run=True, ignore_conflicts=False) -> dict:
+def deploy(a, approval=None, run=True) -> dict:
     """Upload a workload as an IBM managed workflow and, unless ``run`` is False, start it; -> where its run
     stands. Callers do the approving: ``approval`` ({"code", "digests"}) is what ``approved_circuits`` gave for
     the plan's code, and a workflow whose quantum tasks use QPU time is not run without it.
@@ -648,7 +648,7 @@ def deploy(a, approval=None, run=True, ignore_conflicts=False) -> dict:
               "approval_code": (approval or {}).get("code") if qpu else None, "run": bool(run),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     (run_dir / "run.json").write_text(json.dumps(record, indent=2))
-    _managed_step(run_dir, ["--no-wait" if run else "--no-run"] + (["--ignore-conflicts"] if ignore_conflicts else []))
+    _managed_step(run_dir, ["--no-wait" if run else "--no-run"])
     return _state(run_dir.name)
 
 
@@ -657,8 +657,8 @@ def _managed_step(run_dir, arguments):
     it does goes on record in managed.json as it happens, and what it says into the run's log."""
     command = [sys.executable, str(run_dir / "build" / "deploy.py"), "--record", str(run_dir / "managed.json"), *arguments]
     try:
-        proc = subprocess.run(command, capture_output=True, text=True, timeout=DEPLOY_TIMEOUT,
-                              env=dict(os.environ, PYTHONWARNINGS="ignore"), stdin=subprocess.DEVNULL)
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=DEPLOY_TIMEOUT,   # warnings stay in the log
+                              env=os.environ, stdin=subprocess.DEVNULL)
         said = proc.stdout + proc.stderr
     except subprocess.TimeoutExpired:
         said = f"deploy.py {' '.join(arguments)} was stopped after {DEPLOY_TIMEOUT:.0f} seconds\n"
