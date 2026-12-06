@@ -5,6 +5,13 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The handoff note, after a managed workflow ran on a real QPU
+
+* `HANDOFF.md` says how the managed workflow on `ibm_kingston` went and takes it off the open list,
+  adds what `qwl collect` leaves out for a managed run and the second trial workflow at IBM, and
+  says in the rules that hiding the IBM variables does not keep IBM out where an account is saved.
+  No change to the language or to any code.
+
 ### The handoff note, after the templates were tried
 
 * `HANDOFF.md` says how the owner's try of the approval templates went, adds what it taught (Python

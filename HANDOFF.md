@@ -2,7 +2,8 @@
 
 Where QWL stands, how a person tries the newest work, and the rules a new Claude session follows here.
 Read this first in a new session. It was written on 2026-12-06, after pull requests 72 to 86, and
-brought up to date the same day, after the owner tried the approval templates (pull requests 87, 88).
+brought up to date the same day, after the owner tried the approval templates (pull requests 87, 88)
+and a managed workflow on a real QPU.
 
 ## Rules for a session working on this repository
 
@@ -18,7 +19,10 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   even for a moment. Do not get round the terminal check of `qwl template approve` or `resume`,
   outside the test suite's own fixtures.
 * Do not read, print or log IBM credentials. Run manual `qwl` commands with
-  `env -u QISKIT_IBM_TOKEN -u QISKIT_IBM_INSTANCE` unless the owner asks for a call to IBM.
+  `env -u QISKIT_IBM_TOKEN -u QISKIT_IBM_INSTANCE` unless the owner asks for a call to IBM. On a
+  computer with a saved IBM account that does not keep IBM out: IBM's client then uses the saved
+  account, and `qwl plan` for an IBM backend asks IBM for the queue and checks the circuits against
+  the machine (it reads; it submits nothing). Say so before planning there.
 * Do not submit anything to real IBM hardware while building. If a hardware test is wanted, show the
   owner the plan and approval code and wait for an explicit yes.
 * Stop and ask before any change that would alter the safety model, change the meaning of existing
@@ -62,6 +66,14 @@ sweep's `halfway` output (fixed in pull request 88):
 * The first try at the real run failed to sign in to IBM, before any job: the IBM variables the
   session saw were out of date (see step 5). The run kept its reservation, and
   `qwl collect RUN_ID --resume` submitted its job once the variables were fixed.
+
+The same day, a **managed workflow on a real QPU** (`bell-managed-qpu`: a Bell pair, one job of 1024
+shots on `ibm_kingston`, and a classical step, all at IBM). Planned, shown to the owner with its
+code, approved, then `qwl deploy ... --approve CODE` from the Mac. About 3½ minutes initializing at
+IBM, then the QPU; completed four minutes after it was started. 98.7% of shots on 00 or 11, ZZ
+correlation 0.975; both expectations passed, and the seed came back. The workload is on the owner's
+Mac (`~/qwl-try/managed-qpu/`), not in the repository. A managed workflow cannot be simulated on a
+person's own computer (`qwl run` refuses it), so its plan notes that no simulator run of it exists.
 
 ## Trying the approval templates (for a person, on their own computer)
 
@@ -157,10 +169,10 @@ session can start from this file and that.
   and the jobs are still cancelled.
 * **A local stand-in for managed workflows.** Proposed, not built: run a workflow's entrypoint here
   as IBM's job would, as the Slurm stand-in does for Slurm.
-* **A managed workflow on a real QPU.** Both trials at IBM simulated their quantum tasks inside the
-  managed environment. The step from a workflow at IBM to a real backend (and the approval code that
-  covers it) is tested only with stand-ins. Proposed: `01-bell` as a managed workflow on
-  `ibm_kingston`, a few QPU seconds, shown to the owner as a plan and code first.
+* **What `qwl collect` reports for a managed run.** `tasks_completed` is always `[]`, even for a
+  run that completed (`agent.py`, the managed branch of collect), since the per-task events stay at
+  IBM, and there is no QPU usage figure. Listing the workload's tasks once the result is in, and
+  saying that usage is not reported, would read better.
 * **The validator does not catch an index past the end of a sweep.** `counts[20]` on a 5-point
   sweep is reported valid and fails when the run ends. Where the sweep's length is known when the
   workload is checked, it could be refused then.
@@ -168,6 +180,8 @@ session can start from this file and that.
   15:54:18 on 2026-12-06). It is written when the submission returns; why that took so long was
   not looked into.
 * **At IBM:** the trial workflow `qwl-trial-catalog-access` is still there. Its files and wheels were
-  removed, so it can do nothing and costs nothing. IBM's client (`qiskit_serverless`,
-  `qiskit_ibm_catalog`) has no call that deletes a workflow, and it may not be shown in the IBM
-  Quantum console. Leave it, or ask IBM's serverless (Qiskit Functions) team to remove it.
+  removed, so it can do nothing and costs nothing. `qwl-trial-bell-qpu` is there too, with its two
+  files (`entrypoint.py`, `analysis.py`) still uploaded; anyone with the account could run it again
+  by name. IBM's client (`qiskit_serverless`, `qiskit_ibm_catalog`) can remove a workflow's files,
+  but has no call that deletes a workflow, and it may not be shown in the IBM Quantum console. Leave
+  them, or ask IBM's serverless (Qiskit Functions) team to remove them.
