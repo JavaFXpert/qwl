@@ -5,6 +5,21 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A run under a template has to be the template's own workload
+
+Check 2 recomputed the template's code from the workload file the template names, but did not
+compare that workload with the document of the run. `qwl submit OTHER.qwl.yaml --template CODE`
+therefore ran another document with the template's approved circuits. Such a document had
+`shots: 100000` written into its task, past the template's rule of 4000, and was submitted;
+only the per-run time cap still applied.
+
+* **Check 2 now also compares the run's document with the template's workload**, loaded with
+  the template's profiles and the run's inputs and backend, including the contents of every file
+  it names. Anything else is refused as check 2.
+
+Runs that were the template's own workload are unaffected. No language change, and template and
+approval codes are unchanged.
+
 ### Approval templates, part 4: what IBM charged, and settling the ledger
 
 * **A script run from here on an IBM backend records what IBM charged for each job**, once its
