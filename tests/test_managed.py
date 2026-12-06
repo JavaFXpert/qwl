@@ -295,6 +295,11 @@ def test_versions_are_the_local_ones_where_they_fit_ibms_image(tmp_path, wheelho
     assert any("is uploaded and is used in its place (--ignore-conflicts)" in n for n in found["notes"])
     with pytest.raises(wheels.WheelError, match="QWL never replaces it"):
         resolved({"numpy": "==1.0"})
+    # Only deploy.py uses qiskit-ibm-catalog, unless a task invokes a function, or the workload asks for it itself.
+    make_wheel(wheelhouse, "qiskit-ibm-catalog", "0.22.0")
+    monkeypatch.delenv("QWL_IGNORE_CONFLICTS")
+    assert [w["name"] for w in resolved({})["wheels"]] == []
+    assert [w["name"] for w in resolved({"qiskit-ibm-catalog": ""})["wheels"]] == ["qiskit-ibm-catalog"]
     # A package with no wheel for IBM's platform cannot travel: said before anything is uploaded.
     with pytest.raises(wheels.WheelError, match="qwl-not-anywhere: no wheel for IBM's managed environment"):
         resolved({"qwl-not-anywhere": ""})

@@ -148,7 +148,7 @@ def wanted(a) -> list:
     invokes = any(t["type"] == "invoke" for t in a.tasks.values())
     out = []
     for name, spec in sorted(a.packages.items()):
-        if normalize(name.split("[")[0]) == "qiskit-ibm-catalog" and not invokes:
+        if normalize(name.split("[")[0]) == "qiskit-ibm-catalog" and not invokes and name not in given:
             continue
         out.append((f"{name}{spec}", "requires.python" if name in given else "QWL"))
     return out
