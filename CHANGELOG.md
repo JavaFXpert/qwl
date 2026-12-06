@@ -5,6 +5,34 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A managed workflow runs only with the files of its plan
+
+IBM adds an upload's files to what earlier uploads under the same title left, and nothing removed
+them. A trial at IBM found three files of earlier uploads still in a workflow's folder. A module
+left there, or one the workflow calls without uploading it, was imported at IBM, and the approval
+code did not cover it. A missing `include` file was only a warning.
+
+* **Every file a managed workflow names has to be there**: a missing `include` entry or circuit or
+  observable file is an error in `qwl validate`, `plan`, `compile` and `deploy`.
+* **A module of the workload's own that it calls has to be uploaded**: one beside the workload
+  that `include` leaves out is an error, which says to add it to `runtime.include`.
+* **`qwl compile` clears `source/`**, as it does `wheels/`, so a file of an earlier compile into
+  the same folder is not uploaded.
+* **`deploy.py` checks `source/` against the planned files** (SHA-256) before it contacts IBM,
+  and refuses with status 5 if they differ. After the upload it removes every other file from the
+  workflow's folder at IBM, and says which (`files: N removed from an earlier upload (...)`).
+* **The entrypoint checks the files beside it before anything is imported from them**: each
+  uploaded file has to be the planned one, and no module the plan does not name may be there.
+  Otherwise it stops with `cannot start: the files beside the entrypoint are not the ones of the
+  plan, ...`, before any QPU time is used.
+
+**What changes for existing workloads.** **Every managed workflow's approval code changes**: the
+entrypoint now carries the SHA-256 of each uploaded file. Plan a managed workflow again before
+deploying it. A managed workflow that names a missing file, or calls a module beside it without
+uploading it, was valid and is now an error: at IBM it would have failed, or run a file the plan
+did not cover. Other workloads, and their approval codes, are unchanged. There is no language
+change.
+
 ### Managed workflows upload, as wheels, the packages IBM's environment lacks
 
 A managed workflow got none of the packages it needed beyond IBM's environment, in two ways:

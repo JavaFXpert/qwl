@@ -177,14 +177,19 @@ def managed(a: Analysis, approval=None) -> dict:
     build.append("    workflow = ManagedWorkflow(")
     build += [f"        {k}," for k in kw] + ["    )"]
     build.append("    return workflow")
-    pins = "{" + "".join(f"\n    {k!r}: {v!r}," for k, v in planned.items()) + ("\n}" if planned else "}")
+    pins = _literal(planned)
     qpu = doc["target"].get("backend") if a.access == "cloud" and not doc["target"].get("dry_run") else None
     text = DEPLOY.replace("@TITLE@", repr(title)).replace("@NAME@", title).replace("@VERSION@", __version__) \
         .replace("@QPU@", repr(qpu)).replace("@APPROVAL@", repr((approval or {}).get("code"))) \
-        .replace("@WHEELS@", pins).replace("@BUILD@", "\n".join(build)) \
+        .replace("@WHEELS@", pins).replace("@SOURCES@", _literal(sources(a))).replace("@BUILD@", "\n".join(build)) \
         .replace("@NETWORK_HINT@", inspect.getsource(hosts.network_hint).rstrip("\n"))
     return {"deploy.py": text,
-            "source/entrypoint.py": generate(a, managed=True, approved=(approval or {}).get("digests"), wheels=planned)}
+            "source/entrypoint.py": generate(a, managed=True, approved=(approval or {}).get("digests"), wheels=planned,
+                                             sources=sources(a))}
+
+
+def _literal(mapping):
+    return "{" + "".join(f"\n    {k!r}: {v!r}," for k, v in mapping.items()) + ("\n}" if mapping else "}")
 
 
 def managed_cover(a: Analysis) -> dict:
@@ -193,7 +198,7 @@ def managed_cover(a: Analysis) -> dict:
     import hashlib
 
     planned = wheels.planned(a)
-    return {"entrypoint": hashlib.sha256(generate(a, managed=True, wheels=planned).encode()).hexdigest(),
+    return {"entrypoint": hashlib.sha256(generate(a, managed=True, wheels=planned, sources=sources(a)).encode()).hexdigest(),
             "wheels": planned}
 
 
@@ -214,6 +219,24 @@ def upload_of(a: Analysis) -> dict:
     return {"title": rt.get("title", a.doc["name"]), "files": files,
             "wheels": [{k: w[k] for k in ("file", "name", "version", "source", "size", "sha256")} for w in found["wheels"]],
             "from_image": found["image"], "wheel_notes": found["notes"], "compute_profile": rt.get("compute_profile")}
+
+
+def sources(a: Analysis) -> dict:
+    """The files uploaded beside the entrypoint, as copied into ``source/``: {path: SHA-256}. The entrypoint
+    checks them before it starts."""
+    import hashlib
+
+    src_dir = os.path.dirname(os.path.abspath(a.doc.get("x-source", ".")))
+    found = {}
+    for rel in included(a):
+        full = os.path.join(src_dir, rel)
+        paths = [os.path.join(folder, n) for folder, _, names in sorted(os.walk(full)) if "__pycache__" not in folder
+                 for n in sorted(names) if not n.endswith(".pyc")] if os.path.isdir(full) else [full]
+        for path in paths:
+            if os.path.isfile(path):
+                with open(path, "rb") as fh:
+                    found[os.path.relpath(path, src_dir).replace(os.sep, "/")] = hashlib.sha256(fh.read()).hexdigest()
+    return dict(sorted(found.items()))
 
 
 def included(a: Analysis) -> list:
@@ -243,6 +266,10 @@ Packages IBM's environment lacks travel as wheels, in wheels/ beside this script
 anything is uploaded, each is checked against the plan (its SHA-256); after the upload, every
 other wheel is removed from the workflow's file area at IBM, and the planned ones are put there.
 The entrypoint checks them once more, and installs them, before its first task.
+
+IBM adds an upload's files to what earlier uploads under the same title left. After the upload,
+every file that is not part of this one is removed, and the entrypoint will not start if a
+module the plan does not name is still beside it, or if an uploaded file is not the planned one.
 """
 import argparse
 import json
@@ -259,6 +286,8 @@ APPROVAL = @APPROVAL@       # the approval code of the plan this bundle was comp
 # The wheels uploaded with the workflow, for the packages IBM's environment lacks: file name -> SHA-256.
 # They are what the plan listed, and what the approval code covers.
 WHEELS = @WHEELS@
+# The files uploaded beside the entrypoint, in source/: path -> SHA-256. The entrypoint checks them at IBM as well.
+SOURCES = @SOURCES@
 
 
 def unplanned_wheels():
@@ -271,6 +300,21 @@ def unplanned_wheels():
     problems += [f"{n} is there and was not planned" for n in present if n not in WHEELS]
     for name in present:
         if name in WHEELS and hashlib.sha256((folder / name).read_bytes()).hexdigest() != WHEELS[name]:
+            problems.append(f"{name} is not the planned file (its SHA-256 differs)")
+    return problems
+
+
+def unplanned_sources():
+    """What differs between source/ and SOURCES (and the entrypoint); -> a list of problems."""
+    import hashlib
+
+    source = HERE / "source"
+    present = [name for name in uploaded_files() if name != "entrypoint.py"]
+    problems = ["entrypoint.py is missing"] if not (source / "entrypoint.py").is_file() else []
+    problems += [f"{n} is missing" for n in sorted(set(SOURCES) - set(present))]
+    problems += [f"{n} is there and was not planned" for n in present if n not in SOURCES]
+    for name in present:
+        if name in SOURCES and hashlib.sha256((source / name).read_bytes()).hexdigest() != SOURCES[name]:
             problems.append(f"{name} is not the planned file (its SHA-256 differs)")
     return problems
 
@@ -324,7 +368,22 @@ def note(path, **fields):
 
 def uploaded_files():
     source = HERE / "source"
-    return sorted(str(f.relative_to(source)) for f in source.rglob("*") if f.is_file() and "__pycache__" not in f.parts)
+    return sorted(f.relative_to(source).as_posix() for f in source.rglob("*") if f.is_file() and "__pycache__" not in f.parts)
+
+
+def remove_stale_files(client, workflow):
+    """Remove the files an earlier upload under this title left in the workflow's folder at IBM; -> their names,
+    or None where this qiskit-ibm-catalog cannot list them. Wheels are put in place by put_wheels."""
+    listing, delete = getattr(client, "files", None), getattr(client, "file_delete", None)
+    if not callable(listing) or not callable(delete):
+        return None
+    ours = set(uploaded_files())
+    ours |= {name.rsplit("/", 1)[-1] for name in ours} | {"fleet_custom_job_wrapper.py"}     # and IBM's own
+    stale = sorted(str(name) for name in listing(workflow)
+                   if str(name) not in ours and not str(name).endswith(".whl"))
+    for name in stale:
+        delete(name, workflow)
+    return stale
 
 
 def ended(job):
@@ -390,9 +449,9 @@ def main(argv=None):
               "they approve it compile again with --approve CODE, or use 'qwl deploy --approve CODE'. Uploading "
               "alone needs no code: --no-run.", file=sys.stderr)
         return 4
-    unplanned = [] if args.job else unplanned_wheels()
+    unplanned = [] if args.job else unplanned_sources() + unplanned_wheels()
     if unplanned:
-        said = "not uploaded: the wheels beside deploy.py are not the planned ones: " + "; ".join(unplanned)
+        said = "not uploaded: the files beside deploy.py are not the planned ones: " + "; ".join(unplanned)
         note(args.record, error=said)
         print("error: " + said + ". Compile the workflow again.", file=sys.stderr)
         return 5
@@ -416,11 +475,17 @@ def main(argv=None):
           + (f"{len(WHEELS)} wheel(s) ({', '.join(sorted(WHEELS))})" if WHEELS else "no wheels")
           + (f"; its quantum tasks run on {QPU}" if QPU else "; its quantum tasks are simulated in the managed environment"))
     runnable = client.upload(build(client))
+    stale = remove_stale_files(client, runnable)
     removed = put_wheels(client, runnable)
     print("uploaded:", runnable.title)
+    if stale is None:
+        print("note: this qiskit-ibm-catalog cannot list the workflow's files, so files an earlier upload left at IBM "
+              "were not removed; the entrypoint will not start if one of them is a module")
+    elif stale:
+        print(f"files: {len(stale)} removed from an earlier upload ({', '.join(stale)})")
     if WHEELS or removed:
         print(f"wheels: {len(WHEELS)} uploaded, {removed} removed from an earlier upload")
-    note(args.record, uploaded=runnable.title, files=files, wheels=sorted(WHEELS))
+    note(args.record, uploaded=runnable.title, files=files, wheels=sorted(WHEELS), removed=stale)
     if args.no_run:
         return 0
     arguments = {}

@@ -69,6 +69,7 @@ def write(a, outdir, approval=None):
              "workload.json": json.dumps(effective, indent=2, default=str) + "\n"}
     if rt == "managed_workflow":
         files.update(targets.managed(a, approval))
+        shutil.rmtree(os.path.join(outdir, "source"), ignore_errors=True)   # what is uploaded: this compile's files only
     else:
         files["workload.py"] = generate(a)
         if rt == "slurm":
@@ -81,8 +82,9 @@ def write(a, outdir, approval=None):
         if rel.endswith((".sh", ".sbatch")) or rel in ("workload.py", "deploy.py"):
             os.chmod(path, 0o755)
     if rt == "managed_workflow":
-        for rel in targets.copy_includes(a, outdir):
-            print(f"warning: runtime.include / circuit file '{rel}' not found; not copied", file=sys.stderr)
+        missing = targets.copy_includes(a, outdir)
+        if missing:              # what is not uploaded could be found at IBM under that name, from an earlier upload
+            raise QwlError([f"'{rel}' was not found beside the workload, so it cannot be uploaded" for rel in missing])
         from . import wheels
 
         wheels.copy_to(a, outdir)

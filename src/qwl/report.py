@@ -10,6 +10,7 @@ import re
 from . import build
 from .loader import QwlError
 from .validate import QUANTUM, Analysis
+from .validate import module_file as _module_file
 
 _WHERE = re.compile(r"^([A-Za-z_][\w.\[\]'-]*): (.*)$", re.S)
 
@@ -18,16 +19,6 @@ def finding(text) -> dict:
     """``'tasks.s.bind: message'`` -> ``{"where": "tasks.s.bind", "message": "message"}``."""
     m = _WHERE.match(text)
     return {"where": m.group(1), "message": m.group(2)} if m else {"where": None, "message": text}
-
-
-def _module_file(base, module):
-    """The source file of a Python module the workload names, found without importing it: beside the workload,
-    or else an installed one (-> None; ``_installed`` then says which version)."""
-    parts = module.split(".")
-    for candidate in (os.path.join(base, *parts) + ".py", os.path.join(base, *parts, "__init__.py")):
-        if os.path.isfile(candidate):
-            return candidate
-    return None
 
 
 def _installed(module):

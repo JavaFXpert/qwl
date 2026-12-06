@@ -1043,7 +1043,25 @@ The compiler writes `source/entrypoint.py` (the workload, reading its inputs
 with `get_arguments`, reporting stages with `update_status` and saving
 `outputs` with `save_result`), copies `include` and any circuit files into
 `source/`, and writes `deploy.py`, which resolves the compute profile, uploads
-the workflow and starts a run.
+the workflow and starts a run. `source/` holds only what this compile put
+there.
+
+**Files.** Every file a managed workflow names has to be there to upload: an
+`include` entry or a circuit or observable file that is not found is an error.
+So is a module of the workload's own (a `.py` file or package beside it, which
+a `python:` circuit, an instruction or a `compute` task calls) that `include`
+does not upload: at IBM it would be imported from whatever is there under that
+name.
+
+IBM adds an upload's files to what earlier uploads under the same title left.
+So `deploy.py` checks `source/` against the planned files before it contacts
+IBM (status 5 if they differ), and after the upload removes every other file
+from the workflow's folder at IBM. The entrypoint carries the list of planned
+files with their SHA-256, and before anything is imported from them it stops
+with `cannot start: the files beside the entrypoint are not the ones of the
+plan, ...` if one is missing or different, or if a module the plan does not
+name (`.py`, `.pyc`, `.so`) is beside it. IBM's own
+`fleet_custom_job_wrapper.py` is allowed.
 
 **Packages.** IBM's managed environment installs nothing a workflow asks for,
 and a job has no network to fetch anything. QWL therefore uses what the
