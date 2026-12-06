@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### `qwl collect` prints a run's expectations
+
+* `qwl collect RUN` printed a finished run's outputs and not what its expectations came to, which
+  `qwl run` prints: a run that failed what its workload said to expect read as a success at a glance.
+  It now prints the same summary (`expect  1 passed, 1 failed`, then each that did not pass). It was
+  already in `--json` and in what the agent tools return. SPEC.md 14.
+* No change to the language, to the generated files or to approval codes.
+
 ### The stand-in holds `least_busy` to its backends
 
 * A managed workflow with `target.backend: least_busy`, run by hand (`deploy.py`) on a stand-in set up

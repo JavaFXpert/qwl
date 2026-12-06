@@ -472,3 +472,20 @@ def test_a_job_on_a_stand_in_with_a_qpu_gets_only_the_backends_it_was_set_up_wit
     assert seen["by_name"].startswith("refused: ") and "allows only ibm_kingston" in seen["by_name"]
     assert seen["least_busy"] == "ibm_kingston"                    # ibm_torino is less busy, and not allowed
     assert seen["backends"] == ["ibm_kingston"]
+
+
+def test_collect_prints_what_a_runs_expectations_came_to(tmp_path, standin, monkeypatch, capsys):
+    """qwl collect printed the outputs of a run and not its expectations, which 'qwl run' prints: a run that failed
+    what its workload said to expect read as a success."""
+    from qwl import agent
+
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "chem.py").write_text(CHEM)
+    state = collected(agent.deploy(analyze_text(tmp_path, FAILS_ITS_EXPECTATION), standin=str(standin))["run_id"])
+    assert state["expectations_passed"] is False
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    cli._show_run(state, False)
+    out = capsys.readouterr().out
+    assert "  expect     1 failed" in out
+    assert "    failed         enough: ${tasks.e.result} at_least 1000 (value 100)" in out
