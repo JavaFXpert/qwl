@@ -313,7 +313,7 @@ def test_versions_are_the_local_ones_where_they_fit_ibms_image(tmp_path, wheelho
     assert any("is uploaded and is used in its place (--ignore-conflicts)" in n for n in found["notes"])
     with pytest.raises(wheels.WheelError, match="QWL never replaces it"):
         resolved({"numpy": "==1.0"})
-    # Only deploy.py uses qiskit-ibm-catalog, unless a task invokes a function, or the workload asks for it itself.
+    # Only deploy.py uses qiskit-ibm-catalog, unless the workload asks for it itself.
     make_wheel(wheelhouse, "qiskit-ibm-catalog", "0.22.0")
     monkeypatch.delenv("QWL_IGNORE_CONFLICTS")
     assert [w["name"] for w in resolved({})["wheels"]] == []
@@ -906,3 +906,19 @@ def test_a_managed_run_reports_its_seed_and_expectations(tmp_path, ibm, account,
     printed = deploy(build, "--job", "job-1")                         # deploy.py on its own says them too
     assert printed.returncode == 0 and json.loads(printed.stdout[printed.stdout.index("{"):]) == {"energy": 100.0}
     assert f"seed: {facts['seed']}" in printed.stdout and "expectations: 1 failed (small)" in printed.stdout
+
+
+def test_an_invoke_task_cannot_run_inside_a_managed_workflow(tmp_path, capsys):
+    """A trial at IBM found that a managed job reaches only IBM's private network, and the Functions catalog client
+    connects to public hosts: an invoke task there hung until the job was stopped. It was accepted, and failed at
+    IBM after the upload."""
+    (tmp_path / "chem.py").write_text(CHEM)
+    path = tmp_path / "n2.qwl.yaml"
+    for how in ("", "\n    service: managed_workflow"):
+        path.write_text(ON_A_QPU.replace("outputs:", f"  solve:\n    invoke: {'kipu/opt' if not how else 'refine'}"
+                                                     f"{how}\n    args: {{x: 1}}\noutputs:"))
+        assert cli.main(["compile", str(path), "-o", str(tmp_path / "out")]) == 1
+        assert "tasks.solve: an invoke task cannot run inside a managed workflow" in capsys.readouterr().err
+    path.write_text(ON_A_QPU.replace("runtime: {type: managed_workflow, title: n2-sqd, include: [chem.py]}", "")
+                    .replace("outputs:", "  solve:\n    invoke: kipu/opt\n    args: {x: 1}\noutputs:"))
+    assert cli.main(["validate", str(path), "--static"]) == 0           # from here, as before

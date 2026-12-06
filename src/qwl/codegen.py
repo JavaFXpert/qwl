@@ -1035,10 +1035,10 @@ def _settled(loop, value, tolerance):
         # imported by name (qiskit-noise-learning is loaded by the runtime client, qiskit-aer by a fake backend,
         # qiskit-qasm3-import by qiskit.qasm3), so a missing one would otherwise surface only mid-run. The
         # packages under requires.python are checked as REQUIRES, with the document's own specifiers. A managed
-        # workflow's deploy.py, not its entrypoint, needs qiskit-ibm-catalog, unless a task invokes a function.
+        # workflow's deploy.py, not its entrypoint, needs qiskit-ibm-catalog (an invoke task cannot run there).
         given = (doc.get("requires") or {}).get("python") or {}
         needs = {name: spec for name, spec in sorted(a.packages.items()) if name not in given}
-        if self.managed and not any(t["type"] == "invoke" for t in a.tasks.values()):
+        if self.managed:
             needs.pop("qiskit-ibm-catalog", None)
         if self.managed:
             self.imports.add("import qiskit_serverless")

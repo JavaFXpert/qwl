@@ -5,6 +5,27 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### An `invoke` task inside a managed workflow is an error
+
+A trial at IBM, which used no QPU time, found that a managed workflow's job reaches only IBM's
+private network: IBM's private API, IAM and serverless hosts answered, and `quantum.cloud.ibm.com`,
+`iam.cloud.ibm.com` and PyPI did not. The Functions catalog client (`qiskit-ibm-catalog` 0.22.0,
+the version that fits IBM's environment) connects to the public hosts, and an `invoke` task
+there hung until the job was stopped. Such a workflow was accepted, its catalog wheel uploaded,
+and it failed at IBM.
+
+* **`invoke` inside a managed workflow is now a validation error**, which says to call the
+  function from a workload run from here, before or after the workflow.
+* The entrypoint no longer takes `qiskit-ibm-catalog` for an `invoke` task. It is uploaded only when
+  the workload's `requires` names it.
+
+QPU tasks in a managed workflow are not affected: the entrypoint gets its runtime service from
+`qiskit_serverless.get_runtime_service()`, which uses IBM's private endpoint inside the job.
+
+**What changes for existing workloads.** A managed workflow with an `invoke` task was valid and is
+now an error; it could not have run. Nothing else changes, and approval codes are unchanged.
+There is no language change beyond that rule.
+
 ### Approval templates, part 3: runs under a template
 
 * **`qwl submit FILE --backend NAME --template CODE`** submits a run under an approved template,
