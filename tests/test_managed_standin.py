@@ -489,3 +489,15 @@ def test_collect_prints_what_a_runs_expectations_came_to(tmp_path, standin, monk
     out = capsys.readouterr().out
     assert "  expect     1 failed" in out
     assert "    failed         enough: ${tasks.e.result} at_least 1000 (value 100)" in out
+
+
+def test_a_job_says_what_it_used_when_its_workflow_names_no_compute_profile(tmp_path, standin):
+    """Without a compute profile the only note was that IBM gives a default one: what the job used was measured
+    and never said."""
+    _, build = compiled(tmp_path, ON_A_QPU)                   # no compute_profile, and no backend: simulated
+    assert deploy(build, standin).returncode == 0
+    folder, _ = the_job(standin)
+    notes = json.loads((folder / "usage.json").read_text())["notes"]
+    assert notes[0].startswith("used ") and " CPU seconds in " in notes[0] and " of memory at most" in notes[0]
+    assert "the workflow names no compute profile; IBM gives it its default" in notes
+    assert notes[0] in (folder / "log.txt").read_text()
