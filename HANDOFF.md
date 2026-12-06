@@ -5,8 +5,10 @@ Read this first in a new session. It was written on 2026-12-06, after pull reque
 brought up to date the same day: after the owner tried the approval templates (pull requests 87, 88)
 and a managed workflow on a real QPU, and again after pull requests 91 to 100 (fixes found then, and a
 stand-in for IBM's managed-workflow service, which the owner then tried on a simulator and on a QPU),
-after pull request 102 (a MaxCut VQE example that a program calls with a graph, run at IBM), and after
-pull request 103 (the same example, cheaper per call).
+after pull request 102 (a MaxCut VQE example that a program calls with a graph, run at IBM), after
+pull request 103 (the same example, cheaper per call), and after pull request 105 (a managed workflow
+uploaded without its approval code refuses to start). It also holds the plan for a web service on
+Render, which is not built.
 
 ## Rules for a session working on this repository
 
@@ -43,6 +45,13 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   runs; files left from an earlier upload are removed; a run's seed and expectations come back with
   its results; an `invoke` task inside a managed workflow is an error (a managed job reaches only
   IBM's private network). SPEC.md 9.3.
+* **A managed workflow uploaded without its approval code refuses to start** (pull request 105).
+  `deploy.py` would not run one, but uploaded it (`--no-run`), and IBM runs an uploaded workflow for any
+  program that calls it without asking for QWL's code. The entrypoint now carries the backend and the
+  code it was compiled with (`MANAGED_QPU`, `APPROVAL`) and stops first when it uses QPU time without
+  the code. Every managed workflow on an IBM backend got a new approval code once. A workflow uploaded
+  *with* its code still runs whenever it is called, as often as it is called: IBM keeps no count, and
+  no template covers it. SPEC.md 9.3.
 * **Approval templates.** A person approves a workload once, for a range of inputs, a list of
   machines, a budget in QPU seconds and an expiry; runs inside it need no approval code each. Seven
   checks before anything is sent; a ledger per template; usage settled from what IBM reports; runs
@@ -247,12 +256,57 @@ simulations and agents (`qwl mcp --managed-standin` refuses one with a QPU). Pla
 that backend, show the person the plan and its code, and only after their yes run
 `qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin-qpu --approve CODE`.
 
+## A web service on Render (planned, not built)
+
+The owner's aim: a web app sends a workload's inputs (for MaxCut, a graph) and gets results back
+asynchronously, with the circuits simulated or on IBM hardware. Render does not host QWL yet.
+
+**What exists.** `service/` is a FastAPI prototype the owner specified on 2026-12-05 after trying a
+managed workflow for interactive use (about 3½ minutes of start-up every job, and at the time a
+`qiskit-ibm-runtime` IBM's image lacked). Pull requests 67 to 69. It calls the `qwl` command line,
+runs only registered workloads, simulates at once, and for hardware goes plan, approval by a named
+person with an approver key, then one run per approval, followed by a background collector. Keys are
+given to it as hashes; the IBM key only through its environment. `service/README.md` has the rest.
+
+**The plan, in phases.**
+
+1. *Simulation only, no IBM.* A Dockerfile and a `render.yaml` blueprint: one always-on instance with
+   at least 2 GB of memory, a persistent disk for `QWL_HOME` (a disk means one instance, and a deploy
+   stops the old one first), `/health` as the health check, workloads baked into the image
+   (`maxcut-vqe` registered). Simulations made asynchronous with the same shape as hardware runs
+   (`POST .../simulations` gives a `run_id`, `GET /runs/{run_id}` the result), and run by a small
+   queue. Check Render's current plans and limits; they were not verified.
+2. *Hardware with an approval per run.* Configuration only: the IBM key as Render secrets,
+   `QWL_SERVICE_HARDWARE=1`, approver keys. Verify once, with the owner's yes, a `minimize` in a
+   session submitted through `qwl submit` on the service.
+3. *Hardware without a person per call: approval templates.* A template endpoint that submits with a
+   template's code; the template approved by a person at a real terminal (a shell on the service's
+   instance, against `QWL_HOME` on its disk), never round its terminal check; the budget set from
+   one measured hardware run of the cheaper MaxCut.
+4. *Hardening.* Deploys interrupt runs in flight (resumable with `qwl collect --resume`, by a person
+   today); optional callback to the web app; rate limits; pruning (`qwl runs --keep N`); a US-East
+   region.
+
+**Decisions the owner has not made.**
+
+* **A template rule for a list input.** A template input is a number range or `one_of` today, so it
+  cannot accept "any graph". A graph only changes the cost observable, so it is a run input; the rule
+  would be something like `graph: {type: list, max_items: 30}`. It widens what a standing approval
+  covers, so it needs the owner's yes (the template format has its own version; the language's does
+  not change).
+* **Whether the service resumes an interrupted template run on its own.**
+
+Phase 1 needs neither, and touches nothing at IBM: the suggested place to start.
+
 ## Still open
 
 * **The MaxCut workflow uploaded at IBM is the version of pull request 102** (`maxcut-vqe`, with its
   files: 60 evaluations, mitigation on), so anyone with the key can run it, at about 11 minutes of
   QPU time a run. Replacing it with the cheaper version needs a new plan and the owner's yes to its
-  code; what that version costs at IBM (expected: a second or two per evaluation) is not measured.
+  code (`6757f05f42be` belonged to the old version, and pull request 105 changed every managed code
+  anyway); what that version costs at IBM (expected: a second or two per evaluation) is not measured.
+  Removing the workflow's files instead costs nothing and needs no code. An upload without the code
+  would now be inert.
   Calling it through `clients/maxcut_client.py` with another graph has been done on the stand-in, not
   at IBM; that is a hardware run and needs the owner's yes.
 * **The start-up time of a managed workflow.** Every job timed so far spent about 3 to 3½ minutes
@@ -261,7 +315,7 @@ that backend, show the person the plan and its code, and only after their yes ru
   simulator-only copy, started a few times) but runs jobs at IBM, so ask the owner first. For a web
   app that calls often, running the workload with QWL on the server (client runtime, in a session)
   starts in seconds, and approval templates then bound what the calls spend, which nothing does for
-  a managed workflow; `service/` is the starting point for that.
+  a managed workflow; `service/` is the starting point for that (next section).
 
 * **Dry-run price check.** Pricing each template run with an IBM dry run before it is submitted, and
   refusing one priced over the per-run budget. Optional; not built.
