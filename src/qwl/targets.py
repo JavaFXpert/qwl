@@ -424,7 +424,19 @@ def collect(job, record, wait):
         print(f"error: {kept}", file=sys.stderr)
         print(f"  {why}", file=sys.stderr)
         return 3
-    note(record, result=result, error=None)
+    facts = result.pop("_qwl", None) if isinstance(result, dict) else None    # what the run said about itself
+    note(record, result=result, error=None, **({"run": facts} if facts is not None else {}))
+    if isinstance(facts, dict):
+        if facts.get("seed") is not None:
+            print(f"seed: {facts['seed']}")
+        told = facts.get("expectations") or []
+        if told:
+            failed = [r.get("name") for r in told if r.get("status") == "failed"]
+            passed = sum(r.get("status") == "passed" for r in told)
+            unknown = len(told) - len(failed) - passed
+            print("expectations: " + ", ".join(
+                ([f"{len(failed)} failed ({', '.join(map(str, failed))})"] if failed else [])
+                + ([f"{passed} passed"] if passed else []) + ([f"{unknown} not evaluated"] if unknown else [])))
     print(json.dumps(result, indent=2))
     return 0
 

@@ -1161,9 +1161,19 @@ def _settled(loop, value, tolerance):
         for n, piece in enumerate(hosts.EMBEDDED):
             body += ([""] * 2 if n else []) + inspect.getsource(piece).rstrip("\n").split("\n")
         if self.managed:
-            body += ["", "", "if __name__ == '__main__':",
+            body += ["", "", "def _facts():",
+                     "    # What the run says about itself (its seed, its expectations, how it ended), from its record. The",
+                     "    # state folder goes with the job, so this is saved beside the outputs, under a name no output can have.",
+                     "    try:",
+                     "        record = json.loads((STATE_DIR / 'run.json').read_text())",
+                     "    except (OSError, ValueError):",
+                     "        return {}",
+                     "    record.pop('pid', None)",
+                     "    return record",
+                     "", "",
+                     "if __name__ == '__main__':",
                      "    INPUTS.update({k: _input(k, v) for k, v in qiskit_serverless.get_arguments().items() if k in INPUTS})",
-                     "    qiskit_serverless.save_result(run())"]
+                     "    qiskit_serverless.save_result({**(run() or {}), '_qwl': _facts()})"]
         else:
             body += ["", "", "if __name__ == '__main__':", "    main()"]
         stdlib = {"argparse", "contextlib", "datetime", "functools", "hashlib", "importlib", "inspect", "json", "math", "os",

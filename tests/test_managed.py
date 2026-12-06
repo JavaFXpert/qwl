@@ -218,6 +218,13 @@ def compiled(tmp_path, text=WORKFLOW, **target):
     return a, tmp_path / "build"
 
 
+def saved_outputs(tmp_path):
+    """The outputs a managed run saved, without what it said about itself (_qwl)."""
+    saved = json.loads((tmp_path / "saved.json").read_text())
+    saved.pop("_qwl")
+    return saved
+
+
 def deploy(build, *args):
     return subprocess.run([sys.executable, str(build / "deploy.py"), *args], capture_output=True, text=True)
 
@@ -405,7 +412,7 @@ def test_the_managed_entrypoint_runs_only_with_the_planned_wheels(tmp_path, ibm,
         assert not (tmp_path / state).exists() and not (tmp_path / "saved.stages").exists()   # before anything ran
     ran = start("planned")
     assert ran.returncode == 0, ran.stderr[-1500:]
-    assert json.loads((tmp_path / "saved.json").read_text()) == {"energy": 100.0}         # chem.py was uploaded beside it
+    assert saved_outputs(tmp_path) == {"energy": 100.0}         # chem.py was uploaded beside it
     assert (tmp_path / "site" / "not_a_real_package_xyz" / "__init__.py").exists()
 
 
@@ -766,7 +773,7 @@ def test_the_entrypoint_installs_the_wheels_the_workload_uploads(tmp_path, ibm, 
                QWL_WHEEL_TARGET=str(tmp_path / "site"))
     ran = subprocess.run([sys.executable, str(build / "source" / "entrypoint.py")], capture_output=True, text=True, env=env)
     assert ran.returncode == 0, ran.stderr[-1500:]
-    assert json.loads((tmp_path / "saved.json").read_text()) == {"answer": 42}
+    assert saved_outputs(tmp_path) == {"answer": 42}
 
 
 @scripts
@@ -826,7 +833,7 @@ def test_the_entrypoint_refuses_files_that_are_not_the_planned_ones(tmp_path, ib
     (source / "fleet_custom_job_wrapper.py").write_text("# IBM's own\n")              # what IBM puts there itself
     ran = subprocess.run(entry, capture_output=True, text=True, env=dict(env, QWL_STATE_DIR=str(tmp_path / "s3")))
     assert ran.returncode == 0, ran.stderr[-1500:]
-    assert json.loads((tmp_path / "saved.json").read_text()) == {"energy": 100.0}
+    assert saved_outputs(tmp_path) == {"energy": 100.0}
 
 
 def test_a_managed_workflow_uploads_every_file_it_names(tmp_path, capsys):
@@ -861,3 +868,41 @@ def test_deploy_py_uploads_only_the_files_of_the_plan(tmp_path, ibm):
     assert refused.returncode == 5 and ibm.log() == []                 # refused before IBM is contacted
     assert "not uploaded: the files beside deploy.py are not the planned ones: extra.py is there and was not " \
            "planned; chem.py is not the planned file (its SHA-256 differs)" in refused.stderr
+
+
+# ------------------------------------------------ what a managed run says about itself: its seed, its expectations
+@scripts
+@pytest.mark.skipif(not have("qiskit_aer"), reason="qiskit-aer not installed")
+def test_a_managed_run_reports_its_seed_and_expectations(tmp_path, ibm, account, capsys, monkeypatch):
+    """A managed workflow's entrypoint saved its outputs only. Its seed and whether its expectations held stayed
+    in its state folder at IBM, which goes with the job: 'qwl collect' could say neither, and a failed simulation
+    in IBM's environment did not stop a hardware plan."""
+    expecting = ON_A_QPU + "expect:\n  - {name: small, value: \"${tasks.e.result}\", below: 50}\n"
+    account.write_text(expecting)
+    _, build = compiled(tmp_path, expecting)
+    (ibm.folder.parent / "qiskit_serverless").mkdir()
+    (ibm.folder.parent / "qiskit_serverless" / "__init__.py").write_text(SERVERLESS)
+    monkeypatch.setenv("QWL_TEST_SERVERLESS_OUT", str(tmp_path / "saved.json"))
+    env = dict(os.environ, PYTHONWARNINGS="ignore", QWL_STATE_DIR=str(tmp_path / "at-ibm"))
+    ran = subprocess.run([sys.executable, str(build / "source" / "entrypoint.py")], capture_output=True, text=True, env=env)
+    assert ran.returncode == 0, ran.stderr[-1500:]
+    saved = json.loads((tmp_path / "saved.json").read_text())
+    facts = saved.pop("_qwl")                                  # beside the outputs: no output can be named so
+    assert saved == {"energy": 100.0}
+    assert isinstance(facts["seed"], int) and facts["status"] == "completed" and "pid" not in facts
+    assert [(r["name"], r["status"]) for r in facts["expectations"]] == [("small", "failed")]
+
+    ibm.behave(status="DONE", result={**saved, "_qwl": facts})     # the job's result, as IBM keeps it
+    assert cli.main(["deploy", str(account), "--json"]) == 0
+    run_id = json.loads(capsys.readouterr().out)["run_id"]
+    done = agent.collect(run_id)
+    assert done["status"] == "completed" and done["outputs"] == {"energy": 100.0}
+    assert done["seed"] == facts["seed"] and done["expectations_passed"] is False
+    assert done["expectations"][0]["name"] == "small"
+    plan = agent.plan(path=str(account), backend="ibm_kingston")      # the same document, for a QPU
+    assert "approval_code" not in plan and "FAILED 1 of its 1 expectation" in plan["refused"]
+    assert plan["expectations"]["simulated"]["run_id"] == run_id
+
+    printed = deploy(build, "--job", "job-1")                         # deploy.py on its own says them too
+    assert printed.returncode == 0 and json.loads(printed.stdout[printed.stdout.index("{"):]) == {"energy": 100.0}
+    assert f"seed: {facts['seed']}" in printed.stdout and "expectations: 1 failed (small)" in printed.stdout
