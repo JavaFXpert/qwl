@@ -321,6 +321,31 @@ def test_a_run_is_refused_unless_its_document_is_the_templates_workload(folder, 
     assert len(starts.calls) == 1
 
 
+INVOKING = WORKLOAD.replace("outputs:", "  solve:\n    invoke: kipu-quantum/iskay-quantum-optimizer\n"
+                                       "    args: {problem: {}, problem_type: binary, backend_name: x}\noutputs:")
+
+
+def test_a_workload_that_calls_an_ibm_function_cannot_run_under_a_template(folder, home, person, monkeypatch):
+    """Found while starting part 6: an invoke task was not counted as QPU work, so a template for a workload with
+    one was approved and its run, Function call included, was submitted. The Function's QPU time is outside the
+    per-job cap and the ledger."""
+    (folder / "rabi.qwl.yaml").write_text(INVOKING)
+    path = written(folder)
+    found = templates.plan(path)
+    assert not found["valid"] and "code" not in found
+    assert [e for e in found["errors"] if "invoke" in e] == [
+        "tasks.solve: an invoke task calls an IBM Function, which uses QPU time that a template can neither cap nor "
+        "count; a workload with one cannot be run under a template"]
+    with monkeypatch.context() as before:                    # a template approved before the plan said so
+        before.setattr(templates, "uncovered", lambda a: [])
+        record = templates.approve(path, templates.plan(path)["code"])
+    a, given = run_of(folder)
+    starts = Starts()
+    with pytest.raises(templates.Refused, match="check 6.*task solve calls an IBM Function"):
+        templates.submit(record["code"], a, given, starts)
+    assert starts.calls == []
+
+
 def test_a_template_run_is_one_job_for_now(folder, home, person):
     (folder / "rabi.qwl.yaml").write_text(WORKLOAD.replace("outputs:", "  again:\n    sample: turn\n"
                                                            "    bind: {theta: 0.1}\n    shots: 10\noutputs:"))
