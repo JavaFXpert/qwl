@@ -1,32 +1,45 @@
 """Tests of the QWL service. Simulations use the ideal simulator (and one fake backend), through the real qwl
 command line. Nothing reaches IBM: where a test follows a hardware run, the engine's IBM-facing methods are
-stand-ins, and where real QWL checks an approval code there is no account and no network."""
+stand-ins, and where real QWL plans or checks an approval code there is no account and no network."""
 
+import asyncio
+import io
 import json
 import pathlib
 import shutil
+import threading
+import time
+from contextlib import redirect_stdout
 
 import pytest
 from fastapi.testclient import TestClient
 
+from qwl_service.__main__ import main
 from qwl_service.app import create_app
+from qwl_service.auth import Keys, hash_key, parse
 from qwl_service.config import Config
 from qwl_service.engine import CliEngine, EngineError, set_arguments
 
 HERE = pathlib.Path(__file__).resolve().parent
 WORKLOADS = HERE.parent / "workloads"
 NAME = "bell-demo-direct"
+CODE = "0" * 12                 # the approval code the stand-in plan gives
 CHICAGO = {"name": "ibm_chicago", "qubits": 133, "pending_jobs": 3, "status": "active", "operational": True,
            "ready": True}
+PLANNER_KEY, APPROVER_KEY = "qwl_stand-in-planner-key", "qwl_stand-in-approver-key"
+PLANNER = {"Authorization": f"Bearer {PLANNER_KEY}"}
+APPROVER = {"Authorization": f"Bearer {APPROVER_KEY}"}
+RUN = {"backend": "ibm_chicago", "approval_code": CODE}
 
 
 class StandIn(CliEngine):
-    """The real engine for everything local; stand-ins for whatever would contact IBM."""
+    """The real engine for everything local; stand-ins for whatever would contact IBM, unless ``real``: then
+    QWL plans and checks codes itself (with no account and no network, it stops before reaching IBM)."""
 
-    def __init__(self, config, machines=(CHICAGO,), real_submit=False):
+    def __init__(self, config, machines=(CHICAGO,), real=False):
         super().__init__(config)
-        self.machines, self.real_submit, self.calls = list(machines), real_submit, []
-        self.states = {}
+        self.machines, self.real, self.calls, self.states = list(machines), real, [], {}
+        self.submit_delay, self.submit_error = 0, None
 
     async def backends(self):
         self.calls.append("backends")
@@ -34,13 +47,19 @@ class StandIn(CliEngine):
 
     async def plan(self, path, inputs, backend):
         self.calls.append("plan")
-        return await super().plan(path, inputs, backend)
+        if self.real:
+            return await super().plan(path, inputs, backend)
+        return {"valid": True, "uses_qpu": True, "approval_code": CODE, "plan": "readout: sample bell on ibm_chicago",
+                "inputs": inputs, "files": "/somewhere/on/the/server"}
 
     async def submit(self, path, inputs, backend, approval_code):
         self.calls.append("submit")
-        if self.real_submit:
+        if self.real:
             return await super().submit(path, inputs, backend, approval_code)
-        run_id = "bell-demo-direct-20261205-120000-abcd"
+        await asyncio.sleep(self.submit_delay)
+        if self.submit_error:
+            raise self.submit_error
+        run_id = f"bell-demo-direct-20261206-120000-{len(self.states):04d}"
         self.states[run_id] = {"run_id": run_id, "status": "waiting", "jobs": [{"task": "readout", "job_id": "d0job"}],
                                "waiting_for": {"task": "readout", "job_id": "d0job", "job_status": "QUEUED"},
                                "files": "/somewhere/on/the/server"}
@@ -55,19 +74,36 @@ class StandIn(CliEngine):
 
 @pytest.fixture
 def make(tmp_path):
-    """make(hardware=False, engine=None) -> a TestClient (use it in a with-block) and its engine."""
+    """make(hardware=False, keys=..., **engine options) -> (TestClient, engine). With hardware on, the service has a
+    planner key (app) and an approver key (alice), and the client sends the planner's key unless told otherwise."""
     workloads = tmp_path / "workloads"
     shutil.copytree(WORKLOADS, workloads)
 
-    def build(hardware=False, engine=None, **engine_options):
+    def build(hardware=False, keys=None, approval_hours=24.0, **engine_options):
+        if keys is None:
+            keys = ({"app": hash_key(PLANNER_KEY)}, {"alice": hash_key(APPROVER_KEY)}) if hardware else ({}, {})
         config = Config(workloads=workloads, home=tmp_path / "home", hardware=hardware, collect_interval=3600,
-                        settle=5)
-        engine = engine or StandIn(config, **engine_options)
-        return TestClient(create_app(config, engine)), engine
+                        settle=5, planner_keys=keys[0], approver_keys=keys[1], approval_hours=approval_hours)
+        engine = StandIn(config, **engine_options)
+        return TestClient(create_app(config, engine), headers=PLANNER if keys[0] else {}), engine
 
     build.home = tmp_path / "home"
     build.workloads = workloads
     return build
+
+
+def approved(client, inputs=None):
+    """Plan the demo on ibm_chicago and have alice approve it; -> the approval code."""
+    plan = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago", "inputs": inputs or {}})
+    assert plan.status_code == 200, plan.text
+    code = plan.json()["approval_code"]
+    r = client.post(f"/plans/{code}/approve", headers=APPROVER)
+    assert r.status_code == 200 and r.json()["state"] == "approved", r.text
+    return code
+
+
+def approval_file(make, code=CODE):
+    return make.home / "service" / "approvals" / f"{code}.json"
 
 
 # ---------------------------------------------------------------- workloads
@@ -100,8 +136,7 @@ def test_a_workload_or_code_in_the_request_is_refused(make):
         for path, body in ((f"/workloads/{NAME}/validate", {"document": document}),
                            (f"/workloads/{NAME}/simulate", {"document": document}),
                            (f"/workloads/{NAME}/simulate", {"python": "import os"}),
-                           (f"/workloads/{NAME}/runs", {"backend": "ibm_chicago", "approval_code": "0" * 12,
-                                                        "document": document})):
+                           (f"/workloads/{NAME}/runs", {**RUN, "document": document})):
             assert client.post(path, json=body).status_code == 422
     assert engine.calls == []
 
@@ -165,13 +200,54 @@ def test_a_simulation_gets_no_ibm_credentials(make, monkeypatch):
     assert engine._env(account=True)["QISKIT_IBM_TOKEN"] == "stand-in-token-0123456789"
 
 
+# ---------------------------------------------------------------- keys
+def test_hardware_needs_an_approver_key(make, tmp_path):
+    for keys in (({}, {}), ({"app": hash_key(PLANNER_KEY)}, {})):
+        with pytest.raises(RuntimeError, match="approver key"):
+            make(hardware=True, keys=keys)
+
+
+def test_keys_are_required_once_there_are_any(make):
+    client, engine = make(hardware=True)
+    with client:
+        assert client.get("/health", headers={"Authorization": ""}).status_code == 200
+        for headers in ({"Authorization": ""}, {"Authorization": "Bearer wrong"}, {"Authorization": PLANNER_KEY},
+                        {"Authorization": f"Basic {PLANNER_KEY}"}):
+            for method, path in (("get", "/workloads"), ("post", f"/workloads/{NAME}/simulate"), ("get", "/runs"),
+                                 ("post", f"/workloads/{NAME}/plan"), ("post", f"/plans/{CODE}/approve"),
+                                 ("get", "/backends")):
+                r = getattr(client, method)(path, headers=headers)
+                assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer", (path, headers)
+        assert client.get("/workloads").status_code == 200
+        assert client.get("/workloads", headers=APPROVER).status_code == 200
+    assert engine.calls == []
+
+
+def test_key_entries_and_the_new_key_command():
+    out = io.StringIO()
+    with redirect_stdout(out):
+        assert main(["new-key", "bob"]) == 0
+    lines = [line.strip() for line in out.getvalue().splitlines()]
+    key, entry = lines[1], lines[3]
+    assert key.startswith("qwl_") and entry == f"bob={hash_key(key)}" and key not in entry
+    keys = Keys({}, parse(f"{entry}, carol={hash_key('x' * 20)}", "V"))
+    assert keys.identify(key).name == "bob" and keys.identify(key).role == "approver"
+    assert keys.identify("x" * 20).name == "carol" and keys.identify("nope") is None
+    for bad in ("bob", "bob=1234", f"bob={hash_key(key)},bob={hash_key(key)}", f"b ob={hash_key(key)}x"):
+        with pytest.raises(ValueError):
+            parse(bad, "V")
+    with pytest.raises(ValueError, match="both planner and approver"):
+        Keys({"bob": hash_key("a")}, {"bob": hash_key("b")})
+    assert main(["new-key"]) == 2
+
+
 # ---------------------------------------------------------------- hardware: approval
 def test_hardware_is_off_by_default(make):
     client, engine = make()
     with client:
         assert client.get("/backends").status_code == 403
         assert client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"}).status_code == 403
-        r = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago", "approval_code": "0" * 12})
+        r = client.post(f"/workloads/{NAME}/runs", json=RUN)
         assert r.status_code == 403 and "QWL_SERVICE_HARDWARE" in r.json()["detail"]
     assert engine.calls == []
 
@@ -192,10 +268,114 @@ def test_least_busy_is_not_a_backend_to_approve(make):
     client, engine = make(hardware=True)
     with client:
         for backend in ("least_busy", "ibm chicago", "--simulator"):
-            r = client.post(f"/workloads/{NAME}/runs", json={"backend": backend, "approval_code": "0" * 12})
+            r = client.post(f"/workloads/{NAME}/runs", json={"backend": backend, "approval_code": CODE})
             assert r.status_code == 422
             assert client.post(f"/workloads/{NAME}/plan", json={"backend": backend}).status_code == 422
     assert engine.calls == []
+
+
+def test_a_plan_nobody_approved_is_refused(make):
+    client, engine = make(hardware=True)
+    with client:
+        plan = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"}).json()
+        assert plan["approval"]["state"] == "planned" and plan["approval"]["planned_by"] == "app"
+        assert f"/plans/{CODE}/approve" in plan["next"] and "files" not in plan
+        r = client.post(f"/workloads/{NAME}/runs", json=RUN)
+        assert r.status_code == 403 and "has not been approved" in r.json()["detail"]
+        r = client.post(f"/workloads/{NAME}/runs", json={**RUN, "approval_code": "abcdef012345"})
+        assert r.status_code == 403                                  # a code no plan gave
+    assert engine.calls == ["plan"]
+
+
+def test_only_an_approver_approves(make):
+    client, engine = make(hardware=True)
+    with client:
+        client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"})
+        r = client.post(f"/plans/{CODE}/approve")                    # the planner's key
+        assert r.status_code == 403 and "approver" in r.json()["detail"]
+        shown = client.get(f"/plans/{CODE}", headers=APPROVER).json()
+        assert shown["state"] == "planned" and shown["plan"]["plan"].startswith("readout")
+        assert client.post("/plans/abcdef012345/approve", headers=APPROVER).status_code == 404
+        assert client.post("/plans/..%2Fx/approve", headers=APPROVER).status_code == 404
+        r = client.post(f"/plans/{CODE}/approve", headers=APPROVER)
+        assert r.status_code == 200 and r.json()["approved_by"] == "alice" and r.json()["expires_at"]
+        assert client.get("/plans").json()["plans"][0]["state"] == "approved"
+
+
+def test_an_approval_allows_one_run(make):
+    client, engine = make(hardware=True)
+    with client:
+        approved(client)
+        first = client.post(f"/workloads/{NAME}/runs", json=RUN)
+        assert first.status_code == 202, first.text
+        assert first.json()["approved_by"] == "alice" and first.json()["submitted_by"] == "app"
+        again = client.post(f"/workloads/{NAME}/runs", json=RUN)
+        assert again.status_code == 409 and first.json()["run_id"] in again.json()["detail"]
+        assert engine.calls.count("submit") == 1
+        assert client.post(f"/plans/{CODE}/approve", headers=APPROVER).status_code == 409
+
+        # Planned again, it needs approving again: then it runs once more.
+        plan = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"}).json()
+        assert plan["approval"]["state"] == "planned"
+        assert client.post(f"/workloads/{NAME}/runs", json=RUN).status_code == 403
+        assert client.post(f"/plans/{CODE}/approve", headers=APPROVER).status_code == 200
+        second = client.post(f"/workloads/{NAME}/runs", json=RUN)
+        assert second.status_code == 202 and second.json()["run_id"] != first.json()["run_id"]
+        history = client.get(f"/plans/{CODE}").json()["history"]
+        assert [h["used_by_run"] for h in history] == [first.json()["run_id"]]
+
+
+def test_an_approval_is_for_the_plan_it_approved(make):
+    client, engine = make(hardware=True)
+    with client:
+        approved(client)
+        for other in ({"inputs": {"shots": 10}}, {"backend": "ibm_torino"}):
+            r = client.post(f"/workloads/{NAME}/runs", json={**RUN, **other})
+            assert r.status_code == 409 and "was approved for" in r.json()["detail"]
+    assert "submit" not in engine.calls
+
+
+def test_an_approval_expires(make):
+    client, _ = make(hardware=True)
+    with client:
+        approved(client)
+        record = json.loads(approval_file(make).read_text())
+        record["approved"] -= 25 * 3600
+        approval_file(make).write_text(json.dumps(record))
+        r = client.post(f"/workloads/{NAME}/runs", json=RUN)
+        assert r.status_code == 403 and "expired" in r.json()["detail"]
+        assert client.get(f"/plans/{CODE}").json()["expired"] is True
+        assert client.post(f"/plans/{CODE}/approve", headers=APPROVER).status_code == 200    # a person, again
+        assert client.post(f"/workloads/{NAME}/runs", json=RUN).status_code == 202
+
+
+def test_two_submissions_at_once_use_one_approval_once(make):
+    client, engine = make(hardware=True)
+    engine.submit_delay = 0.5
+    with client:
+        approved(client)
+        answers = []
+        threads = [threading.Thread(target=lambda: answers.append(client.post(f"/workloads/{NAME}/runs", json=RUN)))
+                   for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert sorted(r.status_code for r in answers) == [202, 409]
+    assert engine.calls.count("submit") == 1
+
+
+def test_a_submission_of_unknown_outcome_spends_the_approval(make):
+    client, engine = make(hardware=True)
+    engine.submit_error = EngineError("qwl submit did not answer within 35 s", status=504)
+    with client:
+        approved(client)
+        assert client.post(f"/workloads/{NAME}/runs", json=RUN).status_code == 504
+        assert client.get(f"/plans/{CODE}").json()["state"] == "submitting"
+        engine.submit_error = None
+        r = client.post(f"/workloads/{NAME}/runs", json=RUN)
+        assert r.status_code == 409 and "unknown outcome" in r.json()["detail"]
+    assert engine.calls.count("submit") == 1
 
 
 def test_the_backend_is_checked_again_before_submitting(make):
@@ -203,23 +383,32 @@ def test_the_backend_is_checked_again_before_submitting(make):
     for machines, why in (([dict(CHICAGO, name="ibm_torino")], "not among"), ([down], "not operational")):
         client, engine = make(hardware=True, machines=machines)
         with client:
-            r = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago", "approval_code": "0" * 12})
-        assert r.status_code == 409 and why in r.json()["detail"]
-        assert engine.calls == ["backends"]
+            approved(client)
+            r = client.post(f"/workloads/{NAME}/runs", json=RUN)
+            assert r.status_code == 409 and why in r.json()["detail"]
+            assert client.get(f"/plans/{CODE}").json()["state"] == "approved"     # nothing was spent
+        assert engine.calls == ["plan", "backends"]
+        approval_file(make).unlink()
 
 
-def test_qwl_refuses_a_code_that_is_not_from_this_plan(make):
-    client, engine = make(hardware=True, real_submit=True)
+def test_qwl_refuses_a_code_that_is_not_from_its_plan(make):
+    """Even with an approval on the service's record, QWL itself refuses a code its saved plans do not give."""
+    client, engine = make(hardware=True, real=True)
     with client:
-        r = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago", "approval_code": "0123456789ab"})
-    assert r.status_code == 403 and "approval" in r.json()["error"].lower()
+        forged = "0123456789ab"
+        client.app.state.service.approvals.save({
+            "approval_code": forged, "workload": NAME, "backend": "ibm_chicago", "inputs": {}, "state": "approved",
+            "planned_by": "app", "approved_by": "alice", "approved_at": "now", "approved": time.time()})
+        r = client.post(f"/workloads/{NAME}/runs", json={**RUN, "approval_code": forged})
+        assert r.status_code == 403 and "approval" in r.json()["error"].lower()
+        assert client.get(f"/plans/{forged}").json()["state"] == "approved"   # QWL refused before submitting
     assert engine.calls == ["backends", "submit"]
     assert not list(make.home.glob("runs/*")) and not list(make.home.glob("service/runs/*"))
 
 
 def test_plan_gives_the_code_that_qwl_then_accepts(make):
     """Offline, with no IBM account: the plan's code passes QWL's approval check, and QWL stops at the account."""
-    client, engine = make(hardware=True, real_submit=True)
+    client, engine = make(hardware=True, real=True)
     with client:
         assert client.post(f"/workloads/{NAME}/simulate").json()["expectations_passed"] is True
         plan = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago"})
@@ -227,17 +416,12 @@ def test_plan_gives_the_code_that_qwl_then_accepts(make):
         found = plan.json()
         code = found["approval_code"]
         assert found["uses_qpu"] is True and "passed" in found["expectations"]["statement"]
-        assert f"/workloads/{NAME}/runs" in found["next"] and "files" not in found
         other = client.post(f"/workloads/{NAME}/plan", json={"backend": "ibm_chicago", "inputs": {"shots": 10}})
         assert other.json()["approval_code"] != code          # the code covers the inputs
-
-        # The plan's code with other inputs is refused by QWL ...
-        r = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago", "approval_code": code,
-                                                          "inputs": {"shots": 10}})
-        assert r.status_code == 403 and "approv" in r.json()["error"]
-        # ... and with the planned inputs it is accepted, and QWL stops because no IBM account is set up here.
+        assert client.post(f"/plans/{code}/approve", headers=APPROVER).status_code == 200
         r = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago", "approval_code": code})
         assert r.status_code == 422 and "IBM Quantum account" in r.json()["error"]
+        assert client.get(f"/plans/{code}").json()["state"] == "approved"
     assert not list(make.home.glob("runs/*")) and not list(make.home.glob("service/runs/*"))
 
 
@@ -245,7 +429,8 @@ def test_plan_gives_the_code_that_qwl_then_accepts(make):
 def test_the_collector_follows_a_run_to_its_result(make):
     client, engine = make(hardware=True)
     with client:
-        r = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago", "approval_code": "0" * 12})
+        approved(client)
+        r = client.post(f"/workloads/{NAME}/runs", json=RUN)
         assert r.status_code == 202, r.text
         run_id = r.json()["run_id"]
         assert r.json()["status"] == "waiting" and r.json()["jobs"][0]["job_id"] == "d0job"
@@ -259,20 +444,22 @@ def test_the_collector_follows_a_run_to_its_result(make):
         found = client.get(f"/runs/{run_id}").json()
         assert found["status"] == "completed" and found["expectations_passed"] is True
         assert found["outputs"]["histogram"]["00"] == 497 and found["workload"] == NAME
+        assert found["approved_by"] == "alice"
         assert client.portal.call(client.app.state.service.collect_pending) == 0     # finished: left alone
         assert engine.calls.count("collect") == 1
         assert client.get("/runs").json()["runs"][0]["status"] == "completed"
         assert client.get("/runs/no-such-run").status_code == 404
 
 
-def test_runs_survive_a_restart(make):
+def test_runs_and_approvals_survive_a_restart(make):
     client, _ = make(hardware=True)
     with client:
-        run_id = client.post(f"/workloads/{NAME}/runs",
-                             json={"backend": "ibm_chicago", "approval_code": "0" * 12}).json()["run_id"]
+        approved(client)
+        run_id = client.post(f"/workloads/{NAME}/runs", json=RUN).json()["run_id"]
     again, engine = make(hardware=True)
     engine.states[run_id] = {"run_id": run_id, "status": "completed", "outputs": {"histogram": {"00": 1}}}
     with again:
+        assert again.post(f"/workloads/{NAME}/runs", json=RUN).status_code == 409      # still used
         assert again.portal.call(again.app.state.service.collect_pending) == 1
         assert again.get(f"/runs/{run_id}").json()["status"] == "completed"
 
@@ -293,15 +480,17 @@ def test_health_reports_the_account_without_revealing_it(make, monkeypatch):
     monkeypatch.setenv("QISKIT_IBM_INSTANCE", instance)
     client, engine = make(hardware=True)
     with client:
-        r = client.get("/health")
-        assert r.status_code == 200 and r.json()["can_simulate"] is True
+        r = client.get("/health", headers={"Authorization": ""})
+        assert r.status_code == 200 and r.json()["can_simulate"] is True and r.json()["keys_required"] is True
         assert r.json()["ibm_account"]["QISKIT_IBM_TOKEN"] == "set and well formed"
         assert r.json()["pins_match"] is True, r.json().get("pin_differences")
         assert token not in r.text and instance not in r.text
+        for key in (PLANNER_KEY, APPROVER_KEY):
+            assert key not in r.text
 
         # Text that comes back from qwl is scrubbed of them before it is kept or returned.
-        run_id = client.post(f"/workloads/{NAME}/runs",
-                             json={"backend": "ibm_chicago", "approval_code": "0" * 12}).json()["run_id"]
+        approved(client)
+        run_id = client.post(f"/workloads/{NAME}/runs", json=RUN).json()["run_id"]
 
         async def leaky(run_id, account=True):
             raise EngineError(f"sign-in failed for {token} on {instance}", status=502)
@@ -310,5 +499,5 @@ def test_health_reports_the_account_without_revealing_it(make, monkeypatch):
         client.portal.call(client.app.state.service.collect_pending)
         r = client.get(f"/runs/{run_id}")
         assert "[redacted]" in r.json()["last_error"] and token not in r.text and instance not in r.text
-    kept = "".join(p.read_text() for p in make.home.glob("service/runs/*.json"))
-    assert token not in kept and instance not in kept and json.loads(kept)["last_error"]
+    kept = "".join(p.read_text() for p in make.home.glob("service/**/*.json"))
+    assert token not in kept and instance not in kept and PLANNER_KEY not in kept and APPROVER_KEY not in kept

@@ -1,5 +1,5 @@
 """An HTTP service that runs registered QWL workloads: on a simulator at once, on an IBM quantum computer only
-with the approval code of a plan a person reviewed.
+with a plan that a named approver approved, once.
 
 Start it with ``uvicorn --factory qwl_service.app:create_app`` (one worker), or ``python -m qwl_service``.
 """
@@ -8,28 +8,34 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import fcntl
 import logging
 import time
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__
+from .auth import Caller, Keys
 from .config import PINS, Config, redact
-from .engine import BACKEND, CliEngine, EngineError, public
-from .store import FINISHED, Runs, Workloads, now
+from .engine import APPROVAL_CODE, BACKEND, CliEngine, EngineError, public
+from .store import FINISHED, Approvals, Runs, Workloads, now
 
 log = logging.getLogger("qwl_service")
 
 HARDWARE_OFF = ("this service does not contact IBM: hardware is switched off. Whoever runs the service turns it on "
                 "with QWL_SERVICE_HARDWARE=1. Simulations need no IBM account.")
 NO_CODE = ("refused: a run on a quantum computer needs the approval_code of its plan. Ask for the plan with "
-           "POST /workloads/{name}/plan with the same inputs and backend, have a person review it, and submit "
-           "with the code it gives only once they approve. This service never makes or guesses a code.")
+           "POST /workloads/{name}/plan with the same inputs and backend; a person with an approver key reviews "
+           "it and approves it with POST /plans/CODE/approve; then submit with that code. This service never "
+           "makes or guesses a code.")
+NO_APPROVERS = ("QWL_SERVICE_HARDWARE=1 needs at least one approver key in QWL_SERVICE_APPROVER_KEYS: a run on a "
+                "quantum computer is approved by a named person. Make a key with: python -m qwl_service new-key NAME")
 REFRESH_AFTER = 5.0       # seconds: a GET of a run asks IBM again only if the last look is older than this
+SPENT = ("used", "submitting")
 
 
 class _Body(BaseModel):
@@ -52,12 +58,15 @@ class RunBody(_Body):
 
 
 class Service:
-    """What the endpoints share: the configuration, the engine, the workloads and the run records."""
+    """What the endpoints share: the configuration, the engine, the workloads, plans and run records."""
 
     def __init__(self, config: Config, engine):
         self.config, self.engine = config, engine
-        self.workloads, self.runs = Workloads(config.workloads), Runs(config.home)
+        self.workloads, self.runs, self.approvals = Workloads(config.workloads), Runs(config.home), Approvals(config.home)
         self._locks: dict[str, asyncio.Lock] = {}
+
+    def lock(self, key: str) -> asyncio.Lock:
+        return self._locks.setdefault(key, asyncio.Lock())
 
     def workload(self, name: str):
         path = self.workloads.path(name)
@@ -76,11 +85,20 @@ class Service:
                                      "(least_busy is not accepted, because a plan approves one machine)")
         return name
 
+    def expired(self, record: dict) -> bool:
+        return record.get("state") == "approved" and time.time() - record.get("approved", 0) \
+            > self.config.approval_hours * 3600
+
+    def approval(self, code: str) -> dict:
+        record = self.approvals.load(code) if APPROVAL_CODE.fullmatch(code or "") else None
+        if record is None:
+            raise HTTPException(404, f"no plan with approval code '{code}': ask for the plan first")
+        return record
+
     async def refresh(self, run_id: str) -> dict:
         """Ask QWL where a run stands (it asks IBM, fetches a finished job's result) and keep what it says.
         One look at a run at a time, so that two looks never both carry a run on."""
-        lock = self._locks.setdefault(run_id, asyncio.Lock())
-        async with lock:
+        async with self.lock("run:" + run_id):
             record = self.runs.load(run_id)
             if record is None or (record.get("state") or {}).get("status") in FINISHED:
                 return record
@@ -112,10 +130,17 @@ class Service:
             await self.collect_pending()
 
 
+def _approval_view(record: dict) -> dict:
+    keys = ("approval_code", "state", "workload", "backend", "inputs", "planned_by", "planned_at", "approved_by",
+            "approved_at", "expires_at", "used_by_run", "used_at")
+    return {k: record[k] for k in keys if record.get(k) is not None}
+
+
 def _view(record: dict) -> dict:
     state = {k: v for k, v in (record.get("state") or {}).items() if k != "next"}
     return {**state, "run_id": record["run_id"], "workload": record["workload"], "backend": record["backend"],
             "inputs": record.get("inputs"), "approval_code": record.get("approval_code"),
+            **{k: record[k] for k in ("planned_by", "approved_by", "approved_at", "submitted_by") if record.get(k)},
             "submitted_at": record.get("submitted_at"), "checked_at": record.get("checked_at"),
             **({"last_error": record["last_error"]} if record.get("last_error") else {})}
 
@@ -137,14 +162,34 @@ def _only_service(home):
 
 def create_app(config: Config | None = None, engine=None) -> FastAPI:
     config = config or Config.from_env()
+    keys = Keys(config.planner_keys, config.approver_keys)
+    if config.hardware and not keys.approvers:
+        raise RuntimeError(NO_APPROVERS)
     service = Service(config, engine or CliEngine(config))
+
+    def caller(authorization: str | None = Header(default=None)) -> Caller:
+        """The caller, from 'Authorization: Bearer KEY'. A service without keys is open (and simulates only)."""
+        if not keys.enabled:
+            return Caller("anonymous", "open")
+        scheme, _, key = (authorization or "").partition(" ")
+        found = keys.identify(key.strip()) if scheme.lower() == "bearer" else None
+        if found is None:
+            raise HTTPException(401, "a valid API key is needed: send 'Authorization: Bearer KEY'",
+                                headers={"WWW-Authenticate": "Bearer"})
+        return found
+
+    def approver(who: Caller = Depends(caller)) -> Caller:
+        if who.role != "approver":
+            raise HTTPException(403, "only a person with an approver key may approve a plan")
+        return who
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
         with _only_service(config.home):
             task = asyncio.create_task(service.collector()) if config.hardware else None
-            log.info("QWL service %s: workloads in %s, home %s, hardware %s", __version__, config.workloads,
-                     config.home, "on" if config.hardware else "off")
+            log.info("QWL service %s: workloads in %s, home %s, hardware %s, %d planner and %d approver key(s)",
+                     __version__, config.workloads, config.home, "on" if config.hardware else "off",
+                     len(keys.planners), len(keys.approvers))
             try:
                 yield
             finally:
@@ -167,7 +212,8 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
         found = {"qwl": status.get("qwl"), **(status.get("packages") or {})}
         differ = {p: {"expected": v, "installed": found.get(p)} for p, v in PINS.items() if found.get(p) != v}
         body = {"ok": bool(status.get("can_simulate")), "service": __version__, "hardware_enabled": config.hardware,
-                "can_simulate": status.get("can_simulate"), "ibm_set_up": status.get("ibm_set_up"),
+                "keys_required": keys.enabled, "can_simulate": status.get("can_simulate"),
+                "ibm_set_up": status.get("ibm_set_up"),
                 "ibm_account": status.get("ibm_account"), "qwl": status.get("qwl"), "packages": status.get("packages"),
                 "pins_match": not differ, **({"pin_differences": differ} if differ else {}),
                 "ibm_hosts": status.get("ibm_hosts"), "workloads": len(service.workloads.describe()),
@@ -175,62 +221,139 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
         return JSONResponse(redact(body), status_code=200 if body["ok"] else 503)
 
     @app.get("/workloads")
-    async def workloads():
+    async def workloads(who: Caller = Depends(caller)):
         return {"workloads": service.workloads.describe()}
 
     @app.post("/workloads/{name}/validate")
-    async def validate(name: str, body: _Body | None = None):
+    async def validate(name: str, body: _Body | None = None, who: Caller = Depends(caller)):
         body = body or _Body()
         return public(await service.engine.validate(service.workload(name), body.inputs))
 
     @app.post("/workloads/{name}/simulate")
-    async def simulate(name: str, body: SimulateBody | None = None):
+    async def simulate(name: str, body: SimulateBody | None = None, who: Caller = Depends(caller)):
         body = body or SimulateBody()
         state = await service.engine.simulate(service.workload(name), body.inputs, body.simulator, body.seed)
         return {k: v for k, v in public(state).items() if k != "next"}
 
     @app.post("/workloads/{name}/plan")
-    async def plan(name: str, body: PlanBody):
+    async def plan(name: str, body: PlanBody, who: Caller = Depends(caller)):
         path = service.workload(name)
         service.hardware()
-        found = public(await service.engine.plan(path, body.inputs, service.backend(body.backend)))
-        if found.get("approval_code"):
-            found["next"] = (f"Show this plan to a person. Only once they approve it, POST /workloads/{name}/runs "
-                             "with the same inputs and backend and this approval_code.")
-            return found
-        return JSONResponse(found, status_code=409 if "refused" in found else 422)
+        backend = service.backend(body.backend)
+        found = public(await service.engine.plan(path, body.inputs, backend))
+        code = found.get("approval_code")
+        if not code:
+            return JSONResponse(found, status_code=409 if "refused" in found else 422)
+        async with service.lock("code:" + code):
+            record = service.approvals.load(code)
+            if record is None or record["state"] in SPENT or service.expired(record):
+                earlier = (record.get("history") or []) + [_approval_view(record)] if record else []
+                record = {"approval_code": code, "workload": name, "backend": backend, "inputs": body.inputs,
+                          "state": "planned", "planned_by": who.name, "planned_at": now(), "history": earlier}
+            record["plan"] = found              # the same code: the same document, inputs, backend and circuits
+            service.approvals.save(record)
+        found["approval"] = _approval_view(record)
+        found["next"] = (
+            f"Show this plan to a person with an approver key (GET /plans/{code}). Only they can approve it, with "
+            f"POST /plans/{code}/approve. Then POST /workloads/{name}/runs with the same inputs and backend and "
+            f"this approval_code. An approval allows one run, within {config.approval_hours:g} hours."
+            if record["state"] == "planned" else
+            f"This plan is approved already; POST /workloads/{name}/runs with the same inputs and backend and this "
+            "approval_code to run it, once.")
+        return found
+
+    @app.get("/plans")
+    async def plans(who: Caller = Depends(caller)):
+        service.hardware()
+        return {"plans": [_approval_view(r) for r in service.approvals.all()]}
+
+    @app.get("/plans/{code}")
+    async def show_plan(code: str, who: Caller = Depends(caller)):
+        service.hardware()
+        record = service.approval(code)
+        return {**_approval_view(record), "expired": service.expired(record), "plan": record.get("plan"),
+                "history": record.get("history") or []}
+
+    @app.post("/plans/{code}/approve")
+    async def approve(code: str, who: Caller = Depends(approver)):
+        service.hardware()
+        async with service.lock("code:" + code):
+            record = service.approval(code)
+            if record["state"] in SPENT:
+                raise HTTPException(409, f"this approval was used already (run {record.get('used_by_run')}): "
+                                         "ask for the plan again, and approve the new one")
+            if record["state"] != "approved" or service.expired(record):
+                at = time.time()
+                record.update(state="approved", approved_by=who.name, approved_at=now(), approved=at,
+                              expires_at=datetime.datetime.fromtimestamp(at + config.approval_hours * 3600)
+                              .astimezone().isoformat(timespec="seconds"))
+                service.approvals.save(record)
+                log.info("plan %s (%s on %s) approved by %s", code, record["workload"], record["backend"], who.name)
+        return {**_approval_view(record),
+                "next": f"POST /workloads/{record['workload']}/runs with backend {record['backend']}, the same "
+                        "inputs and this approval_code. The approval allows one run."}
 
     @app.post("/workloads/{name}/runs", status_code=202)
-    async def submit(name: str, body: RunBody):
+    async def submit(name: str, body: RunBody, who: Caller = Depends(caller)):
         path = service.workload(name)
         service.hardware()
         if not body.approval_code:
             raise HTTPException(403, NO_CODE.replace("{name}", name))
-        backend = service.backend(body.backend)
-        # The machine as it is now, not as it was when the plan was made.
-        machines = {b["name"]: b for b in await service.engine.backends()}
-        machine = machines.get(backend)
-        if machine is None:
-            raise HTTPException(409, f"{backend} is not among the backends this IBM account can use now")
-        if not machine.get("operational"):
-            raise HTTPException(409, f"{backend} is not operational now (status '{machine.get('status')}'); "
-                                     "nothing was submitted")
-        state = await service.engine.submit(path, body.inputs, backend, body.approval_code)
-        record = {"run_id": state["run_id"], "workload": name, "backend": backend, "inputs": body.inputs,
-                  "approval_code": body.approval_code, "submitted_at": now(), "checked_at": now(),
-                  "checked": time.time(), "state": public(state),
-                  "queue_at_submit": {k: machine.get(k) for k in ("pending_jobs", "status")}}
-        service.runs.save(record)
-        log.info("submitted %s: workload %s on %s, status %s", state["run_id"], name, backend, state.get("status"))
-        return _view(record)
+        if not APPROVAL_CODE.fullmatch(body.approval_code):
+            raise HTTPException(403, "an approval code is twelve hexadecimal digits, as the plan gives it")
+        backend, code = service.backend(body.backend), body.approval_code
+        async with service.lock("code:" + code):      # one submission at a time per approval
+            record = service.approvals.load(code)
+            if record is None or record["state"] == "planned":
+                raise HTTPException(403, f"refused: plan {code} has not been approved. A person with an approver "
+                                         f"key reviews it (GET /plans/{code}) and approves it with "
+                                         f"POST /plans/{code}/approve.")
+            if record["state"] in SPENT:
+                raise HTTPException(409, f"refused: the approval of plan {code} was used already (run "
+                                         f"{record.get('used_by_run') or 'of unknown outcome'}). Each approval allows "
+                                         "one run: ask for the plan again and have it approved again.")
+            if service.expired(record):
+                raise HTTPException(403, f"refused: the approval of plan {code} expired at {record.get('expires_at')}."
+                                         " Ask for the plan again and have it approved again.")
+            if (record["workload"], record["backend"], record["inputs"]) != (name, backend, body.inputs):
+                raise HTTPException(409, f"refused: plan {code} was approved for workload {record['workload']} on "
+                                         f"{record['backend']} with inputs {record['inputs']}, not for this request")
+            # The machine as it is now, not as it was when the plan was made.
+            machines = {b["name"]: b for b in await service.engine.backends()}
+            machine = machines.get(backend)
+            if machine is None:
+                raise HTTPException(409, f"{backend} is not among the backends this IBM account can use now")
+            if not machine.get("operational"):
+                raise HTTPException(409, f"{backend} is not operational now (status '{machine.get('status')}'); "
+                                         "nothing was submitted")
+            record.update(state="submitting", submitting_by=who.name, submitting_at=now())
+            service.approvals.save(record)      # from here on the approval cannot be used again, whatever happens
+            try:
+                state = await service.engine.submit(path, body.inputs, backend, code)
+            except EngineError as e:
+                if e.status != 504:             # QWL refused before submitting: the approval is still good
+                    record.update(state="approved", submitting_by=None, submitting_at=None)
+                    service.approvals.save(record)
+                raise
+            record.update(state="used", used_by_run=state["run_id"], used_at=now())
+            service.approvals.save(record)
+        run = {"run_id": state["run_id"], "workload": name, "backend": backend, "inputs": body.inputs,
+               "approval_code": code, "planned_by": record.get("planned_by"), "approved_by": record["approved_by"],
+               "approved_at": record["approved_at"], "submitted_by": who.name, "submitted_at": now(),
+               "checked_at": now(), "checked": time.time(), "state": public(state),
+               "queue_at_submit": {k: machine.get(k) for k in ("pending_jobs", "status")}}
+        service.runs.save(run)
+        log.info("submitted %s: workload %s on %s by %s, approved by %s, status %s", state["run_id"], name, backend,
+                 who.name, record["approved_by"], state.get("status"))
+        return _view(run)
 
     @app.get("/runs")
-    async def runs():
+    async def runs(who: Caller = Depends(caller)):
         return {"runs": [{k: v for k, v in _view(r).items() if k not in ("outputs", "expectations")}
                          for r in service.runs.all()]}
 
     @app.get("/runs/{run_id}")
-    async def run(run_id: str):
+    async def run(run_id: str, who: Caller = Depends(caller)):
         record = service.runs.load(run_id)
         if record is None:
             raise HTTPException(404, f"no run '{run_id}' was submitted by this service")
@@ -243,7 +366,7 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
         return redact(view)
 
     @app.get("/backends")
-    async def backends():
+    async def backends(who: Caller = Depends(caller)):
         service.hardware()
         return {"backends": await service.engine.backends()}
 

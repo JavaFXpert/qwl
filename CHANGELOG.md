@@ -5,6 +5,24 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service: named approvers, and one run per approval
+
+Any caller of `/plan` was given the approval code, and a code could be used again, so a script could
+plan and submit, and submit again, with no person in between.
+
+* Two roles, each with API keys: planners (applications) and approvers (people). The service is
+  given SHA-256 hashes of the keys (`QWL_SERVICE_PLANNER_KEYS`, `QWL_SERVICE_APPROVER_KEYS`), and
+  `python -m qwl_service new-key NAME` makes one. Once there are keys, every endpoint but `/health`
+  needs one. The service refuses to start with hardware on and no approver key.
+* `POST /plans/{code}/approve`, for approvers only, approves a plan. `GET /plans/{code}` shows it.
+* `POST /workloads/{name}/runs` needs an approved plan for the same workload, backend and inputs,
+  approved within `QWL_SERVICE_APPROVAL_HOURS` (24). Each approval allows one run. A run whose
+  submission had an unknown outcome spends it too. A plan made again needs approving again.
+* Each run records who planned, approved and submitted it.
+
+**What changes for existing workloads.** Nothing in QWL: approval codes and `qwl submit` are
+unchanged. Clients of the service send a key, and get an approval before each hardware run.
+
 ### A prototype HTTP service: `service/`
 
 A small FastAPI service runs the workloads in one directory on the server, on request. It uses the
