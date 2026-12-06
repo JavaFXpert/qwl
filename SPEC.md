@@ -1180,6 +1180,48 @@ a job started earlier and uploads and runs nothing; that is how to get a
 result whose download failed. `--record FILE` writes what happens to a JSON
 file as it happens.
 
+**Without IBM.** `qwl managed-standin DIR` writes a stand-in for IBM's
+managed-workflow service: a `qiskit_ibm_catalog` in `DIR/lib` that keeps
+workflows in folders under `DIR` and runs their jobs on this machine. With
+`DIR/lib` first on `PYTHONPATH`, the generated `deploy.py` runs unchanged, and
+says on standard error that it met the stand-in. Job IDs start with `standin-`.
+What a job meets is what it meets at IBM:
+
+* the files of every upload under its title, so the checks above apply;
+* its wheel area (`QISKIT_FUNCTIONS_WHEELHOUSE`), where `deploy.py` put the
+  planned wheels;
+* the variables IBM's environment sets, and the workflow's `env_vars`;
+* a `qiskit_serverless` for its arguments, its stages (`RUNNING: MAPPING` and
+  so on) and its result.
+
+A job runs with IBM's versions of the packages it uses from IBM's image (those
+marked `# in IBM's image` in `requirements.txt`). They are installed into a
+Python environment made from this machine's Python 3.12 at a workflow's first
+job, and kept under `DIR/envs`. `--python current` runs jobs with this Python
+and its packages instead.
+
+A job of the stand-in has no IBM credentials, no proxy, and a home folder of its
+own, so a saved account is not found either. It reaches this machine only:
+Python's sockets refuse any other host, and `get_runtime_service` refuses. So
+compile the workflow for a simulator. `--qpu NAMES` lets jobs reach IBM's job
+service and use those backends, with the key in `QISKIT_IBM_TOKEN`. That uses
+QPU time, and `deploy.py` still runs such a workflow only with the approval
+code of its plan.
+
+What a job used (CPU time, peak memory, wall time) is written to its
+`usage.json` and its log, beside what its `compute_profile` asks for. It is
+reported, not enforced. Every job's log also lists what a job that ends there
+has not shown:
+
+* IBM's full image;
+* signing in, and IBM's queue;
+* the profile's limits and GPUs;
+* IBM's network rules;
+* the Functions catalog.
+
+Jobs can be cancelled. `QiskitFunctionsCatalog` is refused: catalog functions
+run only at IBM.
+
 This deploys the *whole workload* as a managed workflow. To *call* a workflow
 that is already uploaded from inside another workload, use `invoke` with
 `service: managed_workflow`, in a workload that runs from here: `invoke` is an
@@ -1566,6 +1608,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts a network has to allow (`ibm_hosts` for runs on a backend; `hosts` feature by feature: the job service, managed workflows, the Functions catalog, and the storage their results are downloaded from, whose host depends on the region), and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. `--online` does contact IBM, with questions that only read, and adds `ibm_online`: the plan of the instance in use, and for each service (the job service, dry runs, managed workflows, the Functions catalog) whether the account can use it, as `yes`, `no` or `unknown`, with what that rests on. Nothing is uploaded, run or created to find out: a dry run is known from whether IBM offers the instance a mock device, managed workflows from whether one is already uploaded, and what reading cannot settle is `unknown`. The `qwl_status` tool takes `online: true` for the same. |
 | `qwl backends` | List the IBM backends your account can use: qubits, jobs waiting, status. Machines that are operational with status `active` come first, least busy first; one that is operational with another status, such as `maintenance`, accepts jobs but may hold them, and is marked. `--min-qubits N`, `--json`. Read-only; needs an IBM account. |
+| `qwl managed-standin DIR` | Write a `qiskit_ibm_catalog` into `DIR/lib` that runs managed workflows on this machine: the generated `deploy.py` runs unchanged with `DIR/lib` first on `PYTHONPATH` (section 9.3). `--python image` (default) runs jobs with IBM's versions of the packages they use from IBM's image, `current` with this Python. `--qpu NAMES` lets jobs use those IBM backends (QPU time; the approval code is still needed). Not IBM's service, and it says so. |
 | `qwl slurm-standin DIR` | Write `sbatch`, `srun`, `squeue`, `sacct` and `scancel` into `DIR/bin`: commands that run the generated Slurm files on this machine (section 9.2). `--qpu NAMES` also writes a QRMI configuration for those IBM backends, after which a job that requests one uses QPU time. Not Slurm, and it says so. |
 | `qwl mcp` | Serve QWL to AI agents over the Model Context Protocol on standard input and output. `--allow-submit` lets agents submit to IBM QPUs with the approval code of a plan; `--allow-templates` lets them submit runs under approved templates (14.1), and neither turns on the other; `--home DIR` sets where agent workloads and runs are kept. See AGENTS-SETUP.md. |
 
@@ -1872,6 +1915,7 @@ managed-workflow service.
 | Slurm job files, workflow style | `coupling: loose` | Run with the Slurm stand-in on a simulator: `submit.sh` and its three chained jobs, the solver started through `srun`. Not run on a Slurm cluster, and not with more than one MPI task |
 | QPU through QRMI | `qpu_access: qrmi` | The generated script for a `sample` task run on IBM hardware through `qrmi` 0.28.1 from a Claude session, with the plugin's variables set by hand, and as `sbatch job.sbatch` with the Slurm stand-in setting them (100-shot Bell pairs on `ibm_kingston`); the second way also from a Grok Bot's terminal. The closed loop of example 10 has run the second way too: at 3 sites from a Claude session (two quantum jobs with the solver between them, the exact energy), and at 16 sites from a Grok Bot's terminal with `--detach` (seven quantum jobs, each collected by a later process; energy −17.2114 against the exact −17.2947, where random bitstrings in the same number give −15.13). The names it imports are checked against the installed `qrmi` by a test. Re-attachment and `--detach` through QRMI: run on IBM hardware from a Claude session, a `sample` job and an `estimate` job each submitted by one process and collected by a later one; also tested with a simulated device in QRMI's place (the closed loop, one job per call) and with QRMI's own job class and a stand-in resource. `execute` through QRMI, estimator options other than the defaults there, and a job inside a session the plugin acquired, are Generated |
 | Running a Slurm workload in one step | `qwl run`, `qwl_simulate` | Run on simulators through the stand-in: one job per task and one job for all, the jobs and job files returned to an agent, and the refusal of a hardware run without its plan's approval code. Run on a Grok Bot through `qwl_simulate`, from a request in English (reported results): two chained jobs, completed, with the job files shown. Not run where `sbatch` is a real Slurm, and not on hardware by this route |
+| Managed-workflow stand-in | `qwl managed-standin` | Run: the generated `deploy.py` unchanged against it (upload, files kept from an earlier upload and removed, wheels, the result and `--job`, a stray module stopping the job, cancelling), a job's lack of credentials and network, and the refusal of a QPU workflow without its approval code. Jobs with IBM's package versions (Python 3.12, `qiskit` 2.5.2) run by hand once. Not run with `--qpu` |
 | Slurm stand-in | `qwl slurm-standin` | Run: directives, output files, dependencies, time limit, `--wait`, cancelling, `srun`, and the QRMI variables for `--qpu` (stand-in key). With a real key, from a Claude session: a job that requested a QPU found the resource and loaded the backend through QRMI, and a generated `job.sbatch` with `--qpu=ibm_kingston` ran a Bell pair on that machine. On a Grok Bot (reported results): a fresh install, the pipeline's three chained jobs on a simulator, and the same Bell pair on hardware |
 | Deploying a workload as a managed workflow | `runtime: managed_workflow`, `qwl deploy`, `qwl collect` | The generated `deploy.py`, `qwl deploy` and `qwl collect` run against a stand-in for IBM's client (dependency conflicts, the approval code, a result whose download fails and is collected later); the entrypoint run with a stand-in for `qiskit_serverless` around a simulated device. Not run at IBM by the test suite |
 
