@@ -10,7 +10,8 @@ order; [DESIGN.md](DESIGN.md) explains why it is shaped this way.
 
 Language version 0.3, checked against `qiskit` 2.6, `qiskit-ibm-runtime` 0.52,
 `samplomatic` 0.21, `qiskit-aer` 0.18, `qiskit-ibm-catalog` 0.22,
-`qiskit-serverless` 0.38 and `qrmi` 0.28.
+`qiskit-serverless` 0.38 and `qrmi` 0.28. Generated scripts also accept
+`qiskit-ibm-runtime` 0.51, the version in IBM's managed environment.
 
 ## 1. The model on one page
 
@@ -1252,7 +1253,7 @@ before any task starts:
 * every package under `requires.python` is installed, and satisfies its version
   specifier where one is given;
 * every other package that `requirements.txt` lists for the script is installed,
-  and satisfies the specifier QWL gives it (`qiskit-ibm-runtime>=0.52` where a
+  and satisfies the specifier QWL gives it (`qiskit-ibm-runtime>=0.51` where a
   task uses IBM's primitives). This covers packages the script never imports
   by name: `qiskit-noise-learning`, which the runtime client loads to learn
   noise; `qiskit-aer`, which a fake backend simulates with; and

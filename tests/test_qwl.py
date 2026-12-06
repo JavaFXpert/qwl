@@ -2302,7 +2302,7 @@ def test_an_old_runtime_client_is_reported_before_anything_runs(tmp_path):
     if not have("qiskit_ibm_runtime"):
         pytest.skip("qiskit-ibm-runtime not installed")
     mod = module(build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston"), "generated_bell_needs")
-    assert mod.NEEDS == {"numpy": "", "qiskit": ">=2.3", "qiskit-ibm-runtime": ">=0.52"}
+    assert mod.NEEDS == {"numpy": "", "qiskit": ">=2.3", "qiskit-ibm-runtime": ">=0.51"}
     mod.NEEDS = {"qiskit-ibm-runtime": ">=99.0", "no-such-package-xyz": ">=1.0"}
     with pytest.raises(SystemExit) as stop:
         mod._preflight([])
@@ -2370,3 +2370,23 @@ def test_preflight_checks_every_package_the_script_needs(tmp_path, monkeypatch):
         mod._preflight(mod.ORDER)
     assert "qiskit-noise-learning is not installed" in str(stop.value)
     assert "pip install -r requirements.txt" in str(stop.value)
+
+
+def test_the_runtime_client_in_ibms_managed_environment_is_accepted(tmp_path, monkeypatch):
+    """IBM's managed environment has qiskit-ibm-runtime 0.51.0. Its primitives, options and every name a script
+    uses are those of 0.52, so a script for a backend or a fake backend starts there; 0.50 is refused."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    from importlib import metadata
+
+    real = metadata.version
+    for n, kw in enumerate(({"backend": "ibm_kingston"}, {"simulator": "FakeManilaV2"})):
+        mod = module(build("01-bell.qwl.yaml", tmp_path / str(n), **kw), f"generated_bell_051_{n}")
+        for found, starts in (("0.51.0", True), ("0.50.0", False)):
+            monkeypatch.setattr(metadata, "version",
+                                lambda name, found=found: found if name == "qiskit-ibm-runtime" else real(name))
+            if starts:
+                mod._preflight(mod.ORDER)
+            else:
+                with pytest.raises(SystemExit, match="qiskit-ibm-runtime 0.50.0 is installed, and this script needs >=0.51"):
+                    mod._preflight(mod.ORDER)

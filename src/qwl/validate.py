@@ -1036,7 +1036,7 @@ def analyze(surface) -> Analysis:
     if has_quantum and a.local:
         pk.setdefault("qiskit-aer", "")
     if (has_quantum and a.access in ("device", "cloud")) or "invoke" in types:
-        pk.setdefault("qiskit-ibm-runtime", ">=0.52")
+        pk.setdefault("qiskit-ibm-runtime", ">=0.51")   # IBM's managed environment has 0.51.0: same names and options
     if a.access != "ideal" and ("execute" in types or "learn_noise" in types
                                 or any(c.needs_samplomatic for c in a.circuits.values())):
         pk.setdefault("samplomatic", ">=0.18")
