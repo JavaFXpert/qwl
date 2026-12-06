@@ -1,0 +1,14 @@
+# What the service image (service/Dockerfile) is built from: nothing of local runs, tests or version control.
+.git
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+**/.pytest_cache
+.ruff_cache
+.venv
+**/.qwl
+**/build
+service/tests
+tests
+tools
+tutorials

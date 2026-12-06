@@ -1,7 +1,8 @@
 # QWL service (prototype)
 
-A small HTTP service that runs registered QWL workloads on request. Simulations run at once. A run on an
-IBM quantum computer needs a plan that a named person approved, and each approval allows one run.
+A small HTTP service that runs registered QWL workloads on request. A simulation runs at once, or is queued
+and followed by its run ID. A run on an IBM quantum computer needs a plan that a named person approved, and
+each approval allows one run.
 The service never blocks a request on IBM's queue. It submits the run, answers with a `run_id`, and a background collector
 fetches the result.
 
@@ -57,8 +58,10 @@ All settings are environment variables. None of them is a secret: the key variab
 | `QWL_SERVICE_COLLECT_INTERVAL` | `25` | Seconds between two passes of the collector |
 | `QWL_SERVICE_SETTLE` | `30` | Seconds `qwl submit` and `qwl collect` wait for the step they start; a step still running after that is reported as `running` and collected later |
 | `QWL_SERVICE_SIMULATE_TIMEOUT` | `300` | Seconds a simulation may take |
+| `QWL_SERVICE_QUEUE_LIMIT` | `20` | Queued simulations (counting the one running) the service holds at once; one more is refused with `429` |
+| `QWL_SERVICE_REQUIRE_KEYS` | off | `1`: refuse to start without at least one key, so that a service on a public address is never open. The image sets it |
 | `QWL_SERVICE_QWL` | this Python, `-m qwl.cli` | The `qwl` command to run |
-| `QWL_SERVICE_HOST`, `QWL_SERVICE_PORT` | `127.0.0.1`, `8000` | Where `python -m qwl_service` listens |
+| `QWL_SERVICE_HOST`, `QWL_SERVICE_PORT` | `127.0.0.1`, `8000` | Where `python -m qwl_service` listens. With no `QWL_SERVICE_PORT`, the port is `PORT`, as a host such as Render sets it |
 
 The IBM account comes from `QISKIT_IBM_TOKEN` and `QISKIT_IBM_INSTANCE` in the service's environment.
 Nothing else reads it: requests cannot carry credentials, and simulations run without the variables.
@@ -94,18 +97,32 @@ every endpoint but `/health` needs one (`401` without).
 | `GET /health` | `qwl status`: whether it can simulate, whether an IBM account is set up (described in words, never shown), installed versions against the pins |
 | `GET /workloads` | The registered workloads, with their inputs |
 | `POST /workloads/{name}/validate` | `{"inputs": {...}}` → `qwl validate --json` |
-| `POST /workloads/{name}/simulate` | `{"inputs": {...}, "simulator": "ideal" \| "aer" \| "FakeManilaV2", "seed": N}` → outputs, and each expectation's result |
+| `POST /workloads/{name}/simulate` | `{"inputs": {...}, "simulator": "ideal" \| "aer" \| "FakeManilaV2", "seed": N}` → outputs, and each expectation's result, once the simulation has run |
+| `POST /workloads/{name}/simulations` | The same body → `202`, `{"run_id": "sim-...", "status": "queued", "ahead": N}` at once; the simulation runs in turn, and `GET /runs/{run_id}` gives its result (below) |
 | `POST /workloads/{name}/plan` | `{"inputs": {...}, "backend": "ibm_chicago"}` → the plan, with its `approval_code`, where its approval stands, and `queue_advice` when the machine has jobs waiting *(hardware)* |
 | `GET /plans`, `GET /plans/{code}` | The plans and their approvals; one plan in full, for the approver to review *(hardware)* |
 | `POST /plans/{code}/approve` | Approve a plan, for one run: approvers only *(hardware)* |
 | `POST /workloads/{name}/runs` | `{"inputs": {...}, "backend": "...", "approval_code": "..."}` → `202`, `{"run_id", "status": "waiting", "jobs": [...]}`, for an approved plan *(hardware)* |
-| `GET /runs` | The hardware runs this service submitted |
+| `GET /runs` | The hardware runs this service submitted, and the simulations it queued (`"kind": "simulation"`) |
 | `GET /runs/{run_id}` | Status, IBM job IDs, and the outputs and expectation results once finished |
 | `GET /backends` | The machines the account can use, least busy first *(hardware)* |
 
 Request bodies accept only the fields above. A workload, YAML or code in a request is refused (`422`).
 The service runs only the files in `QWL_SERVICE_WORKLOADS`. It finds a workload by listing that
 directory, never by turning a request into a path, and it does not serve a link that points outside.
+
+### A queued simulation
+
+For a client that should not hold a request open while a workload runs, such as a web app behind a proxy
+with a timeout. `POST /workloads/maxcut-vqe/simulations` with `{"inputs": {"graph": [[0, 1], [1, 2],
+[2, 0]]}}` answers at once with a `run_id`. `GET /runs/{run_id}` then says `queued` (with `ahead`, the
+simulations to run before it), `running`, and in the end `completed` (with `outputs`, `expectations` and
+`seed`), `failed` (with `error`: what QWL or the workload said, such as an input of the wrong kind) or
+`interrupted`. Simulations run one at a time, in the order they came. Their records are kept under
+`QWL_HOME`, so a result can still be fetched after a restart. A restart (or a deploy) queues again the
+simulations that were waiting; one that was running is marked `interrupted`, with an `error` that says to
+ask again, and is not started again. A workload that fixes its seed (`target.seed`) uses it whatever the
+request asks, as QWL always does; the answer then has a `seed_note` saying so.
 
 ### A hardware run
 
@@ -170,7 +187,39 @@ person can, with `qwl collect RUN_ID --resume --home $QWL_HOME`.
 * **Disk.** Every simulation leaves a record under `QWL_HOME/.qwl`. Prune them from `QWL_HOME` with
   `qwl runs --keep N`.
 
+## As an image, and on Render
+
+`service/Dockerfile` makes one image: QWL from this repository with the versions in `requirements.txt`,
+the service, and the workloads it may run, baked in under `/app/workloads` (the service's own, and
+`maxcut-vqe`, the MaxCut example of `examples/15-maxcut-vqe.qwl.yaml` with its module). It keeps
+`QWL_HOME` at `/var/qwl`, listens on `0.0.0.0` at `PORT`, and runs as the unprivileged user `qwl`. It sets
+`QWL_SERVICE_REQUIRE_KEYS=1`, so it starts only with a key. Build it from the root of the repository:
+
+```bash
+docker build -f service/Dockerfile -t qwl-service .
+```
+
+```bash
+docker run --rm -p 8000:8000 -e PORT=8000 -e QWL_SERVICE_PLANNER_KEYS=app=SHA256 -v qwl-home:/var/qwl qwl-service
+```
+
+`render.yaml`, at the root of the repository, is a Render blueprint for it: one web service from that
+Dockerfile, one instance with a persistent disk at `/var/qwl`, `/health` as the health check, hardware
+off and no IBM account (phase 1 of the plan in `HANDOFF.md`: simulations only). To deploy it:
+
+1. Make a key: `python -m qwl_service new-key app`. Keep the key for the web app's server.
+2. In Render, make a new Blueprint from this repository. It asks for `QWL_SERVICE_PLANNER_KEYS`: give the
+   `app=...` entry (a hash, not the key).
+3. Once it is live, `GET /health` without a key, then queue a simulation with the key, as above.
+
+The blueprint was written without Render's current documentation at hand: check the plan (`standard`,
+2 GB), the region (`virginia`) and the disk's size against Render's own pages before deploying. A
+service with a disk runs as one instance, and a deploy stops it before starting the new one, so a
+simulation running at that moment ends as `interrupted`.
+
 ## Prototype limits
 
 * Each request starts `qwl` (about 1.5 s; a simulation takes two calls, about 2 to 3 s).
-* Simulations run one at a time.
+* Simulations run one at a time, queued or not.
+* Nothing prunes the records of simulations under `QWL_HOME` yet, and there is no rate limit beyond the
+  queue's: a web app's server, holding the key, is the only caller meant.

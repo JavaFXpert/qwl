@@ -14,6 +14,7 @@ import yaml
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 SUFFIX = ".qwl.yaml"
 FINISHED = ("completed", "failed", "interrupted")
+SIMULATION = "simulation"            # the kind of a run record for a simulation the service queued
 
 
 def now() -> str:
@@ -106,8 +107,9 @@ class Approvals:
 
 
 class Runs:
-    """One JSON file per hardware run this service submitted, under ``<QWL home>/service/runs``. QWL keeps its
-    own record of the run under ``<QWL home>/runs``; this one adds which registered workload it came from and
+    """One JSON file per run, under ``<QWL home>/service/runs``: each hardware run this service submitted, and
+    each simulation it queued (``"kind": "simulation"``). QWL keeps its own record of a run under
+    ``<QWL home>/runs`` (or ``.qwl`` for a simulation); this one adds which registered workload it came from and
     the last state the service saw, so that runs and their results survive a restart."""
 
     def __init__(self, home: pathlib.Path):
@@ -141,5 +143,14 @@ class Runs:
                 continue
         return sorted(found, key=lambda r: r.get("submitted_at") or "", reverse=True)
 
-    def pending(self) -> list:
+    def unfinished(self) -> list:
         return [r for r in self.all() if (r.get("state") or {}).get("status") not in FINISHED]
+
+    def pending(self) -> list:
+        """The hardware runs still to be followed at IBM: simulations are the service's own work, not IBM's."""
+        return [r for r in self.unfinished() if r.get("kind") != SIMULATION]
+
+    def simulations(self) -> list:
+        """The simulations that have not finished, oldest first."""
+        return sorted((r for r in self.unfinished() if r.get("kind") == SIMULATION),
+                      key=lambda r: r.get("queued") or 0)

@@ -8,8 +8,9 @@ stand-in for IBM's managed-workflow service, which the owner then tried on a sim
 after pull request 102 (a MaxCut VQE example that a program calls with a graph, run at IBM), after
 pull request 103 (the same example, cheaper per call), and after pull request 105 (a managed workflow
 uploaded without its approval code refuses to start), and after pull request 107 (a template rule
-`any`, so a run can give an input such as a graph any value the workload accepts). It also holds the
-plan for a web service on Render, which is not built.
+`any`, so a run can give an input such as a graph any value the workload accepts), and after pull
+request 108 (phase 1 of a web service on Render: queued simulations, an image and a blueprint, built
+and run locally, not yet deployed). It also holds the rest of that plan.
 
 ## Rules for a session working on this repository
 
@@ -99,6 +100,14 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   uses rotations only (six parameters, no two-qubit gates) and starts near an even superposition: on
   a simulated noisy device it found the largest cut in 12 of 12 runs (four graphs, three seeds), with
   the average shot closer to it than the earlier settings gave.
+* **The service as an image, for simulations** (pull request 108). `POST /workloads/{name}/simulations`
+  queues a simulation and answers at once with a run ID; `GET /runs/{run_id}` follows it to its
+  outputs, or to the workload's reason for refusing it. One at a time, at most
+  `QWL_SERVICE_QUEUE_LIMIT` (20) at once, `429` past that. A restart queues the waiting ones again and
+  marks a running one `interrupted` (not started again). `QWL_SERVICE_REQUIRE_KEYS=1` (set in the image)
+  refuses to start without a key. `service/Dockerfile` (QWL, the service, its workloads with MaxCut as
+  `maxcut-vqe`, user `qwl`, `QWL_HOME=/var/qwl`, about 960 MB) and `render.yaml` (one instance, a 5 GB
+  disk, `/health`, hardware off). `service/README.md`, "As an image, and on Render".
 * **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
   `3bff59027859` since pull request 88 changed the sweep's output `halfway` (right only with 5
   points) to `last` (`counts[-1]`, right with any number).
@@ -269,7 +278,7 @@ simulations and agents (`qwl mcp --managed-standin` refuses one with a QPU). Pla
 that backend, show the person the plan and its code, and only after their yes run
 `qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin-qpu --approve CODE`.
 
-## A web service on Render (planned, not built)
+## A web service on Render (phase 1 built, not deployed)
 
 The owner's aim: a web app sends a workload's inputs (for MaxCut, a graph) and gets results back
 asynchronously, with the circuits simulated or on IBM hardware. Render does not host QWL yet.
@@ -283,12 +292,22 @@ given to it as hashes; the IBM key only through its environment. `service/README
 
 **The plan, in phases.**
 
-1. *Simulation only, no IBM.* A Dockerfile and a `render.yaml` blueprint: one always-on instance with
-   at least 2 GB of memory, a persistent disk for `QWL_HOME` (a disk means one instance, and a deploy
-   stops the old one first), `/health` as the health check, workloads baked into the image
-   (`maxcut-vqe` registered). Simulations made asynchronous with the same shape as hardware runs
-   (`POST .../simulations` gives a `run_id`, `GET /runs/{run_id}` the result), and run by a small
-   queue. Check Render's current plans and limits; they were not verified.
+1. *Simulation only, no IBM.* **Built** (pull request 108), **not deployed.** What it is: see "What is
+   on main". Tried in this session's container with Docker (the build went through a local base image
+   that trusts the session's proxy; the Dockerfile itself is unchanged by that): without a key it
+   refused to start; with one it ran as user `qwl` and `/health` gave `pins_match: true`; a MaxCut
+   simulation of two joined triangles (graph in the request) found the largest cut, 5, in about 6 s;
+   a weighted graph got its largest cut too; a graph sent as text failed with `inputs.graph: 'a
+   triangle' is not a list`; a third simulation over a limit of two got `429`; a restart mid-run marked
+   the running one `interrupted` and ran the two waiting; results outlived the container (a volume at
+   `/var/qwl`). MaxCut fixes `target.seed: 7`, which wins over a request's seed, as QWL always does;
+   the answer carries a `seed_note` saying so.
+   **To deploy** (the owner, in Render's dashboard): `python -m qwl_service new-key app`, keep the key
+   for the web app's server, make a Blueprint from this repository, and give the `app=...` entry as
+   `QWL_SERVICE_PLANNER_KEYS`. render.com could not be reached from the session, so the blueprint was
+   written from memory of Render's format: check `plan: standard` (2 GB), `region: virginia`, the disk
+   and the health check against Render's pages first. Render's request timeout and health-check
+   timing were not verified either; `/health` takes well under a second here.
 2. *Hardware with an approval per run.* Configuration only: the IBM key as Render secrets,
    `QWL_SERVICE_HARDWARE=1`, approver keys. Verify once, with the owner's yes, a `minimize` in a
    session submitted through `qwl submit` on the service.
@@ -297,8 +316,8 @@ given to it as hashes; the IBM key only through its environment. `service/README
    instance, against `QWL_HOME` on its disk), never round its terminal check; `graph: any` in the
    template (pull request 107); the budget set from one measured hardware run of the cheaper MaxCut.
 4. *Hardening.* Deploys interrupt runs in flight (resumable with `qwl collect --resume`, by a person
-   today); optional callback to the web app; rate limits; pruning (`qwl runs --keep N`); a US-East
-   region.
+   today); optional callback to the web app; rate limits; pruning (`qwl runs --keep N`; nothing prunes
+   the simulations' records yet). The region (US East, `virginia`) is set in the blueprint already.
 
 **Decisions the owner has not made.**
 
@@ -306,7 +325,8 @@ given to it as hashes; the IBM key only through its environment. `service/README
 
 (The rule for a list input that was here is decided and built: `any`, pull request 107, above.)
 
-Phase 1 needs none of this, and touches nothing at IBM: the suggested place to start.
+Next: the owner deploys phase 1 and calls it from the web app. Phase 2 starts only with the owner's
+yes, since it puts the IBM key on Render.
 
 ## Still open
 
