@@ -40,6 +40,12 @@ class StandIn(CliEngine):
         super().__init__(config)
         self.machines, self.real, self.calls, self.states = list(machines), real, [], {}
         self.submit_delay, self.submit_error, self.queue, self.listing_error = 0, None, 0, None
+        self.hold = None             # a threading.Event: while it is not set, simulations wait for it
+
+    async def simulate(self, path, inputs, simulator, seed=None):
+        while self.hold is not None and not self.hold.is_set():
+            await asyncio.sleep(0.02)
+        return await super().simulate(path, inputs, simulator, seed)
 
     async def backends(self):
         self.calls.append("backends")
@@ -95,11 +101,12 @@ def make(tmp_path):
     workloads = tmp_path / "workloads"
     shutil.copytree(WORKLOADS, workloads)
 
-    def build(hardware=False, keys=None, approval_hours=24.0, **engine_options):
+    def build(hardware=False, keys=None, approval_hours=24.0, queue_limit=20, require_keys=False, **engine_options):
         if keys is None:
             keys = ({"app": hash_key(PLANNER_KEY)}, {"alice": hash_key(APPROVER_KEY)}) if hardware else ({}, {})
         config = Config(workloads=workloads, home=tmp_path / "home", hardware=hardware, collect_interval=3600,
-                        settle=5, planner_keys=keys[0], approver_keys=keys[1], approval_hours=approval_hours)
+                        settle=5, planner_keys=keys[0], approver_keys=keys[1], approval_hours=approval_hours,
+                        queue_limit=queue_limit, require_keys=require_keys)
         engine = StandIn(config, **engine_options)
         return TestClient(create_app(config, engine), headers=PLANNER if keys[0] else {}), engine
 
@@ -566,3 +573,120 @@ def test_health_reports_the_account_without_revealing_it(make, monkeypatch):
         assert "[redacted]" in r.json()["last_error"] and token not in r.text and instance not in r.text
     kept = "".join(p.read_text() for p in make.home.glob("service/**/*.json"))
     assert token not in kept and instance not in kept and PLANNER_KEY not in kept and APPROVER_KEY not in kept
+
+
+# ---------------------------------------------------------------- queued simulations
+ROOT = HERE.parents[1]
+TRIANGLES = [[0, 1], [1, 2], [2, 0], [3, 4], [4, 5], [5, 3], [0, 3]]     # two triangles joined: the largest cut is 5
+
+
+def finished(client, run_id, seconds=180):
+    """GET /runs/{run_id} until the simulation has finished; -> its last answer."""
+    end = time.time() + seconds
+    while time.time() < end:
+        found = client.get(f"/runs/{run_id}").json()
+        if found["status"] not in ("queued", "running"):
+            return found
+        time.sleep(0.1)
+    raise AssertionError(f"{run_id} still {found['status']} after {seconds} s")
+
+
+def with_maxcut(make):
+    """Register the MaxCut example as the image does: the workload, and the module it calls beside it."""
+    shutil.copy(ROOT / "examples" / "15-maxcut-vqe.qwl.yaml", make.workloads / "maxcut-vqe.qwl.yaml")
+    (make.workloads / "lib").mkdir()
+    for name in ("__init__.py", "maxcut.py"):
+        shutil.copy(ROOT / "examples" / "lib" / name, make.workloads / "lib" / name)
+
+
+def test_a_queued_simulation_is_followed_by_its_run_id(make):
+    client, engine = make()
+    with client:
+        r = client.post(f"/workloads/{NAME}/simulations", json={"inputs": {"shots": 300}, "seed": 5})
+        assert r.status_code == 202, r.text
+        queued = r.json()
+        assert queued["status"] == "queued" and queued["kind"] == "simulation" and queued["ahead"] == 0
+        assert queued["run_id"].startswith("sim-") and queued["run_id"] in queued["next"]
+        found = finished(client, queued["run_id"])
+        assert found["status"] == "completed" and found["expectations_passed"] is True and found["seed"] == 5
+        assert sum(found["outputs"]["histogram"].values()) == 300 and found["workload"] == NAME
+        assert found["started_at"] and found["finished_at"] and "seed_note" not in found and "files" not in found
+        assert client.get("/runs").json()["runs"][0]["kind"] == "simulation"
+        assert client.app.state.service.runs.pending() == []           # IBM's collector leaves it alone
+    assert set(engine.asked) == {"collect"}       # only the simulation's own record read back: nothing of IBM
+
+
+def test_maxcut_is_simulated_with_the_graph_a_request_gives(make):
+    with_maxcut(make)
+    client, _ = make()
+    with client:
+        assert [w["name"] for w in client.get("/workloads").json()["workloads"]] == [NAME, "maxcut-vqe"]
+        r = client.post("/workloads/maxcut-vqe/simulations", json={"inputs": {"graph": TRIANGLES}, "seed": 3})
+        found = finished(client, r.json()["run_id"])
+    assert found["status"] == "completed", found
+    assert found["inputs"] == {"graph": TRIANGLES} and found["outputs"]["largest_cut"] == 5
+    assert found["outputs"]["cut"] == 5 and found["expectations_passed"] is True
+    assert found["seed"] == 7 and "target.seed: 7" in found["seed_note"]     # the workload's own seed wins
+
+
+def test_a_simulation_the_workload_refuses_ends_as_failed_with_its_reasons(make):
+    client, _ = make()
+    with client:
+        for body in ({"simulator": "ibm_chicago"}, {"inputs": {"no good": 1}}, {"document": "qwl: x"}):
+            assert client.post(f"/workloads/{NAME}/simulations", json=body).status_code == 422
+        assert client.post("/workloads/nope/simulations").status_code == 404
+        assert client.get("/runs").json()["runs"] == []                 # none of them was queued
+        r = client.post(f"/workloads/{NAME}/simulations", json={"inputs": {"shots": "many"}})
+        found = finished(client, r.json()["run_id"])
+    assert found["status"] == "failed" and "expected a number" in found["error"]
+
+
+def test_the_queue_takes_only_so_many_simulations_at_once(make):
+    client, engine = make(queue_limit=2)
+    engine.hold = threading.Event()
+    with client:
+        first, second = (client.post(f"/workloads/{NAME}/simulations").json() for _ in range(2))
+        third = client.post(f"/workloads/{NAME}/simulations")
+        assert third.status_code == 429 and third.headers["retry-after"] == "30"
+        assert "QWL_SERVICE_QUEUE_LIMIT" in third.json()["detail"]
+        assert client.get(f"/runs/{second['run_id']}").json()["ahead"] == 1
+        assert client.get("/health").json()["simulations_waiting"] == 2
+        engine.hold.set()
+        assert {finished(client, x["run_id"])["status"] for x in (first, second)} == {"completed"}
+        assert client.post(f"/workloads/{NAME}/simulations").status_code == 202
+
+
+def test_a_restart_takes_up_the_queue_and_does_not_run_an_interrupted_simulation_again(make):
+    from qwl_service.store import Runs
+
+    runs = Runs(make.home)
+    for run_id, status, at in (("sim-was-running", "running", 1.0), ("sim-was-waiting", "queued", 2.0)):
+        runs.save({"run_id": run_id, "kind": "simulation", "workload": NAME, "inputs": {"shots": 100},
+                   "simulator": "ideal", "seed": None, "submitted_at": "2026-12-06T12:00:00+00:00", "queued": at,
+                   "state": {"status": status}})
+    client, engine = make()
+    with client:
+        interrupted = client.get("/runs/sim-was-running").json()
+        assert interrupted["status"] == "interrupted" and "ask for it again" in interrupted["error"]
+        assert finished(client, "sim-was-waiting")["status"] == "completed"
+    assert json.loads((make.home / "service" / "runs" / "sim-was-waiting.json").read_text())["state"]["status"] \
+        == "completed"
+
+
+def test_a_service_on_a_public_address_starts_only_with_keys(make):
+    with pytest.raises(RuntimeError, match="QWL_SERVICE_REQUIRE_KEYS=1 needs at least one key"):
+        make(require_keys=True)
+    client, _ = make(require_keys=True, keys=({"app": hash_key(PLANNER_KEY)}, {}))
+    with client:
+        assert client.post(f"/workloads/{NAME}/simulations", headers={"Authorization": ""}).status_code == 401
+    config = Config.from_env({"QWL_SERVICE_REQUIRE_KEYS": "1", "QWL_SERVICE_QUEUE_LIMIT": "5"})
+    assert config.require_keys is True and config.queue_limit == 5
+    assert Config.from_env({}).require_keys is False and Config.from_env({}).queue_limit == 20
+
+
+def test_the_service_listens_where_its_host_says():
+    from qwl_service.__main__ import address
+
+    assert address({}) == ("127.0.0.1", 8000)
+    assert address({"PORT": "10000", "QWL_SERVICE_HOST": "0.0.0.0"}) == ("0.0.0.0", 10000)    # as Render sets it
+    assert address({"PORT": "10000", "QWL_SERVICE_PORT": "9000"}) == ("127.0.0.1", 9000)

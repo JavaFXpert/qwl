@@ -283,7 +283,9 @@ given to it as hashes; the IBM key only through its environment. `service/README
 
 **The plan, in phases.**
 
-1. *Simulation only, no IBM.* A Dockerfile and a `render.yaml` blueprint: one always-on instance with
+1. *Simulation only, no IBM.* **Built** (on the branch after pull request 107; not deployed yet): the
+   image builds and runs locally, and served a queued MaxCut simulation of a graph given in the request.
+   A Dockerfile and a `render.yaml` blueprint: one always-on instance with
    at least 2 GB of memory, a persistent disk for `QWL_HOME` (a disk means one instance, and a deploy
    stops the old one first), `/health` as the health check, workloads baked into the image
    (`maxcut-vqe` registered). Simulations made asynchronous with the same shape as hardware runs

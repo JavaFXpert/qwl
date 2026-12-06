@@ -1,4 +1,5 @@
-"""python -m qwl_service             serve on QWL_SERVICE_HOST:QWL_SERVICE_PORT (127.0.0.1:8000), one worker
+"""python -m qwl_service             serve on QWL_SERVICE_HOST:QWL_SERVICE_PORT (127.0.0.1:8000), one worker;
+                                    the port is PORT when only that is set, as a host such as Render sets it
 python -m qwl_service new-key NAME  make an API key for NAME, and the entry the service is given for it"""
 
 import logging
@@ -6,6 +7,11 @@ import os
 import sys
 
 from .auth import NAME, hash_key, new_key
+
+
+def address(env) -> tuple:
+    """Where to listen: QWL_SERVICE_HOST and QWL_SERVICE_PORT, else the PORT a host gives, else 8000."""
+    return env.get("QWL_SERVICE_HOST", "127.0.0.1"), int(env.get("QWL_SERVICE_PORT") or env.get("PORT") or "8000")
 
 
 def main(argv):
@@ -26,8 +32,8 @@ def main(argv):
     from .app import create_app
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    uvicorn.run(create_app(), host=os.environ.get("QWL_SERVICE_HOST", "127.0.0.1"),
-                port=int(os.environ.get("QWL_SERVICE_PORT", "8000")), workers=1)
+    host, port = address(os.environ)
+    uvicorn.run(create_app(), host=host, port=port, workers=1)
     return 0
 
 

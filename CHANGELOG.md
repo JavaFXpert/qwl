@@ -5,6 +5,21 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service as an image, with queued simulations, and a Render blueprint (simulations only)
+
+* `POST /workloads/{name}/simulations` queues a simulation and answers at once (`202`) with a run ID;
+  `GET /runs/{run_id}` follows it to its outputs and expectations, or to the reasons it failed. For a web
+  app whose requests should not wait while a workload runs. Simulations run one at a time, at most
+  `QWL_SERVICE_QUEUE_LIMIT` (20) at once; their records survive a restart, which queues the waiting ones
+  again and marks a running one interrupted. A workload's own `target.seed` still wins over a request's
+  seed, and the answer then says so.
+* `QWL_SERVICE_REQUIRE_KEYS=1` makes the service refuse to start without a key. It listens on `PORT` when
+  `QWL_SERVICE_PORT` is not set.
+* `service/Dockerfile` builds one image with QWL, the service and its workloads (the service's own and the
+  MaxCut example as `maxcut-vqe`), running as an unprivileged user, with `QWL_HOME` at `/var/qwl`.
+  `render.yaml` deploys it on Render: one instance, a persistent disk for `QWL_HOME`, hardware off and no
+  IBM account. Nothing about hardware runs or approvals changes. `service/README.md`.
+
 ### A template can let a run input take any value the workload accepts
 
 * A template input's rule may now be `any` (for example `graph: any`): a run may give that input any value

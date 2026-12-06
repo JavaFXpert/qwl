@@ -1,5 +1,5 @@
-"""An HTTP service that runs registered QWL workloads: on a simulator at once, on an IBM quantum computer only
-with a plan that a named approver approved, once.
+"""An HTTP service that runs registered QWL workloads: on a simulator (at once, or queued and followed by its
+run ID), on an IBM quantum computer only with a plan that a named approver approved, once.
 
 Start it with ``uvicorn --factory qwl_service.app:create_app`` (one worker), or ``python -m qwl_service``.
 """
@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import fcntl
 import logging
+import secrets
 import time
 from typing import Any
 
@@ -21,8 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import __version__
 from .auth import Caller, Keys
 from .config import PINS, Config, redact
-from .engine import APPROVAL_CODE, BACKEND, CliEngine, EngineError, public
-from .store import FINISHED, Approvals, Runs, Workloads, now
+from .engine import APPROVAL_CODE, BACKEND, SIMULATOR, CliEngine, EngineError, public, set_arguments
+from .store import FINISHED, SIMULATION, Approvals, Runs, Workloads, now
 
 log = logging.getLogger("qwl_service")
 
@@ -36,6 +37,11 @@ NO_APPROVERS = ("QWL_SERVICE_HARDWARE=1 needs at least one approver key in QWL_S
                 "quantum computer is approved by a named person. Make a key with: python -m qwl_service new-key NAME")
 REFRESH_AFTER = 5.0       # seconds: a GET of a run asks IBM again only if the last look is older than this
 SPENT = ("used", "submitting")
+NO_KEYS = ("QWL_SERVICE_REQUIRE_KEYS=1 needs at least one key in QWL_SERVICE_PLANNER_KEYS or "
+           "QWL_SERVICE_APPROVER_KEYS: a service on a public address is not left open. Make a key with: "
+           "python -m qwl_service new-key NAME")
+RESTARTED = ("the service stopped (a restart or a deploy) while this simulation was running, and nothing of it was "
+             "kept: ask for it again")
 
 
 class _Body(BaseModel):
@@ -64,6 +70,58 @@ class Service:
         self.config, self.engine = config, engine
         self.workloads, self.runs, self.approvals = Workloads(config.workloads), Runs(config.home), Approvals(config.home)
         self._locks: dict[str, asyncio.Lock] = {}
+        self.queue: asyncio.Queue | None = None       # simulations waiting their turn; made in the event loop
+        self.waiting: list[str] = []                  # their run IDs, in order
+
+    # ------------------------------------------------------------------ queued simulations
+    def start_queue(self) -> None:
+        """Make the queue, and take up the simulations a stopped service left: one still waiting is queued again
+        (nothing of it had started); one that was running is marked interrupted, and not started again, in case
+        it was what stopped the service."""
+        self.queue, self.waiting = asyncio.Queue(), []
+        for record in self.runs.simulations():
+            if record["state"].get("status") == "queued":
+                self.enqueue(record)
+            else:
+                record["state"] = {"status": "interrupted", "error": RESTARTED}
+                record["finished_at"] = now()
+                self.runs.save(record)
+                log.warning("simulation %s interrupted by a restart", record["run_id"])
+
+    def enqueue(self, record: dict) -> None:
+        self.waiting.append(record["run_id"])
+        self.queue.put_nowait(record["run_id"])
+
+    async def simulate_one(self, run_id: str) -> None:
+        record = self.runs.load(run_id)
+        if record is None or record["state"].get("status") != "queued":
+            return
+        record.update(state={"status": "running"}, started_at=now())
+        self.runs.save(record)
+        try:
+            path = self.workload(record["workload"])
+            found = await self.engine.simulate(path, record["inputs"], record["simulator"], record.get("seed"))
+            state = {k: v for k, v in public(found).items() if k not in ("next", "run_id")}
+            record.update(state=state, qwl_run_id=found.get("run_id"))
+        except HTTPException as e:                   # the workload was taken off the service meanwhile
+            record["state"] = {"status": "failed", "error": e.detail}
+        except EngineError as e:
+            record["state"] = {"status": "failed", "error": str(e), **({"detail": e.detail} if e.detail else {})}
+        record["finished_at"] = now()
+        self.runs.save(record)
+        log.info("simulation %s of %s %s", run_id, record["workload"], record["state"].get("status"))
+
+    async def simulator(self):
+        """Runs the queued simulations, one at a time (QWL simulates one workload at a time here anyway)."""
+        while True:
+            run_id = await self.queue.get()
+            try:
+                await self.simulate_one(run_id)
+            except Exception:                   # one bad record does not stop the queue
+                log.exception("simulation %s", run_id)
+            finally:
+                with contextlib.suppress(ValueError):
+                    self.waiting.remove(run_id)
 
     def lock(self, key: str) -> asyncio.Lock:
         return self._locks.setdefault(key, asyncio.Lock())
@@ -168,7 +226,24 @@ def _approval_view(record: dict) -> dict:
     return {k: record[k] for k in keys if record.get(k) is not None}
 
 
-def _view(record: dict) -> dict:
+def _simulation_view(record: dict, waiting: list) -> dict:
+    state = {k: v for k, v in (record.get("state") or {}).items() if k != "next"}
+    view = {**state, "run_id": record["run_id"], "kind": SIMULATION, "workload": record["workload"],
+            "simulator": record["simulator"], "inputs": record.get("inputs"),
+            **({"seed": record["seed"]} if record.get("seed") is not None and "seed" not in state else {}),
+            **{k: record[k] for k in ("submitted_by", "submitted_at", "started_at", "finished_at") if record.get(k)}}
+    asked, used = record.get("seed"), state.get("seed")
+    if asked is not None and used is not None and used != asked:
+        view["seed_note"] = (f"the workload fixes its seed (target.seed: {used}), which every run of it uses: the seed "
+                             f"{asked} asked for was not used")
+    if state.get("status") == "queued" and record["run_id"] in waiting:
+        view["ahead"] = waiting.index(record["run_id"])     # simulations to run before this one
+    return view
+
+
+def _view(record: dict, waiting: list = ()) -> dict:
+    if record.get("kind") == SIMULATION:
+        return _simulation_view(record, list(waiting))
     state = {k: v for k, v in (record.get("state") or {}).items() if k != "next"}
     return {**state, "run_id": record["run_id"], "workload": record["workload"], "backend": record["backend"],
             "inputs": record.get("inputs"), "approval_code": record.get("approval_code"),
@@ -197,6 +272,8 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
     keys = Keys(config.planner_keys, config.approver_keys)
     if config.hardware and not keys.approvers:
         raise RuntimeError(NO_APPROVERS)
+    if config.require_keys and not keys.enabled:
+        raise RuntimeError(NO_KEYS)
     service = Service(config, engine or CliEngine(config))
 
     def caller(authorization: str | None = Header(default=None)) -> Caller:
@@ -218,6 +295,8 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app):
         with _only_service(config.home):
+            service.start_queue()
+            simulator = asyncio.create_task(service.simulator())
             task = asyncio.create_task(service.collector()) if config.hardware else None
             log.info("QWL service %s: workloads in %s, home %s, hardware %s, %d planner and %d approver key(s)",
                      __version__, config.workloads, config.home, "on" if config.hardware else "off",
@@ -225,10 +304,11 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
             try:
                 yield
             finally:
-                if task:
-                    task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await task
+                for each in (simulator, task):
+                    if each:
+                        each.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await each
 
     app = FastAPI(title="QWL workload service", version=__version__, lifespan=lifespan)
     app.state.service = service
@@ -249,7 +329,7 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
                 "ibm_account": status.get("ibm_account"), "qwl": status.get("qwl"), "packages": status.get("packages"),
                 "pins_match": not differ, **({"pin_differences": differ} if differ else {}),
                 "ibm_hosts": status.get("ibm_hosts"), "workloads": len(service.workloads.describe()),
-                "runs_pending": len(service.runs.pending())}
+                "runs_pending": len(service.runs.pending()), "simulations_waiting": len(service.waiting)}
         return JSONResponse(redact(body), status_code=200 if body["ok"] else 503)
 
     @app.get("/workloads")
@@ -266,6 +346,28 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
         body = body or SimulateBody()
         state = await service.engine.simulate(service.workload(name), body.inputs, body.simulator, body.seed)
         return {k: v for k, v in public(state).items() if k != "next"}
+
+    @app.post("/workloads/{name}/simulations", status_code=202)
+    async def queue_simulation(name: str, body: SimulateBody | None = None, who: Caller = Depends(caller)):
+        """Queue a simulation and answer at once with its run ID; GET /runs/{run_id} follows it to its result.
+        For a client that should not hold a request open while a workload runs (a web app behind a proxy)."""
+        body = body or SimulateBody()
+        service.workload(name)
+        if not SIMULATOR.fullmatch(body.simulator or ""):
+            raise HTTPException(422, f"'{body.simulator}' is not a simulator: use ideal, aer, or a fake backend "
+                                     "such as FakeManilaV2")
+        set_arguments(body.inputs)                    # inputs qwl cannot be given are refused now, not later
+        if len(service.waiting) >= config.queue_limit:
+            raise HTTPException(429, f"{len(service.waiting)} simulations are queued or running already, the most "
+                                     "this service takes at once (QWL_SERVICE_QUEUE_LIMIT): ask again later",
+                                headers={"Retry-After": "30"})
+        record = {"run_id": f"sim-{secrets.token_hex(8)}", "kind": SIMULATION, "workload": name,
+                  "inputs": body.inputs, "simulator": body.simulator, "seed": body.seed, "submitted_by": who.name,
+                  "submitted_at": now(), "queued": time.time(), "state": {"status": "queued"}}
+        service.runs.save(record)
+        service.enqueue(record)
+        return {**_view(record, service.waiting),
+                "next": f"GET /runs/{record['run_id']} until its status is completed, failed or interrupted"}
 
     @app.post("/workloads/{name}/plan")
     async def plan(name: str, body: PlanBody, who: Caller = Depends(caller)):
@@ -388,7 +490,7 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
 
     @app.get("/runs")
     async def runs(who: Caller = Depends(caller)):
-        return {"runs": [{k: v for k, v in _view(r).items() if k not in ("outputs", "expectations")}
+        return {"runs": [{k: v for k, v in _view(r, service.waiting).items() if k not in ("outputs", "expectations")}
                          for r in service.runs.all()]}
 
     @app.get("/runs/{run_id}")
@@ -396,6 +498,8 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
         record = service.runs.load(run_id)
         if record is None:
             raise HTTPException(404, f"no run '{run_id}' was submitted by this service")
+        if record.get("kind") == SIMULATION:
+            return redact(_view(record, service.waiting))
         unfinished = (record.get("state") or {}).get("status") not in FINISHED
         if unfinished and config.hardware and time.time() - (record.get("checked") or 0) > REFRESH_AFTER:
             record = await service.refresh(run_id)

@@ -38,6 +38,8 @@ class Config:
     planner_keys: dict = dataclasses.field(default_factory=dict)    # name -> SHA-256 of the key
     approver_keys: dict = dataclasses.field(default_factory=dict)
     approval_hours: float = 24.0     # how long an approval stays good for its one run
+    queue_limit: int = 20            # simulations that may wait their turn at once; more are refused (429)
+    require_keys: bool = False       # refuse to start without API keys: for a service on a public address
 
     @classmethod
     def from_env(cls, env=None) -> "Config":
@@ -56,6 +58,8 @@ class Config:
             planner_keys=parse(env.get("QWL_SERVICE_PLANNER_KEYS"), "QWL_SERVICE_PLANNER_KEYS"),
             approver_keys=parse(env.get("QWL_SERVICE_APPROVER_KEYS"), "QWL_SERVICE_APPROVER_KEYS"),
             approval_hours=float(env.get("QWL_SERVICE_APPROVAL_HOURS", "24")),
+            queue_limit=int(env.get("QWL_SERVICE_QUEUE_LIMIT", "20")),
+            require_keys=_flag(env.get("QWL_SERVICE_REQUIRE_KEYS")),
         )
 
 

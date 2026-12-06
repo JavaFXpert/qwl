@@ -1,0 +1,25 @@
+# Render blueprint for the QWL service: phase 1, simulations only (see service/README.md, "On Render").
+# One instance with a persistent disk for QWL_HOME. A service with a disk runs as one instance, and a deploy
+# stops the old one before the new one starts, so a simulation running then is reported as interrupted.
+# Hardware is off: nothing here contacts IBM, and no IBM account is set.
+services:
+  - type: web
+    name: qwl-service
+    runtime: docker
+    dockerfilePath: ./service/Dockerfile
+    dockerContext: .
+    plan: standard            # 2 GB of memory: Qiskit, Aer and a simulation in one process
+    region: virginia          # US East
+    numInstances: 1
+    healthCheckPath: /health
+    disk:
+      name: qwl-home
+      mountPath: /var/qwl     # QWL_HOME in the image
+      sizeGB: 5
+    envVars:
+      - key: QWL_SERVICE_PLANNER_KEYS   # NAME=SHA256 entries from 'python -m qwl_service new-key NAME'
+        sync: false
+      - key: QWL_SERVICE_REQUIRE_KEYS   # the service refuses to start without a key
+        value: "1"
+      - key: QWL_SERVICE_HARDWARE
+        value: "0"
