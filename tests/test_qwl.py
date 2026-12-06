@@ -41,6 +41,7 @@ COMBOS = [(os.path.basename(p), ()) for p in EXAMPLES] + [
     ("10-diagonalization.qwl.yaml", ("ibm-hpc",)),
     ("10-diagonalization.qwl.yaml", ("ibm-managed",)),
     ("11-diagonalization-pipeline.qwl.yaml", ("ibm-hpc-pipeline",)),
+    ("15-maxcut-vqe.qwl.yaml", ("maxcut-managed",)),
 ]
 EXACT_TFIM3 = -2.786586850674375      # open 3-site chain, j = 1, h = 0.7
 

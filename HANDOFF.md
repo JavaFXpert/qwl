@@ -4,7 +4,8 @@ Where QWL stands, how a person tries the newest work, and the rules a new Claude
 Read this first in a new session. It was written on 2026-12-06, after pull requests 72 to 86, and
 brought up to date the same day: after the owner tried the approval templates (pull requests 87, 88)
 and a managed workflow on a real QPU, and again after pull requests 91 to 100 (fixes found then, and a
-stand-in for IBM's managed-workflow service, which the owner then tried on a simulator and on a QPU).
+stand-in for IBM's managed-workflow service, which the owner then tried on a simulator and on a QPU),
+and after pull request 102 (a MaxCut VQE example that a program calls with a graph, run at IBM).
 
 ## Rules for a session working on this repository
 
@@ -65,6 +66,13 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   request 98).
 * **The validator refuses an index past the end of a sweep** (`counts[20]` on 5 points) where the
   sweep's shape is known from the document and the run's inputs (pull request 91). SPEC.md 8.2.
+* **A variational algorithm a program calls with its own data:** `examples/15-maxcut-vqe.qwl.yaml`
+  (MaxCut by `minimize`, the graph a `list` input), `profiles/maxcut-managed.yaml` (a managed workflow
+  on `ibm_kingston`, session mode) and `clients/maxcut_client.py` (what a web app's server does: start
+  a job with a graph, return its ID, check it later). Only the cost observable depends on the graph,
+  so the approved circuit runs with any graph on six nodes; another number of nodes is refused at IBM
+  before any QPU time. Evaluations, precision and shots are fixed in the document, not inputs
+  (pull request 102).
 * **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
   `3bff59027859` since pull request 88 changed the sweep's output `halfway` (right only with 5
   points) to `last` (`counts[-1]`, right with any number).
@@ -109,6 +117,20 @@ session through Remote Control:
   network guard to IBM's sign-in and job service with a saved account.
 * Found and fixed: `collect` printed no expectations (98), said nothing of what a job used without
   a compute profile (99), and said a stand-in run's QPU jobs were "submitted at IBM" (100).
+
+Later still, **the MaxCut VQE example at IBM** (pull request 102), from the Mac
+(`~/qwl-try/maxcut-trial/`, a copy of the example's files outside the tracked tree):
+
+* Simulated first on the Mac's stand-in with IBM's package versions: both expectations passed. The
+  circuit's hash is the same under the Mac's Qiskit 2.6.3 and IBM's 2.5.2, so IBM would not refuse it
+  as changed.
+* With the owner's yes to the plan's code `6757f05f42be`, `qwl deploy ... --approve` uploaded
+  `maxcut-vqe` and ran it with the default graph. The first `minimize` in a session inside a managed
+  workflow at IBM: 61 QPU jobs in one session (60 evaluations and a 2000-shot sample), about 23
+  minutes from start to result (3 initializing, about 20 s per evaluation). Largest cut found (8 of
+  8), 70% of shots on a largest cut, the average shot 88% of it; both expectations passed. QPU usage
+  was 663 s by the jobs' own figures, read from IBM by hand (QWL does not fetch it for a managed
+  workflow). That is about 11 s per evaluation, mostly the estimator's default mitigation.
 
 ## Trying the approval templates (for a person, on their own computer)
 
@@ -218,6 +240,12 @@ that backend, show the person the plan and its code, and only after their yes ru
 `qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin-qpu --approve CODE`.
 
 ## Still open
+
+* **The MaxCut workflow is uploaded at IBM** (`maxcut-vqe`, with its files), so anyone with the key
+  can run it, and each run costs about 11 minutes of QPU time. Calling it through
+  `clients/maxcut_client.py` with another graph has been done on the stand-in, not at IBM; that is a
+  hardware run and needs the owner's yes. To make calls cheaper: fewer evaluations, the estimator's
+  mitigation off, or an ansatz with fewer parameters, each simulated again before hardware.
 
 * **Dry-run price check.** Pricing each template run with an IBM dry run before it is submitted, and
   refusing one priced over the per-run budget. Optional; not built.
