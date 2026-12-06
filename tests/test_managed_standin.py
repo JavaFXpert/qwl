@@ -407,3 +407,68 @@ def test_the_server_will_not_start_with_a_folder_that_is_not_a_stand_in(tmp_path
     monkeypatch.setattr(agent, "MANAGED_STANDIN", None)
     assert cli.main(["mcp", "--managed-standin", str(tmp_path / "nowhere")]) == 1
     assert "is not a managed-workflow stand-in" in capsys.readouterr().err
+
+
+# A stand-in for qiskit_ibm_runtime's service, as a stand-in job would meet it: three backends, the least busy of
+# which the stand-in was not set up with. Nothing is contacted.
+FAKE_RUNTIME = '''
+class _Backend:
+    def __init__(self, name, pending):
+        self.name, self.pending = name, pending
+
+
+class QiskitRuntimeService:
+    _ALL = [_Backend("ibm_kingston", 5), _Backend("ibm_fez", 9), _Backend("ibm_torino", 0)]
+
+    def __init__(self, *args, **kw):
+        pass
+
+    def backends(self, name=None, filters=None, **kw):
+        found = [b for b in self._ALL if name is None or b.name == name]
+        return [b for b in found if filters is None or filters(b)]
+
+    def backend(self, name=None, **kw):
+        return next(b for b in self._ALL if b.name == name)
+
+    def least_busy(self, min_num_qubits=None, instance=None, filters=None, **kw):
+        found = self.backends(filters=filters)
+        if not found:
+            raise RuntimeError("no backend matches")
+        return min(found, key=lambda b: b.pending)
+'''
+
+ASK_FOR_A_BACKEND = '''
+import json, sys
+import qiskit_serverless
+service = qiskit_serverless.get_runtime_service()
+seen = {}
+for name, call in (("least_busy", lambda: service.least_busy(min_num_qubits=2).name),
+                   ("backends", lambda: [b.name for b in service.backends()]),
+                   ("by_name", lambda: service.backend("ibm_fez").name),
+                   ("allowed", lambda: service.backend("ibm_kingston").name)):
+    try:
+        seen[name] = call()
+    except Exception as exc:
+        seen[name] = "refused: " + str(exc)
+print(json.dumps(seen))
+'''
+
+
+def test_a_job_on_a_stand_in_with_a_qpu_gets_only_the_backends_it_was_set_up_with(tmp_path):
+    """A workflow whose target is least_busy asked IBM's service for the least busy machine of the whole account:
+    the stand-in limited backend(name) to the machines it was set up with, and not least_busy."""
+    root = tmp_path / "standin"
+    managed_standin.install(root, qpus=["ibm_kingston"], python="current")
+    fake = tmp_path / "fake" / "qiskit_ibm_runtime"
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text(FAKE_RUNTIME)
+    (tmp_path / "job").mkdir()
+    ran = subprocess.run([sys.executable, "-c", ASK_FOR_A_BACKEND], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "PYTHONPATH": os.pathsep.join([str(root / "job-lib"), str(tmp_path / "fake")]),
+                              "QWL_STANDIN_JOB": str(tmp_path / "job"), "QWL_STANDIN_QPU": "ibm_kingston"})
+    assert ran.returncode == 0, ran.stderr
+    seen = json.loads(ran.stdout)
+    assert seen["allowed"] == "ibm_kingston"
+    assert seen["by_name"].startswith("refused: ") and "allows only ibm_kingston" in seen["by_name"]
+    assert seen["least_busy"] == "ibm_kingston"                    # ibm_torino is less busy, and not allowed
+    assert seen["backends"] == ["ibm_kingston"]

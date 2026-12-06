@@ -1204,7 +1204,8 @@ A job of the stand-in has no IBM credentials, no proxy, and a home folder of its
 own, so a saved account is not found either. It reaches this machine only:
 Python's sockets refuse any other host, and `get_runtime_service` refuses. So
 compile the workflow for a simulator. `--qpu NAMES` lets jobs reach IBM's job
-service and use those backends, with the key in `QISKIT_IBM_TOKEN`. That uses
+service and use those backends, with the key in `QISKIT_IBM_TOKEN`. A job gets
+those backends only: by name, in a listing, and as `least_busy`. That uses
 QPU time, and `deploy.py` still runs such a workflow only with the approval
 code of its plan.
 
