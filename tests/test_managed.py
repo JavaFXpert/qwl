@@ -16,7 +16,7 @@ from importlib import metadata
 import pytest
 import yaml
 
-from qwl import agent, cli, mcp_server, targets
+from qwl import agent, cli, mcp_server, targets, wheels
 from qwl.cli import write
 from qwl.loader import load, merge
 from qwl.validate import analyze
@@ -55,7 +55,7 @@ CATALOG = '''
 import json, os, pathlib
 
 HERE = pathlib.Path(__file__).resolve().parent
-LOG, TOLD = HERE / "log.jsonl", HERE / "behaviour.json"
+LOG, TOLD, AREA = HERE / "log.jsonl", HERE / "behaviour.json", HERE / "area"
 
 
 def told():
@@ -126,6 +126,28 @@ class ManagedWorkflowClient:
         note(event="job", job=job_id)
         return _Job(job_id)
 
+    # The workflow's wheel area at IBM is a folder here: what the entrypoint finds at /function_user_data/wheels.
+    def add_wheels(self, function, patterns):
+        import glob, shutil
+        AREA.mkdir(exist_ok=True)
+        names = []
+        for pattern in patterns:
+            for path in sorted(glob.glob(pattern)):
+                shutil.copy(path, AREA / os.path.basename(path))
+                names.append(os.path.basename(path))
+        note(event="add_wheels", title=function.title, wheels=names)
+        return names
+
+    def list_wheels(self, function):
+        names = sorted(p.name for p in AREA.glob("*.whl")) if AREA.exists() else []
+        note(event="list_wheels", title=function.title, wheels=names)
+        return names
+
+    def remove_wheels(self, function, names):
+        for name in names:
+            (AREA / name).unlink()
+        note(event="remove_wheels", title=function.title, wheels=list(names))
+
 
 def _report(self, requirements):
     note(event="dependency_report", requirements=requirements)
@@ -167,6 +189,10 @@ def ibm(tmp_path, monkeypatch):
         def forget(self):
             (self.folder / "log.jsonl").unlink(missing_ok=True)
 
+        @property
+        def area(self):
+            return self.folder / "area"
+
     return Stand()
 
 
@@ -185,71 +211,118 @@ def deploy(build, *args):
     return subprocess.run([sys.executable, str(build / "deploy.py"), *args], capture_output=True, text=True)
 
 
-# ------------------------------------------------------------- what IBM is asked to install
-def test_deploy_py_declares_the_workloads_dependencies_pinned(tmp_path, capsys):
-    """deploy.py built ManagedWorkflow(...) without dependencies, so the packages under 'requires' never reached
-    IBM and the uploaded workflow failed when its entrypoint imported them."""
+# ------------------------------------------------------- what the workflow takes from IBM's image, and uploads
+@pytest.fixture
+def wheelhouse(tmp_path, monkeypatch):
+    """A folder of wheels that stands for PyPI: nothing is downloaded."""
+    folder = tmp_path / "wheelhouse"
+    make_wheel(folder, "not-a-real-package-xyz", "1.0", requires=["qwl-test-dep>=1", "pyyaml>=5", "nothing-here; python_version<'3'"])
+    make_wheel(folder, "qwl-test-dep", "1.0")
+    make_wheel(folder, "qwl-test-dep", "2.0")
+    monkeypatch.setenv("QWL_WHEELHOUSE", str(folder))
+    return folder
+
+
+def test_a_managed_workflow_uploads_what_ibms_image_lacks_and_uses_the_rest(tmp_path, wheelhouse, capsys):
+    """deploy.py asked IBM to install a list of pinned packages (dependencies=), which IBM ignores. What the
+    managed environment lacks is uploaded as wheels now; what it has is used as it is."""
     a, build = compiled(tmp_path)
+    found = wheels.resolve(a)
+    assert [w["file"] for w in found["wheels"]] == ["not_a_real_package_xyz-1.0-py3-none-any.whl",
+                                                    "qwl_test_dep-2.0-py3-none-any.whl"]      # and what it needs in turn
+    image = wheels.image()["packages"]
+    # pyyaml, jsonschema>=4.18 and qiskit-aer (for a simulator target) are in IBM's image, in versions that fit
+    for name in ("pyyaml", "jsonschema", "qiskit-aer", "qiskit", "numpy"):
+        assert found["image"][name] == image[name]
     text = (build / "deploy.py").read_text()
-    wanted = [f"jsonschema>=4.18",                                  # the document's own specifier is kept
-              "not-a-real-package-xyz",                             # not installed here: nothing to pin it to
-              f"pyyaml=={metadata.version('pyyaml')}",              # pinned to what is installed where it was compiled
-              f"qiskit-aer=={metadata.version('qiskit-aer')}"]      # the generated code needs it on a simulator target
-    assert targets.dependencies(a)[0] == wanted
-    listed = text.split("DEPENDENCIES = [")[1].split("]")[0]
-    assert [line.strip().strip(",").strip("'") for line in listed.strip().splitlines()] == wanted
-    assert "dependencies=DEPENDENCIES," in text
-    assert "not-a-real-package-xyz is not installed here" in capsys.readouterr().err       # said when compiling
-    # What the managed environment is built around is not asked for: IBM chose those versions.
-    assert not any(d.split("=")[0] in ("qiskit", "numpy", "qiskit-ibm-catalog") for d in wanted)
-    requirements = (build / "requirements.txt").read_text().split()
-    assert set(wanted) <= set(requirements) and "qiskit>=2.3" in requirements and "numpy" in requirements
-
-    # A hardware target needs no simulator; an addon a compute task calls is found without being listed.
-    doc = yaml.safe_load(WORKFLOW)
-    doc["tasks"]["e"]["compute"]["python"] = "ffsim:random.random_state_vector"
-    doc["requires"] = {"python": {"numpy": ">=2"}}
-    on_hardware = analyze(merge(doc, {"target": {"backend": "ibm_kingston"}}))
-    assert on_hardware.ok, on_hardware.errors
-    names = [d.split("=")[0].split(">")[0] for d in targets.dependencies(on_hardware)[0]]
-    assert names == ["ffsim", "numpy"]                              # numpy: because the workload asked for it itself
+    assert "dependencies=" not in text and "DEPENDENCIES" not in text
+    assert f"'not_a_real_package_xyz-1.0-py3-none-any.whl': '{found['wheels'][0]['sha256']}'" in text
+    assert sorted(p.name for p in (build / "wheels").iterdir()) == [w["file"] for w in found["wheels"]]
+    entry = (build / "source" / "entrypoint.py").read_text()
+    assert "WHEELS = {'not_a_real_package_xyz-1.0-py3-none-any.whl'" in entry
+    assert entry.index("install_wheels(WHEELS") < entry.index("import qiskit_serverless")   # before anything imports them
+    requirements = (build / "requirements.txt").read_text()
+    assert f"pyyaml=={image['pyyaml']}  # in IBM's image" in requirements
+    assert "not-a-real-package-xyz==1.0  # uploaded as a wheel (wheelhouse)" in requirements
+    assert "qiskit-ibm-catalog>=0.22  # deploy.py" in requirements                         # only deploy.py uses it here
+    assert "qiskit_ibm_catalog" not in entry
+    plan = (build / "plan.txt").read_text()
+    assert "not_a_real_package_xyz-1.0-py3-none-any.whl  (1 kB, wheelhouse, sha256 " + found["wheels"][0]["sha256"][:12] in plan
+    # Nothing to upload where the image has it all.
+    (tmp_path / "plain").mkdir()
+    _, plain = compiled(tmp_path / "plain", WORKFLOW.replace(", not-a-real-package-xyz: \"\"", ""))
+    assert "WHEELS = {}" in (plain / "deploy.py").read_text() and not (plain / "wheels").exists()
+    assert "WHEELS =" not in (plain / "source" / "entrypoint.py").read_text()
+    assert "wheels:       none: IBM's environment has every package it needs" in (plain / "plan.txt").read_text()
     # Other runtimes are as they were: no pins in their requirements.txt.
-    plain = yaml.safe_load(WORKFLOW)
-    del plain["runtime"]
-    assert "pyyaml\n" in targets.requirements(analyze(plain))
+    plain_doc = yaml.safe_load(WORKFLOW)
+    del plain_doc["runtime"]
+    assert "pyyaml\n" in targets.requirements(analyze(plain_doc))
 
 
-def test_a_conflicting_dependency_is_reported_before_anything_is_uploaded(tmp_path, ibm):
-    _, build = compiled(tmp_path, WORKFLOW.replace(", not-a-real-package-xyz: \"\"", ""))
-    mine = metadata.version("pyyaml")
-    ibm.behave(image={"pyyaml": "5.0", "jsonschema": "4.20"})        # IBM ships another pyyaml than the one pinned
-    refused = deploy(build)
-    assert refused.returncode == 2
-    assert f"pyyaml=={mine}" in refused.stdout and "CONFLICT" in refused.stdout and "image ships pyyaml==5.0" in refused.stdout
-    assert f"not uploaded: 1 package(s) conflict with what IBM's environment holds: pyyaml=={mine}" in refused.stderr
-    assert [e["event"] for e in ibm.log()] == ["client", "dependency_report"]              # checked, and stopped there
-    assert "there already" in refused.stdout and "to be installed" in refused.stdout       # the others are listed too
+def test_versions_are_the_local_ones_where_they_fit_ibms_image(tmp_path, wheelhouse, monkeypatch):
+    def resolved(requires):
+        doc = yaml.safe_load(WORKFLOW.replace(", not-a-real-package-xyz: \"\"", ""))
+        doc["requires"]["python"].update(requires)
+        a = analyze(doc)
+        assert a.ok, a.errors
+        wheels._MEMO.clear()
+        return wheels.resolve(a)
 
-    ibm.forget()
-    forced = deploy(build, "--ignore-conflicts", "--no-run")
-    assert forced.returncode == 0 and [e["event"] for e in ibm.log()] == ["client", "dependency_report", "upload"]
+    # Installed here and not in IBM's image: the version installed here is the one uploaded, not the newest.
+    mine = metadata.version("pytest")
+    make_wheel(wheelhouse, "pytest", mine)
+    make_wheel(wheelhouse, "pytest", "999.0")
+    assert [w["version"] for w in resolved({"pytest": ""})["wheels"]] == [mine]
+    # A version that needs something IBM's image has in another version: the newest that fits, and said so.
+    make_wheel(wheelhouse, "qwl-test-client", "1.0", requires=["qiskit-serverless>=0.30"])
+    make_wheel(wheelhouse, "qwl-test-client", "2.0", requires=["qiskit-serverless>=99"])
+    found = resolved({"qwl-test-client": ""})
+    assert [w["file"] for w in found["wheels"]] == ["qwl_test_client-1.0-py3-none-any.whl"]
+    serverless = wheels.image()["packages"]["qiskit-serverless"]
+    assert found["notes"] == [f"qwl-test-client 1.0 is uploaded (2.0 needs qiskit-serverless>=99; IBM has {serverless})"]
+    with pytest.raises(wheels.WheelError, match="qwl-test-client 2.0 needs qiskit-serverless>=99"):
+        resolved({"qwl-test-client": "==2.0"})                 # asked for exactly that one: refused, not replaced
+    # What IBM's image has in another version than the workload asks for is a conflict ...
+    with pytest.raises(wheels.WheelError, match=r"requires.python needs pyyaml==5.0, and IBM's managed environment has "
+                                                r"pyyaml .*--ignore-conflicts"):
+        resolved({"pyyaml": "==5.0"})
+    # ... unless the workload's own version is to be uploaded in its place; never for what the machinery runs on.
+    monkeypatch.setenv("QWL_IGNORE_CONFLICTS", "1")
+    make_wheel(wheelhouse, "pyyaml", "5.0")
+    found = resolved({"pyyaml": "==5.0"})
+    assert "pyyaml-5.0-py3-none-any.whl" in [w["file"] for w in found["wheels"]]
+    assert any("is uploaded and is used in its place (--ignore-conflicts)" in n for n in found["notes"])
+    with pytest.raises(wheels.WheelError, match="QWL never replaces it"):
+        resolved({"numpy": "==1.0"})
+    # A package with no wheel for IBM's platform cannot travel: said before anything is uploaded.
+    with pytest.raises(wheels.WheelError, match="qwl-not-anywhere: no wheel for IBM's managed environment"):
+        resolved({"qwl-not-anywhere": ""})
 
-    ibm.forget()
-    ibm.behave(image={"pyyaml": mine})                                # nothing conflicts: uploaded with the list
-    ran = deploy(build, "--set", "shots=7")
+
+def test_deploy_py_leaves_exactly_the_planned_wheels_at_ibm(tmp_path, ibm, wheelhouse):
+    """IBM's installer installs every wheel in the workflow's file area: one left from an earlier upload would
+    run too. deploy.py removes them, uploads the planned ones, and refuses wheels that are not the plan's."""
+    _, build = compiled(tmp_path)
+    ibm.area.mkdir()
+    (ibm.area / "old_package-0.1-py3-none-any.whl").write_bytes(b"from an earlier upload")
+    ran = deploy(build, "--no-run")
     assert ran.returncode == 0, ran.stderr
-    events = ibm.log()
-    assert [e["event"] for e in events] == ["client", "dependency_report", "upload", "run", "wait", "result"]
-    upload = events[2]
-    assert upload["dependencies"] == ["jsonschema>=4.18", f"pyyaml=={mine}", f"qiskit-aer=={metadata.version('qiskit-aer')}"]
-    assert upload["title"] == "n2-sqd" and upload["entrypoint"] == "entrypoint.py" and events[3]["arguments"] == {"shots": 7}
-    assert "uploaded: n2-sqd" in ran.stdout and "job: job-1" in ran.stdout and '"energy": 100.0' in ran.stdout
+    assert [e["event"] for e in ibm.log()] == ["client", "upload", "list_wheels", "remove_wheels", "add_wheels"]
+    assert sorted(p.name for p in ibm.area.iterdir()) == sorted(p.name for p in (build / "wheels").iterdir())
+    assert "wheels: 2 uploaded, 1 removed from an earlier upload" in ran.stdout
+    assert "2 wheel(s) (not_a_real_package_xyz-1.0-py3-none-any.whl, qwl_test_dep-2.0-py3-none-any.whl)" in ran.stdout
 
     ibm.forget()
-    ibm.behave(old_client=True)                                       # a client that cannot compare: said, and uploaded
-    old = deploy(build, "--no-run")
-    assert old.returncode == 0 and "cannot compare them with IBM's environment" in old.stdout
-    assert [e["event"] for e in ibm.log()] == ["client", "upload"]
+    changed = build / "wheels" / "qwl_test_dep-2.0-py3-none-any.whl"
+    changed.write_bytes(changed.read_bytes() + b" ")                  # not the bytes the plan covers
+    refused = deploy(build)
+    assert refused.returncode == 5 and ibm.log() == []                 # refused before IBM is contacted
+    assert "qwl_test_dep-2.0-py3-none-any.whl is not the planned file (its SHA-256 differs)" in refused.stderr
+    changed.unlink()
+    (build / "wheels" / "extra-1.0-py3-none-any.whl").write_bytes(b"x")
+    assert "qwl_test_dep-2.0-py3-none-any.whl is missing; extra-1.0-py3-none-any.whl is there and was not planned" \
+        in deploy(build).stderr
 
 
 # A stand-in for qiskit_serverless, as the entrypoint uses it inside a managed workflow job.
@@ -279,27 +352,45 @@ def save_result(result):
 
 @scripts
 @pytest.mark.skipif(not have("qiskit_aer"), reason="qiskit-aer not installed")
-def test_the_managed_entrypoint_checks_its_packages_before_its_first_task(tmp_path, ibm, monkeypatch):
-    """The preflight runs at the start of the entrypoint too: a missing package stops the job at once."""
+def test_the_managed_entrypoint_runs_only_with_the_planned_wheels(tmp_path, ibm, wheelhouse, monkeypatch):
+    """At IBM, the entrypoint finds the uploaded wheels in the workflow's file area. Before anything else it checks
+    that the area holds exactly the planned files, installs them, and then makes the preflight checks."""
     (ibm.folder.parent / "qiskit_serverless").mkdir()
     (ibm.folder.parent / "qiskit_serverless" / "__init__.py").write_text(SERVERLESS)
     monkeypatch.setenv("QWL_TEST_SERVERLESS_OUT", str(tmp_path / "saved.json"))
-    monkeypatch.setenv("QWL_STATE_DIR", str(tmp_path / "state"))
     _, build = compiled(tmp_path)
+    area = tmp_path / "area"
     entry = [sys.executable, str(build / "source" / "entrypoint.py")]
-    missing = subprocess.run(entry, capture_output=True, text=True, env=dict(os.environ, PYTHONWARNINGS="ignore"))
-    assert missing.returncode != 0 and not (tmp_path / "saved.json").exists()
-    assert "cannot start: requires.python.not-a-real-package-xyz: not-a-real-package-xyz is not installed here" in missing.stderr
-    assert not (tmp_path / "saved.stages").exists()                   # no task had begun
-    events = [json.loads(line)["event"] for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
-    assert events == ["run_started", "run_failed"]
 
-    _, build = compiled(tmp_path, WORKFLOW.replace(", not-a-real-package-xyz: \"\"", ""))
-    monkeypatch.setenv("QWL_STATE_DIR", str(tmp_path / "state2"))
-    ran = subprocess.run(entry, capture_output=True, text=True, env=dict(os.environ, PYTHONWARNINGS="ignore"))
+    def start(state, **change):
+        if area.exists():
+            for old in area.iterdir():
+                old.unlink()
+        area.mkdir(exist_ok=True)
+        for wheel in (build / "wheels").iterdir():
+            (area / wheel.name).write_bytes(wheel.read_bytes() + change.get(wheel.name, b""))
+        for name, data in change.get("extra", {}).items():
+            (area / name).write_bytes(data)
+        for name in change.get("drop", ()):
+            (area / name).unlink()
+        env = dict(os.environ, PYTHONWARNINGS="ignore", QISKIT_FUNCTIONS_WHEELHOUSE=str(area),
+                   QWL_WHEEL_TARGET=str(tmp_path / "site"), QWL_STATE_DIR=str(tmp_path / state))
+        return subprocess.run(entry, capture_output=True, text=True, env=env)
+
+    dep = "qwl_test_dep-2.0-py3-none-any.whl"
+    for state, change, said in (("changed", {dep: b" "}, f"{dep} is not the planned file (its SHA-256 differs)"),
+                                ("extra", {"extra": {"old-0.1-py3-none-any.whl": b"x"}},
+                                 "old-0.1-py3-none-any.whl is there and was not planned"),
+                                ("missing", {"drop": [dep]}, f"{dep} is missing")):
+        refused = start(state, **change)
+        assert refused.returncode != 0 and not (tmp_path / "saved.json").exists()
+        assert "cannot start: the uploaded wheels are not the ones of the plan, so nothing was run and no QPU time " \
+               "was used: " + said in refused.stderr
+        assert not (tmp_path / state).exists() and not (tmp_path / "saved.stages").exists()   # before anything ran
+    ran = start("planned")
     assert ran.returncode == 0, ran.stderr[-1500:]
     assert json.loads((tmp_path / "saved.json").read_text()) == {"energy": 100.0}         # chem.py was uploaded beside it
-    assert (build / "source" / "chem.py").exists()
+    assert (tmp_path / "site" / "not_a_real_package_xyz" / "__init__.py").exists()
 
 
 # --------------------------------------------------------------- hosts that cannot be reached
@@ -372,11 +463,11 @@ def test_a_managed_workflow_on_a_qpu_needs_the_approval_code_of_its_plan(tmp_pat
     planned = agent.plan(path=str(path), backend="ibm_kingston")
     code = planned["approval_code"]
     assert planned["upload"]["title"] == "n2-sqd" and planned["upload"]["files"] == ["entrypoint.py", "chem.py"]
-    assert planned["upload"]["dependencies"][0] == "jsonschema>=4.18"
+    assert planned["upload"]["wheels"] == [] and planned["upload"]["from_image"]["jsonschema"]   # IBM's image has them all
     assert "managed workflow 'n2-sqd', as it would be uploaded to IBM:" in planned["plan"] and "'qwl deploy'" in planned["next"]
     assert cli.main(["plan", str(path), "--backend", "ibm_kingston"]) == 0
     assert f"approval:  {code}  (pass it to qwl deploy as --approve CODE)" in capsys.readouterr().out
-    # The code covers what is uploaded: the included files and the list of packages, with the entrypoint.
+    # The code covers what is uploaded: the included files and the wheels, with the entrypoint.
     (tmp_path / "chem.py").write_text(CHEM + "# changed\n")
     assert agent.plan(path=str(path), backend="ibm_kingston")["approval_code"] != code
     (tmp_path / "chem.py").write_text(CHEM)
@@ -394,9 +485,9 @@ def test_a_managed_workflow_on_a_qpu_needs_the_approval_code_of_its_plan(tmp_pat
     assert refused.returncode == 4 and ibm.log() == []                       # refused before IBM was contacted at all
     assert "not run. Running this workflow uses QPU time on ibm_kingston" in refused.stderr and "--approve CODE" in refused.stderr
     only = deploy(build, "--no-run")                                         # uploading alone needs no code, and says what
-    assert only.returncode == 0 and [e["event"] for e in ibm.log()] == ["client", "dependency_report", "upload"]
-    assert "uploading 'n2-sqd': the entrypoint and 1 other file(s) of source/ (chem.py, entrypoint.py); 2 package(s) for " \
-           "IBM to install; its quantum tasks run on ibm_kingston" in only.stdout
+    assert only.returncode == 0 and [e["event"] for e in ibm.log()] == ["client", "upload", "list_wheels"]
+    assert "uploading 'n2-sqd': the entrypoint and 1 other file(s) of source/ (chem.py, entrypoint.py); no wheels; " \
+           "its quantum tasks run on ibm_kingston" in only.stdout
 
     # With a code that is not the plan's, nothing is written; with the plan's, the bundle runs.
     assert cli.main(["compile", str(path), "--backend", "ibm_kingston", "-o", out, "--approve", "0" * 12]) == 1
@@ -435,7 +526,7 @@ def test_qwl_deploy_records_the_run_and_collect_fetches_its_result(tmp_path, ibm
     assert first["status"] == "waiting" and first["kind"] == "managed workflow" and first["uploaded"] == "n2-sqd"
     assert first["jobs"] == [{"task": "(workflow)", "job_id": "job-1"}]        # the job's ID, at once
     assert first["waiting_for"] == {"task": "(workflow)", "job_id": "job-1", "job_status": "submitted"}
-    assert [e["event"] for e in ibm.log()] == ["client", "dependency_report", "upload", "run"]    # and no waiting
+    assert [e["event"] for e in ibm.log()] == ["client", "upload", "list_wheels", "run"]    # and no waiting
     run_dir = agent.home() / "runs" / run_id
     record = json.loads((run_dir / "run.json").read_text())
     assert record["approval_code"] == code and record["backend"] == "ibm_kingston" and "stand-in-key" not in json.dumps(record)
@@ -470,7 +561,7 @@ def test_qwl_deploy_records_the_run_and_collect_fetches_its_result(tmp_path, ibm
     ibm.forget()                                                               # uploading alone: no code, and no job
     assert cli.main(hardware + ["--no-run", "--json"]) == 0
     sent = json.loads(capsys.readouterr().out)
-    assert sent["status"] == "uploaded" and sent["jobs"] == [] and [e["event"] for e in ibm.log()][-1] == "upload"
+    assert sent["status"] == "uploaded" and sent["jobs"] == [] and [e["event"] for e in ibm.log()][-2:] == ["upload", "list_wheels"]
     ibm.behave(status="DONE", result={"energy": 100.0})                        # a simulator target needs no code
     assert cli.main(["deploy", str(path), "--json"]) == 0
     simulated = json.loads(capsys.readouterr().out)
@@ -582,3 +673,94 @@ def test_an_approved_workflow_checks_the_circuits_it_builds_at_ibm_before_any_ta
            "QPU time was used" in other.stderr
     events = [json.loads(line)["event"] for line in (tmp_path / "state-other" / "events.jsonl").read_text().splitlines()]
     assert events == ["run_started", "run_failed"]                           # stopped before its first task
+
+
+# ----------------------------------------------------------- packages the managed environment lacks
+def make_wheel(folder, name, version, code=None, requires=()):
+    """A real, installable pure-Python wheel, built here: nothing is downloaded."""
+    import base64
+    import hashlib
+    import zipfile
+
+    folder.mkdir(parents=True, exist_ok=True)
+    dist = name.replace("-", "_")
+    info = f"{dist}-{version}.dist-info"
+    files = {f"{dist}/__init__.py": code if code is not None else f"VERSION = {version!r}\n\n\ndef answer():\n    return 42\n",
+             f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+                                 + "".join(f"Requires-Dist: {r}\n" for r in requires),
+             f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: qwl-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n"}
+    record = []
+    for path, text in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).rstrip(b"=").decode()
+        record.append(f"{path},sha256={digest},{len(text.encode())}")
+    files[f"{info}/RECORD"] = "\n".join(record + [f"{info}/RECORD,,"]) + "\n"
+    out = folder / f"{dist}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(out, "w") as zf:
+        for path, text in files.items():
+            zf.writestr(path, text)
+    return out
+
+
+EXTRA = """
+qwl: "0.3"
+name: extra
+requires: {python: {qwl-test-extra: ""}}
+runtime: {type: managed_workflow, title: extra}
+tasks:
+  e: {compute: {python: "qwl_test_extra:answer"}}
+outputs: {answer: "${tasks.e.result}"}
+"""
+
+
+def test_deploy_py_uploads_a_wheel_for_a_package_the_managed_environment_lacks(tmp_path, ibm, monkeypatch):
+    """deploy.py asked IBM to install packages with dependencies=, which IBM ignores: the job then lacked them."""
+    make_wheel(tmp_path / "wheelhouse", "qwl-test-extra", "1.0")
+    monkeypatch.setenv("QWL_WHEELHOUSE", str(tmp_path / "wheelhouse"))
+    _, build = compiled(tmp_path, EXTRA)
+    ran = deploy(build, "--no-run")
+    assert ran.returncode == 0, ran.stderr
+    events = ibm.log()
+    upload = next(e for e in events if e["event"] == "upload")
+    assert "dependencies" not in upload
+    assert any(e["event"] == "add_wheels" and e["wheels"] == ["qwl_test_extra-1.0-py3-none-any.whl"] for e in events)
+
+
+@scripts
+def test_the_entrypoint_installs_the_wheels_the_workload_uploads(tmp_path, ibm, monkeypatch):
+    """runtime.wheels were uploaded beside the workflow and never installed, so the job could not import them."""
+    make_wheel(tmp_path / "dist", "qwl-test-extra", "1.0")
+    (ibm.folder.parent / "qiskit_serverless").mkdir()
+    (ibm.folder.parent / "qiskit_serverless" / "__init__.py").write_text(SERVERLESS)
+    monkeypatch.setenv("QWL_TEST_SERVERLESS_OUT", str(tmp_path / "saved.json"))
+    monkeypatch.setenv("QWL_STATE_DIR", str(tmp_path / "state"))
+    text = EXTRA.replace("requires: {python: {qwl-test-extra: \"\"}}\n", "").replace(
+        "runtime: {type: managed_workflow, title: extra}", "runtime: {type: managed_workflow, title: extra, wheels: [dist/*.whl]}")
+    _, build = compiled(tmp_path, text)
+    area = tmp_path / "area"                                           # what IBM holds for the workflow, once uploaded
+    area.mkdir()
+    for wheel in (tmp_path / "dist").glob("*.whl"):
+        (area / wheel.name).write_bytes(wheel.read_bytes())
+    env = dict(os.environ, PYTHONWARNINGS="ignore", QISKIT_FUNCTIONS_WHEELHOUSE=str(area),
+               QWL_WHEEL_TARGET=str(tmp_path / "site"))
+    ran = subprocess.run([sys.executable, str(build / "source" / "entrypoint.py")], capture_output=True, text=True, env=env)
+    assert ran.returncode == 0, ran.stderr[-1500:]
+    assert json.loads((tmp_path / "saved.json").read_text()) == {"answer": 42}
+
+
+@scripts
+def test_the_approval_code_covers_the_bytes_of_every_wheel(tmp_path, ibm, account, wheelhouse, capsys):
+    """Wheels are code that runs beside the QPU calls: a plan's code has to change when any of them does."""
+    path = account
+    path.write_text(WORKFLOW)                                           # it needs not-a-real-package-xyz, from the wheelhouse
+    planned = agent.plan(path=str(path), backend="ibm_kingston")
+    code = planned["approval_code"]
+    assert [w["file"] for w in planned["upload"]["wheels"]] == ["not_a_real_package_xyz-1.0-py3-none-any.whl",
+                                                                "qwl_test_dep-2.0-py3-none-any.whl"]
+    assert "qwl_test_dep-2.0-py3-none-any.whl  (1 kB, wheelhouse, sha256 " in planned["plan"]
+    make_wheel(wheelhouse, "qwl-test-dep", "2.0", code="VERSION = 'something else'\n")    # same name, other bytes
+    wheels._MEMO.clear()
+    for kept in (pathlib.Path(os.environ["QWL_WHEEL_CACHE"]) / "resolved").iterdir():
+        kept.unlink()
+    assert agent.plan(path=str(path), backend="ibm_kingston")["approval_code"] != code
+    assert cli.main(["compile", str(path), "--backend", "ibm_kingston", "-o", str(tmp_path / "out"), "--approve", code]) == 1
+    assert "--approve does not match" in capsys.readouterr().err

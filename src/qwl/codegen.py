@@ -18,7 +18,7 @@ import json
 import os
 import pprint
 
-from . import __version__, hosts, preflight, refs, runs
+from . import __version__, hosts, preflight, refs, runs, wheels
 from .refs import emit, emit_number, find_refs, whole_ref
 from .validate import QUANTUM, STAGE, Analysis, seconds
 
@@ -39,8 +39,9 @@ def _lit(value, indent=4):
 
 
 class Gen:
-    def __init__(self, a: Analysis, managed=False, approved=None):
+    def __init__(self, a: Analysis, managed=False, approved=None, wheels=None):
         self.a, self.doc, self.managed = a, a.doc, managed
+        self.wheels = dict(wheels or {})            # wheel file -> SHA-256: what a managed workflow uploads
         self.approved = dict(approved or {})        # circuit -> hash of its canonical form, from an approved plan
         self.imports = {"import argparse", "import contextlib", "import datetime", "import functools", "import time",
                         "import hashlib", "import importlib", "import inspect", "import json", "import math", "import os",
@@ -1171,6 +1172,19 @@ def _settled(loop, value, tolerance):
             sorted(i for i in self.imports if i not in first and i.startswith("from "))
         boot = ["", "# Files and user modules named in the workload are resolved against BASE.",
                 f"BASE = {base}", "sys.path.insert(0, BASE)", ""]
+        if self.managed and self.wheels:
+            boot += ["# --- the wheels uploaded with the workflow, for what IBM's environment lacks. Before anything imports",
+                     "# them: the workflow's file area has to hold exactly the planned files (their SHA-256 is part of",
+                     "# what the approval code covers), and then they are installed, offline, first on the path.",
+                     f"WHEELS = {_py(self.wheels)}", ""]
+            for piece in wheels.EMBEDDED:
+                boot += [""] + inspect.getsource(piece).rstrip("\n").split("\n") + [""]
+            boot += ["", "_AREA = os.environ.get('QISKIT_FUNCTIONS_WHEELHOUSE') or '/function_user_data/wheels'",
+                     "_UNPLANNED = wheel_problems(WHEELS, _AREA)",
+                     "if _UNPLANNED:",
+                     "    raise SystemExit('cannot start: the uploaded wheels are not the ones of the plan, so nothing was '",
+                     "                     'run and no QPU time was used: ' + '; '.join(_UNPLANNED))",
+                     "install_wheels(WHEELS, _AREA, os.environ.get('QWL_WHEEL_TARGET') or '/tmp/qwl-site')", ""]
         return "\n".join(H + first + boot + rest + body) + "\n"
 
 
@@ -1871,8 +1885,9 @@ def generate_circuits(a: Analysis) -> str:
     return Gen(a).circuits_module()
 
 
-def generate(a: Analysis, managed=False, approved=None) -> str:
+def generate(a: Analysis, managed=False, approved=None, wheels=None) -> str:
     """The workload as a script. ``approved`` ({circuit: hash}) is for a script that builds its circuits away from
     where the plan was made (a managed workflow builds them at IBM): before any task runs, it compares each
-    circuit it builds with the one of the approved plan, and stops if they differ."""
-    return Gen(a, managed=managed, approved=approved).module()
+    circuit it builds with the one of the approved plan, and stops if they differ. ``wheels`` ({file: SHA-256}) is
+    for a managed workflow's entrypoint: the wheels uploaded with it, checked and installed before anything else."""
+    return Gen(a, managed=managed, approved=approved, wheels=wheels).module()

@@ -18,3 +18,14 @@ def no_network(monkeypatch):
         monkeypatch.setenv(name, "http://127.0.0.1:9")
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def own_wheel_cache(tmp_path_factory, monkeypatch):
+    """Wheels a managed workflow would upload are kept in a folder of the test, and worked out afresh."""
+    from qwl import wheels
+
+    monkeypatch.setenv("QWL_WHEEL_CACHE", str(tmp_path_factory.mktemp("wheel-cache")))
+    monkeypatch.delenv("QWL_WHEELHOUSE", raising=False)
+    monkeypatch.delenv("QWL_IGNORE_CONFLICTS", raising=False)
+    monkeypatch.setattr(wheels, "_MEMO", {})
