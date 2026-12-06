@@ -1068,3 +1068,25 @@ def test_only_the_runs_own_script_is_ever_stopped(tmp_path):
 
     assert agent._stop_process(tmp_path, os.getpid()) is False          # this test process is not that script
     assert agent._stop_process(tmp_path, None) is False
+
+
+def test_the_example_template_plans_and_its_runs_outside_it_are_refused(tmp_path, home, person, capsys):
+    """examples/sweep.template.yaml, as HANDOFF.md has a person try it: the plan, then runs it refuses."""
+    import pathlib
+    import shutil
+
+    examples = pathlib.Path(__file__).resolve().parents[1] / "examples"
+    shutil.copy(examples / "02-sweep.qwl.yaml", tmp_path / "02-sweep.qwl.yaml")
+    text = (examples / "sweep.template.yaml").read_text()
+    path = tmp_path / "sweep.template.yaml"
+    path.write_text(text.replace('expires: "2027-02-28"', f'expires: "{ahead(30)}"'))   # the file's date ages
+    found = templates.plan(path)
+    assert found["valid"], found["errors"]
+    assert found["jobs"] == 1 and found["per_job"] == 30 and [i["name"] for i in found["inputs"]] == ["points"]
+    code = templates.approve(path, found["code"])["code"]
+    workload = str(tmp_path / "02-sweep.qwl.yaml")
+    for args, check in [(["--backend", "ibm_kingston", "--set", "points=20"], 4),
+                        (["--backend", "ibm_torino", "--set", "points=4"], 3)]:
+        assert cli.main(["submit", workload, "--template", code, *args]) == 1
+        assert f"not submitted (check {check})" in capsys.readouterr().err
+    assert [x.get("check") for x in templates.show(code)["ledger"] if x["event"] == "refused"] == [4, 3]
