@@ -6,6 +6,8 @@ Tools that only inspect or simulate are always available. ``qwl_submit``, the
 one tool that uses QPU time, works only when the server was started with
 ``--allow-submit`` (runs with the approval code of a plan the person saw) or
 ``--allow-templates`` (runs under a template a person approved at a terminal).
+With ``--managed-standin DIR``, ``qwl_simulate`` runs a managed workflow on the
+managed-workflow stand-in in DIR, on this machine.
 """
 
 from __future__ import annotations
@@ -91,7 +93,11 @@ TOOLS = [
                     "with 'runtime: {type: slurm}' is run as its Slurm jobs, by this machine's Slurm or, where "
                     "there is none, by QWL's stand-in; the result then has 'slurm', with the scheduler used, the "
                     "jobs (with the stand-in: what each used beside what it requested, and 'not_tested', what a job "
-                    "that completes there has not shown about a real cluster) and the job files. The result has the 'seed' the run used: the same document, inputs "
+                    "that completes there has not shown about a real cluster) and the job files. A workload with "
+                    "'runtime: {type: managed_workflow}' is run as a managed workflow on the managed-workflow "
+                    "stand-in, on this machine, when the server was started with one (otherwise it is refused); the "
+                    "result then has 'managed_standin', with what its job used and 'not_tested'. "
+                    "The result has the 'seed' the run used: the same document, inputs "
                     "and seed give the same outputs again. If the workload states expectations ('expect'), the "
                     "result has 'expectations' (each passed, failed or not evaluated, with the reason) and "
                     "'expectations_passed'; the outputs are returned either way.",
@@ -225,15 +231,21 @@ def handle(message):
     return {"jsonrpc": "2.0", "id": ident, "result": result}
 
 
-def serve(allow_submit=False, stdin=None, stdout=None, allow_templates=False):
+def serve(allow_submit=False, stdin=None, stdout=None, allow_templates=False, managed_standin=None):
     """Serve MCP on standard input and output until the client closes the connection."""
     agent.ALLOW_SUBMIT = bool(allow_submit)
     agent.ALLOW_TEMPLATES = bool(allow_templates)
+    agent.MANAGED_STANDIN = None
+    if managed_standin:
+        agent.MANAGED_STANDIN = str(managed_standin)
+        agent.simulation_standin()          # a folder that is not a stand-in, or one with a QPU, stops it here
     stdin = stdin or sys.stdin
     wire = stdout or sys.stdout
     sys.stdout = sys.stderr                                # nothing but protocol messages may reach the wire
     print(f"qwl {__version__} MCP server ready; QPU submission {'ENABLED' if allow_submit else 'disabled'}; "
-          f"runs under templates {'ENABLED' if allow_templates else 'disabled'}; files under {agent.home()}",
+          f"runs under templates {'ENABLED' if allow_templates else 'disabled'}; "
+          f"managed workflows simulated {'on the stand-in in ' + agent.MANAGED_STANDIN if managed_standin else 'nowhere'}; "
+          f"files under {agent.home()}",
           file=sys.stderr, flush=True)
     for line in stdin:
         line = line.strip()

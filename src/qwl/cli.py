@@ -600,6 +600,9 @@ def main(argv=None):
                    help="let agents submit runs under approval templates a person approved here (uses QPU time "
                         "within each template's budget); off unless you turn it on, and not turned on by --allow-submit")
     m.add_argument("--home", metavar="DIR", help="where agent workloads and runs are kept (default ~/.qwl/agent)")
+    m.add_argument("--managed-standin", metavar="DIR",
+                   help="let qwl_simulate run managed workflows on the managed-workflow stand-in in DIR ('qwl "
+                        "managed-standin DIR', without --qpu), on this machine")
     for sp in (pl, c, dp):
         sp.add_argument("--wheelhouse", metavar="DIR",
                         help="managed workflows: take the wheels for what IBM's environment lacks from this folder "
@@ -736,11 +739,17 @@ def main(argv=None):
             except agent.ToolError as e:
                 raise QwlError(str(e)) from None
         if args.cmd == "mcp":
-            from . import mcp_server
+            from . import agent, mcp_server
 
             if args.home:
                 os.environ["QWL_HOME"] = args.home
-            mcp_server.serve(allow_submit=args.allow_submit, allow_templates=args.allow_templates)
+            if args.managed_standin:
+                args.managed_standin = os.path.abspath(os.path.expanduser(args.managed_standin))
+            try:
+                mcp_server.serve(allow_submit=args.allow_submit, allow_templates=args.allow_templates,
+                                 managed_standin=args.managed_standin)
+            except agent.ToolError as e:
+                raise QwlError(str(e)) from None
             return 0
         if args.cmd in ("validate", "plan") and args.json:
             from . import agent

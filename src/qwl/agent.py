@@ -30,6 +30,9 @@ from .validate import analyze
 
 ALLOW_SUBMIT = False        # set by `qwl mcp --allow-submit`
 ALLOW_TEMPLATES = False     # set by `qwl mcp --allow-templates`: runs under an approved template, and nothing else
+# The managed-workflow stand-in qwl_simulate runs managed workflows on ('qwl mcp --managed-standin DIR'); None:
+# a managed workflow is not simulated here.
+MANAGED_STANDIN = None
 STARTED = datetime.datetime.now().astimezone().isoformat(timespec="seconds")    # when this process started
 
 
@@ -559,6 +562,8 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
     _, a = _analysis(None, str(src), inputs, None, chosen)
     if not a.local:
         raise ToolError("simulate runs on a simulator only")
+    if a.runtime == "managed_workflow":
+        return _simulate_managed(a, timeout_seconds, seed)
     if a.runtime == "slurm":
         run_dir, ran = _slurm(a, timeout_seconds, seed)
         return {"ok": True, "simulator": report.where(a), "outputs": ran["outputs"],
@@ -571,6 +576,61 @@ def simulate(document=None, path=None, inputs=None, simulator=None, timeout_seco
     return {"ok": True, "simulator": report.where(a), "outputs": outputs,
             "run_id": run_dir.name, "seed": _seed_of(run_dir), **_checked(run_dir), "notes": list(a.warnings),
             "files": str(run_dir)}
+
+
+def simulation_standin():
+    """The managed-workflow stand-in this server simulates managed workflows on; -> (its folder, its settings)."""
+    if not MANAGED_STANDIN:
+        raise ToolError("this workload is an IBM managed workflow (runtime: managed_workflow). This server simulates "
+                        "one only on the managed-workflow stand-in, and was started without one. The person who "
+                        "runs it sets one up with 'qwl managed-standin DIR' and starts the server with 'qwl mcp "
+                        "--managed-standin DIR'. Tell them; do not look for another way to run it.")
+    root, settings = _standin(MANAGED_STANDIN)
+    if settings.get("qpu"):
+        raise ToolError(f"the managed-workflow stand-in in {root} was set up with a QPU "
+                        f"({', '.join(settings['qpu'])}), so its jobs can reach IBM. A simulation never does: the "
+                        "person sets up a stand-in without --qpu for the server.")
+    return root, settings
+
+
+def _simulate_managed(a, timeout_seconds, seed) -> dict:
+    """Run a managed workflow on the stand-in, as 'qwl deploy --standin' does, and wait for its result."""
+    if seed is not None:
+        raise ToolError("a managed workflow takes no 'seed' here: it chooses one and returns it. To repeat a run, put "
+                        "the seed it returned in the document (target.seed)")
+    root, _ = simulation_standin()
+    state = deploy(a, run=True, standin=str(root))
+    deadline = time.time() + timeout_seconds
+    while state["status"] == "waiting" and time.time() < deadline:
+        time.sleep(0.5)
+        state = collect(state["run_id"])
+    if state["status"] == "waiting":
+        _standin_cancel(root, state["waiting_for"]["job_id"])
+        raise ToolError(f"still running on the managed-workflow stand-in after {timeout_seconds} seconds; its job was "
+                        "cancelled. Reduce the problem, or raise 'timeout_seconds'")
+    if state["status"] != "completed":
+        raise ToolError("the workflow did not complete on the managed-workflow stand-in: "
+                        + str(state.get("error") or state["status"])[-3000:])
+    return {"ok": True, "simulator": report.where(a), "outputs": state["outputs"], "run_id": state["run_id"],
+            "seed": state.get("seed"), **{k: state[k] for k in ("expectations", "expectations_passed") if k in state},
+            "managed_standin": state["standin"],
+            "notes": list(a.warnings) + ["Run as a managed workflow on the managed-workflow stand-in, on this machine, "
+                                         "not at IBM: see managed_standin.not_tested."],
+            "files": state["files"]}
+
+
+def _standin_cancel(root, job_id):
+    """Ask the stand-in to end a job, as its client's cancel does."""
+    import signal
+
+    folder = pathlib.Path(root) / "jobs" / job_id
+    try:
+        (folder / "cancel").write_text("requested\n")
+        pid = json.loads((folder / "job.json").read_text()).get("pid")
+        if pid:
+            os.killpg(pid, signal.SIGTERM)
+    except (OSError, ValueError, ProcessLookupError):
+        pass
 
 
 @_guard
@@ -1196,7 +1256,7 @@ def status(server=True, online=False) -> dict:
     out = {"qwl": __version__, "language": "0.3"}
     if server:                                  # which process answered, and whether its tools may submit
         out.update(process={"pid": os.getpid(), "started": STARTED}, submit_enabled=ALLOW_SUBMIT,
-                   templates_enabled=ALLOW_TEMPLATES)
+                   templates_enabled=ALLOW_TEMPLATES, managed_standin=MANAGED_STANDIN)
     else:
         out["hardware_runs"] = ("'qwl run' on an IBM backend needs --approve CODE, the approval code 'qwl plan' "
                                 "prints, or a yes typed by a person at a terminal")

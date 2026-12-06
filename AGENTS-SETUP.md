@@ -82,6 +82,7 @@ pin when you choose to.
 qwl mcp                    # agents can define, validate, draw, simulate and plan
 qwl mcp --allow-submit     # agents can also submit to IBM QPUs, after your approval in chat
 qwl mcp --allow-templates  # agents can submit runs under templates you approved (below)
+qwl mcp --managed-standin DIR   # agents can also simulate managed workflows, on this machine (below)
 ```
 
 The server speaks MCP over standard input and output. Without `--allow-submit`
@@ -99,6 +100,15 @@ templates and what is left of today's budget; it changes nothing. The two
 switches are separate: `--allow-submit` does not enable templates, and
 `--allow-templates` does not let the agent submit a plan by approval code.
 Agents cannot approve, change or revoke a template.
+
+**Managed workflows** (`runtime: {type: managed_workflow}`) run at IBM. To let
+an agent simulate one first, set up the managed-workflow stand-in once with
+`qwl managed-standin DIR` (without `--qpu`), and start the server with
+`--managed-standin DIR`. `qwl_simulate` then runs the workflow there, on this
+machine, as IBM's service would. The result has `managed_standin`, with what
+its job used and what a run there has not shown. The server will not start with
+a folder that is not a stand-in, or with one set up with `--qpu`: a simulation
+never reaches IBM. Without the option, `qwl_simulate` refuses a managed workflow.
 
 Generic MCP client configuration:
 
