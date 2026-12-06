@@ -5,6 +5,21 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 3: runs under a template
+
+* **`qwl submit FILE --backend NAME --template CODE`** submits a run under an approved template,
+  in place of an approval code. Seven checks come first, each named when it refuses: the template
+  is active; the workload, profiles and files are the ones it covers; the backend is listed; every
+  input is within its rule; the saved circuits of the run's combination are the approved ones,
+  and the run is handed those; the run is one job; and the day's budget can take it.
+* **The per-run budget is IBM's `max_execution_time`** on every job of the run. IBM counts it in
+  QPU seconds and stops a job that goes over, though not to the second.
+* **The day's budget is reserved in the template's ledger under a lock**, so that runs at once
+  cannot overshoot it together; a reservation counts as used until it is settled.
+* For now a template run is one job: one quantum task, no loops, no session or batch.
+
+Approval codes and runs without a template are unchanged.
+
 ### Approval templates, part 2: approving, listing, revoking, expiring
 
 * **`qwl template approve TEMPLATE`** shows the plan and registers the template when the person

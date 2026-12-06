@@ -595,7 +595,7 @@ def submit(document=None, path=None, inputs=None, backend=None, approval_code=No
     return start(a, approved_circuits(a, approval_code), approval_code)
 
 
-def start(a, circuits=None, code=None) -> dict:
+def start(a, circuits=None, code=None, template=None) -> dict:
     """Submit a workload that has been checked and approved; -> where its run stands. Callers do the approving:
     ``circuits`` is what ``approved_circuits`` gave for the approval ``code``, and those circuits are the ones sent."""
     from .cli import _missing
@@ -611,6 +611,8 @@ def start(a, circuits=None, code=None) -> dict:
               "approval_code": code if code is not None else report.approval_code(a),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "command": _build(a, run_dir)}
+    if template:                              # a run under an approval template: which, and what it reserved
+        record["template"] = template
     if circuits and circuits.get("file"):     # the circuits of the approved plan travel with the run
         kept = run_dir / "build" / "circuits.pkl"
         shutil.copyfile(circuits["file"], kept)

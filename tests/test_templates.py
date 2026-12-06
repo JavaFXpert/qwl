@@ -213,3 +213,174 @@ def test_a_template_ends_when_revoked_or_expired(folder, home, person, capsys, m
     assert templates.listed()[0]["state"] == "expired"
     with pytest.raises(QwlError, match="no template with the code 'abcdef123456'"):
         templates.show("abcdef123456")
+
+
+# ------------------------------------------------------------------------ part 3: a run under a template
+from qwl import agent                                     # noqa: E402
+from qwl.loader import load, parse_sets                   # noqa: E402
+from qwl.validate import analyze                          # noqa: E402
+
+
+class Starts:
+    """Stands in for agent.start: what it was handed is kept, and nothing is submitted."""
+
+    def __init__(self, fails=None):
+        self.calls, self.fails = [], fails
+
+    def __call__(self, a, circuits, code, template=None):
+        if self.fails:
+            raise RuntimeError(self.fails)
+        self.calls.append({"a": a, "circuits": circuits, "code": code, "template": template})
+        return {"run_id": f"run-{len(self.calls)}", "status": "waiting"}
+
+
+def run_of(folder, backend="ibm_kingston", **sets):
+    given = parse_sets([f"{k}={v}" for k, v in sets.items()])
+    return analyze(load(folder / "rabi.qwl.yaml", sets=given, backend=backend)), dict(given)
+
+
+@pytest.fixture
+def approved(folder, home, person):
+    path = written(folder)
+    return templates.approve(path, templates.plan(path)["code"])
+
+
+def test_a_run_under_a_template_is_handed_its_approved_circuits_and_held_to_the_budget(folder, approved, home):
+    code, starts = approved["code"], Starts()
+    a, given = run_of(folder, rounds=3, shots=500, angle=1.2)
+    assert templates.submit(code, a, given, starts)["run_id"] == "run-1"
+    (call,) = starts.calls
+    combination = approved["combinations"][templates.key({"rounds": 3})]
+    assert call["code"] == code and call["circuits"]["sha256"] == combination["sha256"]
+    assert call["circuits"]["file"].endswith(combination["file"]) and call["circuits"]["digests"] == combination["circuits"]
+    assert call["a"].doc["target"]["max_execution_time"] == 20                     # the per-run budget, on the job
+    assert call["template"]["reserved_seconds"] == 20 and call["template"]["inputs"] == given
+    events = [line["event"] for line in templates.show(code)["ledger"]]
+    assert events == ["approved", "reserved", "started"]
+    assert templates.spent(home / "templates" / code) == {"day": templates._today().isoformat(), "runs": 1,
+                                                          "seconds": 20}
+
+
+@pytest.mark.parametrize("sets, check, said", [
+    ({"basis": "z"}, 4, "input 'basis' is fixed by the template"),
+    ({"shots": 5}, 4, "input 'shots' = 5 is outside its rule"),
+    ({"rounds": 4}, 4, "input 'rounds' = 4 is outside its rule"),
+])
+def test_a_run_outside_the_template_is_refused_before_anything_is_sent(folder, approved, sets, check, said):
+    starts = Starts()
+    a, given = run_of(folder, **sets)
+    with pytest.raises(templates.Refused, match=f"check {check}") as refused:
+        templates.submit(approved["code"], a, given, starts)
+    assert said in str(refused.value) and starts.calls == []
+    assert templates.show(approved["code"])["ledger"][-1]["event"] == "refused"
+
+
+def test_each_check_of_a_template_run(folder, approved, home, monkeypatch):
+    code, starts = approved["code"], Starts()
+    a, given = run_of(folder, backend="ibm_torino")
+    with pytest.raises(templates.Refused, match="check 3.*the template allows ibm_kingston, ibm_fez"):
+        templates.submit(code, a, given, starts)
+    (folder / "rabi.qwl.yaml").write_text(WORKLOAD.replace("angle: 0.5", "angle: 9.0"))   # templated: same code
+    a, given = run_of(folder)
+    with pytest.raises(templates.Refused, match="check 4.*input 'angle' would be 9.0"):
+        templates.submit(code, a, given, starts)
+    (folder / "rabi.qwl.yaml").write_text(WORKLOAD.replace("basis: x", "basis: z"))       # fixed: not covered
+    a, given = run_of(folder)
+    with pytest.raises(templates.Refused, match="check 2.*not the one the template covers"):
+        templates.submit(code, a, given, starts)
+    (folder / "rabi.qwl.yaml").write_text(WORKLOAD)
+    saved = home / "templates" / code / approved["combinations"][templates.key({"rounds": 2})]["file"]
+    saved.write_bytes(saved.read_bytes() + b"x")
+    a, given = run_of(folder)
+    with pytest.raises(templates.Refused, match="check 5.*not the ones that were approved"):
+        templates.submit(code, a, given, starts)
+    templates.revoke(code)
+    with pytest.raises(templates.Refused, match=f"check 1.*template {code} is revoked"):
+        templates.submit(code, a, given, starts)
+    assert starts.calls == []
+    checks = [line.get("check") for line in templates.show(code)["ledger"] if line["event"] == "refused"]
+    assert checks == [3, 4, 2, 5, 1]
+
+
+def test_a_template_run_is_one_job_for_now(folder, home, person):
+    (folder / "rabi.qwl.yaml").write_text(WORKLOAD.replace("outputs:", "  again:\n    sample: turn\n"
+                                                           "    bind: {theta: 0.1}\n    shots: 10\noutputs:"))
+    path = written(folder)
+    record = templates.approve(path, templates.plan(path)["code"])
+    a, given = run_of(folder)
+    with pytest.raises(templates.Refused, match="check 6.*one job on the machine"):
+        templates.submit(record["code"], a, given, Starts())
+
+
+def test_the_days_budget_is_reserved_and_held(folder, home, person):
+    path = folder / "rabi.template.yaml"
+    path.write_text(json.dumps(template(budget={"per_run_seconds": 20, "per_day_seconds": 50, "per_day_runs": 5})))
+    code = templates.approve(path, templates.plan(path)["code"])["code"]
+    with pytest.raises(RuntimeError):                                    # a start that fails gives its seconds back
+        templates.submit(code, *run_of(folder, angle=0.1), Starts(fails="no account"))
+    assert templates.spent(home / "templates" / code)["seconds"] == 0
+    starts = Starts()
+    for _ in range(2):
+        templates.submit(code, *run_of(folder), starts)
+    with pytest.raises(templates.Refused, match="check 7.*40 of 50 QPU seconds"):
+        templates.submit(code, *run_of(folder), starts)
+    assert len(starts.calls) == 2 and templates.spent(home / "templates" / code)["seconds"] == 40
+
+
+def test_runs_at_once_cannot_overshoot_the_day_together(folder, home, person):
+    import threading
+
+    path = folder / "rabi.template.yaml"
+    path.write_text(json.dumps(template(budget={"per_run_seconds": 20, "per_day_seconds": 20})))
+    record = templates.approve(path, templates.plan(path)["code"])
+    folder_of, outcomes = home / "templates" / record["code"], []
+
+    def take():
+        try:
+            outcomes.append(templates.reserve(folder_of, record, 20))
+        except templates.Refused:
+            outcomes.append("refused")
+
+    workers = [threading.Thread(target=take) for _ in range(8)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    assert outcomes.count("refused") == 7
+
+
+def test_qwl_submit_takes_a_template_instead_of_an_approval_code(folder, approved, capsys, monkeypatch):
+    starts = Starts()
+    monkeypatch.setattr(agent, "start", starts)
+    workload = str(folder / "rabi.qwl.yaml")
+    base = ["submit", workload, "--backend", "ibm_fez", "--template", approved["code"], "--json"]
+    assert cli.main(base + ["--set", "shots=500"]) == 0
+    assert json.loads(capsys.readouterr().out)["run_id"] == "run-1"
+    assert cli.main(base + ["--approve", "0" * 12]) == 1
+    assert "an approval code or a template, not both" in capsys.readouterr().err
+    assert cli.main(base + ["--set", "shots=99999"]) == 1
+    assert "not submitted (check 4)" in capsys.readouterr().err and len(starts.calls) == 1
+
+
+def test_the_script_of_a_template_run_gets_the_approved_circuits_and_the_cap(folder, approved, home, monkeypatch):
+    """Through agent.start as it is: only starting the script is recorded instead of done."""
+    import hashlib
+    import importlib.util
+    import pathlib
+
+    if importlib.util.find_spec("qiskit_ibm_runtime") is None:
+        pytest.skip("qiskit-ibm-runtime not installed")
+    started = []
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
+    monkeypatch.setattr(agent, "_launch", lambda run_dir, record, extra: started.append((run_dir, record)) or
+                        record.update(pid=None) or (run_dir / "run.json").write_text(json.dumps(record)))
+    monkeypatch.setattr(agent, "_settle", lambda pid: None)
+    a, given = run_of(folder, rounds=1, shots=300)
+    templates.submit(approved["code"], a, given, agent.start)
+    (run_dir, record), = started
+    combination = approved["combinations"][templates.key({"rounds": 1})]
+    kept = pathlib.Path(record["circuits"]["file"])
+    assert hashlib.sha256(kept.read_bytes()).hexdigest() == combination["sha256"] == record["circuits"]["sha256"]
+    assert record["template"]["code"] == approved["code"] and record["approval_code"] == approved["code"]
+    script = (run_dir / "build" / "workload.py").read_text()
+    assert "'max_execution_time': 20" in script and "stand-in-key" not in json.dumps(record)
