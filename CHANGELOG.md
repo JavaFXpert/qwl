@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service: a quicker machine check, and advice about queues
+
+* Right before submitting, the service asks IBM about the planned machine only, as `qwl plan` does
+  (`python -m qwl.ibm backends --name NAME`), instead of listing every machine. Measured against
+  IBM: 6.1 s instead of 10.6 s.
+* A plan on a machine with jobs waiting, or one that is not ready, carries `queue_advice`. It says
+  that IBM reports a job as running while it waits at the machine, and names up to four ready
+  machines with enough qubits and fewer jobs waiting. The list is asked for while the plan is
+  being made.
+
+**What changes for existing workloads.** Nothing. Approval codes are unchanged.
+
 ### The service: named approvers, and one run per approval
 
 Any caller of `/plan` was given the approval code, and a code could be used again, so a script could
