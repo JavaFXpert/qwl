@@ -356,3 +356,36 @@ def install_wheels(planned, area, target):
 
 
 EMBEDDED = (wheel_problems, install_wheels)
+
+
+def source_problems(planned, base, skip=()):
+    """What differs between the files beside a managed workflow's entrypoint (``base``, its working directory at
+    IBM) and ``planned`` ({path: SHA-256}, the files uploaded with it); -> a list of problems, empty when each
+    planned file is there unchanged and nothing else there could be imported. IBM keeps what earlier uploads
+    under the same title left, so a module the plan does not name may be there. ``skip``: folders not to look
+    in (the wheels' area, checked on its own)."""
+    import hashlib
+    import os
+
+    own = {"entrypoint.py", "fleet_custom_job_wrapper.py"}       # the entrypoint, and what IBM puts there itself
+    problems = []
+    for rel, wanted in sorted(planned.items()):
+        path = os.path.join(base, *rel.split("/"))
+        if not os.path.isfile(path):
+            problems.append(f"{rel} is missing")
+            continue
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(block)
+        if digest.hexdigest() != wanted:
+            problems.append(f"{rel} is not the planned file (its SHA-256 differs)")
+    skipped = {os.path.realpath(p) for p in skip}
+    for folder, folders, names in os.walk(base):
+        folders[:] = sorted(f for f in folders if f != "__pycache__" and not f.startswith(".")
+                            and os.path.realpath(os.path.join(folder, f)) not in skipped)
+        for name in sorted(names):
+            rel = os.path.relpath(os.path.join(folder, name), base).replace(os.sep, "/")
+            if name.endswith((".py", ".pyc", ".so", ".pyd")) and rel not in planned and rel not in own:
+                problems.append(f"{rel} is there and was not planned")
+    return problems

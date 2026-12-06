@@ -55,7 +55,7 @@ CATALOG = '''
 import json, os, pathlib
 
 HERE = pathlib.Path(__file__).resolve().parent
-LOG, TOLD, AREA = HERE / "log.jsonl", HERE / "behaviour.json", HERE / "area"
+LOG, TOLD, AREA, FILES = HERE / "log.jsonl", HERE / "behaviour.json", HERE / "area", HERE / "files"
 
 
 def told():
@@ -120,7 +120,18 @@ class ManagedWorkflowClient:
 
     def upload(self, workflow):
         note(event="upload", **{k: v for k, v in workflow.kw.items() if k != "sizes_map"})
+        import shutil                     # as at IBM: the working directory is added to what an earlier upload left
+        shutil.copytree(workflow.kw["working_dir"], FILES, dirs_exist_ok=True)
         return _Runnable(workflow)
+
+    def files(self, function):
+        names = sorted(str(p.relative_to(FILES)) for p in FILES.rglob("*") if p.is_file()) if FILES.exists() else []
+        note(event="files", title=function.title, files=names)
+        return names
+
+    def file_delete(self, file, function):
+        (FILES / file).unlink()
+        note(event="file_delete", title=function.title, file=file)
 
     def job(self, job_id):
         note(event="job", job=job_id)
@@ -313,7 +324,7 @@ def test_deploy_py_leaves_exactly_the_planned_wheels_at_ibm(tmp_path, ibm, wheel
     (ibm.area / "old_package-0.1-py3-none-any.whl").write_bytes(b"from an earlier upload")
     ran = deploy(build, "--no-run")
     assert ran.returncode == 0, ran.stderr
-    assert [e["event"] for e in ibm.log()] == ["client", "upload", "list_wheels", "remove_wheels", "add_wheels"]
+    assert [e["event"] for e in ibm.log()] == ["client", "upload", "files", "list_wheels", "remove_wheels", "add_wheels"]
     assert sorted(p.name for p in ibm.area.iterdir()) == sorted(p.name for p in (build / "wheels").iterdir())
     assert "wheels: 2 uploaded, 1 removed from an earlier upload" in ran.stdout
     assert "2 wheel(s) (not_a_real_package_xyz-1.0-py3-none-any.whl, qwl_test_dep-2.0-py3-none-any.whl)" in ran.stdout
@@ -490,7 +501,7 @@ def test_a_managed_workflow_on_a_qpu_needs_the_approval_code_of_its_plan(tmp_pat
     assert refused.returncode == 4 and ibm.log() == []                       # refused before IBM was contacted at all
     assert "not run. Running this workflow uses QPU time on ibm_kingston" in refused.stderr and "--approve CODE" in refused.stderr
     only = deploy(build, "--no-run")                                         # uploading alone needs no code, and says what
-    assert only.returncode == 0 and [e["event"] for e in ibm.log()] == ["client", "upload", "list_wheels"]
+    assert only.returncode == 0 and [e["event"] for e in ibm.log()] == ["client", "upload", "files", "list_wheels"]
     assert "uploading 'n2-sqd': the entrypoint and 1 other file(s) of source/ (chem.py, entrypoint.py); no wheels; " \
            "its quantum tasks run on ibm_kingston" in only.stdout
 
@@ -531,7 +542,7 @@ def test_qwl_deploy_records_the_run_and_collect_fetches_its_result(tmp_path, ibm
     assert first["status"] == "waiting" and first["kind"] == "managed workflow" and first["uploaded"] == "n2-sqd"
     assert first["jobs"] == [{"task": "(workflow)", "job_id": "job-1"}]        # the job's ID, at once
     assert first["waiting_for"] == {"task": "(workflow)", "job_id": "job-1", "job_status": "submitted"}
-    assert [e["event"] for e in ibm.log()] == ["client", "upload", "list_wheels", "run"]    # and no waiting
+    assert [e["event"] for e in ibm.log()] == ["client", "upload", "files", "list_wheels", "run"]    # and no waiting
     run_dir = agent.home() / "runs" / run_id
     record = json.loads((run_dir / "run.json").read_text())
     assert record["approval_code"] == code and record["backend"] == "ibm_kingston" and "stand-in-key" not in json.dumps(record)
@@ -566,7 +577,7 @@ def test_qwl_deploy_records_the_run_and_collect_fetches_its_result(tmp_path, ibm
     ibm.forget()                                                               # uploading alone: no code, and no job
     assert cli.main(hardware + ["--no-run", "--json"]) == 0
     sent = json.loads(capsys.readouterr().out)
-    assert sent["status"] == "uploaded" and sent["jobs"] == [] and [e["event"] for e in ibm.log()][-2:] == ["upload", "list_wheels"]
+    assert sent["status"] == "uploaded" and sent["jobs"] == [] and [e["event"] for e in ibm.log()][-3:] == ["upload", "files", "list_wheels"]
     ibm.behave(status="DONE", result={"energy": 100.0})                        # a simulator target needs no code
     assert cli.main(["deploy", str(path), "--json"]) == 0
     simulated = json.loads(capsys.readouterr().out)
@@ -672,6 +683,12 @@ def test_an_approved_workflow_checks_the_circuits_it_builds_at_ibm_before_any_ta
     assert sum(json.loads((tmp_path / "saved.json").read_text())["shots"].values()) == 64
     (tmp_path / "saved.json").unlink()
     (out / "source" / "fit.json").write_text('{"angle": 0.9}')              # what is built there is not what was planned
+    changed = run("state-changed")                                           # the file is not the planned one
+    assert changed.returncode != 0 and "fit.json is not the planned file" in changed.stderr
+    import hashlib                         # were the files as planned and the circuit built differently all the same:
+    entry_file = out / "source" / "entrypoint.py"
+    entry_file.write_text(entry_file.read_text().replace(hashlib.sha256(b'{"angle": 0.3}').hexdigest(),
+                                                         hashlib.sha256(b'{"angle": 0.9}').hexdigest()))
     other = run("state-other")
     assert other.returncode != 0 and not (tmp_path / "saved.json").exists()
     assert "cannot start: circuit 'lucj' as built here is not what the approved plan holds, so nothing was run and no " \
@@ -769,3 +786,78 @@ def test_the_approval_code_covers_the_bytes_of_every_wheel(tmp_path, ibm, accoun
     assert agent.plan(path=str(path), backend="ibm_kingston")["approval_code"] != code
     assert cli.main(["compile", str(path), "--backend", "ibm_kingston", "-o", str(tmp_path / "out"), "--approve", code]) == 1
     assert "--approve does not match" in capsys.readouterr().err
+
+
+# ----------------------------------------------------- files an earlier upload left in the workflow's folder
+def test_deploy_py_removes_files_an_earlier_upload_left_at_ibm(tmp_path, ibm):
+    """IBM adds an upload's files to what earlier uploads under the same title left. A module left there could
+    be imported by the next run, and the approval code does not cover it."""
+    (tmp_path / "old.py").write_text("X = 1\n")
+    _, build = compiled(tmp_path, ON_A_QPU.replace("include: [chem.py]", "include: [chem.py, old.py]"))
+    assert deploy(build, "--no-run").returncode == 0
+    _, build = compiled(tmp_path, ON_A_QPU)                            # old.py is no longer part of the workflow
+    ran = deploy(build, "--no-run")
+    assert ran.returncode == 0, ran.stderr
+    assert sorted(p.name for p in (ibm.folder / "files").iterdir()) == ["chem.py", "entrypoint.py"]
+    assert "files: 1 removed from an earlier upload (old.py)" in ran.stdout
+
+
+@scripts
+@pytest.mark.skipif(not have("qiskit_aer"), reason="qiskit-aer not installed")
+def test_the_entrypoint_refuses_files_that_are_not_the_planned_ones(tmp_path, ibm, monkeypatch):
+    """Where an earlier upload's module is still beside the entrypoint, or a file differs from the plan's, the
+    run stops before anything imports it."""
+    (ibm.folder.parent / "qiskit_serverless").mkdir()
+    (ibm.folder.parent / "qiskit_serverless" / "__init__.py").write_text(SERVERLESS)
+    monkeypatch.setenv("QWL_TEST_SERVERLESS_OUT", str(tmp_path / "saved.json"))
+    _, build = compiled(tmp_path, ON_A_QPU)
+    source, entry = build / "source", [sys.executable, str(build / "source" / "entrypoint.py")]
+    env = dict(os.environ, PYTHONWARNINGS="ignore")
+    (source / "scipy.py").write_text("raise SystemExit('a stale module was imported')\n")
+    stale = subprocess.run(entry, capture_output=True, text=True, env=dict(env, QWL_STATE_DIR=str(tmp_path / "s1")))
+    assert stale.returncode != 0 and not (tmp_path / "saved.json").exists()
+    assert "cannot start: the files beside the entrypoint are not the ones of the plan, so nothing was run and no QPU " \
+           "time was used: scipy.py is there and was not planned" in stale.stderr
+    (source / "scipy.py").unlink()
+    (source / "chem.py").write_text(CHEM + "# changed\n")
+    changed = subprocess.run(entry, capture_output=True, text=True, env=dict(env, QWL_STATE_DIR=str(tmp_path / "s2")))
+    assert "chem.py is not the planned file (its SHA-256 differs)" in changed.stderr
+    (source / "chem.py").write_text(CHEM)
+    (source / "fleet_custom_job_wrapper.py").write_text("# IBM's own\n")              # what IBM puts there itself
+    ran = subprocess.run(entry, capture_output=True, text=True, env=dict(env, QWL_STATE_DIR=str(tmp_path / "s3")))
+    assert ran.returncode == 0, ran.stderr[-1500:]
+    assert json.loads((tmp_path / "saved.json").read_text()) == {"energy": 100.0}
+
+
+def test_a_managed_workflow_uploads_every_file_it_names(tmp_path, capsys):
+    """A missing include was a warning, and a module the workflow calls could be left out of the upload: at IBM
+    the run then imported whatever was there under that name."""
+    (tmp_path / "chem.py").write_text(CHEM)
+    path = tmp_path / "n2.qwl.yaml"
+    path.write_text(ON_A_QPU.replace("include: [chem.py]", "include: [chem.py, missing.py]"))
+    assert cli.main(["compile", str(path), "-o", str(tmp_path / "out")]) == 1
+    assert "runtime.include: 'missing.py' was not found" in capsys.readouterr().err
+    path.write_text(ON_A_QPU.replace(", include: [chem.py]", ""))
+    assert cli.main(["compile", str(path), "-o", str(tmp_path / "out")]) == 1
+    said = capsys.readouterr().err
+    assert "tasks.e: module 'chem' (chem.py) is beside the workload and is not uploaded with it; add it to " \
+           "runtime.include" in said
+    assert agent.plan(path=str(path))["valid"] is False
+    path.write_text(ON_A_QPU.replace("circuits:\n", "circuits:\n  fixed: {qasm_file: gone.qasm}\n"))
+    assert cli.main(["compile", str(path), "-o", str(tmp_path / "out")]) == 1
+    assert "circuits.fixed.qasm_file: 'gone.qasm' was not found beside the workload" in capsys.readouterr().err
+
+
+def test_deploy_py_uploads_only_the_files_of_the_plan(tmp_path, ibm):
+    """Compiling again into the same folder left the earlier compile's files in source/, and deploy.py uploaded
+    them with the workflow."""
+    (tmp_path / "old.py").write_text("X = 1\n")
+    compiled(tmp_path, ON_A_QPU.replace("include: [chem.py]", "include: [chem.py, old.py]"))
+    _, build = compiled(tmp_path, ON_A_QPU)
+    assert sorted(p.name for p in (build / "source").iterdir()) == ["chem.py", "entrypoint.py"]
+    (build / "source" / "chem.py").write_text(CHEM + "# changed\n")
+    (build / "source" / "extra.py").write_text("")
+    refused = deploy(build, "--no-run")
+    assert refused.returncode == 5 and ibm.log() == []                 # refused before IBM is contacted
+    assert "not uploaded: the files beside deploy.py are not the planned ones: extra.py is there and was not " \
+           "planned; chem.py is not the planned file (its SHA-256 differs)" in refused.stderr

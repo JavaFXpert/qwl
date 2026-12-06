@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import json
 import math
+import os
 import pathlib
 import re
 from dataclasses import dataclass, field
@@ -1028,6 +1029,7 @@ def analyze(surface) -> Analysis:
                 E(f"tasks.{name}.resources.walltime: managed workflow jobs run for at most 24 hours")
         if a.local:
             W("target: the workflow will simulate inside the managed environment instead of using a QPU")
+        _uploads(a, E)
 
     # --- packages -------------------------------------------------------------------
     pk = a.packages
@@ -1060,6 +1062,73 @@ def analyze(surface) -> Analysis:
     for k, v in ((doc.get("requires") or {}).get("python") or {}).items():
         pk[k] = v
     return a
+
+
+def module_file(base, module):
+    """The source file of a Python module the workload names, found without importing it: beside the workload
+    (-> its path), or else not there (-> None: an installed one, if any)."""
+    parts = module.split(".")
+    for candidate in (os.path.join(base, *parts) + ".py", os.path.join(base, *parts, "__init__.py")):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def python_refs(doc, tasks):
+    """-> [(where, module)]: every Python module the workload calls, and where it names it."""
+    found = []
+
+    def instructions(where, ops):
+        for op in ops if isinstance(ops, list) else []:
+            if isinstance(op, dict):
+                if isinstance(op.get("instruction"), dict) and ":" in str(op["instruction"].get("python", "")):
+                    found.append((where, str(op["instruction"]["python"]).split(":")[0]))
+                for body in ("then", "else", "do", "box"):
+                    instructions(where, op.get(body))
+
+    for kind in ("circuits", "observables"):
+        for name, spec in (doc.get(kind) or {}).items():
+            if isinstance(spec, dict) and "python" in spec:
+                found.append((f"{kind}.{name}", str(spec["python"]).split(":")[0]))
+            if isinstance(spec, dict):
+                instructions(f"{kind}.{name}", spec.get("ops"))
+    for name, t in tasks.items():
+        if t["type"] == "compute" and t.get("call"):
+            found.append((f"tasks.{name}", str(t["call"]).split(":")[0]))
+    return found
+
+
+def _uploads(a, E):
+    """A managed workflow runs with the files uploaded beside its entrypoint, and IBM keeps the files of earlier
+    uploads under the same title. So each file it names has to be there to upload, and each module of its own
+    that it calls has to be uploaded: one that was left out would be imported at IBM from whatever is there."""
+    doc = a.doc
+    if not doc.get("x-source"):
+        return
+    base = os.path.dirname(os.path.abspath(doc["x-source"]))
+    include = [str(r) for r in (doc.get("runtime") or {}).get("include") or []]
+    for rel in include:
+        if not os.path.exists(os.path.join(base, rel)):
+            E(f"runtime.include: '{rel}' was not found beside the workload, so it cannot be uploaded")
+    uploaded = [os.path.normpath(r) for r in include]
+    for kind in ("circuits", "observables"):
+        for name, spec in (doc.get(kind) or {}).items():
+            for key in ("qasm_file", "qpy_file", "file"):
+                if isinstance(spec, dict) and isinstance(spec.get(key), str) and not os.path.isabs(spec[key]):
+                    uploaded.append(os.path.normpath(spec[key]))
+                    if not os.path.exists(os.path.join(base, spec[key])):
+                        E(f"{kind}.{name}.{key}: '{spec[key]}' was not found beside the workload, so it cannot be "
+                          "uploaded")
+    told = set()
+    for where, module in python_refs(doc, a.tasks):
+        source = module_file(base, module)
+        if source is None or (where, module) in told:
+            continue
+        rel = os.path.relpath(source, base)
+        if not any(rel == u or rel.startswith(u.rstrip(os.sep) + os.sep) for u in uploaded):
+            told.add((where, module))
+            E(f"{where}: module '{module}' ({rel}) is beside the workload and is not uploaded with it; add it to "
+              "runtime.include, or IBM would run whatever it holds under that name")
 
 
 def surface_task(surface, a, name):
