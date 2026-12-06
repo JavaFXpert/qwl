@@ -837,6 +837,9 @@ def _state(run_id) -> dict:
            "files": str(run_dir)}
     if _loops(state_dir):
         out["minimize"] = _loops(state_dir)
+    charged = _charged(events, jobs)
+    if charged:
+        out["usage"] = charged
     waiting = [e for e in latest if e["event"] == "run_waiting"]
     resume = (f"Continue it from the directory it was started in with: qwl run <the workload file> --resume {run_id}"
               if local else "Call qwl_collect with resume=true to continue: finished tasks are kept and jobs already "
@@ -864,6 +867,56 @@ def _state(run_id) -> dict:
         failed = any(e["event"] in ("run_failed", "task_failed") for e in latest)
         out.update(status="failed" if failed else "interrupted", error=tail or None, next=resume if events else None)
     return out
+
+
+def _charged(events, jobs) -> dict | None:
+    """What IBM charged for the run's jobs, as the script recorded it once each result was in (job_usage events):
+    QPU seconds in all, and the jobs whose figure IBM had not finished or did not give."""
+    last = {e["job_id"]: e for e in events if e["event"] == "job_usage"}
+    if not last:
+        return None
+    return {"qpu_seconds": sum(e["seconds"] for e in last.values() if e.get("seconds") is not None),
+            "jobs": len(last),
+            "not_reported": [j["job_id"] for j in jobs if (last.get(j["job_id"]) or {}).get("seconds") is None]}
+
+
+def _settle_template(run_id, out) -> dict:
+    """A run under an approval template counts in the template's ledger at the seconds it reserved, until IBM's usage
+    is in for each of its jobs: then it counts at that. Local files only; nothing is asked of IBM."""
+    from . import templates
+
+    held = (_locate(run_id)[2] or {}).get("template")
+    if not held:
+        return out
+    usage = out.get("usage")                # a run that failed before any job was on record is not settled at 0:
+    done = templates.settled(held["code"], held["reservation"])     # continuing it would submit that job
+    if (done is None and usage and out["jobs"] and not usage["not_reported"]
+            and out["status"] in ("completed", "failed")):
+        done = templates.settle(held["code"], held["reservation"], usage["qpu_seconds"], run_id)
+    out["template"] = {"code": held["code"], "reservation": held["reservation"],
+                       "reserved_seconds": held.get("reserved_seconds"),
+                       "settled_seconds": done.get("seconds") if done and done["event"] == "settled" else None}
+    return out
+
+
+def _template_allows_resume(run_id):
+    """A stopped run under a template is continued only while the template is active and the run's reservation still
+    stands: continuing can submit, and what is submitted has to be covered."""
+    from . import templates
+
+    held = (_locate(run_id)[2] or {}).get("template")
+    if not held:
+        return
+    try:
+        _, record = templates.find(held["code"])
+    except QwlError as exc:
+        raise ToolError(f"run {run_id} is not continued: {exc}") from None
+    now = templates.state(record)
+    if now != "active":
+        raise ToolError(f"run {run_id} is not continued: its template {held['code']} is {now}")
+    if templates.settled(held["code"], held["reservation"]) is not None:
+        raise ToolError(f"run {run_id} is not continued: its usage is settled in template {held['code']}'s ledger. "
+                        "Submit a new run under the template instead")
 
 
 def _continue(run_id):
@@ -905,11 +958,13 @@ def collect(run_id=None, resume=False) -> dict:
                 raise ToolError("resuming may submit the remaining jobs, and submitting is switched off on this server")
             out["note"] = ("not checked: continuing a run may submit its remaining jobs, and submitting is switched "
                            "off on this server")
-            return out
+            return _settle_template(run_id, out)
+        if resume and stopped:
+            _template_allows_resume(run_id)
         out = _continue(run_id)
         if out["status"] == "running":
             out["note"] = "continuing: finished tasks are kept and submitted jobs are fetched by ID"
-    return out
+    return _settle_template(run_id, out)
 
 
 # What IBM's client contacts to run on a backend: the service, sign-in, and the two lookups it uses to find the

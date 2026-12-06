@@ -1549,7 +1549,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. For a managed workflow that uses QPU time, `--approve CODE` gives a `deploy.py` that may run it; without the code it only uploads (9.3). |
 | `qwl deploy FILE` | Upload a workload as an IBM managed workflow and start it, without waiting: prints the run's ID and IBM's job ID, and `qwl collect RUN` fetches the result (9.3). Needs `--approve CODE` (or a yes at a terminal) when the workflow uses QPU time. `--no-run` uploads only and needs no code. `--wheelhouse DIR` and `--ignore-conflicts` (also on `qwl plan` and `qwl compile`) decide where the wheels for what IBM's environment lacks come from, and whether a version the workload asks for may replace IBM's (9.3). `--json`, `--home DIR`. |
 | `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal), or an approved template (`--template CODE`, 14.1). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
-| `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). `--json`. |
+| `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). A run on an IBM backend shows its QPU `usage` as IBM reports it, and a run under an approval template is settled in the template's ledger (14.1). `--json`. |
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
 | `qwl template plan TEMPLATE` | Show what approving an approval template would cover, and its code (14.1). Approves nothing and contacts nobody. `--json`. |
 | `qwl template approve TEMPLATE` | Approve a template: shows its plan, and a person types its code at a terminal (14.1). |
@@ -1712,7 +1712,30 @@ and a refusal says which one failed (`not submitted (check N): ...`):
 The run then starts as an approved run does. Its record carries the
 template's code, the reservation, and the inputs. The template's ledger has
 one line per decision: reserved, started, refused (with the check and why),
-released.
+released, settled.
+
+**Settling a run at what IBM charged.** A script run from here on an IBM
+backend records, once each job's result is in (or the job has failed at IBM),
+what IBM charged for the job: a `job_usage` event in the run's log with the
+job's ID and `qpu_charge_time_seconds`. IBM finishes calculating usage a
+little after a job ends; the script waits for it as a dry run does (up to
+`QWL_USAGE_WAIT` seconds, 120 by default) and records no figure, never a zero,
+if it has not finished. A job still queued when the script stops (`--detach`)
+records nothing yet. `qwl collect RUN` (and `qwl_collect`) shows the run's
+`usage`: QPU seconds in all, and the jobs IBM has not given a figure for.
+
+When a run under a template is collected, and has completed or failed with a
+figure for every job it submitted, its reservation is **settled**: the ledger
+counts the run at the seconds IBM charged instead of the seconds it reserved,
+once. Until then, and for good if IBM gave no figure, the run counts at its
+reservation, so the day's total can be overstated, never understated. A run
+that failed before a job was on record is not settled, because continuing it
+would submit that job. `qwl collect RUN --resume` continues a stopped run
+under a template only while the template is active and the run's reservation
+has not been settled. `qwl template show CODE` gives the UTC day's total so
+far as `today`. Settling reads local files only: nothing is asked of IBM.
+Jobs of a managed workflow, and the evaluations of a `minimize`, do not
+record usage yet.
 
 ## 15. Coverage
 
