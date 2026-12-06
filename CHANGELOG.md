@@ -5,6 +5,19 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 2: approving, listing, revoking, expiring
+
+* **`qwl template approve TEMPLATE`** shows the plan and registers the template when the person
+  types its code. It needs a terminal for its input and output, so scripts and agents cannot
+  approve one; no MCP tool approves, changes or revokes a template.
+* **The store**, under QWL's home in `templates/<code>/`: the file as approved, what it covers, the
+  saved circuits of every structural combination, and a ledger.
+* **`qwl template list`, `show CODE` and `revoke CODE`.** A template is active, revoked or expired
+  (after its last UTC day). Revoking is immediate and not undone; approving the file again
+  registers it afresh.
+
+Nothing can be submitted under a template yet. Nothing else changes.
+
 ### Approval templates, part 1: the template file and its plan
 
 The first step of `design/approval-templates.md`. A template approves one workload for a range of
