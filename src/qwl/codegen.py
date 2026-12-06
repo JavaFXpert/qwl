@@ -1029,9 +1029,15 @@ def _settled(loop, value, tolerance):
                 spec["tolerance"] = entry.get("tolerance", 0)
             expect.append(spec)
             values.append(f"        (lambda: {emit(entry['value'])}, lambda: {emit(entry[word])}),")
-        needs = {}
-        if a.access in ("device", "cloud") and any(t["type"] in QUANTUM for t in a.tasks.values()):
-            needs["qiskit-ibm-runtime"] = "0.52"
+        # Every package requirements.txt lists for this script, checked before anything runs: some are never
+        # imported by name (qiskit-noise-learning is loaded by the runtime client, qiskit-aer by a fake backend,
+        # qiskit-qasm3-import by qiskit.qasm3), so a missing one would otherwise surface only mid-run. The
+        # packages under requires.python are checked as REQUIRES, with the document's own specifiers. A managed
+        # workflow's deploy.py, not its entrypoint, needs qiskit-ibm-catalog, unless a task invokes a function.
+        given = (doc.get("requires") or {}).get("python") or {}
+        needs = {name: spec for name, spec in sorted(a.packages.items()) if name not in given}
+        if self.managed and not any(t["type"] == "invoke" for t in a.tasks.values()):
+            needs.pop("qiskit-ibm-catalog", None)
         if self.managed:
             self.imports.add("import qiskit_serverless")
 
@@ -1114,7 +1120,7 @@ def _settled(loop, value, tolerance):
                  + ("      # batch mode: a layer's jobs are submitted together" if self.batch else ""),
                  f"MODE = {self.mode!r}",
                  f"ACCESS = {a.access!r}",
-                 f"NEEDS = {needs!r}",
+                 f"NEEDS = {_py(needs)}        # the packages requirements.txt lists: checked before anything runs",
                  f"COMMANDS = {_py(self.commands)}",
                  f"REQUIRES = {_py(dict((doc.get('requires') or {}).get('python') or {}))}"
                  "        # requires.python: checked before anything runs",
@@ -1594,23 +1600,24 @@ def _preflight(todo):
         problems.append("dry runs are available in job and batch modes only, not in a session")
     if DRY_RUN and ACCESS == "ideal":
         problems.append("a dry run prices a job on an IBM backend; the ideal simulator has nothing to price")
-    for package, minimum in NEEDS.items():
-        from importlib import metadata
+    from importlib import metadata
 
+    for package, spec in NEEDS.items():
+        name = package.split("[")[0].strip()
         try:
-            found = metadata.version(package)
+            found = metadata.version(name)
         except metadata.PackageNotFoundError:
-            problems.append(f"{package} >= {minimum} is not installed")
+            problems.append(f"{name} is not installed" + (f" (this script needs {name}{spec})" if spec else ""))
             continue
-        if tuple(int(x) for x in found.split(".")[:2] if x.isdigit()) < tuple(int(x) for x in minimum.split(".")):
-            problems.append(f"{package} {found} is too old; {minimum} or newer is needed")
+        if spec and version_fits(found, spec) is False:
+            problems.append(f"{name} {found} is installed, and this script needs {spec}")
     members = [name for top in todo for name in MEMBERS[top]]
     calls = [call for call in CALLS if call.get("task") is None or call["task"] in members]
     commands = {name: COMMANDS[name] for name in members if COMMANDS.get(name)}
     problems += preflight_problems(REQUIRES, calls, commands, BASE, os.environ.get("QWL_MPI_LAUNCHER"))
     if problems:
         raise SystemExit("cannot start: " + "; ".join(problems) + preflight_hint(problems))
-    return len(REQUIRES), len(calls), len(commands)
+    return len(NEEDS) + len(REQUIRES), len(calls), len(commands)
 
 
 def _check_circuits():

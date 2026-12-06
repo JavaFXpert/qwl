@@ -5,6 +5,28 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The script checks every package it needs before it starts
+
+A script that learned noise without `qiskit-noise-learning` installed passed its checks at the
+start, and stopped at its first task with `MissingOptionalLibraryError`: the runtime client loads
+that package itself, and the start of a run checked only `qiskit-ibm-runtime` and the packages
+under `requires.python`. Found in IBM's managed environment, which lacks the package.
+
+* The start of every run (and `python workload.py --preflight`) now checks every package that
+  `requirements.txt` lists for the script, with the specifier QWL gives it, as it checks
+  `requires.python`: `cannot start: qiskit-noise-learning is not installed`, with the hint to
+  `pip install -r requirements.txt`. A version that does not fit reads
+  `qiskit-ibm-runtime 0.51.0 is installed, and this script needs >=0.52`.
+* The managed workflow entrypoint does not check `qiskit-ibm-catalog` unless a task invokes a
+  function: only `deploy.py` uses it.
+* `--preflight` counts these packages: `preflight: ready (3 package(s), ...)`.
+
+**What changes for existing workloads.** A script now refuses to start where a listed package is
+missing or older than QWL asks for (for example `qiskit` before 2.3, or `samplomatic` before
+0.18), instead of failing or misbehaving later. **The approval code of every managed workflow
+changes**, because it covers the generated entrypoint and the entrypoint's check changed: plan a
+managed workflow again before deploying it. Approval codes of other workloads are unchanged.
+
 ### The service: a quicker machine check, and advice about queues
 
 * Right before submitting, the service asks IBM about the planned machine only, as `qwl plan` does
