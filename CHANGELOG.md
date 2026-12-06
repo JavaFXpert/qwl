@@ -5,6 +5,25 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 4: what IBM charged, and settling the ledger
+
+* **A script run from here on an IBM backend records what IBM charged for each job**, once its
+  result is in or it has failed at IBM: a `job_usage` event with the job's ID and
+  `qpu_charge_time_seconds`. It waits for IBM to finish calculating usage, as a dry run does
+  (`QWL_USAGE_WAIT`), and records no figure rather than a zero if IBM has not finished.
+* **`qwl collect RUN` and `qwl_collect` show the run's `usage`**: QPU seconds in all, and the jobs
+  without a figure.
+* **A run under a template is settled when it is collected**: once every job it submitted has a
+  figure, the ledger counts the run at what IBM charged instead of what it reserved (a `settled`
+  line, written once). Without a figure it keeps counting at its reservation.
+* **A stopped run under a template is continued only while the template is active** and its
+  reservation has not been settled.
+* `qwl template show CODE` gives the UTC day's total so far as `today`.
+
+Managed workflows' entrypoints are unchanged, so their approval codes are too; approval codes of
+other workloads do not cover the generated script and are unchanged. The evaluations of a
+`minimize` do not record usage yet. No language change.
+
 ### An `invoke` task inside a managed workflow is an error
 
 A trial at IBM, which used no QPU time, found that a managed workflow's job reaches only IBM's

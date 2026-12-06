@@ -126,8 +126,14 @@ class Gen:
         return L
 
     def result(self, t):
-        """The line that waits for a task's job; with --detach, a job that can be found again is not waited for."""
-        return f"result = _result({t['name']!r}, job)" if t["name"] in self.detachable else "result = job.result()"
+        """The line that waits for a task's job; with --detach, a job that can be found again is not waited for.
+        A job on an IBM backend, run from here, also records what IBM charged for it once its result is in."""
+        name = t["name"]
+        fetch = f"_result({name!r}, job)" if name in self.detachable else "job.result()"
+        if self.a.access == "cloud" and not self.managed and t["type"] != "invoke":
+            self.helpers.add("usage")
+            return f"result = _used({name!r}, job, lambda: {fetch}, _loop)"
+        return f"result = {fetch}"
 
     # -------------------------------------------------------------------- tasks
     def task_fn(self, t):
@@ -800,6 +806,27 @@ def _attach(name, loop, fetch):
     _log(f"task {name}: re-attaching to job {record['job_id']}")
     return fetch(record["job_id"])
 ''',
+        "usage": '''
+def _used(name, job, fetch, loop=None):
+    """The job's result. Once IBM has finished the job, what IBM charged for it is recorded too, once, as a
+    job_usage event: an approval template's ledger is settled from it. A job still in the queue records nothing."""
+    try:
+        result = fetch()
+    except _Waiting:
+        raise
+    except Exception:
+        _charged(name, job, loop)           # a job that failed at IBM can still have used QPU time
+        raise
+    _charged(name, job, loop)
+    return result
+
+
+def _charged(name, job, loop):
+    status, usage = _usage(job)
+    final = status not in ("pending", "unavailable")
+    _event("job_usage", task=name, job_id=_job_id(job), iteration=_iteration(loop), status=status,
+           seconds=usage.get("qpu_charge_time_seconds") if final else None)
+''',
         "qrmi_job": '''
 def _keep(job):
     """Leave the job at IBM when this process lets go of it.
@@ -1110,8 +1137,8 @@ def _settled(loop, value, tolerance):
             body += ["def _stage(stage, task):", "    _log(f'{task}: {stage}')", "", ""]
         body += ["# --- target " + "-" * 66] + target + ["", ""] + mode + ["", ""]
         body += ["# --- circuits and observables " + "-" * 48] + mapping
-        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "qrmi_job", "files",
-                 "minimize", "loop")
+        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "usage",
+                 "qrmi_job", "files", "minimize", "loop")
         helper_src = "".join(self.HELPERS[h] for h in order if h in self.helpers)
         if helper_src:
             body += ["# --- helpers " + "-" * 65] + helper_src.strip("\n").split("\n") + ["", ""]

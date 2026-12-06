@@ -1999,7 +1999,7 @@ def test_job_id_is_journalled_before_waiting_and_reattached_on_resume(tmp_path):
     script = build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston")
     text = script.read_text()
     assert "job = _attach('readout', _loop, lambda job_id: _service().job(job_id)) or sampler.run(" in text
-    assert text.index("_journal('readout', job, _loop)") < text.index("result = _result('readout', job)")
+    assert text.index("_journal('readout', job, _loop)") < text.index("result = _used('readout', job, lambda: _result('readout', job), _loop)")
     mod = module(script, "generated_bell")
     mod.STATE_DIR = tmp_path / "state"
 
@@ -2056,7 +2056,7 @@ def test_a_detached_run_submits_stops_and_collects_the_same_job_later(tmp_path, 
     """--detach on a script built for an IBM backend: no process waits on the queue, and nothing is submitted twice."""
     monkeypatch.setenv("QWL_QUIET", "1")
     script = build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston")
-    assert "result = _result('readout', job)" in script.read_text()
+    assert "result = _used('readout', job, lambda: _result('readout', job), _loop)" in script.read_text()
     mod = module(script, "generated_detached")
     mod.STATE_DIR = tmp_path / "state"
     service = _StandInService(mod, queued=[True, True, False])

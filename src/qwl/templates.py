@@ -413,7 +413,7 @@ def show(code) -> dict:
     ledger = folder / "ledger.jsonl"
     lines = [json.loads(x) for x in ledger.read_text().splitlines() if x.strip()] if ledger.exists() else []
     return {**{k: v for k, v in record.items() if k != "combinations"}, "state": state(record),
-            "combinations": len(record["combinations"]), "ledger": lines}
+            "combinations": len(record["combinations"]), "today": spent(folder), "ledger": lines}
 
 
 def revoke(code) -> dict:
@@ -567,6 +567,29 @@ def reserve(folder, record, seconds) -> str:
         rid = uuid.uuid4().hex[:12]
         _ledger(folder, event="reserved", reservation=rid, day=day["day"], seconds=seconds)
     return rid
+
+
+def settle(code, reservation, seconds, run_id) -> dict:
+    """Count a run at the QPU seconds IBM reports for it instead of its reservation. Once: a reservation already
+    settled or released is left as it is. -> the ledger line that holds. Raises QwlError."""
+    folder, _ = find(code)
+    with _Lock(folder):
+        lines = _lines(folder)
+        if not any(x["event"] == "reserved" and x["reservation"] == reservation for x in lines):
+            raise QwlError(f"template {code} has no reservation '{reservation}'")
+        for x in lines:
+            if x.get("reservation") == reservation and x["event"] in ("settled", "released"):
+                return x
+        line = {"event": "settled", "reservation": reservation, "run_id": run_id, "seconds": seconds}
+        _ledger(folder, **line)
+    return line
+
+
+def settled(code, reservation):
+    """The ledger line that settled or released ``reservation``; None while it still counts at its reservation."""
+    folder = store() / str(code)
+    return next((x for x in _lines(folder) if x.get("reservation") == reservation
+                 and x["event"] in ("settled", "released")), None)
 
 
 def submit(code, a, given, start) -> dict:

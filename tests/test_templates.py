@@ -384,3 +384,182 @@ def test_the_script_of_a_template_run_gets_the_approved_circuits_and_the_cap(fol
     assert record["template"]["code"] == approved["code"] and record["approval_code"] == approved["code"]
     script = (run_dir / "build" / "workload.py").read_text()
     assert "'max_execution_time': 20" in script and "stand-in-key" not in json.dumps(record)
+
+
+# ----------------------------------------------- part 4: what IBM charged, and settling the ledger with it
+def script_of(folder, tmp_path, backend="ibm_kingston"):
+    """The generated script of the workload, as a module with a state directory of its own."""
+    import importlib.util
+
+    from qwl.codegen import generate
+
+    a, _ = run_of(folder, backend=backend)
+    path = tmp_path / f"script_{backend or 'ideal'}.py"
+    path.write_text(generate(a))
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.STATE_DIR = tmp_path / f"state_{backend or 'ideal'}"
+    return mod, path.read_text()
+
+
+class Charged:
+    """A job at a stand-in for IBM, whose usage IBM is still calculating for the first look."""
+
+    def __init__(self, seconds=7.5, fails=False):
+        self.seconds, self.fails, self.looks = seconds, fails, 0
+
+    def job_id(self):
+        return "job-1"
+
+    def result(self):
+        if self.fails:
+            raise RuntimeError("the job failed at IBM")
+        return "the result"
+
+    def metrics(self):
+        self.looks += 1
+        if self.looks < 2:
+            return {"usage": {"status": "pending", "qpu_charge_time_seconds": 0}}
+        return {"usage": {"status": "completed", "qpu_charge_time_seconds": self.seconds}}
+
+
+def usage_events(mod):
+    path = mod.STATE_DIR / "events.jsonl"
+    lines = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+    return [{k: e[k] for k in ("task", "job_id", "status", "seconds")} for e in lines if e["event"] == "job_usage"]
+
+
+def test_the_script_records_what_ibm_charged_once_a_jobs_result_is_in(folder, tmp_path, monkeypatch):
+    import importlib.util
+
+    if importlib.util.find_spec("qiskit_ibm_runtime") is None:
+        pytest.skip("qiskit-ibm-runtime not installed")
+    mod, text = script_of(folder, tmp_path)
+    assert "result = _used('scan', job, lambda: _result('scan', job), _loop)" in text
+    monkeypatch.setattr(mod.time, "sleep", lambda seconds: None)
+    assert mod._used("scan", Charged(), Charged().result) == "the result"
+    assert usage_events(mod) == [{"task": "scan", "job_id": "job-1", "status": "completed", "seconds": 7.5}]
+
+    failing = Charged(seconds=3.0, fails=True)                   # a job that failed at IBM may still have used time
+    with pytest.raises(RuntimeError):
+        mod._used("scan", failing, failing.result)
+    assert usage_events(mod)[-1]["seconds"] == 3.0
+
+    queued = Charged()                                            # --detach and the job is still queued: nothing to say
+
+    def wait():
+        raise mod._Waiting("scan", queued)
+
+    with pytest.raises(mod._Waiting):
+        mod._used("scan", queued, wait)
+    assert len(usage_events(mod)) == 2 and queued.looks == 0
+
+    monkeypatch.setattr(mod, "USAGE_WAIT", 0)                    # IBM had not finished: no figure, never a zero
+    mod._used("scan", Charged(), Charged().result)
+    assert usage_events(mod)[-1] == {"task": "scan", "job_id": "job-1", "status": "pending", "seconds": None}
+
+
+def test_only_jobs_on_an_ibm_backend_run_from_here_record_usage(folder, tmp_path):
+    import importlib.util
+
+    from qwl.codegen import Gen, generate
+
+    if importlib.util.find_spec("qiskit") is None:
+        pytest.skip("qiskit not installed")
+    a, _ = run_of(folder, backend=None)
+    assert a.access != "cloud" and "_used(" not in generate(a)
+    hosted, _ = run_of(folder)
+    gen = Gen(hosted, managed=True)                     # a managed workflow's entrypoint, and so its approval code,
+    assert gen.result(hosted.tasks["scan"]) == "result = job.result()"   # is left as it was
+
+
+def hosted_run(home, code, reservation, events, status="completed", run_id="r1"):
+    """A run under the template, as agent.start leaves it and its script records it."""
+    run_dir = home / "runs" / run_id
+    (run_dir / "state").mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps({
+        "run_id": run_id, "name": "rabi", "backend": "ibm_kingston", "kind": "hardware", "pid": None,
+        "template": {"code": code, "reservation": reservation, "reserved_seconds": 20}}))
+    lines = [{"event": "run_started"}] + events + [{"event": "run_completed" if status == "completed" else "run_failed"}]
+    (run_dir / "state" / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines))
+    if status == "completed":
+        (run_dir / "state" / "outputs.json").write_text(json.dumps({"histogram": {"0": 100}}))
+    return run_id
+
+
+SUBMITTED = {"event": "job_submitted", "task": "scan", "job_id": "job-1"}
+
+
+def test_collect_settles_a_template_run_at_the_usage_ibm_reported(approved, home, capsys, monkeypatch):
+    from qwl import agent
+
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    rid = templates.reserve(folder, approved, 20)
+    run = hosted_run(home, code, rid, [SUBMITTED, {"event": "job_usage", "task": "scan", "job_id": "job-1",
+                                                   "status": "completed", "seconds": 7.5}])
+    assert templates.spent(folder)["seconds"] == 20                         # until collected: the reservation
+    out = agent.collect(run)
+    assert out["usage"] == {"qpu_seconds": 7.5, "jobs": 1, "not_reported": []}
+    assert out["template"] == {"code": code, "reservation": rid, "reserved_seconds": 20, "settled_seconds": 7.5}
+    assert templates.spent(folder) == {"day": templates._today().isoformat(), "runs": 1, "seconds": 7.5}
+    agent.collect(run)                                                       # settled once, however often collected
+    assert [x["event"] for x in templates.show(code)["ledger"]] == ["approved", "reserved", "settled"]
+    assert templates.show(code)["today"]["seconds"] == 7.5
+
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    cli._show_run(out, False)
+    shown = capsys.readouterr().out
+    assert "QPU usage 7.5 s, as IBM reports it" in shown and f"template {code}: settled at 7.5 s" in shown
+
+
+@pytest.mark.parametrize("events, status", [
+    ([SUBMITTED, {"event": "job_usage", "task": "scan", "job_id": "job-1", "status": "pending", "seconds": None}],
+     "completed"),                                        # IBM had not finished calculating the usage
+    ([SUBMITTED], "completed"),                           # no figure was recorded at all
+    ([], "failed"),                                       # failed before a job was on record: resuming would submit
+])
+def test_a_run_without_ibms_figure_counts_at_its_reservation(approved, home, events, status):
+    from qwl import agent
+
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    rid = templates.reserve(folder, approved, 20)
+    out = agent.collect(hosted_run(home, code, rid, events, status=status))
+    assert out["template"]["settled_seconds"] is None and templates.settled(code, rid) is None
+    assert templates.spent(folder)["seconds"] == 20
+
+
+def test_a_failed_job_is_settled_at_what_ibm_charged_for_it(approved, home):
+    from qwl import agent
+
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    rid = templates.reserve(folder, approved, 20)
+    out = agent.collect(hosted_run(home, code, rid, [SUBMITTED, {"event": "job_usage", "task": "scan", "job_id": "job-1",
+                                                                  "status": "completed", "seconds": 2.0}], status="failed"))
+    assert out["status"] == "failed" and out["template"]["settled_seconds"] == 2.0
+
+
+def test_a_stopped_template_run_is_continued_only_while_its_template_covers_it(approved, home, monkeypatch):
+    from qwl import agent
+    from qwl.agent import ToolError
+
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    continued = []
+    monkeypatch.setattr(agent, "_continue", lambda run_id: continued.append(run_id) or agent._state(run_id))
+
+    stopped = hosted_run(home, code, templates.reserve(folder, approved, 20), [], status="failed", run_id="stopped")
+    agent.collect(stopped, resume=True)
+    assert continued == ["stopped"]                                         # active, reservation standing: continued
+
+    usage = {"event": "job_usage", "task": "scan", "job_id": "job-1", "status": "completed", "seconds": 2.0}
+    done = hosted_run(home, code, templates.reserve(folder, approved, 20), [SUBMITTED, usage], status="failed",
+                      run_id="settled")
+    agent.collect(done)
+    with pytest.raises(ToolError, match="its usage is settled"):
+        agent.collect(done, resume=True)
+
+    templates.revoke(code)
+    with pytest.raises(ToolError, match=f"its template {code} is revoked"):
+        agent.collect(stopped, resume=True)
+    assert continued == ["stopped"]
