@@ -101,13 +101,28 @@ def _template(args) -> int:
         if args.json:
             print(json.dumps({"templates": found}, indent=2))
         for t in [] if args.json else found:
-            print(f"{t['code']}  {t['state']:<8} {t['name']}  expires {t['expires']}  on {', '.join(t['backends'])}  "
+            print(f"{t['code']}  {t['state']:<9} {t['name']}  expires {t['expires']}  on {', '.join(t['backends'])}  "
                   f"{t['budget']['per_run_seconds']} s a run, {t['budget']['per_day_seconds']} s a day")
         if not found and not args.json:
             print("no templates are approved here")
         return 0
     if args.action == "show":
         print(json.dumps(templates.show(args.code), indent=2, default=str))
+        return 0
+    if args.action == "resume":
+        if not templates.at_terminal():
+            raise QwlError("resuming a template takes a person at a terminal: run 'qwl template resume' in a "
+                           "terminal. Scripts and agents cannot resume one.")
+        shown = templates.show(args.code)
+        if shown["state"] != "suspended":
+            raise QwlError(f"template {args.code} is {shown['state']}, not suspended")
+        print(f"template {args.code} ({shown['name']}) is suspended: its last {templates.BREAKER} runs failed what "
+              "the workload says to expect:")
+        for line in [x for x in shown["ledger"] if x["event"] == "judged"][-templates.BREAKER:]:
+            print(f"  run {line['run_id']}: failed {', '.join(line.get('failed') or []) or 'its expectations'}")
+        typed = input("\nTo let runs start under it again, type its code (anything else changes nothing): ")
+        templates.resume(args.code, typed)
+        print(f"template {args.code} is active again")
         return 0
     if args.action == "revoke":
         record = templates.revoke(args.code)
@@ -264,7 +279,8 @@ def _show_run(state, as_json) -> int:
         held = state.get("template")
         if held:
             print(f"  template {held['code']}: " + (f"settled at {held['settled_seconds']:g} s" if
-                  held["settled_seconds"] is not None else f"counts at the {held['reserved_seconds']} s it reserved"))
+                  held["settled_seconds"] is not None else f"counts at the {held['reserved_seconds']} s it reserved")
+                  + ("" if held.get("state", "active") == "active" else f"; the template is {held['state']}"))
         if state["status"] == "completed":
             print(render(state["outputs"]))
         elif state["status"] == "waiting":
@@ -512,6 +528,9 @@ def main(argv=None):
     tsh = tsub.add_parser("show", help="one approved template, with its ledger")
     tsh.add_argument("code")
     tsh.add_argument("--json", action="store_true")
+    trs = tsub.add_parser("resume", help="let runs start again under a template that suspended itself after runs "
+                                         "failed their expectations; a person types its code at a terminal")
+    trs.add_argument("code")
     trv = tsub.add_parser("revoke", help="stop an approved template now (not undone)")
     trv.add_argument("code")
     sub.add_parser("schema", help="print the JSON Schema of the language")

@@ -945,9 +945,13 @@ def _settle_template(run_id, out) -> dict:
     if (done is None and usage and out["jobs"] and not usage["not_reported"]
             and out["status"] in ("completed", "failed")):
         done = templates.settle(held["code"], held["reservation"], usage["qpu_seconds"], run_id)
+    if out["status"] == "completed" and "expectations_passed" in out:      # three failures in a row suspend it
+        templates.judge(held["code"], run_id, out["expectations_passed"],
+                        [r["name"] for r in out["expectations"] if r["status"] == "failed"])
     out["template"] = {"code": held["code"], "reservation": held["reservation"],
                        "reserved_seconds": held.get("reserved_seconds"),
-                       "settled_seconds": done.get("seconds") if done and done["event"] == "settled" else None}
+                       "settled_seconds": done.get("seconds") if done and done["event"] == "settled" else None,
+                       "state": templates.state(templates.find(held["code"])[1])}
     return out
 
 
