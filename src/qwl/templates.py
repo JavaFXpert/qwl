@@ -105,6 +105,13 @@ def _sets(values) -> Sets:
     return out
 
 
+def uncovered(a) -> list:
+    """What in the workload spends QPU time that a template can neither cap nor count."""
+    return [f"tasks.{name}: an invoke task calls an IBM Function, which uses QPU time that a template can neither cap "
+            "nor count; a workload with one cannot be run under a template"
+            for name, task in a.tasks.items() if task["type"] == "invoke"]
+
+
 def kinds(doc) -> dict:
     """{input: "structural" | "run"}: structural when a reference to it appears outside RUN_SECTIONS."""
     out = {name: "run" for name in (doc.get("inputs") or {})}
@@ -184,6 +191,7 @@ def plan(path) -> dict:
                       f"is {a.runtime}")
     if a.access != "cloud":
         errors.append("workload: a template is for runs on an IBM backend")
+    errors += uncovered(a)
     for name in t["backends"]:
         if name == "least_busy":
             errors.append("backends: least_busy is not accepted: a run under a template names its machine")
@@ -502,6 +510,10 @@ def authorize(code, a, given) -> dict:
     differ = build.verify(path, combination["circuits"])
     if differ:
         raise Refused(5, f"the saved circuits differ from the approved ones ({', '.join(differ)})")
+    called = [n for n, t_ in a.tasks.items() if t_["type"] == "invoke"]
+    if called:                                                                  # 6, for templates approved before
+        raise Refused(6, f"task {called[0]} calls an IBM Function, whose QPU time a template can neither cap nor "
+                         "count")
     quantum = [n for n, t_ in a.tasks.items() if t_["type"] in ("sample", "estimate", "execute", "learn_noise",
                                                                   "calibrate", "minimize", "repeat")]
     mode = a.doc["target"].get("mode", "job")

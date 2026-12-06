@@ -1666,7 +1666,9 @@ written without the values of the templated inputs and without the backend,
 the template itself (its rules, machines, budget and expiry), the hash of
 every circuit of every combination, and the files the workload names. A
 template is for a workload run on an IBM backend from here (`qwl submit`), not
-for a managed workflow or Slurm. Planning approves nothing.
+for a managed workflow or Slurm, and not for one with an `invoke` task: an IBM
+Function uses QPU time that a template can neither cap nor count. Planning
+approves nothing.
 
 **Approving, listing, revoking, expiring.** `qwl template approve TEMPLATE`
 shows the plan and asks the person to type the template's code; anything else
@@ -1701,8 +1703,9 @@ and a refusal says which one failed (`not submitted (check N): ...`):
 5. The saved circuits of this run's structural combination are the approved
    ones (SHA-256 of the file, and the hash of each circuit). The run is handed
    those; it never builds its own.
-6. The run is one job on the machine: one quantum task, no loop, and
-   `mode: job`. (Loops, sessions and batches come later.) Every job of the
+6. The run has no `invoke` task (a template approved before the plan
+   refused one is held to this here), and it is one job on the machine: one
+   quantum task, no loop, and `mode: job`. (Loops, sessions and batches come later.) Every job of the
    run gets `max_execution_time` of at most `per_run_seconds`, whatever the
    workload says. IBM counts that limit in QPU seconds and cancels a job that
    goes over it, though not to the second: its usage is collected now and

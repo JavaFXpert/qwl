@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A workload with an `invoke` task cannot run under a template
+
+A template's checks did not count an `invoke` task as QPU work. A template for a workload with
+one sampling task and one `invoke` task was planned as valid and approved, and its run was
+submitted, Function call included. The IBM Function's QPU time is outside the per-job cap and
+the ledger.
+
+* **`qwl template plan` refuses a workload with an `invoke` task**, so it gets no code.
+* **Check 6 refuses such a run**, for a template approved before this.
+
+No language change; template and approval codes are unchanged.
+
 ### Approval templates, part 5: templates through the MCP server
 
 * **`qwl mcp --allow-templates`** lets agents submit runs under templates a person approved at a
