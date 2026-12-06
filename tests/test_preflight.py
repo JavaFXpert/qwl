@@ -185,7 +185,7 @@ tasks:
     write(analyze(load(good)), tmp_path / "build")
     ready = subprocess.run([sys.executable, str(tmp_path / "build" / "workload.py"), "--preflight"],
                            capture_output=True, text=True)
-    assert ready.returncode == 0 and "preflight: ready (0 package(s), 2 function(s), 1 program(s) checked)" in ready.stderr
+    assert ready.returncode == 0 and "preflight: ready (3 package(s), 2 function(s), 1 program(s) checked)" in ready.stderr
     assert not (tmp_path / ".qwl").exists()                                   # a check, not a run
 
 

@@ -2302,12 +2302,12 @@ def test_an_old_runtime_client_is_reported_before_anything_runs(tmp_path):
     if not have("qiskit_ibm_runtime"):
         pytest.skip("qiskit-ibm-runtime not installed")
     mod = module(build("01-bell.qwl.yaml", tmp_path, backend="ibm_kingston"), "generated_bell_needs")
-    assert mod.NEEDS == {"qiskit-ibm-runtime": "0.52"}
-    mod.NEEDS = {"qiskit-ibm-runtime": "99.0", "no-such-package-xyz": "1.0"}
+    assert mod.NEEDS == {"numpy": "", "qiskit": ">=2.3", "qiskit-ibm-runtime": ">=0.52"}
+    mod.NEEDS = {"qiskit-ibm-runtime": ">=99.0", "no-such-package-xyz": ">=1.0"}
     with pytest.raises(SystemExit) as stop:
         mod._preflight([])
-    assert "is too old; 99.0 or newer is needed" in str(stop.value) or "is not installed" in str(stop.value)
-    assert "no-such-package-xyz >= 1.0 is not installed" in str(stop.value)
+    assert "is installed, and this script needs >=99.0" in str(stop.value) or "is not installed" in str(stop.value)
+    assert "no-such-package-xyz is not installed (this script needs no-such-package-xyz>=1.0)" in str(stop.value)
 
 
 @ideal
@@ -2347,3 +2347,26 @@ outputs:
     out = outputs(tmp_path)
     assert set(out["states"]) == {"000", "001", "110", "111"}
     assert abs(out["energy"] - (-2.2206555615733703)) < 1e-9
+
+
+def test_preflight_checks_every_package_the_script_needs(tmp_path, monkeypatch):
+    """Example 08 learns noise with qiskit-noise-learning, a package the script never imports by name (the
+    runtime client does, inside NoiseLearnerV3). Without it, the run used to stop at the first task with
+    MissingOptionalLibraryError; the preflight now says so before anything runs."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    from importlib import metadata
+
+    mod = module(build("08-noise-learning.qwl.yaml", tmp_path, simulator="FakeManilaV2"), "generated_needs_08")
+    real = metadata.version
+
+    def version(name):
+        if name == "qiskit-noise-learning":
+            raise metadata.PackageNotFoundError(name)
+        return real(name)
+
+    monkeypatch.setattr(metadata, "version", version)
+    with pytest.raises(SystemExit) as stop:
+        mod._preflight(mod.ORDER)
+    assert "qiskit-noise-learning is not installed" in str(stop.value)
+    assert "pip install -r requirements.txt" in str(stop.value)

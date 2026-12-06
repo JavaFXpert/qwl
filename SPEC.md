@@ -1251,12 +1251,20 @@ before any task starts:
 
 * every package under `requires.python` is installed, and satisfies its version
   specifier where one is given;
+* every other package that `requirements.txt` lists for the script is installed,
+  and satisfies the specifier QWL gives it (`qiskit-ibm-runtime>=0.52` where a
+  task uses IBM's primitives). This covers packages the script never imports
+  by name: `qiskit-noise-learning`, which the runtime client loads to learn
+  noise; `qiskit-aer`, which a fake backend simulates with; and
+  `qiskit-qasm3-import`, which `qiskit.qasm3` loads. For a managed workflow,
+  `qiskit-ibm-catalog` is checked only when a task invokes a function, since
+  otherwise only `deploy.py` uses it;
 * the module of every `compute` task, Python circuit source, `instruction` and
   Python observable can be imported, and the function it names exists;
 * the arguments a task passes fit the function's signature, so a missing or
   misspelt argument is found at once;
 * the program of every `launch` task and the MPI launcher it needs can be
-  found, and an installed `qiskit-ibm-runtime` is recent enough.
+  found.
 
 The same check runs in three places. `qwl validate` and `qwl plan` make it in
 the process that builds the circuits (section 13), and report what they find
