@@ -1553,7 +1553,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
 | `qwl template plan TEMPLATE` | Show what approving an approval template would cover, and its code (14.1). Approves nothing and contacts nobody. `--json`. |
 | `qwl template approve TEMPLATE` | Approve a template: shows its plan, and a person types its code at a terminal (14.1). |
-| `qwl template list`, `show CODE`, `revoke CODE` | The approved templates and their state; one with its ledger; stop one now (not undone). `--json` for `list`. |
+| `qwl template list`, `show CODE`, `revoke CODE`, `resume CODE` | The approved templates and their state; one with its ledger; stop one now (not undone); let runs start again under one that suspended itself after three runs failed their expectations (a person types its code at a terminal). `--json` for `list`. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts a network has to allow (`ibm_hosts` for runs on a backend; `hosts` feature by feature: the job service, managed workflows, the Functions catalog, and the storage their results are downloaded from, whose host depends on the region), and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. `--online` does contact IBM, with questions that only read, and adds `ibm_online`: the plan of the instance in use, and for each service (the job service, dry runs, managed workflows, the Functions catalog) whether the account can use it, as `yes`, `no` or `unknown`, with what that rests on. Nothing is uploaded, run or created to find out: a dry run is known from whether IBM offers the instance a mock device, managed workflows from whether one is already uploaded, and what reading cannot settle is `unknown`. The `qwl_status` tool takes `online: true` for the same. |
@@ -1668,7 +1668,9 @@ every circuit of every combination, and the files the workload names. A
 template is for a workload run on an IBM backend from here (`qwl submit`), not
 for a managed workflow or Slurm, and not for one with an `invoke` task: an IBM
 Function uses QPU time that a template can neither cap nor count. Planning
-approves nothing.
+approves nothing. As a hardware plan is (10.1), a template plan is refused, with no code,
+when the latest simulator run of the workload failed what it says to expect;
+there is no override, because a template is a standing approval.
 
 **Approving, listing, revoking, expiring.** `qwl template approve TEMPLATE`
 shows the plan and asks the person to type the template's code; anything else
@@ -1679,8 +1681,8 @@ can run a generated script anyway, as without templates. No MCP tool approves,
 changes or revokes a template. An approved template lives under QWL's home in
 `templates/<code>/`: the file as approved, what it covers (`template.json`),
 the saved circuits of every structural combination, and a ledger of what
-happened under it. A template is `active`, `revoked` or `expired` (once its
-`expires` day, UTC, has passed). `qwl template revoke CODE` stops it at once
+happened under it. A template is `active`, `revoked`, `expired` (once its
+`expires` day, UTC, has passed) or `suspended` (below). `qwl template revoke CODE` stops it at once
 and is not undone; approving the same file again registers it afresh.
 `qwl template list` and `qwl template show CODE` say what is approved.
 
@@ -1743,6 +1745,17 @@ has not been settled. `qwl template show CODE` gives the UTC day's total so
 far as `today`. Settling reads local files only: nothing is asked of IBM.
 Jobs of a managed workflow, and the evaluations of a `minimize`, do not
 record usage yet.
+
+**The expectations breaker.** When a run under a template that has an
+`expect` section completes and is collected, the ledger records, once,
+whether it met its expectations (`judged`, with the names of those that
+failed). After three runs in a row fail them, the template suspends itself:
+check 1 refuses new runs, and a stopped run is not continued.
+`qwl template resume CODE` lifts the suspension. Like approving, it takes a
+person at a terminal: it shows the failed runs and asks for the template's
+code, and anything else changes nothing. The count starts again after a
+resume and after a run that passes. Runs are judged in the order they are
+collected, and a run nobody collects is not judged.
 
 **Agents and templates.** The MCP server (`qwl mcp`) takes runs under
 templates only when started with `--allow-templates`. That switch and

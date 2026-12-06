@@ -5,6 +5,21 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 6a: the expectations breaker
+
+* **A template suspends itself after three runs in a row fail their expectations.** When a run
+  under a template with an `expect` section is collected, the ledger records once whether it
+  passed (`judged`). On the third failure in a row the template is `suspended`: check 1 refuses
+  new runs and a stopped run is not continued.
+* **`qwl template resume CODE`** lifts it. Like approving, it takes a person at a terminal, who is
+  shown the failed runs and types the template's code. No tool resumes a template.
+* **A template plan is refused when the latest simulator run of the workload failed its
+  expectations**, as a hardware plan is, with no override.
+* `qwl collect` shows the template's state with a run under it; `qwl_templates` and
+  `qwl template list` show `suspended`.
+
+No language change; template and approval codes are unchanged.
+
 ### A workload with an `invoke` task cannot run under a template
 
 A template's checks did not count an `invoke` task as QPU work. A template for a workload with

@@ -518,10 +518,12 @@ def test_only_jobs_on_an_ibm_backend_run_from_here_record_usage(folder, tmp_path
     assert gen.result(hosted.tasks["scan"]) == "result = job.result()"   # is left as it was
 
 
-def hosted_run(home, code, reservation, events, status="completed", run_id="r1"):
+def hosted_run(home, code, reservation, events, status="completed", run_id="r1", expectations=None):
     """A run under the template, as agent.start leaves it and its script records it."""
     run_dir = home / "runs" / run_id
     (run_dir / "state").mkdir(parents=True)
+    if expectations is not None:
+        (run_dir / "state" / "run.json").write_text(json.dumps({"expectations": expectations}))
     (run_dir / "run.json").write_text(json.dumps({
         "run_id": run_id, "name": "rabi", "backend": "ibm_kingston", "kind": "hardware", "pid": None,
         "template": {"code": code, "reservation": reservation, "reserved_seconds": 20}}))
@@ -546,7 +548,8 @@ def test_collect_settles_a_template_run_at_the_usage_ibm_reported(approved, home
     assert templates.spent(folder)["seconds"] == 20                         # until collected: the reservation
     out = agent.collect(run)
     assert out["usage"] == {"qpu_seconds": 7.5, "jobs": 1, "not_reported": []}
-    assert out["template"] == {"code": code, "reservation": rid, "reserved_seconds": 20, "settled_seconds": 7.5}
+    assert out["template"] == {"code": code, "reservation": rid, "reserved_seconds": 20, "settled_seconds": 7.5,
+                               "state": "active"}
     assert templates.spent(folder) == {"day": templates._today().isoformat(), "runs": 1, "seconds": 7.5}
     agent.collect(run)                                                       # settled once, however often collected
     assert [x["event"] for x in templates.show(code)["ledger"]] == ["approved", "reserved", "settled"]
@@ -729,3 +732,97 @@ def test_qwl_mcp_allow_templates_turns_on_templates_and_nothing_else(tmp_path):
     status = json.loads(out)["result"]["structuredContent"]
     assert status["templates_enabled"] is True and status["submit_enabled"] is False
     assert "QPU submission disabled; runs under templates ENABLED" in err
+
+
+# ------------------------------------------------- part 6: the expectations breaker, and resuming a template
+EXPECTING = WORKLOAD + """
+expect:
+  - name: mostly_zero
+    value: ${tasks.scan.counts}
+    only_keys: ["0"]
+    tolerance: 0.5
+"""
+
+
+def judged(passed):
+    return [{"name": "mostly_zero", "expect": "only 0", "status": "passed" if passed else "failed"}]
+
+
+def collected(agent, home, approved, n, passed):
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    run = hosted_run(home, code, templates.reserve(folder, approved, 20), [SUBMITTED], run_id=f"run-{n}",
+                     expectations=judged(passed))
+    return agent.collect(run)
+
+
+def test_three_runs_in_a_row_that_fail_their_expectations_suspend_the_template(approved, home, monkeypatch):
+    from qwl import agent
+
+    code = approved["code"]
+    for n, passed in enumerate([False, False, True, False, False]):          # a pass in between starts again
+        out = collected(agent, home, approved, n, passed)
+        assert out["template"]["state"] == "active"
+    agent.collect("run-4")                                                   # judged once, however often collected
+    out = collected(agent, home, approved, 5, False)
+    assert out["template"]["state"] == "suspended" and templates.listed()[0]["state"] == "suspended"
+    ledger = templates.show(code)["ledger"]
+    assert [x["passed"] for x in ledger if x["event"] == "judged"] == [False, False, True, False, False, False]
+    assert ledger[-1]["event"] == "suspended" and ledger[-2]["failed"] == ["mostly_zero"]
+    a, given = run_of(home.parent)
+    with pytest.raises(templates.Refused, match=f"check 1.*suspended.*qwl template resume {code}"):
+        templates.submit(code, a, given, Starts())
+
+
+def test_a_person_at_a_terminal_resumes_a_suspended_template(approved, home, capsys, monkeypatch):
+    from qwl import agent
+
+    code = approved["code"]
+    with pytest.raises(QwlError, match="is active, not suspended"):
+        templates.resume(code, code)
+    for n in range(3):
+        collected(agent, home, approved, n, False)
+    monkeypatch.setattr(templates, "at_terminal", lambda: False)
+    with pytest.raises(QwlError, match="takes a person at a terminal"):
+        cli_run(["template", "resume", code])
+    with pytest.raises(QwlError, match="takes a person at a terminal"):
+        templates.resume(code, code)
+    monkeypatch.setattr(templates, "at_terminal", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "not the code")
+    assert cli.main(["template", "resume", code]) == 1
+    assert templates.show(code)["state"] == "suspended" and "not resumed" in capsys.readouterr().err
+    monkeypatch.setattr("builtins.input", lambda prompt: code)
+    assert cli.main(["template", "resume", code]) == 0
+    shown = capsys.readouterr().out
+    assert "run run-2: failed mostly_zero" in shown and f"template {code} is active again" in shown
+    assert templates.show(code)["ledger"][-1]["event"] == "resumed"
+    assert collected(agent, home, approved, 3, False)["template"]["state"] == "active"   # counted afresh
+
+
+def cli_run(argv):
+    """cli.main, with its QwlError let through, for a test that wants the message."""
+    from qwl import cli as qcli
+
+    code = qcli.main(argv)
+    if code:
+        raise QwlError("takes a person at a terminal")
+    return code
+
+
+def test_a_template_is_not_planned_for_a_workload_that_fails_its_expectations(folder, home):
+    from qwl.codegen import document_id
+
+    (folder / "rabi.qwl.yaml").write_text(EXPECTING)
+    a = analyze(load(folder / "rabi.qwl.yaml", backend="ibm_kingston"))
+    path = written(folder)
+    assert any("No finished simulator run" in n for n in templates.plan(path)["notes"])
+    simulated = home / "runs" / "sim-1" / "state"
+    simulated.mkdir(parents=True)
+    record = {"run_id": "sim-1", "document": document_id(a), "status": "completed", "target": {"kind": "ideal"},
+              "finished": "2026-12-06T10:00:00", "expectations": judged(False)}
+    (simulated / "run.json").write_text(json.dumps(record))
+    found = templates.plan(path)
+    assert not found["valid"] and "code" not in found
+    assert any(e.startswith("expect: The latest simulator run of this document (sim-1") and "FAILED 1" in e and
+               "A template is a standing approval" in e for e in found["errors"])
+    (simulated / "run.json").write_text(json.dumps({**record, "expectations": judged(True)}))
+    assert templates.plan(path)["valid"]

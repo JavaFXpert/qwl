@@ -261,6 +261,15 @@ def plan(path) -> dict:
             if largest is None or size > largest[0]:
                 largest = (size, {"circuit": name, "with": chosen, "qubits": size[0], "two_qubit_gates": size[1],
                                   "depth": size[2]})
+    from .agent import _expected
+
+    told = {"uses_qpu": True, "approval_code": "-"}       # judged as a hardware plan of the workload is
+    _expected(a, told)
+    if "refused" in told:
+        errors.append(f"expect: {told['expectations']['statement']} A template is a standing approval, so it is not "
+                      "given for a workload that fails what it says to expect: fix it and simulate it again")
+    elif told.get("expectations"):
+        notes.append(told["expectations"]["statement"])
     if errors:
         return {"valid": False, "errors": errors, "notes": notes}
     notes.append("The circuits are not checked against the machines here. IBM checks each job's circuits when it is "
@@ -389,11 +398,63 @@ def _record(folder) -> dict:
     return json.loads((folder / "template.json").read_text())
 
 
+BREAKER = 3         # runs in a row that fail their expectations before a template suspends itself
+
+
+def _streak(lines) -> int:
+    """How many runs in a row, most recent last, failed their expectations since the template was last resumed."""
+    n = 0
+    for x in lines:
+        if x["event"] == "resumed":
+            n = 0
+        elif x["event"] == "judged":
+            n = 0 if x["passed"] else n + 1
+    return n
+
+
 def state(record) -> str:
-    """active, revoked or expired. A template expires once its last day (UTC) has passed."""
+    """active, revoked, expired or suspended. A template expires once its last day (UTC) has passed; it is
+    suspended once BREAKER runs in a row have failed their expectations, until a person resumes it."""
     if record.get("state") == "revoked":
         return "revoked"
-    return "expired" if _today() > datetime.date.fromisoformat(record["expires"]) else "active"
+    if _today() > datetime.date.fromisoformat(record["expires"]):
+        return "expired"
+    return "suspended" if _streak(_lines(store() / record["code"])) >= BREAKER else "active"
+
+
+def judge(code, run_id, passed, failed=()) -> int:
+    """Record, once, whether a run under the template met its expectations; -> the failures in a row. The
+    BREAKER-th suspends the template."""
+    folder, _ = find(code)
+    with _Lock(folder):
+        lines = _lines(folder)
+        if not any(x["event"] == "judged" and x.get("run_id") == run_id for x in lines):
+            line = {"event": "judged", "run_id": run_id, "passed": bool(passed)}
+            if failed:
+                line["failed"] = list(failed)
+            _ledger(folder, **line)
+            lines.append(line)
+            if _streak(lines) == BREAKER:
+                _ledger(folder, event="suspended", why=f"the last {BREAKER} runs failed their expectations")
+        return _streak(lines)
+
+
+def resume(code, typed) -> dict:
+    """Lift the suspension of a template whose runs failed their expectations. Like approving, it takes a person at
+    a terminal who types the template's code."""
+    import getpass
+
+    if not at_terminal():
+        raise QwlError("resuming a template takes a person at a terminal: run 'qwl template resume' in a terminal, "
+                       "read why it was suspended, and type its code. Scripts and agents cannot resume one.")
+    folder, record = find(code)
+    now = state(record)
+    if now != "suspended":
+        raise QwlError(f"template {code} is {now}, not suspended")
+    if str(typed).strip() != str(code):
+        raise QwlError("not resumed: what was typed is not the template's code")
+    _ledger(folder, event="resumed", by=getpass.getuser())
+    return record
 
 
 def find(code) -> tuple:
@@ -465,7 +526,10 @@ def authorize(code, a, given) -> dict:
     Raises Refused naming the check. Nothing is sent anywhere."""
     folder, record = find(code)
     now = state(record)
-    if now != "active":                                                          # 1
+    if now == "suspended":                                                       # 1
+        raise Refused(1, f"template {code} is suspended: its last {BREAKER} runs failed their expectations. A person "
+                         f"lifts that with 'qwl template resume {code}' at a terminal")
+    if now != "active":
         raise Refused(1, f"template {code} is {now}")
     t = read(folder / "template.yaml")
     t["x-source"] = record["template_file"]

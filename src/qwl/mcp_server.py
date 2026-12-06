@@ -152,7 +152,7 @@ TOOLS = [
                             ["backend"])},
     {"name": "qwl_templates", "fn": agent.templates_listed, "read_only": True,
      "description": "The approval templates a person has approved on this machine, and whether this server may run "
-                    "under them ('enabled'). For each: its code and state (active, revoked, expired), the workload, "
+                    "under them ('enabled'). For each: its code and state (active, revoked, expired, or suspended after runs failed their expectations), the workload, "
                     "the inputs a run may set with their rules, the inputs fixed at the workload's values, the "
                     "machines, the budget, the expiry, and how much of today's budget (UTC) is used and left. "
                     "Reads files only; contacts nobody, and approves, changes or submits nothing.",
