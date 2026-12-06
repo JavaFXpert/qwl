@@ -1,0 +1,25 @@
+qwl: "0.3"
+name: bell-demo-direct
+description: Bell pair sampled on a QPU, then a classical correlation analysis (classical step runs locally)
+inputs: {shots: 1000}
+circuits:
+  bell:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - measure_all
+tasks:
+  readout:
+    sample: bell
+    shots: ${inputs.shots}
+  analyse:
+    compute: {python: "analysis:correlation"}
+    args:
+      counts: ${tasks.readout.counts}
+outputs:
+  histogram: ${tasks.readout.counts}
+  summary: ${tasks.analyse.result}
+expect:
+  - {name: only correlated outcomes, value: "${tasks.readout.counts}", only_keys: ["00", "11"], tolerance: 0.05}
+  - {name: strong ZZ correlation, value: "${tasks.analyse.result.zz_correlation}", above: 0.9}

@@ -5,6 +5,23 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A prototype HTTP service: `service/`
+
+A small FastAPI service runs the workloads in one directory on the server, on request. It uses the
+`qwl` command line as its engine (`--json` throughout) and changes nothing in QWL itself.
+
+* Simulations run at once: `POST /workloads/{name}/simulate` returns the outputs and each
+  expectation's result.
+* Hardware is off unless `QWL_SERVICE_HARDWARE=1`. With it on, a run on a quantum computer goes
+  plan → a person reviews it → `POST /workloads/{name}/runs` with the plan's approval code. The
+  service never makes a code, refuses a run without one, and lists the backends again right before
+  submitting. QWL checks the code as it does for `qwl submit`. The request returns a `run_id`, and
+  a background collector calls `qwl collect` until the run finishes.
+* Requests cannot carry a workload, code or credentials. Run records live under `QWL_HOME`, so they
+  survive restarts.
+
+**What changes for existing workloads.** Nothing. Approval codes are unchanged.
+
 ### Managed workflows declare their Python dependencies
 
 `deploy.py` built `ManagedWorkflow(...)` without `dependencies=`, so the packages under the
