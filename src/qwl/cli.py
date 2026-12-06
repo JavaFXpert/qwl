@@ -96,10 +96,44 @@ def write(a, outdir, approval=None):
 def _template(args) -> int:
     from . import templates
 
+    if args.action == "list":
+        found = templates.listed()
+        if args.json:
+            print(json.dumps({"templates": found}, indent=2))
+        for t in [] if args.json else found:
+            print(f"{t['code']}  {t['state']:<8} {t['name']}  expires {t['expires']}  on {', '.join(t['backends'])}  "
+                  f"{t['budget']['per_run_seconds']} s a run, {t['budget']['per_day_seconds']} s a day")
+        if not found and not args.json:
+            print("no templates are approved here")
+        return 0
+    if args.action == "show":
+        print(json.dumps(templates.show(args.code), indent=2, default=str))
+        return 0
+    if args.action == "revoke":
+        record = templates.revoke(args.code)
+        print(f"template {record['code']} ({record['name']}) is revoked: nothing more is submitted under it")
+        return 0
+    if args.action == "approve":
+        if not templates.at_terminal():
+            raise QwlError("approving a template takes a person at a terminal: run 'qwl template approve' in a "
+                           "terminal, read the plan it shows, and type the code. Scripts and agents cannot approve one.")
+        if _show_template(templates.plan(args.template)) != 0:
+            return 1
+        typed = input("\nTo approve this template, type its code (anything else approves nothing): ")
+        record = templates.approve(args.template, typed)
+        print(f"approved: template {record['code']} ({record['name']}), active until the end of {record['expires']} (UTC)")
+        return 0
     found = templates.plan(args.template)
     if args.json:
-        print(json.dumps({k: v for k, v in found.items() if k != "circuits"}, indent=2, default=str))
+        print(json.dumps({k: v for k, v in found.items() if k not in ("circuits", "saved")}, indent=2, default=str))
         return 0 if found["valid"] else 1
+    code = _show_template(found)
+    if code == 0:
+        print("Nothing is approved by planning. Show this plan to the person who approves the template.")
+    return code
+
+
+def _show_template(found) -> int:
     if not found["valid"]:
         for e in found["errors"]:
             print(f"error: {e}", file=sys.stderr)
@@ -131,7 +165,6 @@ def _template(args) -> int:
     for note in found["notes"]:
         print(f"note: {note}")
     print(f"\ntemplate code: {found['code']}")
-    print("Nothing is approved by planning. Show this plan to the person who approves the template.")
     return 0
 
 
@@ -461,6 +494,16 @@ def main(argv=None):
     tpl = tsub.add_parser("plan", help="show what approving a template would cover, and its code (nothing is approved)")
     tpl.add_argument("template", help="the template file (qwl_template: \"1\")")
     tpl.add_argument("--json", action="store_true", help="the plan as JSON")
+    tap = tsub.add_parser("approve", help="approve a template: shows its plan, and a person types its code at a "
+                                          "terminal (scripts and agents cannot approve one)")
+    tap.add_argument("template", help="the template file")
+    tls = tsub.add_parser("list", help="every approved template: state, expiry, machines and budget")
+    tls.add_argument("--json", action="store_true")
+    tsh = tsub.add_parser("show", help="one approved template, with its ledger")
+    tsh.add_argument("code")
+    tsh.add_argument("--json", action="store_true")
+    trv = tsub.add_parser("revoke", help="stop an approved template now (not undone)")
+    trv.add_argument("code")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")
     st = sub.add_parser("status", help="what is installed here and whether IBM credentials are set up (no secrets shown)")

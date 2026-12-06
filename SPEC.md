@@ -1546,6 +1546,8 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). `--json`. |
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
 | `qwl template plan TEMPLATE` | Show what approving an approval template would cover, and its code (14.1). Approves nothing and contacts nobody. `--json`. |
+| `qwl template approve TEMPLATE` | Approve a template: shows its plan, and a person types its code at a terminal (14.1). |
+| `qwl template list`, `show CODE`, `revoke CODE` | The approved templates and their state; one with its ledger; stop one now (not undone). `--json` for `list`. |
 | `qwl schema` | Print the JSON Schema. |
 | `qwl card` | Print the short language card, for people and for AI agents. |
 | `qwl status` | Print what is installed here, whether IBM credentials are present and well formed, the hosts a network has to allow (`ibm_hosts` for runs on a backend; `hosts` feature by feature: the job service, managed workflows, the Functions catalog, and the storage their results are downloaded from, whose host depends on the region), and what a hardware run from the command line needs. It never prints the credentials' values and contacts nobody, so it does not show whether IBM can be reached. `--online` does contact IBM, with questions that only read, and adds `ibm_online`: the plan of the instance in use, and for each service (the job service, dry runs, managed workflows, the Functions catalog) whether the account can use it, as `yes`, `no` or `unknown`, with what that rests on. Nothing is uploaded, run or created to find out: a dry run is known from whether IBM offers the instance a mock device, managed workflows from whether one is already uploaded, and what reading cannot settle is `unknown`. The `qwl_status` tool takes `online: true` for the same. |
@@ -1658,10 +1660,24 @@ written without the values of the templated inputs and without the backend,
 the template itself (its rules, machines, budget and expiry), the hash of
 every circuit of every combination, and the files the workload names. A
 template is for a workload run on an IBM backend from here (`qwl submit`), not
-for a managed workflow or Slurm. Planning approves nothing: approving a
-template, and runs under one, come in later steps of
-`design/approval-templates.md`. Until then a template cannot be used to submit
-anything.
+for a managed workflow or Slurm. Planning approves nothing.
+
+**Approving, listing, revoking, expiring.** `qwl template approve TEMPLATE`
+shows the plan and asks the person to type the template's code; anything else
+approves nothing. It works only with a terminal for its input and output, so a
+script or an agent cannot approve a template, from the command line or from
+Python. This is a speed bump, not a lock: whoever has the shell and the IBM key
+can run a generated script anyway, as without templates. No MCP tool approves,
+changes or revokes a template. An approved template lives under QWL's home in
+`templates/<code>/`: the file as approved, what it covers (`template.json`),
+the saved circuits of every structural combination, and a ledger of what
+happened under it. A template is `active`, `revoked` or `expired` (once its
+`expires` day, UTC, has passed). `qwl template revoke CODE` stops it at once
+and is not undone; approving the same file again registers it afresh.
+`qwl template list` and `qwl template show CODE` say what is approved.
+
+Runs under a template come in a later step of `design/approval-templates.md`.
+Until then a template cannot be used to submit anything.
 
 ## 15. Coverage
 

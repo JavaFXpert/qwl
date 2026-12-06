@@ -231,7 +231,7 @@ def plan(path) -> dict:
     if errors:
         return {"valid": False, "errors": errors, "notes": notes}
 
-    combinations, largest = {}, None
+    combinations, saved, largest = {}, {}, None
     for combo in itertools.product(*[values(i["rule"]) for i in structural]):
         chosen = dict(zip([i["name"] for i in structural], combo))
         doc = _load(t, _sets(chosen)) if chosen else base
@@ -247,6 +247,7 @@ def plan(path) -> dict:
             if kind in ("build", "changes"):
                 errors.append(f"with {_say(chosen)}: {where}: {message}")
         combinations[key(chosen)] = {n: c.get("sha256") for n, c in built["circuits"].items()}
+        saved[key(chosen)] = {"file": built.get("file"), "sha256": built.get("file_sha256"), "with": chosen}
         for name, c in built["circuits"].items():
             size = (c.get("qubits") or 0, c.get("two_qubit_gates") or 0, c.get("depth") or 0)
             if largest is None or size > largest[0]:
@@ -262,6 +263,7 @@ def plan(path) -> dict:
            "expires": t["expires"]}
     out["code"] = code(t, a, combinations)
     out["circuits"] = combinations
+    out["saved"] = saved
     return out
 
 
@@ -301,3 +303,123 @@ def code(t, a, combinations) -> str:
     document["target"] = target
     covered = {"template": _covered_template(t), "document": document, "circuits": combinations, "files": files_of(a)}
     return hashlib.sha256(json.dumps(covered, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+# ------------------------------------------------------------------------------------------------ the store
+def store() -> "os.PathLike":
+    """Where approved templates live: QWL's home, templates/<code>/."""
+    from .agent import home
+
+    return home() / "templates"
+
+
+def at_terminal() -> bool:
+    """Whether a person can be at this process's keyboard and screen: both are terminals."""
+    import sys
+
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _ledger(folder, **line):
+    with open(folder / "ledger.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"at": _now(), **line}, default=str) + "\n")
+
+
+def approve(path, typed) -> dict:
+    """Register the template at ``path``. ``typed`` is what the person typed after reading its plan; it has to be
+    the code of the template as it is now. -> the record. Raises QwlError."""
+    import getpass
+    import shutil
+
+    if not at_terminal():
+        raise QwlError("approving a template takes a person at a terminal: run 'qwl template approve' in a terminal, "
+                       "read the plan it shows, and type the code. Scripts and agents cannot approve one.")
+    found = plan(path)
+    if not found["valid"]:
+        raise QwlError(["the template is not valid, so it cannot be approved"] + found["errors"])
+    if str(typed).strip() != found["code"]:
+        raise QwlError(f"not approved: what was typed is not this template's code ({found['code']}). Nothing was "
+                       "registered.")
+    t = read(path)
+    root = store()
+    folder = root / found["code"]
+    if folder.exists():
+        if state(_record(folder)) == "active":
+            raise QwlError(f"template {found['code']} is already approved and active")
+        folder.rename(root / f"{found['code']}.{_now().replace(':', '')}")      # kept, out of the way
+    (folder / "circuits").mkdir(parents=True)
+    combinations = {}
+    for n, (k, item) in enumerate(sorted(found["saved"].items())):
+        name = f"circuits/{n}.pkl"
+        shutil.copyfile(item["file"], folder / name)
+        if hashlib.sha256((folder / name).read_bytes()).hexdigest() != item["sha256"]:
+            shutil.rmtree(folder)
+            raise QwlError("not approved: a saved circuit file changed while it was copied. Nothing was registered.")
+        combinations[k] = {"with": item["with"], "circuits": found["circuits"][k], "file": name, "sha256": item["sha256"]}
+    base = os.path.dirname(t["x-source"])
+    shutil.copyfile(t["x-source"], folder / "template.yaml")
+    record = {"code": found["code"], "name": t["name"], "state": "active", "approved_at": _now(),
+              "approved_by": getpass.getuser(), "template_file": t["x-source"],
+              "workload": os.path.join(base, t["workload"]),
+              "profiles": [os.path.join(base, p) for p in t.get("profiles") or []],
+              "inputs": {i["name"]: {"kind": i["kind"], "rule": i["rule"]} for i in found["inputs"]},
+              "fixed": found["fixed"], "backends": t["backends"], "budget": t["budget"], "expires": t["expires"],
+              "combinations": combinations}
+    (folder / "template.json").write_text(json.dumps(record, indent=2, default=str))
+    _ledger(folder, event="approved", by=record["approved_by"])
+    return record
+
+
+def _record(folder) -> dict:
+    return json.loads((folder / "template.json").read_text())
+
+
+def state(record) -> str:
+    """active, revoked or expired. A template expires once its last day (UTC) has passed."""
+    if record.get("state") == "revoked":
+        return "revoked"
+    return "expired" if _today() > datetime.date.fromisoformat(record["expires"]) else "active"
+
+
+def find(code) -> tuple:
+    """-> (folder, record) of an approved template. Raises QwlError."""
+    folder = store() / str(code)
+    if not (folder / "template.json").is_file():
+        raise QwlError(f"no template with the code '{code}' is approved here")
+    return folder, _record(folder)
+
+
+def listed() -> list:
+    """Every approved template, newest first, each with its state."""
+    root, out = store(), []
+    for place in sorted(root.glob("*/template.json")) if root.exists() else []:
+        if "." in place.parent.name:            # an earlier registration, kept out of the way
+            continue
+        record = json.loads(place.read_text())
+        out.append({k: record[k] for k in ("code", "name", "approved_at", "approved_by", "expires", "backends",
+                                           "budget")} | {"state": state(record)})
+    return sorted(out, key=lambda r: r["approved_at"], reverse=True)
+
+
+def show(code) -> dict:
+    folder, record = find(code)
+    ledger = folder / "ledger.jsonl"
+    lines = [json.loads(x) for x in ledger.read_text().splitlines() if x.strip()] if ledger.exists() else []
+    return {**{k: v for k, v in record.items() if k != "combinations"}, "state": state(record),
+            "combinations": len(record["combinations"]), "ledger": lines}
+
+
+def revoke(code) -> dict:
+    """Stop a template now. Nothing more is submitted under it; it is not undone (approve the file again for a
+    new registration)."""
+    folder, record = find(code)
+    if record.get("state") == "revoked":
+        raise QwlError(f"template {code} is already revoked")
+    record.update(state="revoked", revoked_at=_now())
+    (folder / "template.json").write_text(json.dumps(record, indent=2, default=str))
+    _ledger(folder, event="revoked")
+    return record

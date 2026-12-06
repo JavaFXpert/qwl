@@ -140,3 +140,76 @@ expires: {ahead(10)}
     assert not (tmp_path / "home").exists()                       # nothing is registered
     assert cli.main(["template", "plan", str(path), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["valid"] is True
+
+
+# ------------------------------------------------------------- part 2: approving, listing, revoking, expiring
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    return tmp_path / "home"
+
+
+@pytest.fixture
+def person(monkeypatch):
+    """Someone at a terminal, for the tests that approve a template from Python."""
+    monkeypatch.setattr(templates, "at_terminal", lambda: True)
+
+
+def written(folder):
+    path = folder / "rabi.template.yaml"
+    path.write_text(json.dumps(template()))
+    return path
+
+
+def test_approving_a_template_takes_a_person_at_a_terminal(folder, home, capsys, monkeypatch):
+    path = written(folder)
+    assert cli.main(["template", "approve", str(path)]) == 1                # a script: no terminal
+    assert "takes a person at a terminal" in capsys.readouterr().err and not home.exists()
+    with pytest.raises(QwlError, match="takes a person at a terminal"):     # nor from Python
+        templates.approve(path, templates.plan(path)["code"])
+    monkeypatch.setattr(templates, "at_terminal", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "yes")             # not the code
+    assert cli.main(["template", "approve", str(path)]) == 1
+    assert "not approved: what was typed is not this template's code" in capsys.readouterr().err
+    assert templates.listed() == []
+    code = templates.plan(path)["code"]
+    monkeypatch.setattr("builtins.input", lambda prompt: code)
+    assert cli.main(["template", "approve", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "template code: " + code in out and f"approved: template {code} (rabi-service)" in out
+    (listed,) = templates.listed()
+    assert listed["code"] == code and listed["state"] == "active"
+    assert cli.main(["template", "approve", str(path)]) == 1                # once is enough
+    assert "already approved and active" in capsys.readouterr().err
+
+
+def test_an_approved_template_keeps_the_circuits_of_every_combination(folder, home, person):
+    import hashlib
+
+    path = written(folder)
+    record = templates.approve(path, templates.plan(path)["code"])
+    folder_of = home / "templates" / record["code"]
+    assert len(record["combinations"]) == 3 and (folder_of / "template.yaml").read_text() == path.read_text()
+    for combination in record["combinations"].values():
+        saved = folder_of / combination["file"]
+        assert hashlib.sha256(saved.read_bytes()).hexdigest() == combination["sha256"]
+    assert record["inputs"]["rounds"]["kind"] == "structural" and record["fixed"] == ["basis"]
+    assert [line["event"] for line in templates.show(record["code"])["ledger"]] == ["approved"]
+
+
+def test_a_template_ends_when_revoked_or_expired(folder, home, person, capsys, monkeypatch):
+    path = written(folder)
+    code = templates.plan(path)["code"]
+    templates.approve(path, code)
+    assert cli.main(["template", "revoke", code]) == 0
+    assert "is revoked: nothing more is submitted under it" in capsys.readouterr().out
+    shown = templates.show(code)
+    assert shown["state"] == "revoked" and [x["event"] for x in shown["ledger"]] == ["approved", "revoked"]
+    assert cli.main(["template", "revoke", code]) == 1                       # not undone, and not twice
+    record = templates.approve(path, code)                                   # approving again registers it afresh
+    assert templates.show(code)["state"] == "active" and len(templates.listed()) == 1
+    later = datetime.date.fromisoformat(record["expires"]) + datetime.timedelta(days=1)
+    monkeypatch.setattr(templates, "_today", lambda: later)
+    assert templates.listed()[0]["state"] == "expired"
+    with pytest.raises(QwlError, match="no template with the code 'abcdef123456'"):
+        templates.show("abcdef123456")
