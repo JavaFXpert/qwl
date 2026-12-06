@@ -5,6 +5,24 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A stand-in for IBM's managed-workflow service
+
+* `qwl managed-standin DIR` writes a `qiskit_ibm_catalog` into `DIR/lib`. It keeps workflows in folders
+  under `DIR` and runs their jobs on this machine. With `DIR/lib` first on `PYTHONPATH`, the `deploy.py`
+  that `qwl compile` writes runs unchanged: upload, run, status, result, `--job` and cancelling. A job
+  meets what it meets at IBM:
+  * files kept from earlier uploads;
+  * the wheel area and the variables IBM's environment sets;
+  * a `qiskit_serverless` for its arguments, stages and result;
+  * IBM's versions of the packages it uses from IBM's image, in a Python 3.12 environment made once and
+    kept (`--python current`: this Python).
+* Without `--qpu`, a job has no IBM credentials, no proxy and no saved account, and its Python processes
+  reach this machine only. With `--qpu NAMES`, a job may use those backends; `deploy.py` still runs such a
+  workflow only with the approval code of its plan.
+* What a job used (CPU time, peak memory) is reported beside its `compute_profile`, not enforced. Every
+  job's log lists what a job that ends there has not shown. SPEC.md 9.3.
+* No change to the language, to the generated files or to approval codes.
+
 ### What `qwl collect` says about a managed run
 
 * A managed workflow that ran on `ibm_kingston` and completed was reported with `tasks_completed: []`

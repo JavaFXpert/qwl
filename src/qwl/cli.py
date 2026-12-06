@@ -1,4 +1,4 @@
-"""Command line: new, validate, plan, draw, show, run, submit, deploy, collect, runs, compile, schema, card, status, backends, slurm-standin, mcp."""
+"""Command line: new, validate, plan, draw, show, run, submit, deploy, collect, runs, compile, schema, card, status, backends, slurm-standin, managed-standin, mcp."""
 
 from __future__ import annotations
 
@@ -574,6 +574,15 @@ def main(argv=None):
     ss.add_argument("directory", help="where to put the commands and the job records")
     ss.add_argument("--qpu", metavar="NAMES", default="",
                     help="IBM backends, comma separated, that jobs may request with --qpu (they use QPU time)")
+    ms = sub.add_parser("managed-standin",
+                        help="write a qiskit_ibm_catalog that runs managed workflows (deploy.py) on this machine")
+    ms.add_argument("directory", help="where to put the stand-in's libraries, workflows and jobs")
+    ms.add_argument("--qpu", metavar="NAMES", default="",
+                    help="IBM backends, comma separated, a job may use (QPU time; deploy.py still needs the approval "
+                         "code of the plan). Without it, a job has no IBM credentials and reaches this machine only")
+    ms.add_argument("--python", choices=("image", "current"), default="image",
+                    help="image (default): jobs run with IBM's versions of the packages they use from IBM's image, "
+                         "in a Python environment made once and kept; current: with this Python and its packages")
     m = sub.add_parser("mcp", help="serve QWL to AI agents over the Model Context Protocol (stdio)")
     m.add_argument("--allow-submit", action="store_true",
                    help="let agents submit to IBM QPUs (uses QPU time); off unless you turn it on")
@@ -627,6 +636,27 @@ def main(argv=None):
                     mark = "" if r.get("ready") else ("  (accepts jobs, may hold them)" if r["operational"]
                                                       else "  (not operational)")
                     print(f"{r['name']:<{width}}  {r['qubits'] or '?':>6}  {waiting:>7}  {r['status']}{mark}")
+            return 0
+        if args.cmd == "managed-standin":
+            from . import managed_standin
+
+            made = managed_standin.install(args.directory, [n.strip() for n in args.qpu.split(",") if n.strip()],
+                                           python=args.python)
+            print(f"wrote the {managed_standin.NAME} to {made['directory']}")
+            if made["python"] == "image":
+                print(f"jobs run with {made['image_python']} and IBM's versions of the packages they use from IBM's "
+                      "image (made at a workflow's first job, and kept)")
+            else:
+                print("jobs run with this Python and its packages")
+            if made["note"]:
+                print("note: " + made["note"])
+            if made["qpus"]:
+                print(f"jobs may use {', '.join(made['qpus'])} with the key in QISKIT_IBM_TOKEN, and use QPU time; "
+                      "deploy.py runs a workflow that does only with the approval code of its plan")
+            else:
+                print("jobs have no IBM credentials and reach this machine only: compile workflows for a simulator")
+            print(f"this is a stand-in, not IBM's service. To use it:\n  export PYTHONPATH={made['lib']}:$PYTHONPATH"
+                  "\n  python deploy.py")
             return 0
         if args.cmd == "slurm-standin":
             from . import standin

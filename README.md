@@ -134,6 +134,7 @@ qwl card                     the short language card
 qwl status                   what is installed and set up here, with no secrets shown
 qwl backends                 the IBM backends your account can use, least busy first
 qwl slurm-standin DIR        sbatch and srun for this machine: run the Slurm job files without a cluster
+qwl managed-standin DIR      a managed-workflow service on this machine: run deploy.py without IBM
 qwl mcp                      serve QWL to AI agents (Model Context Protocol)
 ```
 
@@ -164,12 +165,13 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (330 tests) runs every local path on simulators: all examples
+The test suite (339 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
 for a Slurm cluster are run too, unchanged, by a stand-in for `sbatch` and
-`srun` (`qwl slurm-standin`). The agent server is
+`srun` (`qwl slurm-standin`), and the `deploy.py` of a managed workflow by a
+stand-in for IBM's service (`qwl managed-standin`). The agent server is
 driven by the official MCP client library: handshake, tool listing, a
 validate-fix-simulate exchange, refused submissions, and background runs that
 are interrupted and resumed.

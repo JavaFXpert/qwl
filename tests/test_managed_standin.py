@@ -1,0 +1,243 @@
+"""Tests for the managed-workflow stand-in: the deploy.py that 'qwl compile' writes, run unchanged against a
+qiskit_ibm_catalog that keeps workflows in folders and runs their jobs on this machine.
+
+Nothing here contacts IBM. Jobs run with this Python ('--python current'), so nothing is downloaded either.
+"""
+
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+import pytest
+
+from qwl import cli, managed_standin
+from test_managed import CHEM, ON_A_QPU, compiled, have, make_wheel
+
+pytestmark = [pytest.mark.skipif(sys.platform == "win32", reason="the stand-in's jobs use POSIX process groups"),
+              pytest.mark.skipif(not have("qiskit", "numpy"), reason="generated scripts need qiskit and numpy")]
+
+SIMULATED = ON_A_QPU.replace("include: [chem.py]", "include: [chem.py], compute_profile: {cpu: 2, memory: 4}")
+
+
+@pytest.fixture
+def standin(tmp_path, capsys):
+    """A stand-in set up in a fresh directory, its jobs running with this Python."""
+    assert cli.main(["managed-standin", str(tmp_path / "standin"), "--python", "current"]) == 0
+    capsys.readouterr()
+    return tmp_path / "standin"
+
+
+def deploy(build, root, *args, **env):
+    return subprocess.run([sys.executable, str(build / "deploy.py"), *args], capture_output=True, text=True,
+                          timeout=300, env={**os.environ, "PYTHONPATH": str(root / "lib"), "PYTHONWARNINGS": "ignore",
+                                            **env})
+
+
+def the_job(root):
+    (folder,) = (root / "jobs").iterdir()
+    return folder, json.loads((folder / "job.json").read_text())
+
+
+def store(root, monkeypatch):
+    """The stand-in's own store module, as its files use it."""
+    monkeypatch.setenv("QWL_MANAGED_STANDIN", str(root))
+    spec = importlib.util.spec_from_file_location("qwl_managed_standin", root / "lib" / "qwl_managed_standin" / "__init__.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_deploy_py_of_a_managed_workflow_runs_unchanged_against_the_stand_in(tmp_path, standin):
+    _, build = compiled(tmp_path, SIMULATED)
+    ran = deploy(build, standin, "--record", str(tmp_path / "managed.json"))
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    assert "not IBM's service: jobs run on this machine" in ran.stderr
+    assert "status: DONE" in ran.stdout
+    record = json.loads((tmp_path / "managed.json").read_text())
+    assert record["job_id"].startswith("standin-") and record["result"] == {"energy": 100.0}
+    assert record["run"]["seed"] is not None                  # what the run said about itself came back, as at IBM
+    folder, job = the_job(standin)
+    assert job["status"] == "DONE" and job["title"] == "n2-sqd"
+    assert sorted(p.name for p in (standin / "workflows" / "n2-sqd" / "files").iterdir()) == ["chem.py", "entrypoint.py"]
+    usage = json.loads((folder / "usage.json").read_text())
+    assert usage["requested"] == {"cpu": 2, "memory": 4} and usage["enforced"] is False
+    assert usage["peak_memory_bytes"] > 0 and usage["cpu_seconds"] > 0
+    assert any(n.startswith("used at most ") and n.endswith("of the 4 GB asked for") for n in usage["notes"])
+    log = (folder / "log.txt").read_text()
+    assert "(reported, not enforced)" in log and "a job that ends here has not shown: IBM's full image" in log
+
+    again = deploy(build, standin, "--job", job["id"])        # a job started earlier, fetched by its ID
+    assert again.returncode == 0 and '"energy": 100.0' in again.stdout and "uploading" not in again.stdout
+
+
+def test_files_an_earlier_upload_left_are_kept_as_at_ibm_and_deploy_py_removes_them(tmp_path, standin):
+    (tmp_path / "old.py").write_text("X = 1\n")
+    _, build = compiled(tmp_path, SIMULATED.replace("include: [chem.py]", "include: [chem.py, old.py]"))
+    assert deploy(build, standin, "--no-run").returncode == 0
+    _, build = compiled(tmp_path, SIMULATED)
+    ran = deploy(build, standin)
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    assert "files: 1 removed from an earlier upload (old.py)" in ran.stdout
+    assert not (standin / "workflows" / "n2-sqd" / "files" / "old.py").exists()
+
+
+def test_a_module_left_beside_the_entrypoint_stops_the_job_before_it_runs(tmp_path, standin):
+    """What the entrypoint checks at IBM, it checks here: the job ends as ERROR and says why."""
+    _, build = compiled(tmp_path, SIMULATED)
+    assert deploy(build, standin, "--no-run").returncode == 0
+    (standin / "workflows" / "n2-sqd" / "files" / "scipy.py").write_text("raise SystemExit('imported')\n")
+    sys.path.insert(0, str(standin / "lib"))
+    try:
+        import qiskit_ibm_catalog as catalog
+        job = catalog.ManagedWorkflowClient().load("n2-sqd").run()
+        assert job.wait_for_final_state() == "ERROR"
+        assert "scipy.py is there and was not planned" in job.error_message()
+        with pytest.raises(RuntimeError, match="not planned"):
+            job.result()
+    finally:
+        sys.path.remove(str(standin / "lib"))
+        sys.modules.pop("qiskit_ibm_catalog", None)
+        sys.modules.pop("qwl_managed_standin", None)
+
+
+def test_wheels_go_to_the_workflows_wheel_area_and_the_job_installs_them(tmp_path, standin):
+    make_wheel(tmp_path / "dist", "qwl-test-extra", "1.0")
+    text = """
+qwl: "0.3"
+name: extra
+runtime: {type: managed_workflow, title: extra, wheels: [dist/*.whl]}
+tasks:
+  e: {compute: {python: "qwl_test_extra:answer"}}
+outputs: {answer: "${tasks.e.result}"}
+"""
+    _, build = compiled(tmp_path, text)
+    ran = deploy(build, standin, "--record", str(tmp_path / "managed.json"))
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    assert [p.name for p in (standin / "workflows" / "extra" / "wheels").iterdir()] == ["qwl_test_extra-1.0-py3-none-any.whl"]
+    assert json.loads((tmp_path / "managed.json").read_text())["result"] == {"answer": 42}
+
+
+PROBE = '''
+import os, socket
+
+
+def look():
+    seen = {"token": "QISKIT_IBM_TOKEN" in os.environ, "proxy": "HTTPS_PROXY" in os.environ,
+            "saved_account": os.path.exists(os.path.expanduser("~/.qiskit/qiskit-ibm.json")),
+            "wheelhouse": os.environ.get("QISKIT_FUNCTIONS_WHEELHOUSE", "")}
+    for name, reach in (("by_name", lambda: socket.create_connection(("quantum.cloud.ibm.com", 443), timeout=2)),
+                        ("by_address", lambda: socket.create_connection(("192.0.2.1", 443), timeout=2))):
+        try:
+            reach().close()
+            seen[name] = "reached"
+        except OSError as exc:
+            seen[name] = str(exc)
+    try:
+        import qiskit_serverless
+        qiskit_serverless.get_runtime_service()
+        seen["service"] = "given"
+    except RuntimeError as exc:
+        seen["service"] = str(exc)
+    return seen
+'''
+
+
+def test_without_a_qpu_a_job_has_no_credentials_and_reaches_this_machine_only(tmp_path, standin):
+    home = tmp_path / "person"
+    (home / ".qiskit").mkdir(parents=True)
+    (home / ".qiskit" / "qiskit-ibm.json").write_text("{}")         # a saved account, as on the owner's machine
+    (tmp_path / "probe.py").write_text(PROBE)
+    text = """
+qwl: "0.3"
+name: probe
+runtime: {type: managed_workflow, title: probe, include: [probe.py]}
+tasks:
+  p: {compute: {python: "probe:look"}}
+outputs: {seen: "${tasks.p.result}"}
+"""
+    _, build = compiled(tmp_path, text)
+    ran = deploy(build, standin, "--record", str(tmp_path / "managed.json"), HOME=str(home),
+                 QISKIT_IBM_TOKEN="stand-in-key-for-this-test")
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    seen = json.loads((tmp_path / "managed.json").read_text())["result"]["seen"]
+    assert seen["token"] is False and seen["proxy"] is False and seen["saved_account"] is False
+    assert seen["wheelhouse"] == str(standin / "workflows" / "probe" / "wheels")
+    for how in ("by_name", "by_address"):
+        assert "does not let a job reach" in seen[how] and "set up without a QPU" in seen[how]
+    assert "set up without a QPU, so a job here cannot use one" in seen["service"]
+
+
+SLOW = "import time\n\n\ndef wait():\n    time.sleep(120)\n    return 1\n"
+
+
+def test_a_job_can_be_cancelled(tmp_path, standin):
+    (tmp_path / "slow.py").write_text(SLOW)
+    text = """
+qwl: "0.3"
+name: slow
+runtime: {type: managed_workflow, title: slow, include: [slow.py]}
+tasks:
+  w: {compute: {python: "slow:wait"}}
+outputs: {w: "${tasks.w.result}"}
+"""
+    _, build = compiled(tmp_path, text)
+    started = deploy(build, standin, "--no-wait")
+    assert started.returncode == 0, started.stderr[-2000:]
+    sys.path.insert(0, str(standin / "lib"))
+    try:
+        import qiskit_ibm_catalog as catalog
+        folder, job = the_job(standin)
+        handle = catalog.ManagedWorkflowClient().job(job["id"])
+        for _ in range(300):
+            if handle.status() == "RUNNING" or handle.status().startswith("RUNNING:"):
+                break
+            time.sleep(0.1)
+        assert handle.cancel() is True
+        assert handle.wait_for_final_state(timeout=60) == "CANCELED"
+        assert handle.cancel() is False                                 # it has ended
+    finally:
+        sys.path.remove(str(standin / "lib"))
+        sys.modules.pop("qiskit_ibm_catalog", None)
+        sys.modules.pop("qwl_managed_standin", None)
+    looked = deploy(build, standin, "--job", job["id"])
+    assert looked.returncode == 1 and "status: CANCELED" in looked.stdout
+
+
+def test_a_job_reports_its_stage_while_it_runs(tmp_path, standin, monkeypatch):
+    s = store(standin, monkeypatch)
+    s.job_dir("standin-x").mkdir(parents=True)
+    s.update_job("standin-x", status="RUNNING")
+    assert s.status("standin-x") == "RUNNING"
+    (s.job_dir("standin-x") / "stage.txt").write_text("EXECUTING_QPU")
+    assert s.status("standin-x") == "RUNNING: EXECUTING_QPU"
+    s.update_job("standin-x", status="DONE")
+    assert s.status("standin-x") == "DONE"
+
+
+def test_a_workflow_on_a_qpu_still_needs_the_approval_code_of_its_plan(tmp_path):
+    """A stand-in set up with a QPU changes nothing about who decides: deploy.py does not run the workflow."""
+    root = tmp_path / "standin"
+    managed_standin.install(root, qpus=["ibm_kingston"], python="current")
+    _, build = compiled(tmp_path, ON_A_QPU, backend="ibm_kingston")
+    ran = deploy(build, root)
+    assert ran.returncode == 4 and "compiled without the approval code of a plan" in ran.stderr
+    assert not any((root / "jobs").iterdir())
+
+
+def test_the_command_says_what_it_set_up(tmp_path, capsys):
+    assert cli.main(["managed-standin", str(tmp_path / "s")]) == 0
+    out = capsys.readouterr().out
+    assert "this is a stand-in, not IBM's service" in out and f"export PYTHONPATH={tmp_path / 's' / 'lib'}" in out
+    assert "jobs have no IBM credentials and reach this machine only" in out
+    settings = json.loads((tmp_path / "s" / "standin.json").read_text())
+    assert settings["python"] == "image" and settings["qpu"] == [] and settings["image_python"]
+    assert settings["not_tested"] == list(managed_standin.NOT_TESTED)
+    for path in managed_standin.LAYOUT:
+        assert (tmp_path / "s" / path).read_text().startswith("# Written by 'qwl managed-standin'")
+    assert "@JOB_SERVICE@" not in (tmp_path / "s" / "job-lib" / "sitecustomize.py").read_text()
+    assert cli.main(["managed-standin", str(tmp_path / "q"), "--qpu", "ibm_kingston", "--python", "current"]) == 0
+    assert "use QPU time; deploy.py runs a workflow that does only with the approval code" in capsys.readouterr().out
