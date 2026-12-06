@@ -60,7 +60,7 @@ def test_the_graph_is_an_input_and_the_largest_cut_of_another_graph_is_found(tmp
     monkeypatch.chdir(tmp_path)
     assert cli.main(["run", str(WORKLOAD), "-q", "--set", f"graph={json.dumps(TRIANGLES)}"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["cut"] == out["largest_cut"] == 5 and out["evaluations"] == 60
+    assert out["cut"] == out["largest_cut"] == 5 and out["evaluations"] == 30
     side = set(out["partition"][0])
     assert sorted(out["partition"][0] + out["partition"][1]) == list(range(6))
     assert sum((i in side) != (j in side) for i, j in TRIANGLES) == 5        # the partition given is a cut of 5
