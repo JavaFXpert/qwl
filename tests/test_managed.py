@@ -733,6 +733,51 @@ def test_an_approved_workflow_checks_the_circuits_it_builds_at_ibm_before_any_ta
     assert events == ["run_started", "run_failed"]                           # stopped before its first task
 
 
+@scripts
+@pytest.mark.skipif(not have("qiskit_ibm_runtime", "qiskit_aer"), reason="needs the IBM primitives in local mode")
+def test_a_workflow_uploaded_without_the_approval_code_does_not_use_a_qpu_when_called(tmp_path, ibm, account,
+                                                                                       capsys, monkeypatch):
+    """deploy.py refuses to run a workflow compiled without its plan's approval code, but uploads it (--no-run). At
+    IBM, any program with the key can then call it (ManagedWorkflowClient().load(title).run()), and IBM does not
+    ask for QWL's code: the entrypoint itself has to refuse, before any QPU time."""
+    (tmp_path / "ansatz.py").write_text(ANSATZ)
+    (tmp_path / "fit.json").write_text('{"angle": 0.3}')
+    path = tmp_path / "fitted.qwl.yaml"
+    path.write_text(FROM_A_FILE)
+    out = tmp_path / "out"
+    assert cli.main(["compile", str(path), "--backend", "ibm_kingston", "-o", str(out)]) == 0
+    assert "uploads it (--no-run)" in capsys.readouterr().err
+    (ibm.folder.parent / "qiskit_serverless").mkdir()
+    (ibm.folder.parent / "qiskit_serverless" / "__init__.py").write_text(SERVERLESS_WITH_A_DEVICE)
+    monkeypatch.setenv("QWL_TEST_SERVERLESS_OUT", str(tmp_path / "saved.json"))
+    env = dict(os.environ, QWL_STATE_DIR=str(tmp_path / "state"), PYTHONWARNINGS="ignore")
+    called = subprocess.run([sys.executable, str(out / "source" / "entrypoint.py")], capture_output=True, text=True,
+                            env=env)
+    assert called.returncode != 0 and not (tmp_path / "saved.json").exists(), called.stderr[-2000:]
+    assert "cannot start: this workflow uses QPU time on ibm_kingston and was compiled without the approval code " \
+           "of its plan" in called.stderr and "nothing was run and no QPU time was used" in called.stderr
+    events = [json.loads(line) for line in (tmp_path / "state" / "events.jsonl").read_text().splitlines()]
+    assert [e["event"] for e in events] == ["run_started", "run_failed"]
+    assert not any(e["event"] == "job_submitted" for e in events)
+
+    # With the plan's code, the same workflow runs.
+    code = agent.plan(path=str(path), backend="ibm_kingston")["approval_code"]
+    assert cli.main(["compile", str(path), "--backend", "ibm_kingston", "-o", str(out), "--approve", code]) == 0
+    env["QWL_STATE_DIR"] = str(tmp_path / "state-approved")
+    approved = subprocess.run([sys.executable, str(out / "source" / "entrypoint.py")], capture_output=True, text=True,
+                              env=env)
+    assert approved.returncode == 0, approved.stderr[-2000:]
+    assert sum(json.loads((tmp_path / "saved.json").read_text())["shots"].values()) == 64
+    # A workflow whose quantum tasks are simulated uses no QPU time, and needs no code.
+    sim = tmp_path / "sim"
+    assert cli.main(["compile", str(path), "-o", str(sim)]) == 0
+    env["QWL_STATE_DIR"] = str(tmp_path / "state-sim")
+    (tmp_path / "saved.json").unlink()
+    simulated = subprocess.run([sys.executable, str(sim / "source" / "entrypoint.py")], capture_output=True, text=True,
+                               env=env)
+    assert simulated.returncode == 0, simulated.stderr[-2000:]
+
+
 # ----------------------------------------------------------- packages the managed environment lacks
 def make_wheel(folder, name, version, code=None, requires=()):
     """A real, installable pure-Python wheel, built here: nothing is downloaded."""

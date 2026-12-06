@@ -5,6 +5,23 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A managed workflow uploaded without its approval code does not use a QPU when called
+
+* `qwl deploy --no-run` (and a bundle compiled without `--approve`) uploads a workflow that uses QPU time
+  without the approval code of its plan, and its `deploy.py` refuses to run it. But IBM runs an uploaded
+  workflow for any program that calls it (`ManagedWorkflowClient().load(title).run()`), and does not ask for
+  QWL's code: such a call used QPU time on a workflow no person had approved. The entrypoint now carries
+  the backend and the approval code it was compiled with (`MANAGED_QPU`, `APPROVAL`), and one that uses QPU
+  time and was compiled without the code stops before anything else, with `cannot start: this workflow
+  uses QPU time on ... and was compiled without the approval code of its plan`, and uses no QPU time. The
+  managed-workflow stand-in runs the same entrypoint, so the same holds there. SPEC.md 9.3.
+* **Approval codes change once** for every managed workflow on an IBM backend: the code covers the
+  generated entrypoint, which now holds the check. Plan such a workflow again for its new code. A
+  workflow already uploaded with its code is not affected until it is uploaded again. A workflow whose
+  quantum tasks are simulated, or a dry run, needs no code, as before. Runs from here (client and Slurm)
+  and approval templates keep their codes: those do not cover generated scripts.
+* `examples/clients/maxcut_client.py` no longer suggests uploading with `--no-run`.
+
 ### The MaxCut example costs less per call
 
 * `examples/15-maxcut-vqe.qwl.yaml` used about 11 s of QPU time per evaluation at IBM (663 s for one
