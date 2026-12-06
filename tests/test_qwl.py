@@ -1347,10 +1347,11 @@ def test_run_bell_on_each_rung_of_the_ladder(tmp_path):
 
 
 @ideal
-def test_run_sweep_gives_one_histogram_per_point(tmp_path):
-    out = run_local("02-sweep.qwl.yaml", tmp_path, sets=["points=3"])
-    assert len(out["histograms"]) == 3 and out["histograms"][0] == {"0": 1000} and out["histograms"][2] == {"1": 1000}
-    assert out["halfway"] == out["histograms"][2]
+@pytest.mark.parametrize("points", [3, 9])
+def test_run_sweep_gives_one_histogram_per_point(tmp_path, points):
+    out = run_local("02-sweep.qwl.yaml", tmp_path, sets=[f"points={points}"])
+    assert len(out["histograms"]) == points and out["histograms"][0] == {"0": 1000}
+    assert out["last"] == out["histograms"][-1] == {"1": 1000}      # the angle pi, whatever the number of points
 
 
 def exact_estimate_values(points):

@@ -142,7 +142,8 @@ ref  := "${" root ( "." name | "[" integer "]" | "['" text "']" )* "}"
 Rules:
 
 * A reference **selects and never calls**. `.name` reads a mapping key when the
-  value is a mapping and an attribute otherwise; `[i]` indexes.
+  value is a mapping and an attribute otherwise; `[i]` indexes, and a negative
+  `i` counts from the end: `counts[-1]` is the last point of a sweep.
 * A string that is exactly one reference takes the referenced value with its
   type. A reference inside a longer string becomes text:
   `"--bits=${task.dir}/bits.npy"`.
