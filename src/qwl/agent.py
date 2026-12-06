@@ -705,6 +705,7 @@ def deploy(a, approval=None, run=True) -> dict:
               "backend": target.get("backend") if qpu else None, "target": report.where(a),
               "title": (a.doc.get("runtime") or {}).get("title", a.doc["name"]),
               "approval_code": (approval or {}).get("code") if qpu else None, "run": bool(run),
+              "tasks": list(a.order),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     (run_dir / "run.json").write_text(json.dumps(record, indent=2))
     _managed_step(run_dir, ["--no-wait" if run else "--no-run"])
@@ -736,10 +737,14 @@ def _managed_state(run_id, run_dir, record) -> dict:
            "target": record.get("target"), "started": record.get("started"), "title": record.get("title"),
            "uploaded": told.get("uploaded"), "jobs": [{"task": "(workflow)", "job_id": job_id}] if job_id else [],
            "tasks_completed": [], "files": str(run_dir)}
+    if record.get("backend"):               # its jobs are submitted at IBM: no job_usage events come back here
+        out["usage_not_reported"] = ("QWL does not fetch the QPU usage of a managed workflow: its jobs are submitted "
+                                     "at IBM, not from here.")
     log = run_dir / "log.txt"
     tail = log.read_text()[-1500:].strip() if log.exists() else ""
     if "result" in told:
-        out.update(status="completed", outputs=told["result"])
+        # The tasks report their progress at IBM, not here; a workflow that completed has run every one of them.
+        out.update(status="completed", outputs=told["result"], tasks_completed=list(record.get("tasks") or []))
         facts = told.get("run") if isinstance(told.get("run"), dict) else {}
         if "seed" in facts:
             out["seed"] = facts["seed"]

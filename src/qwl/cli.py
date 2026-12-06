@@ -293,10 +293,14 @@ def _show_run(state, as_json) -> int:
         for task, loop in (state.get("minimize") or {}).items():
             print(f"  minimize {task}: {loop['evaluations']} evaluation(s) on record"
                   + (f", best value so far {loop['best_value']:.8g}" if loop["best_value"] is not None else ""))
+        if state.get("kind") == "managed workflow" and state.get("tasks_completed"):
+            print(f"  tasks completed  {', '.join(state['tasks_completed'])}")
         usage = state.get("usage")
         if usage:
             print(f"  QPU usage {usage['qpu_seconds']:g} s, as IBM reports it"
                   + (f"; not reported yet for {', '.join(usage['not_reported'])}" if usage["not_reported"] else ""))
+        elif state.get("usage_not_reported"):
+            print(f"  QPU usage  not reported: {state['usage_not_reported']}")
         held = state.get("template")
         if held:
             print(f"  template {held['code']}: " + (f"settled at {held['settled_seconds']:g} s" if

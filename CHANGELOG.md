@@ -5,6 +5,17 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### What `qwl collect` says about a managed run
+
+* A managed workflow that ran on `ibm_kingston` and completed was reported with `tasks_completed: []`
+  and nothing about QPU usage: it read as if no task had run and no QPU time had been used.
+  `qwl deploy` now records the workload's tasks with the run, and once the workflow has completed,
+  `tasks_completed` names them (a workflow that completed has run every one; until then, the tasks
+  report their progress at IBM and the list stays empty). For a workflow on an IBM backend,
+  `usage_not_reported` says that QWL does not fetch the QPU usage of its jobs, which are submitted at
+  IBM; `qwl collect` prints both. SPEC.md 9.3.
+* No change to the language, to the generated files or to approval codes.
+
 ### An index past the end of a sweep is refused before the run
 
 * `${tasks.scan.counts[20]}` on a 5-point sweep was valid. The run then failed with
