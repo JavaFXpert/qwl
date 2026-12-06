@@ -976,6 +976,68 @@ def _hold_to_template(run_id):
         stopped.write_text(f"its approval template {held['code']} is {now}, so no further job is submitted under it")
 
 
+def _stop_process(run_dir, pid) -> bool:
+    """Stop a step of a run that is still working, so that it submits nothing more. Only the run's own script is
+    signalled: a process ID that has since been given to another program is left alone."""
+    import signal
+
+    if not _alive(pid):
+        return False
+    try:
+        cmdline = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+    except OSError:
+        return False
+    if str(pathlib.Path(run_dir) / "build" / "workload.py") not in cmdline:
+        return False
+    os.kill(pid, signal.SIGTERM)
+    _settle(pid, 10)
+    return True
+
+
+def _cancel_at_ibm(run_dir, timeout=120) -> dict:
+    """Cancel the run's jobs at IBM, in a process of its own (qwl.cancel); -> what it did, or {"error": ...}."""
+    try:
+        proc = subprocess.run([sys.executable, "-m", "qwl.cancel", str(run_dir)], capture_output=True, text=True,
+                              timeout=timeout, env=dict(os.environ, PYTHONWARNINGS="ignore"), check=False)
+        answer = json.loads(proc.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        return {"error": f"IBM Quantum did not answer within {timeout} seconds"}
+    except (ValueError, IndexError):
+        return {"error": "could not read the answer: " + (proc.stderr.strip()[-500:] or "no output")}
+    return answer.get("cancel") or {"error": answer.get("error", "no answer")}
+
+
+def cancel_template_runs(code) -> list:
+    """For a template that is no longer active: stop the runs started under it that are not settled. Each one's
+    script submits nothing more, a step still working is stopped, and its jobs still queued or running at IBM
+    are cancelled, with the session or batch they run in. -> one entry per run. Every run is in the ledger."""
+    from . import templates
+
+    folder, record = templates.find(code)
+    if templates.state(record) == "active":
+        raise ToolError(f"template {code} is active: revoke it before cancelling its runs")
+    lines = templates._lines(folder)
+    done = {x["reservation"] for x in lines if x["event"] in ("settled", "released")}
+    out = []
+    for line in lines:
+        if line["event"] != "started" or line["reservation"] in done or not line.get("run_id"):
+            continue
+        try:
+            run_dir, _, run = _locate(line["run_id"])
+        except ToolError:
+            continue
+        if run is None or (run.get("template") or {}).get("code") != code or \
+                _state(line["run_id"])["status"] == "completed":
+            continue
+        _hold_to_template(line["run_id"])                   # its script submits no further job
+        stopped = _stop_process(run_dir, run.get("pid"))
+        result = _cancel_at_ibm(run_dir)
+        entry = {"run_id": line["run_id"], "process_stopped": stopped, **result}
+        templates._ledger(folder, event="cancelled", reservation=line["reservation"], **entry)
+        out.append(entry)
+    return out
+
+
 def _template_allows_resume(run_id):
     """A stopped run under a template is continued only while the template is active and the run's reservation still
     stands: continuing can submit, and what is submitted has to be covered."""

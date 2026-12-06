@@ -5,6 +5,21 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Approval templates, part 6c: `revoke --cancel`
+
+* **`qwl template revoke CODE --cancel`** also stops the runs under the template that are still
+  going, and works on a template already revoked. Each such run submits no further job, a step
+  of it still working here is stopped, and its jobs still queued or running at IBM are cancelled,
+  with the session or batch they run in. Completed runs are left alone.
+* Cancelling runs in a process of its own (`python -m qwl.cancel RUN_DIR`). It gets IBM's service
+  from the run's own generated script, so it uses the run's account, and reads no credentials
+  itself. Only the run's own script is ever signalled, never a process that has since taken its
+  process ID.
+* The ledger gets a `cancelled` line for each run: what was cancelled, what had already finished,
+  and what could not be cancelled and why.
+
+No tool revokes or cancels. No language change; template and approval codes are unchanged.
+
 ### Approval templates, part 6b: runs with more than one job
 
 A run under a template was limited to one job. It can now have several quantum tasks, `minimize`
