@@ -255,7 +255,8 @@ def plan(path) -> dict:
                                   "depth": size[2]})
     if errors:
         return {"valid": False, "errors": errors, "notes": notes}
-    notes.append("The circuits are not yet checked against the machines: that is done when a run is submitted.")
+    notes.append("The circuits are not checked against the machines here. IBM checks each job's circuits when it is "
+                 "submitted, and refuses one the machine cannot run before any QPU time is used.")
     out = {"valid": True, "errors": [], "notes": notes, "name": t["name"], "workload": base["name"],
            "template": _covered_template(t), "inputs": inputs,
            "fixed": sorted(n for n in declared if n not in rules), "combinations": len(combinations),
@@ -304,6 +305,8 @@ def code(t, a, combinations) -> str:
     covered = {"template": _covered_template(t), "document": document, "circuits": combinations, "files": files_of(a)}
     return hashlib.sha256(json.dumps(covered, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
+
+_template_code = code
 
 # ------------------------------------------------------------------------------------------------ the store
 def store() -> "os.PathLike":
@@ -423,3 +426,172 @@ def revoke(code) -> dict:
     (folder / "template.json").write_text(json.dumps(record, indent=2, default=str))
     _ledger(folder, event="revoked")
     return record
+
+
+# ------------------------------------------------------------------------------------ a run under a template
+class Refused(QwlError):
+    """A run the template does not cover; ``check`` is the number of the check that failed (1 to 7)."""
+
+    def __init__(self, check, why):
+        super().__init__(f"not submitted (check {check}): {why}")
+        self.check, self.why = check, why
+
+
+def _combination(record, values):
+    """The approved combination the structural ``values`` select; -> (key, combination) or (None, None)."""
+    for k, combination in record["combinations"].items():
+        if all(_same(values.get(name), v) for name, v in combination["with"].items()):
+            return k, combination
+    return None, None
+
+
+def _effective(doc, name):
+    value = _default((doc.get("inputs") or {}).get(name))
+    number = _number(value)
+    return number if number is not None else value
+
+
+def authorize(code, a, given) -> dict:
+    """Checks 1 to 6 for a run of the analysed workload ``a`` (with its inputs and backend) under the template
+    ``code``; ``given`` are the inputs the run sets. -> {"folder", "record", "circuits", "combination", "cap"}.
+    Raises Refused naming the check. Nothing is sent anywhere."""
+    folder, record = find(code)
+    now = state(record)
+    if now != "active":                                                          # 1
+        raise Refused(1, f"template {code} is {now}")
+    t = read(folder / "template.yaml")
+    t["x-source"] = record["template_file"]
+    try:
+        base = analyze(_load(t))
+    except QwlError as exc:
+        raise Refused(2, f"the workload cannot be read as the template covers it: {exc}") from None
+    stored = {k: c["circuits"] for k, c in record["combinations"].items()}
+    if not base.ok or _template_code(t, base, stored) != code:               # 2
+        raise Refused(2, "the workload, its profiles or a file it names is not the one the template covers. "
+                         "Plan the template again, and have it approved again")
+    backend = a.doc["target"].get("backend")
+    if a.access != "cloud" or backend not in record["backends"]:                 # 3
+        raise Refused(3, f"the run names {backend or 'no backend'}; the template allows "
+                         f"{', '.join(record['backends'])}")
+    rules = record["inputs"]
+    for name, value in given.items():                                           # 4
+        if name not in rules:
+            raise Refused(4, f"input '{name}' is fixed by the template; a run cannot set it")
+        if not fits(rules[name]["rule"], _number(value) if isinstance(value, str) and _number(value) is not None
+                    else value):
+            raise Refused(4, f"input '{name}' = {value!r} is outside its rule {rules[name]['rule']}")
+    for name, item in rules.items():
+        value = _effective(a.doc, name)
+        if not fits(item["rule"], value):
+            raise Refused(4, f"input '{name}' would be {value!r}, outside its rule {item['rule']}")
+    structural = {n: _effective(a.doc, n) for n, item in rules.items() if item["kind"] == "structural"}
+    key_, combination = _combination(record, structural)
+    if combination is None:
+        raise Refused(5, f"no approved circuits for {_say(structural)}")
+    path = folder / combination["file"]                                          # 5
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != combination["sha256"]:
+        raise Refused(5, "the saved circuits of this combination are not the ones that were approved")
+    differ = build.verify(path, combination["circuits"])
+    if differ:
+        raise Refused(5, f"the saved circuits differ from the approved ones ({', '.join(differ)})")
+    quantum = [n for n, t_ in a.tasks.items() if t_["type"] in ("sample", "estimate", "execute", "learn_noise",
+                                                                  "calibrate", "minimize", "repeat")]
+    mode = a.doc["target"].get("mode", "job")
+    if len(quantum) != 1 or a.tasks[quantum[0]]["type"] in ("minimize", "repeat") or mode != "job":   # 6
+        raise Refused(6, "a run under a template is, for now, one job on the machine: one quantum task, no loops "
+                         "and no session or batch, so that the per-run budget can be held to")
+    cap = max(1, int(record["budget"]["per_run_seconds"]))
+    return {"folder": folder, "record": record, "combination": key_, "cap": cap,
+            "circuits": {"code": code, "file": str(path), "sha256": combination["sha256"],
+                         "digests": dict(combination["circuits"]), "from": f"template {code}"}}
+
+
+def hold_to(a, cap):
+    """Cap every job of the run at ``cap`` QPU seconds (IBM's max_execution_time), whatever the workload says."""
+    target = a.doc["target"]
+    target["max_execution_time"] = min(int(target.get("max_execution_time") or cap), cap)
+    for t in a.tasks.values():
+        opts = t.get("options")
+        if isinstance(opts, dict):
+            for holder in (opts, opts.get("environment") if isinstance(opts.get("environment"), dict) else None):
+                if holder is not None and "max_execution_time" in holder:
+                    holder["max_execution_time"] = min(int(holder["max_execution_time"]), cap)
+
+
+class _Lock:
+    def __init__(self, folder):
+        self.path = folder / "ledger.lock"
+
+    def __enter__(self):
+        import fcntl
+
+        self.fh = open(self.path, "a")
+        fcntl.flock(self.fh, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        import fcntl
+
+        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        self.fh.close()
+
+
+def _lines(folder):
+    path = folder / "ledger.jsonl"
+    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()] if path.exists() else []
+
+
+def spent(folder, day=None) -> dict:
+    """QPU seconds and runs of a UTC day: a run counts at its reservation until IBM's usage settles it."""
+    day = day or _today().isoformat()
+    lines = _lines(folder)
+    released = {x["reservation"] for x in lines if x["event"] == "released"}
+    settled = {x["reservation"]: x["seconds"] for x in lines if x["event"] == "settled"}
+    runs = [x for x in lines if x["event"] == "reserved" and x["day"] == day and x["reservation"] not in released]
+    return {"day": day, "runs": len(runs), "seconds": sum(settled.get(x["reservation"], x["seconds"]) for x in runs)}
+
+
+def reserve(folder, record, seconds) -> str:
+    """Check 7: take ``seconds`` of the day's budget, under a lock so that runs at once cannot overshoot together;
+    -> the reservation's ID. Raises Refused."""
+    import uuid
+
+    budget = record["budget"]
+    with _Lock(folder):
+        day = spent(folder)
+        if day["seconds"] + seconds > budget["per_day_seconds"]:
+            raise Refused(7, f"the day's budget is used: {day['seconds']} of {budget['per_day_seconds']} QPU seconds "
+                             f"are reserved or used today (UTC), and a run reserves {seconds}")
+        if budget.get("per_day_runs") and day["runs"] >= budget["per_day_runs"]:
+            raise Refused(7, f"the day's {budget['per_day_runs']} runs have been made")
+        rid = uuid.uuid4().hex[:12]
+        _ledger(folder, event="reserved", reservation=rid, day=day["day"], seconds=seconds)
+    return rid
+
+
+def submit(code, a, given, start) -> dict:
+    """Submit a run under a template: checks 1 to 7, then ``start`` (``agent.start``) with the approved circuits.
+    Every decision goes into the template's ledger."""
+    try:
+        ok = authorize(code, a, given)
+    except Refused as exc:
+        if exc.check > 1 or (store() / str(code) / "template.json").is_file():
+            _ledger(store() / str(code), event="refused", check=exc.check, why=exc.why, inputs=given,
+                    backend=a.doc["target"].get("backend"))
+        raise
+    folder, record = ok["folder"], ok["record"]
+    try:
+        rid = reserve(folder, record, ok["cap"])
+    except Refused as exc:
+        _ledger(folder, event="refused", check=7, why=exc.why, inputs=given, backend=a.doc["target"].get("backend"))
+        raise
+    hold_to(a, ok["cap"])
+    try:
+        run = start(a, ok["circuits"], code, template={"code": code, "reservation": rid, "inputs": given,
+                                                      "combination": ok["combination"], "reserved_seconds": ok["cap"]})
+    except BaseException as exc:
+        _ledger(folder, event="released", reservation=rid, why=f"{type(exc).__name__}: {exc}")
+        raise
+    _ledger(folder, event="started", reservation=rid, run_id=run.get("run_id"), backend=a.doc["target"].get("backend"),
+            inputs=given)
+    return run

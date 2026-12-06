@@ -1542,7 +1542,7 @@ Four things are not checked yet, and fail when the workload is built
 | `qwl run FILE` | Compile and run on this machine. A workload for Slurm is submitted as its jobs and waited for, through this machine's `sbatch` or QWL's stand-in (section 9.2). `--task`, `--resume`, `--detach` (section 10), `--dry-run`, `--resume [RUN_ID]`, `--approve CODE` (see below), `--seed N` (5.2), `--force`, `--json`, `-q`, `-v`. Every run is kept under `.qwl/NAME/runs/` (section 10). After the run it prints the run's ID and the seed it used, on standard error. |
 | `qwl compile FILE -o DIR` | Write `workload.py`, `requirements.txt`, `plan.txt`, `workload.json`, and Slurm or managed-workflow files. For a managed workflow that uses QPU time, `--approve CODE` gives a `deploy.py` that may run it; without the code it only uploads (9.3). |
 | `qwl deploy FILE` | Upload a workload as an IBM managed workflow and start it, without waiting: prints the run's ID and IBM's job ID, and `qwl collect RUN` fetches the result (9.3). Needs `--approve CODE` (or a yes at a terminal) when the workflow uses QPU time. `--no-run` uploads only and needs no code. `--wheelhouse DIR` and `--ignore-conflicts` (also on `qwl plan` and `qwl compile`) decide where the wheels for what IBM's environment lacks come from, and whether a version the workload asks for may replace IBM's (9.3). `--json`, `--home DIR`. |
-| `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
+| `qwl submit FILE` | Submit to an IBM backend without waiting (section 10). Needs `--backend` and the approval code of the plan (`--approve CODE`, or a yes at a terminal), or an approved template (`--template CODE`, 14.1). Prints the run's ID, the IBM job ID and the status `waiting`. Each run gets a folder of its own under `~/.qwl/agent/runs` (`--home DIR` or `QWL_HOME` moves it). `--json`. |
 | `qwl collect [RUN]` | Where a run stands. For a submitted run that is waiting it asks IBM about the job, fetches a finished result, and submits the workload's next job if it has one. Without `RUN`, lists the recent runs and contacts nobody: those `qwl submit` and the agent tools started, and those `qwl run` made in the current directory, simulations and hardware runs alike, each with its ID, when it started, its target, seed, status and outputs. `--resume` continues a submitted run that failed or was interrupted (a run made by `qwl run` is continued with `qwl run FILE --resume RUN`). `--json`. |
 | `qwl runs prune [NAME]` | Remove finished runs kept in the current directory: `--keep N` keeps the newest N of each workload, `--older-than AGE` (`12h`, `30d`) removes those that ended longer ago. One of the two is required; `--dry-run` only lists. Running and waiting runs are never removed, and nothing is ever removed without this command. |
 | `qwl template plan TEMPLATE` | Show what approving an approval template would cover, and its code (14.1). Approves nothing and contacts nobody. `--json`. |
@@ -1676,8 +1676,37 @@ happened under it. A template is `active`, `revoked` or `expired` (once its
 and is not undone; approving the same file again registers it afresh.
 `qwl template list` and `qwl template show CODE` say what is approved.
 
-Runs under a template come in a later step of `design/approval-templates.md`.
-Until then a template cannot be used to submit anything.
+**A run under a template.** `qwl submit FILE --backend NAME --template CODE
+--set ...` takes the template's code in place of an approval code (never
+both). Before anything is sent to IBM it makes these checks, in this order,
+and a refusal says which one failed (`not submitted (check N): ...`):
+
+1. The template is approved here, active, and not expired.
+2. The workload, its profiles and the files it names are the ones the
+   template covers: its code is worked out again and has to match.
+3. The run's backend is on the template's list.
+4. Every input the run sets is a templated one and satisfies its rule, and so
+   does the value each templated input will have (the workload's own value,
+   when the run does not set it).
+5. The saved circuits of this run's structural combination are the approved
+   ones (SHA-256 of the file, and the hash of each circuit). The run is handed
+   those; it never builds its own.
+6. The run is one job on the machine: one quantum task, no loop, and
+   `mode: job`. (Loops, sessions and batches come later.) Every job of the
+   run gets `max_execution_time` of at most `per_run_seconds`, whatever the
+   workload says. IBM counts that limit in QPU seconds and cancels a job that
+   goes over it, though not to the second: its usage is collected now and
+   then, so a run can go slightly over.
+7. The day's budget can take the run: `per_run_seconds` is reserved in the
+   ledger, under a lock, so that runs started at once cannot overshoot the
+   day together. A reservation counts as used until IBM's usage settles it.
+   `per_day_runs`, if given, is held to as well. A run that fails to start
+   gives its reservation back.
+
+The run then starts as an approved run does. Its record carries the
+template's code, the reservation, and the inputs. The template's ledger has
+one line per decision: reserved, started, refused (with the check and why),
+released.
 
 ## 15. Coverage
 

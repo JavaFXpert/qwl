@@ -457,6 +457,8 @@ def main(argv=None):
     r.add_argument("-v", "--verbose", action="store_true", help="progress messages for local runs too, and full tracebacks")
     sm = common(sub.add_parser("submit", help="submit to an IBM backend without waiting; 'qwl collect' fetches the result"))
     sm.add_argument("--approve", metavar="CODE", help="the approval code 'qwl plan' shows for this run")
+    sm.add_argument("--template", metavar="CODE", help="run under an approved template instead of an approval code "
+                                                       "(the inputs, the machine and the budget are checked against it)")
     for sp in (r, sm):
         sp.add_argument("--allow-failed-expect", action="store_true",
                         help="at a terminal, where the plan is shown and a yes is asked for: " + refused)
@@ -621,6 +623,13 @@ def main(argv=None):
                         raise QwlError("'qwl submit' is for IBM backends: name one with --backend. "
                                        "Simulators run at once with 'qwl run'.")
                     args.dry_run = False
+                    if args.template:
+                        from . import templates
+
+                        if args.approve:
+                            raise QwlError("give an approval code or a template, not both")
+                        return _show_run(templates.submit(args.template, a, dict(parse_sets(args.set)), agent.start),
+                                         args.json)
                     circuits = _approved(a, args)   # the same check as 'qwl run' and the qwl_submit tool
                     code = args.approve or report.approval_code(a)
                     return _show_run(agent.start(a, circuits, code), args.json)
