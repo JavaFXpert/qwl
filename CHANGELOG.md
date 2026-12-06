@@ -5,6 +5,21 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### `qwl deploy --standin DIR`
+
+* `qwl deploy FILE --standin DIR` sends a managed workflow to the stand-in that
+  `qwl managed-standin DIR` set up, instead of IBM, and `qwl collect` follows the run there.
+  * It needs no IBM account, unless the workflow uses a backend the stand-in was set up with.
+  * A workflow for a backend the stand-in lacks is refused before anything is uploaded.
+  * The run's record and `qwl collect` say that it ran on the stand-in, what its job used beside its
+    compute profile, and what a run there has not shown.
+* **The safety model:** a collected stand-in run that simulated its quantum tasks counts as a
+  simulation of its document, as a simulated run at IBM already did. If it failed its expectations,
+  a hardware plan of the same document gets no approval code. This was decided by the owner, and the
+  plan says when the run it names was on the stand-in.
+* `qwl run` on a managed workflow now points to the stand-in as a way to try it here first.
+* No change to the language, to the generated files or to approval codes. SPEC.md 9.3.
+
 ### A stand-in for IBM's managed-workflow service
 
 * `qwl managed-standin DIR` writes a `qiskit_ibm_catalog` into `DIR/lib`. It keeps workflows in folders

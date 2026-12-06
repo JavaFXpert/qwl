@@ -293,6 +293,13 @@ def _show_run(state, as_json) -> int:
         for task, loop in (state.get("minimize") or {}).items():
             print(f"  minimize {task}: {loop['evaluations']} evaluation(s) on record"
                   + (f", best value so far {loop['best_value']:.8g}" if loop["best_value"] is not None else ""))
+        standin = state.get("standin")
+        if standin:
+            print(f"  stand-in  run on this machine by the managed-workflow stand-in in {standin.get('directory')}, "
+                  "not at IBM")
+            for line in (standin.get("usage") or {}).get("notes") or []:
+                print(f"  usage     {line} (reported, not enforced)")
+            print(f"  not shown {'; '.join(standin['not_tested'])}")
         if state.get("kind") == "managed workflow" and state.get("tasks_completed"):
             print(f"  tasks completed  {', '.join(state['tasks_completed'])}")
         usage = state.get("usage")
@@ -309,7 +316,7 @@ def _show_run(state, as_json) -> int:
         if state["status"] == "completed":
             print(render(state["outputs"]))
         elif state["status"] == "waiting":
-            print(f"  IBM reports the job as {state['waiting_for'].get('job_status')}; "
+            print(f"  {'the stand-in' if standin else 'IBM'} reports the job as {state['waiting_for'].get('job_status')}; "
                   f"collect later with:  qwl collect {state['run_id']}")
         elif state.get("error"):
             print(state["error"])
@@ -535,6 +542,9 @@ def main(argv=None):
     dp.add_argument("--approve", metavar="CODE",
                     help="the approval code 'qwl plan' shows; needed to run a workflow that uses QPU time")
     dp.add_argument("--no-run", action="store_true", help="upload only; needs no approval code")
+    dp.add_argument("--standin", metavar="DIR",
+                    help="deploy to the managed-workflow stand-in in DIR ('qwl managed-standin'), on this machine, "
+                         "instead of IBM; 'qwl collect' then follows the run there")
     dp.add_argument("--allow-failed-expect", action="store_true",
                     help="at a terminal, where the plan is shown and a yes is asked for: " + refused)
     dp.add_argument("--json", action="store_true", help="machine-readable result")
@@ -704,7 +714,7 @@ def main(argv=None):
                     args.dry_run, approval = False, None
                     if not args.no_run and _uses_qpu_time(a, args):     # the same check as 'qwl submit' makes
                         approval = _approved(a, args) or {"code": args.approve, "digests": {}}
-                    return _show_run(agent.deploy(a, approval, run=not args.no_run), args.json)
+                    return _show_run(agent.deploy(a, approval, run=not args.no_run, standin=args.standin), args.json)
                 if args.cmd == "submit":
                     a = _analyze(args)
                     if a.access != "cloud":
