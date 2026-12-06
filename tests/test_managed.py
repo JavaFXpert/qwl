@@ -603,6 +603,35 @@ def test_qwl_deploy_records_the_run_and_collect_fetches_its_result(tmp_path, ibm
     assert "needs runtime: {type: managed_workflow}" in capsys.readouterr().err
 
 
+@scripts
+def test_collect_says_what_a_completed_managed_run_did_and_that_its_usage_is_not_known_here(
+        tmp_path, ibm, account, capsys, monkeypatch):
+    """A managed workflow ran on ibm_kingston and completed: collect said tasks_completed [] and nothing about QPU
+    usage, so it read as if no task had run and as if the run had used no QPU time."""
+    path = account
+    code = agent.plan(path=str(path), backend="ibm_kingston")["approval_code"]
+    ibm.behave(status="QUEUED")
+    assert cli.main(["deploy", str(path), "--backend", "ibm_kingston", "--approve", code, "--json"]) == 0
+    run_id = json.loads(capsys.readouterr().out)["run_id"]
+    waiting = agent.collect(run_id)
+    assert waiting["status"] == "waiting" and waiting["tasks_completed"] == []          # nothing is known yet
+    assert "QWL does not fetch the QPU usage" in waiting["usage_not_reported"]
+
+    ibm.behave(status="DONE", result={"energy": -1.5})
+    done = agent.collect(run_id)
+    assert done["status"] == "completed" and done["tasks_completed"] == ["s", "e"]    # a completed run ran them all
+    assert "usage" not in done and "submitted at IBM, not from here" in done["usage_not_reported"]
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)                       # and a person is told so
+    assert cli.main(["collect", run_id]) == 0
+    shown = capsys.readouterr().out
+    assert "tasks completed  s, e" in shown and "QPU usage  not reported: QWL does not fetch" in shown
+
+    ibm.behave(status="DONE", result={"energy": 100.0})                        # simulated at IBM: no QPU time at all
+    assert cli.main(["deploy", str(path), "--json"]) == 0
+    simulated = agent.collect(json.loads(capsys.readouterr().out)["run_id"])
+    assert simulated["tasks_completed"] == ["s", "e"] and "usage_not_reported" not in simulated
+
+
 def test_deploy_py_fetches_the_result_of_an_earlier_job(tmp_path, ibm):
     """The generated files work on their own: --job fetches a job's result, and uploads and runs nothing."""
     _, build = compiled(tmp_path, ON_A_QPU)

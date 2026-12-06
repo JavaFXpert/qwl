@@ -1145,7 +1145,11 @@ run's seed, how it ended, its document identifier and, when the workload has an
 `expect` section, what each expectation came to. `deploy.py` takes it out of
 the result, prints the seed and the expectations, and keeps it in its record.
 `qwl collect` reports the seed, `expectations` and `expectations_passed` as for
-any run. A collected managed run that simulated its quantum tasks counts as a
+any run. The tasks report their progress at IBM, so `tasks_completed` stays
+empty until the workflow has completed, and then names every task. QWL does not
+fetch the QPU usage of a managed workflow's jobs, which are submitted at IBM:
+for one on an IBM backend, `qwl collect` says so (`usage_not_reported`) instead
+of giving a `usage`. A collected managed run that simulated its quantum tasks counts as a
 simulation of its document for the rule of section 10.1: if it failed its
 expectations, a hardware plan of the same document gets no approval code.
 
