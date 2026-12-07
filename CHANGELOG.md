@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### `qwl-remote`: fuller help, and a plain answer from an older service
+
+* `qwl-remote --help`, and `--help` after each command, now say what every argument is and give worked
+  examples (MaxCut on a pentagon with a chord); a test runs every example through the tool's own parser.
+* `keys check` against a service without `GET /whoami` (one older than the tool, or one Render is still
+  replacing) said `404` for each key and ended "2 key(s) need attention", as if the keys were wrong. It now
+  says the service has no `/whoami`, that a deploy may still be going, and that the keys were not checked.
+
 ### `qwl-remote`: the service from your own computer, keys from the Keychain
 
 * `service/remote/qwl_remote.py` (Python's standard library only) does what the README's `curl` commands
