@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MaxCut Demo</title>
-<meta name="claude:search" content="An interactive MaxCut demo: draw a small graph, then watch a variational quantum algorithm built with Qiskit split its nodes so the most edge weight crosses the cut. Tabs explain the algorithm step by step and show what ran on the simulator or on IBM Quantum hardware. Styled like an engineering drawing on grid paper, with alternative instrument-panel and datasheet looks.">
+<meta name="claude:search" content="An interactive MaxCut demo: draw a small graph, then watch VQE, the variational quantum eigensolver, built with Qiskit, split its nodes so the most edge weight crosses the cut. Tabs explain the algorithm step by step and show what ran on the simulator or on IBM Quantum hardware. Styled like an engineering drawing on grid paper, with alternative instrument-panel and datasheet looks.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
@@ -16,8 +16,8 @@
 
 <header class="top">
   <div class="title">
-    <h1>MaxCut, by variational search</h1>
-    <p class="label">Qiskit · IBM Quantum · split a graph so the most weight crosses the cut</p>
+    <h1>MaxCut, by VQE</h1>
+    <p class="label">Variational quantum eigensolver · Qiskit · IBM Quantum</p>
   </div>
   <div class="side-top">
     <details class="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each preset; a graph you change uses a stand-in in your browser. “Run on IBM Quantum” replays the same numbers at a hardware session’s pace.</p></details>
@@ -31,7 +31,7 @@
   <div class="figline graphline"><span class="label" id="g-h">Fig. 1 — Graph</span><span class="label grow" id="g-meta"></span><button class="btn" id="open-edit">✎ Edit graph</button></div>
   <div class="fig graph-fig" id="graph-fig">
     <svg id="graph" role="img" aria-label="The graph"></svg>
-    <div class="editbar" id="editbar" hidden><span>Editing the graph</span><button class="btn icon close" id="close-edit" aria-label="Leave edit mode">✕</button></div>
+    <div class="editbar" id="editbar" hidden><span>Editing the graph</span></div>
     <div class="edge-pop" id="edge-pop" hidden>
       <span class="label">Weight</span>
       <div class="seg" id="weights"></div>
@@ -62,6 +62,7 @@
     </div>
     <button class="btn ghost" id="undo">Undo</button>
     <span class="grow"></span>
+    <button class="btn" id="cancel-edit">Cancel</button>
     <button class="btn primary" id="done-edit">Done</button>
   </div>
 </section>
@@ -82,7 +83,7 @@
     </div>
     <article class="part" id="part-energy" data-part="energy">
       <h2><span class="n">1</span> The graph becomes an energy</h2>
-      <p>Each edge between nodes <i>i</i> and <i>j</i> adds a term <span class="math">w/2 · Z<sub>i</sub>Z<sub>j</sub></span>. A term is lowest when its two nodes are on different sides, so the lowest energy is the largest cut: <span class="math">cut = W/2 − energy</span>, where <i>W</i> is the total weight.</p>
+      <p>Each edge between nodes <i>i</i> and <i>j</i> adds a term <span class="math">w/2 · Z<sub>i</sub>Z<sub>j</sub></span>. A term is lowest when its two nodes are on different sides, so the lowest energy is the largest cut: <span class="math">cut = W/2 − energy</span>, where <i>W</i> is the total weight. VQE, the variational quantum eigensolver, finds that lowest energy: a quantum circuit prepares a state, and a classical optimizer tunes the circuit.</p>
       <div class="terms" id="terms"></div>
       <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
     </article>
@@ -94,7 +95,7 @@
     </article>
     <article class="part" id="part-search" data-part="search" hidden>
       <h2><span class="n">3</span> The search</h2>
-      <p>An optimizer (COBYLA) tries angles, asks for the energy, and keeps what lowers it. Each try is one estimate of the circuit: one job on IBM Quantum hardware.</p>
+      <p>VQE’s classical optimizer (COBYLA) tries angles, asks for the energy, and keeps what lowers it. Each try is one estimate of the circuit: one job on IBM Quantum hardware.</p>
       <div class="figline"><span class="label">Fig. 2 — Expected cut per step</span></div>
       <div class="fig chart-fig"><svg id="chart" role="img" aria-label="Expected cut at each optimizer step"></svg></div>
       <button class="btn ghost next" data-go="readout">Next: the readout ›</button>

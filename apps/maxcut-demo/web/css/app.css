@@ -40,9 +40,7 @@ p { margin: 0; }
 .graph-fig.editing { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .graphline { align-items: center; }
 .graphline #g-meta { text-align: right; }
-.editbar { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; background: var(--accent); color: var(--accent-ink); font: 600 12px var(--mono); text-transform: var(--label-case); letter-spacing: var(--label-track); }
-.editbar .close { border: 0; color: inherit; }
-.editbar .close:hover { background: rgba(255, 255, 255, 0.15); }
+.editbar { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: flex; align-items: center; min-height: 40px; padding: 0 12px; background: var(--accent); color: var(--accent-ink); font: 600 12px var(--mono); text-transform: var(--label-case); letter-spacing: var(--label-track); }
 .editbar[hidden], .tools[hidden], #open-edit[hidden] { display: none; }
 
 .fig { position: relative; }
@@ -170,7 +168,8 @@ dialog .row { display: flex; justify-content: flex-end; gap: 10px; }
   .top .label { display: none; }
   .side-top { flex-direction: column-reverse; align-items: flex-end; gap: 4px; }
   .tools .grow { display: none; }
-  .tools .btn.primary, .tools .btn.hw { flex: 1; }
+  .tools .btn.primary, .tools .btn.hw { flex: 1 1 auto; }
+  #cancel-edit, #done-edit { flex: 1 1 40%; }
   .tools .sel .label { display: none; }
   .subtabs button { flex-direction: column; gap: 2px; font-size: 12px; }
   .spec b { font-size: 14px; }

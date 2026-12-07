@@ -372,20 +372,28 @@ import * as M from './model.js';
     Object.assign(S, u); S.selNode = -1; S.selEdge = -1; S.shown = []; closePop(); clearRun(); syncTools(); draw(); panels();
   });
   // Edit mode keeps the last run until the graph actually changes: leaving it unchanged goes back to that result.
+  // Done keeps the changes; Cancel puts the graph, its last result and Undo back as they were before editing.
   function openEdit() {
     if (S.run && S.run.phase !== 'done') return;
+    S.before = { ...snapshot(), run: S.run, undo: S.undo.length };
     S.editing = true; S.mode = 'edit'; S.playing = false;
     syncTools(); kick(); draw();
   }
-  function closeEdit() {
-    S.editing = false; S.selNode = -1; S.selEdge = -1; closePop();
-    if (S.run && S.run.phase !== 'queued') { S.mode = 'cut'; S.frame = maxFrame(); }
+  function closeEdit(keep) {
+    if (!keep && S.before) {
+      const b = S.before;
+      Object.assign(S, { nodes: b.nodes, graph: b.graph, pos: b.pos, preset: b.preset, run: b.run });
+      S.undo.length = Math.min(S.undo.length, b.undo); S.shown = [];
+    }
+    S.before = null; S.editing = false; S.selNode = -1; S.selEdge = -1; closePop();
+    S.mode = S.run && S.run.phase !== 'queued' ? 'cut' : 'edit';
+    if (S.mode === 'cut') S.frame = maxFrame();
     syncTools(); kick(); draw(); panels();
   }
   $('open-edit').addEventListener('click', openEdit);
-  $('close-edit').addEventListener('click', closeEdit);
-  $('done-edit').addEventListener('click', closeEdit);
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.editing && !$('signin').open) closeEdit(); });
+  $('cancel-edit').addEventListener('click', () => closeEdit(false));
+  $('done-edit').addEventListener('click', () => closeEdit(true));
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.editing && !$('signin').open) closeEdit(false); });
   $('preset').addEventListener('change', (ev) => { if (ev.target.value !== 'custom') { remember(); loadPreset(ev.target.value); } });
   $('simulate').addEventListener('click', () => start('simulator'));
   $('hardware').addEventListener('click', () => start('hardware'));
