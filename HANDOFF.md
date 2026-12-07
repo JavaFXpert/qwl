@@ -455,11 +455,10 @@ Hardware runs took 5 to 9 minutes; the page says 5 to 10, depending on the queue
 **Any machine** (pull requests 127 and 128). The owner wanted hardware runs on any machine the IBM token can
 reach, least busy by default, chosen in the page. A template may now say `backends: any` (SPEC 14.1); each
 run still names its one machine, and `least_busy` is still refused. The MaxCut template file says `any`,
-and the page has a Machine menu for the presenter ("Least busy" first). The template approved on the
-service, `5ed21a81230d`, still lists `ibm_kingston` alone, so until the owner approves the new file the menu
-offers only that machine. To switch: in a shell on the service's instance,
-`cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/maxcut-vqe.template.yaml`, type
-its code, put the code in the demo's `MAXCUT_DEMO_TEMPLATE`, and revoke `5ed21a81230d`.
+and the page has a Machine menu for the presenter ("Least busy" first). Done and verified on 2026-12-07:
+the owner approved the new file in the qwl-service shell (not the maxcut-demo one, which has no QWL), put its
+code in the demo's `MAXCUT_DEMO_TEMPLATE` (`qwl-remote templates` lists it), and revoked `5ed21a81230d`. The
+menu lists every machine the account can use, and a hardware run from the page on `ibm_marrakesh` worked.
 
 Still to check: whether Render passes each visitor's own address. The server takes the last entry of
 `X-Forwarded-For` (`MAXCUT_DEMO_BEHIND_PROXY=1`) for the per-visitor simulation limit, and this was not
