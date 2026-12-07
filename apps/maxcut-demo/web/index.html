@@ -20,7 +20,7 @@
     <p class="label">Variational quantum eigensolver · Qiskit · IBM Quantum</p>
   </div>
   <div class="side-top">
-    <details class="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each preset; a graph you change uses a stand-in in your browser. “Run on IBM Quantum” replays the same numbers at a hardware session’s pace.</p></details>
+    <details class="proto" id="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each preset; a graph you change uses a stand-in in your browser. “Run on IBM Quantum” replays the same numbers at a hardware session’s pace.</p></details>
     <div class="who" id="who"></div>
   </div>
 </header>
@@ -149,7 +149,8 @@
     <p>Signed in, you can also run the graph on IBM Quantum hardware, within today’s budget.</p>
     <label for="pass">Passphrase</label>
     <input id="pass" type="password" autocomplete="current-password" required>
-    <p class="note">Prototype: any passphrase signs you in.</p>
+    <p class="note" id="signin-note">Prototype: any passphrase signs you in.</p>
+    <p class="note err" id="signin-err" role="alert" hidden></p>
     <div class="row"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Sign in</button></div>
   </form>
 </dialog>

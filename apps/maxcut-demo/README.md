@@ -1,30 +1,81 @@
 # MaxCut demo
 
-A web page that shows MaxCut solved by VQE: you draw a graph, press Simulate, and watch the cut form as the
-optimizer works. It is a **prototype**: it replays recorded runs and does not call the service yet.
+A web page that shows MaxCut solved by VQE. You draw a graph, press Simulate, and watch the cut form as the
+optimizer works. The Algorithm view explains energy, circuit, search, readout and answer; the Backend view
+shows the session and its jobs.
 
 * `web/` is the page: plain JavaScript modules, SVG and CSS, with no build step.
   * `js/model.js` holds the mathematics. The circuit is one RY per qubit, so its state is a product state
     and every picture is exact.
-  * `js/app.js` draws the page.
+  * `js/app.js` draws the page, and talks to its server when it has one.
   * `css/looks.css` holds three looks (Drafting sheet, Instrument, Datasheet) as design tokens; the footer's
     Look menu switches between them.
 * `web/data/recorded.json` holds runs of `examples/15-maxcut-vqe.qwl.yaml` on the ideal simulator, one for
-  each preset graph: every optimizer step, the outputs and the task timings.
-  `tools/record.py` makes it; it runs locally and contacts nothing.
-* A graph that is not a preset is solved in the browser by a simple pattern search, and the page says it is
-  a stand-in, not COBYLA.
-* "Run on IBM hardware" replays the simulator's numbers and says so. The presenter's sign-in is a mock that
-  accepts any passphrase.
+  each preset graph: every optimizer step, the outputs and the task timings. `tools/record.py` makes it;
+  it runs locally and contacts nothing. The page opens on one of them.
+* `server/` is the page's server (FastAPI, no Qiskit). It serves the page and runs graphs through the QWL
+  service (`service/`).
 
-To look at it:
+## With its server
+
+The server holds a planner key of the service, in its own environment; the page never sees it.
+
+* **Anyone** can simulate a graph of 3 to 8 nodes. The server checks the graph's shape before the service
+  sees it, and allows 20 simulations per visitor's address every 10 minutes (`MAXCUT_DEMO_SIMULATIONS`).
+  The page follows the run, then replays its 30 steps.
+* **The presenter** signs in with a passphrase and can also run the graph on IBM hardware. The run goes
+  under the MaxCut approval template that a person approved at a terminal on the service
+  (`service/workloads/maxcut-vqe.template.yaml`). The service and QWL check the template, its machine, its
+  inputs and its budget before anything reaches IBM; the server adds no way round them. The page shows each
+  step as its job comes back, the job IDs, the QPU time charged, and what is left of the day's budget.
+* The passphrase is kept only as a salted scrypt hash. Five wrong tries from one address (or 30 in all)
+  wait 15 minutes. Signing in sets a signed cookie for 12 hours: HTTP-only, HTTPS-only, `SameSite=Strict`.
+  A new passphrase signs the presenter out.
+* A page follows only the runs its server started, by a signed token. It is shown the run's status,
+  steps, outputs, job IDs and QPU time; never keys, codes, names, paths or the service's own messages.
+
+| Setting | What it is |
+|---|---|
+| `MAXCUT_DEMO_SERVICE_URL` | The service, such as `https://qwl-service.onrender.com` |
+| `MAXCUT_DEMO_SERVICE_KEY` | A planner key of the service, for the demo alone (secret) |
+| `MAXCUT_DEMO_PRESENTER` | The passphrase's hash, from `python -m maxcut_demo passphrase` (secret) |
+| `MAXCUT_DEMO_TEMPLATE` | The code of the MaxCut template approved on the service |
+| `MAXCUT_DEMO_BACKEND` | Default `ibm_kingston`, the template's machine |
+| `MAXCUT_DEMO_SECRET` | Signs the cookie and the run tokens. Without it, a restart signs the presenter out |
+| `MAXCUT_DEMO_BEHIND_PROXY` | `1` on a host's proxy: a visitor's address is the last one in `X-Forwarded-For` |
+| `MAXCUT_DEMO_SECURE_COOKIES` | Default `1`. `0` only to sign in over plain HTTP on your own machine |
+
+Without the service's address and key, the page replays the recorded runs; without the passphrase or the
+template, it offers no hardware runs.
+
+**Setting it up on Render** (`render.yaml` has it as the `maxcut-demo` service). On your Mac:
+
+1. A planner key for the demo: `python -m qwl_service new-key maxcut-demo`. Add
+   the `maxcut-demo=...` entry it prints to the service's `QWL_SERVICE_PLANNER_KEYS`, and the key itself to
+   the demo's `MAXCUT_DEMO_SERVICE_KEY`.
+2. The presenter's passphrase: `cd apps/maxcut-demo/server && python3 -m maxcut_demo passphrase` (at a
+   terminal; it prints only the hash). Put the hash in `MAXCUT_DEMO_PRESENTER`.
+3. The template's code (the one approved on the service) in `MAXCUT_DEMO_TEMPLATE`.
+
+After the first deploy, check the visitor-address setting. Its log line "simulations limited for ADDRESS"
+should show a visitor's address, not the host's. If it shows the host's, every visitor shares one limit.
+
+**On your own machine:**
 
 ```
-cd apps/maxcut-demo/web && python3 -m http.server 8765      # then open http://127.0.0.1:8765
+pip install -r apps/maxcut-demo/server/requirements.txt
+cd apps/maxcut-demo/server && MAXCUT_DEMO_SECURE_COOKIES=0 python -m maxcut_demo      # http://127.0.0.1:8000
 ```
 
-What the page may say: it is about Qiskit and IBM Quantum. It names neither the workload language nor where
-the service runs; `tests/test_maxcut_demo.py` checks that, and that the recordings agree with `model.js`.
+With no settings it serves the page with the recorded runs. To look at the page alone, any static server
+will do: `cd apps/maxcut-demo/web && python3 -m http.server 8765`. Without a server, a graph that is not a
+preset is solved in the browser by a simple pattern search, the page says it is a stand-in and not COBYLA,
+and the presenter's sign-in is a mock.
 
-Still to come, each as its own change: the service shows a run's optimizer steps, and a small server for the
-demo holds its own planner key, checks the presenter's passphrase, and sends real runs.
+## Tests
+
+* `tests/test_maxcut_demo.py` (the repository's suite): the recordings agree with `model.js`, and the page
+  names neither the workload language nor where the service runs.
+* `cd apps/maxcut-demo/server && pytest` (35 tests): what the server passes on and keeps back, who may run on
+  hardware, the passphrase, the limits, the blueprint entry, and a real simulation through the real service over HTTP. Nothing
+  reaches IBM or the deployed service.

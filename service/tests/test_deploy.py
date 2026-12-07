@@ -12,7 +12,7 @@ from qwl_service.config import Config
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCKERFILE = (ROOT / "service" / "Dockerfile").read_text()
 BLUEPRINT = yaml.safe_load((ROOT / "render.yaml").read_text())
-(SERVICE,) = BLUEPRINT["services"]
+(SERVICE,) = [s for s in BLUEPRINT["services"] if s["name"] == "qwl-service"]   # the demo is beside it
 
 
 def env_of_image() -> dict:

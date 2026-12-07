@@ -26,3 +26,33 @@ services:
         value: "1"
       - key: QWL_SERVICE_HARDWARE      # plans, submissions and their collection reach IBM
         value: "1"
+
+  # The MaxCut demo's page and its server (apps/maxcut-demo; see its README). It needs no Qiskit: it runs graphs
+  # through qwl-service with a planner key of its own. Set in Render's dashboard, never here:
+  # MAXCUT_DEMO_SERVICE_KEY (the key itself; its NAME=SHA256 entry, maxcut-demo=..., goes in qwl-service's
+  # QWL_SERVICE_PLANNER_KEYS), MAXCUT_DEMO_PRESENTER (python -m maxcut_demo passphrase) and MAXCUT_DEMO_TEMPLATE
+  # (the code of the MaxCut template approved on qwl-service). Without the key the page replays recorded runs;
+  # without the passphrase or the template it offers no hardware runs.
+  - type: web
+    name: maxcut-demo
+    runtime: python
+    plan: starter             # no Qiskit here: a small instance; it does not sleep between visits
+    region: virginia
+    buildCommand: pip install -r apps/maxcut-demo/server/requirements.txt
+    startCommand: cd apps/maxcut-demo/server && python -m maxcut_demo
+    healthCheckPath: /api/live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: MAXCUT_DEMO_SERVICE_URL
+        value: https://qwl-service.onrender.com
+      - key: MAXCUT_DEMO_SERVICE_KEY
+        sync: false
+      - key: MAXCUT_DEMO_PRESENTER
+        sync: false
+      - key: MAXCUT_DEMO_TEMPLATE
+        sync: false
+      - key: MAXCUT_DEMO_SECRET          # signs the presenter's cookie and the pages' run tokens
+        generateValue: true
+      - key: MAXCUT_DEMO_BEHIND_PROXY    # a visitor's address is the last one in X-Forwarded-For
+        value: "1"
