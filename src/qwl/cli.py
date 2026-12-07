@@ -522,6 +522,8 @@ def main(argv=None):
     sm.add_argument("--approve", metavar="CODE", help="the approval code 'qwl plan' shows for this run")
     sm.add_argument("--template", metavar="CODE", help="run under an approved template instead of an approval code "
                                                        "(the inputs, the machine and the budget are checked against it)")
+    sm.add_argument("--requester", metavar="NAME", help="with --template: who asked for the run, recorded in the "
+                                                        "template's ledger and the run's record (not verified)")
     for sp in (r, sm):
         sp.add_argument("--allow-failed-expect", action="store_true",
                         help="at a terminal, where the plan is shown and a yes is asked for: " + refused)
@@ -731,13 +733,16 @@ def main(argv=None):
                         raise QwlError("'qwl submit' is for IBM backends: name one with --backend. "
                                        "Simulators run at once with 'qwl run'.")
                     args.dry_run = False
+                    if args.requester is not None and (not args.template or not args.requester.strip()
+                                                       or len(args.requester) > 200):
+                        raise QwlError("--requester is a short text (at most 200 characters), given with --template")
                     if args.template:
                         from . import templates
 
                         if args.approve:
                             raise QwlError("give an approval code or a template, not both")
-                        return _show_run(templates.submit(args.template, a, dict(parse_sets(args.set)), agent.start),
-                                         args.json)
+                        return _show_run(templates.submit(args.template, a, dict(parse_sets(args.set)), agent.start,
+                                                          requester=args.requester), args.json)
                     circuits = _approved(a, args)   # the same check as 'qwl run' and the qwl_submit tool
                     code = args.approve or report.approval_code(a)
                     return _show_run(agent.start(a, circuits, code), args.json)

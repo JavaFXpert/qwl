@@ -26,6 +26,7 @@ NAME = "bell-demo-direct"
 CODE = "0" * 12                 # the approval code the stand-in plan gives
 CHICAGO = {"name": "ibm_chicago", "qubits": 133, "pending_jobs": 3, "status": "active", "operational": True,
            "ready": True}
+FEZ = {**CHICAGO, "name": "ibm_fez", "pending_jobs": 0}
 PLANNER_KEY, APPROVER_KEY = "qwl_stand-in-planner-key", "qwl_stand-in-approver-key"
 PLANNER = {"Authorization": f"Bearer {PLANNER_KEY}"}
 APPROVER = {"Authorization": f"Bearer {APPROVER_KEY}"}
@@ -85,6 +86,17 @@ class StandIn(CliEngine):
         self.states[run_id] = {"run_id": run_id, "status": "waiting", "jobs": [{"task": "readout", "job_id": "d0job"}],
                                "waiting_for": {"task": "readout", "job_id": "d0job", "job_status": "QUEUED"},
                                "files": "/somewhere/on/the/server"}
+        return self.states[run_id]
+
+    async def submit_templated(self, path, inputs, backend, template, requester):
+        self.calls.append("submit_templated")
+        self.requesters = [*getattr(self, "requesters", []), requester]
+        if self.real:                # QWL's own checks; with no IBM account it starts nothing
+            return await super().submit_templated(path, inputs, backend, template, requester)
+        run_id = f"bell-demo-direct-20261207-120000-{len(self.states):04d}"
+        self.states[run_id] = {"run_id": run_id, "status": "running", "jobs": [{"task": "readout", "job_id": "d1job"}],
+                               "template": {"code": template, "reserved_seconds": 30, "settled_seconds": None,
+                                            "state": "active"}}
         return self.states[run_id]
 
     async def collect(self, run_id, account=True):
@@ -342,6 +354,11 @@ def test_an_approval_allows_one_run(make):
         assert plan["approval"]["state"] == "planned"
         assert client.post(f"/workloads/{NAME}/runs", json=RUN).status_code == 403
         assert client.post(f"/plans/{CODE}/approve", headers=APPROVER).status_code == 200
+        busy = client.post(f"/workloads/{NAME}/runs", json=RUN)            # one hardware run at a time
+        assert busy.status_code == 409 and busy.headers["retry-after"] == "60"
+        assert f"run {first.json()['run_id']} is still going (waiting)" in busy.json()["detail"]
+        assert client.get(f"/plans/{CODE}").json()["state"] == "approved"   # the approval is still good
+        engine.states[first.json()["run_id"]]["status"] = "completed"
         second = client.post(f"/workloads/{NAME}/runs", json=RUN)
         assert second.status_code == 202 and second.json()["run_id"] != first.json()["run_id"]
         history = client.get(f"/plans/{CODE}").json()["history"]
@@ -720,3 +737,93 @@ def test_a_finished_simulation_says_each_thing_once(make):
     for twice in ("name", "backend", "started", "finished", "jobs"):     # QWL's record of the run, said again
         assert twice not in found, twice
     assert found["workload"] == NAME and found["target"] == "ideal simulator" and found["simulator"] == "ideal"
+
+
+# ---------------------------------------------------------------- runs under an approval template
+BELL_TEMPLATE = """
+qwl_template: "1"
+name: bell-service
+workload: bell-demo-direct.qwl.yaml
+inputs:
+  shots: {type: integer, min: 100, max: 4000}
+backends: [ibm_chicago]
+budget: {per_run_seconds: 30, per_day_seconds: 300, per_day_runs: 5}
+expires: "%s"
+"""
+
+
+@pytest.fixture
+def template(make, monkeypatch):
+    """A template for the demo, approved under the service's QWL home as a person approves one at a terminal (the
+    terminal check is stood in for here, as in QWL's own tests); -> its code."""
+    import datetime
+
+    from qwl import templates
+
+    path = make.workloads / "bell-demo-direct.template.yaml"
+    ends = datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)
+    path.write_text(BELL_TEMPLATE % ends.isoformat())
+    monkeypatch.setenv("QWL_HOME", str(make.home))
+    monkeypatch.setattr(templates, "at_terminal", lambda: True)
+    return templates.approve(path, templates.plan(path)["code"])["code"]
+
+
+def test_a_template_lets_an_application_run_without_a_person_per_call(make, monkeypatch):
+    import qwl_service.app
+
+    monkeypatch.setattr(qwl_service.app, "REFRESH_AFTER", 0)                       # every look asks QWL again
+    client, engine = make(hardware=True)
+    run = {"backend": "ibm_chicago", "template": "1" * 12, "inputs": {"shots": 500}}
+    with client:
+        r = client.post(f"/workloads/{NAME}/runs", json=run)                       # the planner's key is enough
+        assert r.status_code == 202, r.text
+        assert r.json()["template"]["code"] == "1" * 12 and r.json()["submitted_by"] == "app"
+        assert r.json()["approval_code"] is None and engine.requesters == ["app"]  # recorded in QWL's ledger
+        assert "submit" not in engine.calls and "plan" not in engine.calls
+
+        busy = client.post(f"/workloads/{NAME}/runs", json=run)                    # one hardware run at a time
+        assert busy.status_code == 409 and "is still going (running)" in busy.json()["detail"]
+        engine.states[r.json()["run_id"]]["status"] = "interrupted"                # a deploy stopped its script
+        shown = client.get(f"/runs/{r.json()['run_id']}").json()
+        assert shown["status"] == "interrupted" and "qwl collect" in shown["note"] and "--resume" in shown["note"]
+        assert client.post(f"/workloads/{NAME}/runs", json=run).status_code == 202  # an interrupted run holds none
+
+        both = client.post(f"/workloads/{NAME}/runs", json={**run, "approval_code": CODE})
+        assert both.status_code == 422 and "not both" in both.json()["detail"]
+        assert client.post(f"/workloads/{NAME}/runs", json={**run, "template": "x"}).status_code == 403
+        neither = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago"})
+        assert neither.status_code == 403 and "template" in neither.json()["detail"]
+    off, _ = make()
+    with off:
+        assert off.post(f"/workloads/{NAME}/runs", json=run).status_code == 403   # hardware off
+
+
+def test_qwl_holds_a_template_run_to_what_the_person_approved(make, template):
+    client, engine = make(hardware=True, real=True, machines=(CHICAGO, FEZ))
+    with client:
+        def submit(backend="ibm_chicago", **inputs):
+            return client.post(f"/workloads/{NAME}/runs",
+                               json={"backend": backend, "template": template, "inputs": inputs})
+
+        wrong_machine = submit("ibm_fez", shots=500)
+        assert wrong_machine.status_code == 403 and "check 3" in wrong_machine.json()["error"]
+        too_many = submit(shots=99999)
+        assert too_many.status_code == 403 and "check 4" in too_many.json()["error"]
+        unknown = client.post(f"/workloads/{NAME}/runs", json={"backend": "ibm_chicago", "template": "2" * 12})
+        assert unknown.status_code == 403 and "no template" in unknown.json()["error"]
+        assert client.get("/runs").json()["runs"] == []                            # nothing was submitted
+
+        listed = client.get("/templates").json()["templates"]
+        assert [(t["code"], t["state"], t["workload"]) for t in listed] == [(template, "active", NAME)]
+        assert listed[0]["budget"]["per_run_seconds"] == 30 and listed[0]["today"]["seconds"] == 0
+        assert listed[0]["inputs"]["shots"]["rule"] == {"type": "integer", "min": 100, "max": 4000}
+        assert client.get("/templates/abc").status_code == 404
+
+        assert client.post(f"/templates/{template}/revoke").status_code == 403      # a planner cannot
+        revoked = client.post(f"/templates/{template}/revoke", headers=APPROVER)
+        assert revoked.status_code == 200, revoked.text
+        assert revoked.json()["state"] == "revoked" and revoked.json()["revoked_by"] == "alice"
+        assert client.get("/templates").json()["templates"][0]["state"] == "revoked"
+        after = submit(shots=500)
+        assert after.status_code == 403 and "revoked" in after.json()["error"]
+        assert "submit" not in engine.calls

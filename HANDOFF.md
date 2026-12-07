@@ -355,7 +355,14 @@ given to it as hashes; the IBM key only through its environment. `service/README
    On the way: the approver key's Keychain item first held the `james=SHA256` entry rather than the
    key, so the approval got `401`; storing the key itself fixed it. A real key is 47 characters and
    starts with `qwl_`.
-3. *Hardware without a person per call: approval templates.* A template endpoint that submits with a
+3. *Hardware without a person per call: approval templates.* **Built** (not yet deployed or tried on
+   hardware): `"template"` on the runs endpoint, `GET /templates`, an approvers-only revoke, one hardware
+   run at a time, and `service/workloads/maxcut-vqe.template.yaml` (nodes 3 to 8, any graph,
+   `ibm_kingston`, 600 s a run, 1800 s and 6 runs a day, until 2027-01-06; code `5ed21a81230d` as built
+   then). The owner decided: one run at a time; revoke over HTTP for approvers; a person resumes an
+   interrupted run. Approving the template in a container at a terminal, through `qwl-service-entrypoint`
+   as user `qwl`, was tried with Docker. Next: the owner approves it in Render's Shell tab, then one run
+   under it, with the owner's yes. As first planned: a template endpoint that submits with a
    template's code; the template approved by a person at a real terminal (a shell on the service's
    instance, against `QWL_HOME` on its disk), never round its terminal check; `graph: any` in the
    template (pull request 107); the budget set from one measured hardware run of the cheaper MaxCut

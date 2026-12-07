@@ -75,3 +75,34 @@ def test_the_entrypoint_drops_root_before_starting_the_service():
     assert re.search(r"^ENTRYPOINT \[\"qwl-service-entrypoint\"\]$", DOCKERFILE, re.M)
     ignored = (ROOT / ".dockerignore").read_text().split()
     assert {".git", "**/.qwl", "tests", "service/tests"} <= set(ignored)
+
+
+def test_the_maxcut_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
+    """Laid out as the image lays out /app/workloads, the MaxCut template plans: nodes 3 to 8 (each a circuit of its
+    own, all built), any graph, ibm_kingston only, 600 s a run, 1800 s and 6 runs a UTC day. Planning approves
+    nothing; a person approves it at a terminal on the service's instance."""
+    import datetime
+    import shutil
+
+    from qwl import templates
+
+    for sources, destination in copied():
+        if destination.startswith("/app/workloads"):
+            target = tmp_path / destination[len("/app/workloads"):].lstrip("/")
+            for source in sources:
+                path = ROOT / source
+                if path.is_dir():
+                    shutil.copytree(path, tmp_path, dirs_exist_ok=True)
+                else:
+                    (target if destination.endswith("/") or len(sources) > 1 else target.parent).mkdir(
+                        parents=True, exist_ok=True)
+                    shutil.copyfile(path, target / path.name if destination.endswith("/") else target)
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(templates, "_today", lambda: datetime.date(2026, 12, 7))   # the day it was written
+    found = templates.plan(tmp_path / "maxcut-vqe.template.yaml")
+    assert found["valid"], found["errors"]
+    rules = {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]}
+    assert rules == {"nodes": ("structural", {"type": "integer", "min": 3, "max": 8}), "graph": ("run", "any")}
+    assert len(found["saved"]) == 6 and found["backends"] == ["ibm_kingston"]
+    assert found["budget"] == {"per_run_seconds": 600, "per_day_seconds": 1800, "per_day_runs": 6}
+    assert found["expires"] == "2027-01-06" and found["jobs"] == 31

@@ -103,7 +103,9 @@ every endpoint but `/health` and `/live` needs one (`401` without).
 | `POST /workloads/{name}/plan` | `{"inputs": {...}, "backend": "ibm_chicago"}` → the plan, with its `approval_code`, where its approval stands, and `queue_advice` when the machine has jobs waiting *(hardware)* |
 | `GET /plans`, `GET /plans/{code}` | The plans and their approvals; one plan in full, for the approver to review *(hardware)* |
 | `POST /plans/{code}/approve` | Approve a plan, for one run: approvers only *(hardware)* |
-| `POST /workloads/{name}/runs` | `{"inputs": {...}, "backend": "...", "approval_code": "..."}` → `202`, `{"run_id", "status": "waiting", "jobs": [...]}`, for an approved plan *(hardware)* |
+| `POST /workloads/{name}/runs` | `{"inputs": {...}, "backend": "...", "approval_code": "..."}` → `202`, `{"run_id", "status": "waiting", "jobs": [...]}`, for an approved plan; or `"template": "..."` instead of `approval_code`, for a run under an approved template. One hardware run at a time: `409` while another is going *(hardware)* |
+| `GET /templates`, `GET /templates/{code}` | The templates a person approved: state, expiry, machines, input rules, budget and the UTC day's use so far *(hardware)* |
+| `POST /templates/{code}/revoke` | Stop a template now, approvers only; `{"cancel": true}` also cancels its runs' jobs still at IBM *(hardware)* |
 | `GET /runs` | The hardware runs this service submitted, and the simulations it queued (`"kind": "simulation"`) |
 | `GET /runs/{run_id}` | Status, IBM job IDs, and the outputs and expectation results once finished |
 | `GET /backends` | The machines the account can use, least busy first *(hardware)* |
@@ -183,6 +185,45 @@ list every machine). It refuses a machine the account cannot use, or one that is
 backend and the circuits as built. `least_busy` is not accepted as a backend, because a plan approves one
 machine.
 
+### Under a template
+
+A plan approves one run. For a web app that calls a workload on hardware with inputs its users supply, a
+person approves a **template** instead, once: a file beside the workload that names the inputs a run may
+set and their rules, the machines, a QPU budget per run and per UTC day, and an expiry date
+(`design/approval-templates.md`, SPEC 14.1). `maxcut-vqe.template.yaml` is the MaxCut one: `nodes` 3 to 8
+(each value its own circuit, all six built and approved with it), `graph` any value the workload accepts
+(it reaches only the cost and the scoring), `ibm_kingston` only, 600 s a run (a run's session is held to
+10 minutes), 1800 s and 6 runs a UTC day, until 2027-01-06.
+
+**Approving it takes a person at a terminal on the service's instance.** No endpoint approves a template,
+and none can: QWL refuses to approve one unless its input and output are a terminal, and the person
+types the code after reading the template's plan. In a shell on the instance (on Render: the service's
+**Shell** tab):
+
+```bash
+cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/maxcut-vqe.template.yaml
+```
+
+`qwl-service-entrypoint` runs the command as the service's own user, `qwl`, keeping the terminal and the
+environment, so the template's ledger is the service's to write. Running from `/var/qwl` lets the plan
+find the service's simulations. The approval is kept under `QWL_HOME/templates` and outlives deploys. A
+change to the template file, the workload or its module gives a new code, and runs under the old one are
+refused until a person approves the new file. A template suspended by its breaker (three runs in a row
+failed their expectations) is resumed the same way: `qwl template resume CODE`.
+
+**A run under it** is `POST /workloads/maxcut-vqe/runs` with `{"template": "CODE", "backend":
+"ibm_kingston", "inputs": {"nodes": 6, "graph": [...]}}`, with the planner's key. Before anything reaches
+IBM, QWL checks that the template is active and covers this workload as it is now, this machine and these
+inputs; hands the run the circuits approved with it; and reserves the run's budget in the template's
+ledger, refusing a run the day cannot take. A refusal is `403`, and says which check failed. The ledger
+records every decision, with the key's name as the requester. Once the run is collected, its reservation
+is replaced by what IBM charged (for a session, the session's time, not only its jobs'). The run's
+`template` gives the code, the seconds reserved and, once known, settled.
+
+**Stopping it.** `POST /templates/CODE/revoke` with an approver's key stops it at once, from anywhere: it
+only takes permission away. `{"cancel": true}` also cancels the jobs of its runs still at IBM. Revoking is
+not undone; approve the file again for a new registration.
+
 ### Queues
 
 When the planned machine has jobs waiting, or is not ready, the plan carries `queue_advice`. It gives
@@ -195,7 +236,13 @@ use another, ask for a plan for it.
 The collector calls `qwl collect` for each unfinished run every `QWL_SERVICE_COLLECT_INTERVAL` seconds,
 and `GET /runs/{run_id}` looks again if the last look is more than 5 seconds old. A run ends as
 `completed`, `failed` or `interrupted`. The service does not resume an interrupted run on its own: a
-person can, with `qwl collect RUN_ID --resume --home $QWL_HOME`.
+person can, with `qwl collect RUN_ID --resume --home $QWL_HOME` (on Render, from the Shell tab, after
+`qwl-service-entrypoint` as above); an interrupted run's answer has a `note` saying so.
+
+**One hardware run at a time.** A submission, with an approval code or a template, is refused with `409`
+(and `Retry-After: 60`) while a run the service submitted has not finished; an approval stays good when
+this refuses. A run in a session holds its machine for minutes, and the web app tries again later. An
+interrupted run does not hold the next one back.
 
 ## On a long-lived host
 
@@ -252,6 +299,8 @@ file. To deploy it:
 4. For a hardware run, follow "A hardware run" above: simulate, ask for a plan with the planner key, read
    it, approve it with the approver key, then submit with the planner key and the plan's `approval_code`.
    `GET /runs/{run_id}` follows it.
+5. For hardware runs without a person per call, approve the MaxCut template in the Shell tab, as "Under a
+   template" says. The web app then submits with `"template"` and the planner key.
 
 The blueprint was written without Render's current documentation at hand: check the plan (`standard`,
 2 GB), the region (`virginia`) and the disk's size against Render's own pages before deploying. A
