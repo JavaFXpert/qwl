@@ -727,14 +727,14 @@ def start(a, circuits=None, code=None, template=None) -> dict:
               "kind": "hardware", "target": report.where(a),
               "approval_code": code if code is not None else report.approval_code(a),
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-              "command": _build(a, run_dir)}
+              "mode": a.doc["target"].get("mode", "job"), "command": _build(a, run_dir)}
     if template:                              # a run under an approval template: which, and what it reserved
         record["template"] = template
     if circuits and circuits.get("file"):     # the circuits of the approved plan travel with the run
         kept = run_dir / "build" / "circuits.pkl"
         shutil.copyfile(circuits["file"], kept)
         record["circuits"] = {"file": str(kept), "sha256": circuits["sha256"], "from": circuits["from"]}
-    _launch(run_dir, record, ["--detach"])
+    _launch(run_dir, record, [] if _holds(record) else ["--detach"])
     _settle(record["pid"])                    # long enough to submit; nobody waits here for the queue
     state = _state(run_dir.name)
     state["ok"] = state["status"] != "failed"
@@ -1190,6 +1190,14 @@ def _template_allows_resume(run_id):
                         "Submit a new run under the template instead")
 
 
+def _holds(record) -> bool:
+    """Whether the run's script keeps one process for the whole run. A run in mode: session does: the session
+    lives as long as the process, and --detach, which ends the process at each job not yet finished, would close
+    it, so each step (each evaluation of a minimize) would open a session of its own and wait in IBM's queue
+    again. Every other run stops at each wait (--detach), so no process waits on IBM's queue."""
+    return record.get("mode") == "session"
+
+
 def _continue(run_id):
     """Take a stopped run one step further: collect what has finished, submit what comes next, stop at the next wait."""
     run_dir = home() / "runs" / str(run_id)
@@ -1197,7 +1205,7 @@ def _continue(run_id):
     record["command"][0] = sys.executable   # the interpreter of today: the one that started the run may be gone
     script = pathlib.Path(record["command"][1])
     knows = script.is_file() and '"--detach"' in script.read_text()     # a run started by an earlier version waits
-    _launch(run_dir, record, ["--resume", "--detach"] if knows else ["--resume"])
+    _launch(run_dir, record, ["--resume", "--detach"] if knows and not _holds(record) else ["--resume"])
     _settle(record["pid"])
     return _state(run_id)
 

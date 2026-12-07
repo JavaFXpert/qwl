@@ -5,6 +5,17 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A submitted run in a session keeps its session until it ends
+
+* `qwl submit` (and `qwl_submit`, and so the service) started every run with `--detach`, which ends the
+  script's process at each job not yet finished. A session lives only as long as that process, so a
+  `minimize` in `mode: session` opened a new session for every evaluation, and each waited in IBM's queue
+  again: 30 evaluations, 30 trips through the queue, where the workload asked for one session. Found
+  while preparing hardware runs on the Render service. A workload in `mode: session` is now started, and
+  continued with `qwl collect --resume`, without `--detach`: its script holds the session until the run
+  ends, as `qwl run` does, and `qwl collect` reports it `running` meanwhile. Other runs are unchanged.
+  Approval codes and generated scripts are unchanged. SPEC.md section 10.
+
 ### A client for the service, for a web app's server
 
 * `examples/clients/maxcut_service_client.py` calls the service's `maxcut-vqe` workload from a program,
