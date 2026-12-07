@@ -56,3 +56,34 @@ services:
         generateValue: true
       - key: MAXCUT_DEMO_BEHIND_PROXY    # a visitor's address is the last one in X-Forwarded-For
         value: "1"
+
+  # The portfolio-selection demo's page and its server (apps/portfolio-selection-demo; see its README). Like the
+  # MaxCut demo it needs no Qiskit, and runs menus through qwl-service with a planner key of its own. Set in Render's
+  # dashboard, never here: PORTFOLIO_SELECTION_DEMO_SERVICE_KEY (the key itself; its NAME=SHA256 entry,
+  # portfolio-selection-demo=..., goes in qwl-service's QWL_SERVICE_PLANNER_KEYS), PORTFOLIO_SELECTION_DEMO_PRESENTER
+  # (python -m portfolio_selection_demo passphrase) and PORTFOLIO_SELECTION_DEMO_TEMPLATE (the code of the
+  # portfolio-selection template approved on qwl-service). Without the key the page replays recorded runs; without
+  # the passphrase or the template it offers no hardware runs.
+  - type: web
+    name: portfolio-selection-demo
+    runtime: python
+    plan: starter             # no Qiskit here: a small instance; it does not sleep between visits
+    region: virginia
+    buildCommand: pip install -r apps/portfolio-selection-demo/server/requirements.txt
+    startCommand: cd apps/portfolio-selection-demo/server && python -m portfolio_selection_demo
+    healthCheckPath: /api/live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: PORTFOLIO_SELECTION_DEMO_SERVICE_URL
+        value: https://qwl-service.onrender.com
+      - key: PORTFOLIO_SELECTION_DEMO_SERVICE_KEY
+        sync: false
+      - key: PORTFOLIO_SELECTION_DEMO_PRESENTER
+        sync: false
+      - key: PORTFOLIO_SELECTION_DEMO_TEMPLATE
+        sync: false
+      - key: PORTFOLIO_SELECTION_DEMO_SECRET          # signs the presenter's cookie and the pages' run tokens
+        generateValue: true
+      - key: PORTFOLIO_SELECTION_DEMO_BEHIND_PROXY    # a visitor's address is the last one in X-Forwarded-For
+        value: "1"

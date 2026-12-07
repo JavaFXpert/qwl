@@ -226,8 +226,10 @@ status.
   (`cd apps/maxcut-demo/server && pytest`).
 * [apps/portfolio-selection-demo/](apps/portfolio-selection-demo/README.md) — a web page that shows portfolio
   selection under a risk limit by QAMOO: edit a menu of fictional assets, watch QAOA propose portfolios at nine
-  preferences, and move the risk rule to choose again from the same proposals. Without a server, the page replays
-  recorded runs and computes a changed menu in the browser.
+  preferences, and move the risk rule to choose again from the same proposals. Its server runs menus through the
+  service: anyone simulates, and a presenter signed in with a passphrase runs on IBM hardware under the approved
+  template. Without the server, the page replays recorded runs and computes a changed menu in the browser. Its server
+  has tests of its own (`cd apps/portfolio-selection-demo/server && pytest`).
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```
