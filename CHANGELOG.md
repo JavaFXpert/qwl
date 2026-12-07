@@ -5,6 +5,20 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### `qwl-remote`: the service from your own computer, keys from the Keychain
+
+* `service/remote/qwl_remote.py` (Python's standard library only) does what the README's `curl` commands
+  did: `health`, `workloads`, `simulate`, `plan`, `approve`, `submit`, `runs`, `show`, `follow`,
+  `templates` and `revoke`. It reads the planner and approver keys from the macOS Keychain (or from
+  `QWL_PLANNER_KEY` and `QWL_APPROVER_KEY`) and never prints one.
+* `keys check` says whether each key is there, whether it is a key or its Render entry (`NAME=SHA256`, the
+  mistake that gave the approver `401` on 2026-12-07), and what the service accepts it as. `keys store`
+  and `keys new` put a key in the Keychain without showing it; `new` prints only the entry for Render.
+* `approve`, `revoke` and `submit` (without `--yes`) need a person at a terminal, who reads the plan or
+  template first and types its code (or `yes`); without one, nothing is sent. Approving a template stays
+  on the service's own instance. Approval codes and what they cover are unchanged.
+* The service gains `GET /whoami`: the name and role of the key that asked.
+
 ### The MaxCut client runs a graph on hardware under a template
 
 * `examples/clients/maxcut_service_client.py` gains `start_on_hardware(graph, template)` (the run ID at once;

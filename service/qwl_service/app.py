@@ -364,6 +364,11 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
                 "runs_pending": len(service.runs.pending()), "simulations_waiting": len(service.waiting)}
         return JSONResponse(redact(body), status_code=200 if body["ok"] else 503)
 
+    @app.get("/whoami")
+    async def whoami(who: Caller = Depends(caller)):
+        """The name and role of the key that asked: for a person checking their keys. Does nothing else."""
+        return {"name": who.name, "role": who.role}
+
     @app.get("/live")
     async def live():
         """For a host's frequent health check: the service answers and its simulation queue is running. Starts no

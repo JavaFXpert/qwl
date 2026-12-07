@@ -95,6 +95,7 @@ every endpoint but `/health` and `/live` needs one (`401` without).
 | Endpoint | What it does |
 |---|---|
 | `GET /health` | `qwl status`: whether it can simulate, whether an IBM account is set up (described in words, never shown), installed versions against the pins |
+| `GET /whoami` | The name and role of the key that asked, for a person checking their keys |
 | `GET /live` | For a host's frequent health check: `200` while the service answers and its simulation queue runs, `503` if the queue has stopped. Starts no `qwl` process |
 | `GET /workloads` | The registered workloads, with their inputs |
 | `POST /workloads/{name}/validate` | `{"inputs": {...}}` → `qwl validate --json` |
@@ -264,6 +265,45 @@ person can, with `qwl collect RUN_ID --resume --home $QWL_HOME` (on Render, from
 (and `Retry-After: 60`) while a run the service submitted has not finished; an approval stays good when
 this refuses. A run in a session holds its machine for minutes, and the web app tries again later. An
 interrupted run does not hold the next one back.
+
+## From your own computer: `qwl-remote`
+
+`service/remote/qwl_remote.py` does what the `curl` commands above do, with your keys read from the macOS
+Keychain, so no key is typed, pasted into a command or printed. It is one file in Python's standard
+library: copy it anywhere and run it with the Mac's own `python3` (3.9 or later).
+
+```bash
+python3 service/remote/qwl_remote.py keys check
+```
+
+It looks for the planner key in the Keychain item `qwl-service` and the approver key in
+`qwl-service-approver` (`QWL_PLANNER_KEYCHAIN` and `QWL_APPROVER_KEYCHAIN` name others). Where there is
+no Keychain, `QWL_PLANNER_KEY` and `QWL_APPROVER_KEY` give them. The service is `QWL_URL`, or
+`https://qwl-service.onrender.com`.
+
+| Command | What it does |
+|---|---|
+| `health` | Whether the service is up, hardware is on and IBM is set up (no key) |
+| `keys check` | Whether each key is there and is a key rather than its Render entry, what the service accepts it as (`GET /whoami`), and the entry to compare with Render's |
+| `keys store planner\|approver` | Stores a key you have, typed twice and not shown |
+| `keys new planner\|approver NAME` | Makes a key, stores it, and prints only its entry for Render (`--replace` to replace one already stored) |
+| `workloads` | The workloads and their inputs |
+| `simulate WORKLOAD --set NAME=VALUE ...` | Simulates and prints the outputs and expectations (`--simulator`, `--seed`) |
+| `plan WORKLOAD --backend B --set ...` | The plan of a hardware run and its approval code (no QPU time) |
+| `approve CODE` | Shows the plan to an approver, who types its code to approve it for one run |
+| `submit WORKLOAD --backend B --code CODE` or `--template CODE` | Submits a hardware run; shows a template's budget first, and asks for a typed `yes` (`--yes` not to) |
+| `runs`, `show RUN`, `follow RUN` | The runs; one run; one run until it ends (a look every 15 s) |
+| `templates` | The approved templates with what is left of today's budget, or the command that approves one |
+| `revoke CODE [--cancel]` | Stops a template; the approver types its code |
+
+`--json` before the command prints the service's answer as it is. Inputs are `--set NAME=VALUE`, where a
+VALUE that reads as JSON is taken as JSON, or `--inputs '{...}'`.
+
+The tool adds rules of its own and loosens none of the service's. `approve`, `revoke` and `submit`
+(without `--yes`) refuse without a person at a terminal, before anything is sent. Approving a template
+is not done here at all: that takes a terminal on the service's own instance, and `templates` shows the
+command. `service/tests/test_remote.py` runs the tool against the service with IBM and the Keychain
+stood in.
 
 ## On a long-lived host
 

@@ -405,6 +405,12 @@ also needs approver keys in the same change: with `QWL_SERVICE_HARDWARE=1` and n
 refuses to start, and since Render follows `render.yaml` on `main`, a push of that alone would take
 the deployed service down.
 
+**From the owner's Mac.** `service/remote/qwl_remote.py` (`qwl-remote`, standard library only) replaces the
+`curl` commands above: it reads the keys from the Keychain items `qwl-service` and `qwl-service-approver`,
+never prints them, and `keys check` catches a Render entry stored in place of a key. Approving a plan and
+revoking a template there need the owner at a terminal; approving a template is still done in Render's
+Shell. A session in the cloud cannot read the Mac's Keychain, so the owner runs it.
+
 ## Still open
 
 * **The MaxCut workflow uploaded at IBM is the version of pull request 102** (`maxcut-vqe`, with its
