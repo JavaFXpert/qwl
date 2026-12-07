@@ -25,6 +25,7 @@ class Config:
     behind_proxy: bool = False           # a client's address is the last one in X-Forwarded-For (on a host's proxy)
     simulations_per_window: int = 20     # per client address, every 10 minutes
     timeout: float = 30.0                # seconds to wait for the service to answer
+    submit_timeout: float = 300.0        # for a hardware run, which the service answers only once it is going
 
     @property
     def live(self) -> bool:

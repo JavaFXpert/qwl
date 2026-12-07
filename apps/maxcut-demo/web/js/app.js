@@ -159,7 +159,12 @@ import * as M from './model.js';
       run.token = said.run; run.view = { status: said.status, ahead: said.ahead };
       if (kind === 'hardware') refreshBudget();
       panels(); follow(run);
-    } catch (e) { if (S.run === run) failRun(e.message); }
+    } catch (e) {
+      if (S.run !== run) return;
+      failRun(e.message);
+      // The run may have started all the same, if the answer was lost on the way (a proxy's timeout): look for it.
+      if (kind === 'hardware' && (!e.status || e.status >= 500)) setTimeout(resume, 5000);
+    }
   }
   function follow(run) {
     run.timer = setTimeout(async () => {
@@ -193,6 +198,21 @@ import * as M from './model.js';
   function failRun(msg) {
     S.failure = { kind: S.run ? S.run.kind : 'simulator', msg };
     clearRun(); syncTools(); draw(); panels(); hint(msg, 9000);
+  }
+  // A hardware run that is going (started from another page, or before a reload): follow it, with its graph.
+  function resume() {
+    if (!API.live || !S.owner || !API.hardware) return;
+    api('GET', 'hardware-runs/current').then((found) => {
+      const g = found && found.inputs;
+      if (!g || !Array.isArray(g.graph) || (S.run && S.run.source === 'live' && S.run.phase !== 'done')) return;
+      S.editing = false; S.nodes = g.nodes; S.graph = g.graph.map((e) => e.slice());
+      const rec = matchRecorded();
+      S.preset = rec ? rec.key : null; S.pos = (rec ? LAYOUT[rec.key] : ring(g.nodes)).map((q) => q.slice()); S.shown = [];
+      clearRun(); S.failure = null;
+      const run = { kind: 'hardware', source: 'live', data: { steps: [], outputs: null }, arrived: 0, phase: 'queued',
+        view: { status: found.status }, token: found.run };
+      S.run = run; syncTools(); draw(); panels(); hint('Following the hardware run that is going.', 6000); follow(run);
+    }).catch(() => { /* none going */ });
   }
   function refreshBudget() {
     if (!API.live || !S.owner || !API.hardware) return;
@@ -507,7 +527,7 @@ import * as M from './model.js';
     $('signin-err').hidden = true;
     try {
       await api('POST', 'presenter', { passphrase: sent });
-      $('pass').value = ''; $('signin').close(); S.owner = true; refreshBudget(); syncTools(); panels();
+      $('pass').value = ''; $('signin').close(); S.owner = true; refreshBudget(); syncTools(); panels(); resume();
     } catch (e) { $('signin-err').textContent = e.message; $('signin-err').hidden = false; }
   });
 
@@ -685,6 +705,7 @@ import * as M from './model.js';
     showPart(store.get('part') || 'energy');
     loadPreset('pentagon');
     start('simulator', true);              // the opening run is a recorded one, even with a server
+    resume();                              // unless the presenter has a hardware run going
   }
   async function session() {
     try {

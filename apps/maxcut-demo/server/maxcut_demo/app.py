@@ -33,6 +33,7 @@ MIN_NODES, MAX_NODES, MAX_WEIGHT = 3, 8, 10
 COOKIE = "maxcut_presenter"
 PRESENTER_HOURS = 12
 TOKEN = re.compile(r"([a-z0-9][a-z0-9_-]{0,127})\.(s|h)\.([0-9a-f]{32})")
+FINISHED = ("completed", "failed", "interrupted")
 OUTPUTS = ("cut", "partition", "largest_cut", "mean_cut", "share_on_largest", "energy", "evaluations", "bitstring")
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
@@ -133,6 +134,7 @@ def create_app(config: Config | None = None, transport: httpx.AsyncBaseTransport
     config = config or Config.from_env()
     app = FastAPI(title="MaxCut demo", docs_url=None, redoc_url=None, openapi_url=None)
     simulations = Window(config.simulations_per_window, 600)
+    me = {}                                  # the name of the demo's key, as the service records it
     failures, all_failures = Window(5, 900), Window(30, 900)
     log.info("MaxCut demo: %s", config.describe())
 
@@ -177,6 +179,8 @@ def create_app(config: Config | None = None, transport: httpx.AsyncBaseTransport
         try:
             async with client() as c:
                 return await c.request(method, path, **kw)
+        except httpx.TimeoutException:
+            raise
         except httpx.HTTPError as e:
             log.warning("the service did not answer %s %s: %s", method, path, type(e).__name__)
             raise HTTPException(502, "The service did not answer. Try again in a minute.") from None
@@ -260,16 +264,55 @@ def create_app(config: Config | None = None, transport: httpx.AsyncBaseTransport
         r = await ask("POST", f"/workloads/{config.workload}/simulations", json={"inputs": inputs})
         return await started(r, hardware=False)
 
+    async def current() -> dict | None:
+        """The hardware run of this demo that has not finished, if there is one: the service runs one at a time.
+        Found by the name of the demo's key among the service's runs."""
+        if "name" not in me:
+            r = await ask("GET", "/whoami")
+            said = _json(r)
+            if r.status_code != 200 or not isinstance(said, dict) or not said.get("name"):
+                raise HTTPException(502, "The service could not say which runs are this page's.")
+            me["name"] = said["name"]
+        r = await ask("GET", "/runs")
+        said = _json(r)
+        if r.status_code != 200 or not isinstance(said, dict):
+            raise HTTPException(502, "The service could not list its runs.")
+        mine = [run for run in said.get("runs") or [] if isinstance(run, dict) and run.get("kind") != "simulation"
+                and run.get("submitted_by") == me["name"] and run.get("workload") == config.workload
+                and run.get("status") not in FINISHED]
+        return max(mine, key=lambda run: str(run.get("submitted_at") or "")) if mine else None
+
+    def adopted(run: dict) -> dict:
+        return {"run": token(run["run_id"], True), "status": run.get("status"), "inputs": run.get("inputs")}
+
     @app.post("/api/hardware-runs", status_code=202)
     async def hardware(body: Graph, _=Depends(need_live), __=Depends(need_presenter)):
         if not config.template:
             raise HTTPException(503, "Hardware runs are not set up for this page.")
         inputs = checked_graph(body)
-        r = await ask("POST", f"/workloads/{config.workload}/runs",
-                      json={"template": config.template, "backend": config.backend, "inputs": inputs})
+        try:
+            r = await ask("POST", f"/workloads/{config.workload}/runs", timeout=config.submit_timeout,
+                          json={"template": config.template, "backend": config.backend, "inputs": inputs})
+        except httpx.TimeoutException:
+            # The service may have started the run and not answered yet: look for it rather than lose it.
+            log.warning("the service took more than %.0f s to answer a hardware run; looking for it", config.submit_timeout)
+            run = await current()
+            if run is None:
+                raise HTTPException(504, "The service has not said whether the run started. Wait a minute, then "
+                                         "reload the page: a run that started is found again.") from None
+            log.info("the presenter's hardware run was found after the wait: %s", run["run_id"])
+            return adopted(run)
         found = await started(r, hardware=True)
         log.info("the presenter started a hardware run on %s", config.backend)
         return found
+
+    @app.get("/api/hardware-runs/current")
+    async def current_hardware(_=Depends(need_live), __=Depends(need_presenter)):
+        """The demo's hardware run that is still going, for a page that lost it or was reloaded."""
+        run = await current()
+        if run is None:
+            raise HTTPException(404, "No hardware run of this page is going.")
+        return adopted(run)
 
     @app.get("/api/runs/{run}")
     async def follow(run: str, _=Depends(need_live)):

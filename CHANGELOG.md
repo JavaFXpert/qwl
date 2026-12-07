@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The MaxCut demo no longer loses a hardware run that is slow to start
+
+* On the demo's first hardware run, the service took more than 30 seconds to answer: it builds the circuits,
+  checks the machine, opens the session and waits for the first step. The demo's server gave up after 30
+  seconds and told the page the service had not answered. The run went ahead at IBM under the template, and
+  the page lost it.
+* The server now waits up to 5 minutes for a hardware run. If the answer still does not come, it finds the
+  run among the service's runs: the demo's unfinished hardware run, by the name of its key.
+* `GET /api/hardware-runs/current` gives the presenter's page that run. A page that is reloaded or signed in
+  while the run is going follows it, with its graph. A page whose start request failed looks for it too.
+* Nothing changes in what may run on hardware, or in the template's checks and budget.
+
 ### The MaxCut demo: no mock sign-in on a page that has its server
 
 * On its first deploy, before its key and passphrase were set, the demo's page took any passphrase. Its server

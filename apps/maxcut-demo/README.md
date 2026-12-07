@@ -28,6 +28,9 @@ The server holds a planner key of the service, in its own environment; the page 
   (`service/workloads/maxcut-vqe.template.yaml`). The service and QWL check the template, its machine, its
   inputs and its budget before anything reaches IBM; the server adds no way round them. The page shows each
   step as its job comes back, the job IDs, the QPU time charged, and what is left of the day's budget.
+  The service answers a hardware run only once it is going, which can take a minute; the server waits up to
+  5 minutes, and if the answer still does not come, finds the run among the service's runs. A presenter's
+  page that is reloaded, or signs in, while the demo's hardware run is going follows that run with its graph.
 * The passphrase is kept only as a salted scrypt hash. Five wrong tries from one address (or 30 in all)
   wait 15 minutes. Signing in sets a signed cookie for 12 hours: HTTP-only, HTTPS-only, `SameSite=Strict`.
   A new passphrase signs the presenter out.
@@ -77,7 +80,7 @@ and the presenter's sign-in is a mock.
 
 * `tests/test_maxcut_demo.py` (the repository's suite): the recordings agree with `model.js`, and the page
   names neither the workload language nor where the service runs.
-* `cd apps/maxcut-demo/server && pytest` (37 tests): what the server passes on and keeps back, who may run on
+* `cd apps/maxcut-demo/server && pytest` (39 tests): what the server passes on and keeps back, who may run on
   hardware, the passphrase, the limits, the blueprint entry, a real simulation through the real service over
   HTTP, and the page's sign-in in a browser (where Node's Playwright is installed). Nothing reaches IBM or the
   deployed service.
