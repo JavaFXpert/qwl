@@ -989,6 +989,27 @@ def _loops(state_dir) -> dict:
     return out
 
 
+STEP_FIELDS = ("index", "iteration", "x", "value", "std_error", "job_id")
+
+
+def steps(run_id) -> dict:
+    """Each evaluation a run's minimize tasks recorded, in the order they completed: its number, the parameter
+    values, the value, its standard error and, on a quantum computer, the job's ID. Reads files only.
+    -> {task: [step, ...]}; a run with no minimize task (or a managed workflow, whose steps stay at IBM) has none."""
+    found = {}
+    for path in sorted(pathlib.Path(_locate(run_id)[1]).glob("*.evals.jsonl")):
+        listed = []
+        for line in path.read_text().splitlines():
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue                    # a line cut short when the run was interrupted
+            if isinstance(record, dict) and "value" in record:  # a job submitted but not yet answered is in 'jobs'
+                listed.append({k: record[k] for k in STEP_FIELDS if record.get(k) is not None})
+        found[path.name[:-len(".evals.jsonl")]] = listed
+    return found
+
+
 def _state(run_id) -> dict:
     """Where a run stands, from what it recorded about itself. Reads files only."""
     run_dir, state_dir, record = _locate(run_id)

@@ -284,6 +284,15 @@ def _view(record: dict, waiting: list = ()) -> dict:
     return view
 
 
+def _brief(view: dict) -> dict:
+    """A run as GET /runs lists it: without its outputs, expectations and optimizer steps (GET /runs/{id} has them)."""
+    out = {k: v for k, v in view.items() if k not in ("outputs", "expectations")}
+    if isinstance(out.get("minimize"), dict):
+        out["minimize"] = {task: {k: v for k, v in (loop or {}).items() if k != "steps"}
+                           for task, loop in out["minimize"].items()}
+    return out
+
+
 @contextlib.contextmanager
 def _only_service(home):
     """One service per QWL home: two would look at the same runs at once."""
@@ -586,8 +595,7 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
 
     @app.get("/runs")
     async def runs(who: Caller = Depends(caller)):
-        return {"runs": [{k: v for k, v in _view(r, service.waiting).items() if k not in ("outputs", "expectations")}
-                         for r in service.runs.all()]}
+        return {"runs": [_brief(_view(r, service.waiting)) for r in service.runs.all()]}
 
     @app.get("/runs/{run_id}")
     async def run(run_id: str, who: Caller = Depends(caller)):

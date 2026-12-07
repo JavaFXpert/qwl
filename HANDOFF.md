@@ -423,10 +423,9 @@ recorded simulator runs (see its README). The owner's wishes for it:
 * No measured counts are added to the workload.
 * Strangers only simulate; the presenter signs in for hardware, and the demo gets its own planner key.
 
-Next, each as its own pull request:
-1. `GET /runs/{id}` shows a run's optimizer steps (read-only).
-2. The demo's own FastAPI server: it holds that key, checks the presenter's passphrase (a hash), and
-   serves the page wired to the service. It is a second service in `render.yaml`.
+`GET /runs/{id}` now shows a run's optimizer steps (`minimize.TASK.steps`, from `qwl collect --steps`).
+Next, as its own pull request: the demo's own FastAPI server. It holds that key, checks the presenter's
+passphrase (a hash), and serves the page wired to the service. It is a second service in `render.yaml`.
 
 ## Still open
 

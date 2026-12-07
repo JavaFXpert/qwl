@@ -540,6 +540,19 @@ def test_the_collector_follows_a_run_to_its_result(make):
         assert client.get("/runs/no-such-run").status_code == 404
 
 
+def test_a_hardware_runs_optimizer_steps_are_shown_as_it_is_followed(make):
+    client, engine = make(hardware=True)
+    with client:
+        approved(client)
+        run_id = client.post(f"/workloads/{NAME}/runs", json=RUN).json()["run_id"]
+        step = {"index": 1, "x": [0.1, 0.2], "value": -0.5, "std_error": 0.01, "job_id": "d0job"}
+        engine.states[run_id] = {**engine.states[run_id], "status": "running", "minimize": {"search": {
+            "evaluations": 1, "best_value": -0.5, "job_ids": ["d0job"], "steps": [step]}}}
+        assert client.portal.call(client.app.state.service.collect_pending) == 1
+        assert client.get(f"/runs/{run_id}").json()["minimize"]["search"]["steps"] == [step]
+        assert "steps" not in client.get("/runs").json()["runs"][0]["minimize"]["search"]
+
+
 def test_runs_and_approvals_survive_a_restart(make):
     client, _ = make(hardware=True)
     with client:
@@ -640,10 +653,15 @@ def test_maxcut_is_simulated_with_the_graph_a_request_gives(make):
         assert [w["name"] for w in client.get("/workloads").json()["workloads"]] == [NAME, "maxcut-vqe"]
         r = client.post("/workloads/maxcut-vqe/simulations", json={"inputs": {"graph": TRIANGLES}, "seed": 3})
         found = finished(client, r.json()["run_id"])
+        listed = client.get("/runs").json()["runs"][0]   # the list stays short: the steps are in GET /runs/{id}
     assert found["status"] == "completed", found
     assert found["inputs"] == {"graph": TRIANGLES} and found["outputs"]["largest_cut"] == 5
     assert found["outputs"]["cut"] == 5 and found["expectations_passed"] is True
     assert found["seed"] == 7 and "target.seed: 7" in found["seed_note"]     # the workload's own seed wins
+    steps = found["minimize"]["search"]["steps"]          # each optimizer step, for a page to replay
+    assert len(steps) == found["minimize"]["search"]["evaluations"] == 30 and all(len(s["x"]) == 6 for s in steps)
+    assert min(s["value"] for s in steps) == pytest.approx(found["minimize"]["search"]["best_value"])
+    assert listed["minimize"]["search"]["evaluations"] == 30 and "steps" not in listed["minimize"]["search"]
 
 
 def test_a_simulation_the_workload_refuses_ends_as_failed_with_its_reasons(make):
