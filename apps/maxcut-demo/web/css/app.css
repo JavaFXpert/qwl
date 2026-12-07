@@ -37,6 +37,9 @@ p { margin: 0; }
 .pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 [data-look="instrument"] .pane { background: var(--panel); border: var(--panel-edge); border-radius: var(--radius); padding: 12px; }
 .figline { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.graphline { align-items: center; gap: 8px 12px; }
+.mode .btn { min-width: 64px; }
+.graph-fig.editing { outline: 2px dashed var(--accent); outline-offset: -2px; }
 
 .fig { position: relative; }
 .fig > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }

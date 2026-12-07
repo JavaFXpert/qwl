@@ -28,7 +28,7 @@
 <main class="work">
 
 <section class="pane pane-graph" aria-labelledby="g-h">
-  <div class="figline"><span class="label" id="g-h">Fig. 1 — Graph</span><span class="label" id="g-meta"></span></div>
+  <div class="figline graphline"><span class="label" id="g-h">Fig. 1 — Graph</span><div class="seg mode" role="group" aria-label="Edit the graph, or see its cut"><button class="btn" id="m-edit" aria-pressed="false">Edit</button><button class="btn" id="m-cut" aria-pressed="true">Cut</button></div><span class="label" id="g-meta"></span></div>
   <div class="fig graph-fig" id="graph-fig">
     <svg id="graph" role="img" aria-label="The graph"></svg>
     <div class="edge-pop" id="edge-pop" hidden>
@@ -55,7 +55,6 @@
       <select id="preset"></select>
     </label>
     <button class="btn ghost" id="undo">Undo</button>
-    <button class="btn ghost" id="edit" hidden>Edit graph</button>
     <span class="grow"></span>
     <button class="btn primary" id="simulate">Simulate</button>
     <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>

@@ -85,7 +85,6 @@ import * as M from './model.js';
   function clearRun() {
     if (S.run && S.run.timer) clearTimeout(S.run.timer);
     S.run = null; S.mode = 'edit'; S.frame = 0; S.target = 0; S.playing = false;
-    $('edit').hidden = true;
   }
 
   function start(kind) {
@@ -104,12 +103,12 @@ import * as M from './model.js';
         S.run.phase = 'running'; panels();
         S.run.timer = setTimeout(() => {
           S.run.arrived = n; S.run.phase = 'done'; S.mode = 'cut'; S.frame = 0;
-          $('edit').hidden = false; syncTools(); play(true); panels(); showTab('algorithm', false); showPart('search');
+          syncTools(); play(true); panels(); showTab('algorithm', false); showPart('search');
         }, 900);
       }, 500);
     } else {
       S.run.timer = setTimeout(() => {
-        S.run.phase = 'running'; S.mode = 'cut'; S.frame = 0; $('edit').hidden = false;
+        S.run.phase = 'running'; S.mode = 'cut'; S.frame = 0; syncTools();
         showTab('algorithm', false); showPart('search');
         const next = () => {
           S.run.arrived += 1;
@@ -259,7 +258,7 @@ import * as M from './model.js';
   svg.addEventListener('pointerup', (ev) => {
     const p = press; press = null;
     if (!p || p.moved) { syncTools(); return; }
-    if (S.mode !== 'edit') { hint('Choose “Edit graph” to change the graph.'); return; }
+    if (S.mode !== 'edit') { hint('Press Edit, above the graph, to change it.'); return; }
     if (p.node >= 0) return tapNode(p.node);
     if (p.edge >= 0) return tapEdge(p.edge);
     if (S.selNode >= 0 || S.selEdge >= 0) { S.selNode = -1; S.selEdge = -1; closePop(); draw(); return; }
@@ -345,6 +344,11 @@ import * as M from './model.js';
     $('hardware').hidden = !S.owner;
     $('hardware').disabled = !!busy || S.hwRuns >= 6;
     $('scrub').style.visibility = S.mode === 'cut' ? 'visible' : 'hidden';
+    $('m-edit').setAttribute('aria-pressed', String(S.mode === 'edit'));
+    $('m-cut').setAttribute('aria-pressed', String(S.mode === 'cut'));
+    $('m-edit').disabled = !!busy;
+    $('m-cut').disabled = !(S.run && S.run.phase !== 'queued');
+    fig.classList.toggle('editing', S.mode === 'edit');
     who();
     syncScrub();
   }
@@ -366,7 +370,15 @@ import * as M from './model.js';
     const u = S.undo.pop(); if (!u) return;
     Object.assign(S, u); S.selNode = -1; S.selEdge = -1; S.shown = []; closePop(); clearRun(); syncTools(); draw(); panels();
   });
-  $('edit').addEventListener('click', () => { clearRun(); syncTools(); kick(); panels(); });
+  // Edit keeps the last run until the graph actually changes, so Cut can go back to it without running again.
+  function setMode(m) {
+    if (m === 'cut' && !(S.run && S.run.phase !== 'queued')) { hint('Simulate first: the cut comes from a run.'); return; }
+    S.mode = m; S.selNode = -1; S.selEdge = -1; closePop();
+    if (m === 'cut' && !S.playing) S.frame = maxFrame();
+    syncTools(); kick(); panels();
+  }
+  $('m-edit').addEventListener('click', () => setMode('edit'));
+  $('m-cut').addEventListener('click', () => setMode('cut'));
   $('preset').addEventListener('change', (ev) => { if (ev.target.value !== 'custom') { remember(); loadPreset(ev.target.value); } });
   $('simulate').addEventListener('click', () => start('simulator'));
   $('hardware').addEventListener('click', () => start('hardware'));
@@ -374,7 +386,7 @@ import * as M from './model.js';
   function hintText(p) {
     if (S.hintMsg) return;
     $('hint').textContent = p ? describe(p) + '.' : S.selNode >= 0 ? 'Tap another node to connect or disconnect it.'
-      : 'Tap empty space to add a node · tap two nodes to join them · tap an edge for its weight · drag to move.';
+      : 'Editing: tap space to add a node · tap two nodes to join them · tap an edge for its weight · drag to move. Then Simulate.';
   }
   function hint(msg) { S.hintMsg = msg; $('hint').textContent = msg; clearTimeout(hint.t); hint.t = setTimeout(() => { S.hintMsg = null; draw(); }, 3200); }
 
