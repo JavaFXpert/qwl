@@ -5,6 +5,22 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection demo's server
+
+* `apps/portfolio-selection-demo/server` serves the page and runs menus through the service, as the MaxCut demo's
+  server runs graphs; it is that server, copied and adapted, with the same passphrase code (a test checks it).
+* Anyone may simulate a menu. The server refuses a menu outside the page's bounds before the service sees it: 4 to 10
+  assets, each with a profit of $0 to $15, responses to the two factors of -10 to 10 and an own risk of $0.50 to $10,
+  at least one profit above $0; 16, 32, 64 or 128 shots per preference; a confidence of 90, 95 or 99%; a CVaR limit
+  of $0 to $100. Simulations are limited per visitor's address.
+* Only the presenter, signed in with a passphrase, may run on IBM hardware, and then only under the
+  portfolio-selection template approved at a terminal on the service. The presenter picks the machine (least busy by
+  default; machines with room for 10 qubits). A hardware run slow to start is found, not lost, and a reloaded
+  presenter's page follows it. The page is shown a run's status, outputs, job IDs and QPU time, nothing else.
+* `render.yaml` has it as the `portfolio-selection-demo` service. Its key, passphrase hash and template code are set in
+  Render's dashboard; until they are, the page replays its recorded runs. Nothing changes for qwl-service or the
+  MaxCut demo.
+
 ### The portfolio-selection demo's page
 
 * `apps/portfolio-selection-demo/web` is a page for the portfolio-selection example, in the MaxCut demo's three
