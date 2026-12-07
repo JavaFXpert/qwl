@@ -18,7 +18,6 @@ class Config:
     presenter: str | None = field(default=None, repr=False)     # the passphrase's hash: 'scrypt$...' (passphrase.py)
     secret: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)   # signs cookies and run tokens
     template: str | None = None          # the code of the approval template hardware runs go under
-    backend: str = "ibm_kingston"
     workload: str = "maxcut-vqe"
     web: pathlib.Path = WEB
     secure_cookies: bool = True          # the presenter's cookie is sent over HTTPS only
@@ -42,7 +41,6 @@ class Config:
                    presenter=env.get("MAXCUT_DEMO_PRESENTER") or None,
                    secret=secret.encode() if secret else secrets.token_bytes(32),
                    template=env.get("MAXCUT_DEMO_TEMPLATE") or None,
-                   backend=env.get("MAXCUT_DEMO_BACKEND") or "ibm_kingston",
                    secure_cookies=flag("MAXCUT_DEMO_SECURE_COOKIES", "1"),
                    behind_proxy=flag("MAXCUT_DEMO_BEHIND_PROXY", "0"),
                    simulations_per_window=int(env.get("MAXCUT_DEMO_SIMULATIONS") or 20))
@@ -51,4 +49,4 @@ class Config:
         """For the start-up log: what is set, never a value."""
         return (f"service {'set' if self.live else 'not set: the page replays recorded runs'}, presenter "
                 f"{'set' if self.presenter else 'not set: no hardware runs'}, template "
-                f"{self.template or 'not set: no hardware runs'}, backend {self.backend}")
+                f"{self.template or 'not set: no hardware runs'}")

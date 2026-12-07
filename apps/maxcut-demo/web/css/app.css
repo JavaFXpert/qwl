@@ -63,6 +63,9 @@ p { margin: 0; }
 .stepper { display: flex; align-items: center; gap: 6px; }
 .stepper span { font-family: var(--mono); font-size: 14px; min-width: 7ch; text-align: center; }
 .sel { display: flex; align-items: center; gap: 8px; }
+.sel[hidden] { display: none; }
+.sel.machine { margin-left: auto; }
+.sel.machine select { max-width: 15em; }
 select { height: 44px; padding: 0 10px; border: var(--btn-edge); border-radius: var(--radius); background: var(--paper); font-size: 15px; }
 [data-look="datasheet"] select { background: var(--sheet); border-bottom: 2px solid var(--rule); }
 
@@ -173,6 +176,8 @@ dialog .err { color: var(--cut); }
   .tools .btn.primary, .tools .btn.hw { flex: 1 1 auto; }
   #cancel-edit, #done-edit { flex: 1 1 40%; }
   .tools .sel .label { display: none; }
+  .tools .sel.machine { flex: 1 1 40%; min-width: 0; margin-left: 0; }
+  .tools .sel.machine select { max-width: none; width: 100%; }
   .subtabs button { flex-direction: column; gap: 2px; font-size: 12px; }
   .spec b { font-size: 14px; }
   .scrub output { min-width: 0; }

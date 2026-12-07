@@ -214,7 +214,7 @@ person approves a **template** instead, once: a file beside the workload that na
 set and their rules, the machines, a QPU budget per run and per UTC day, and an expiry date
 (`design/approval-templates.md`, SPEC 14.1). `maxcut-vqe.template.yaml` is the MaxCut one: `nodes` 3 to 8
 (each value its own circuit, all six built and approved with it), `graph` any value the workload accepts
-(it reaches only the cost and the scoring), `ibm_kingston` only, 600 s a run (a run's session is held to
+(it reaches only the cost and the scoring), any machine the account can use, 600 s a run (a run's session is held to
 10 minutes), 1800 s and 6 runs a UTC day, until 2027-01-06.
 
 The machines are a list, or `backends: any`: any machine the IBM account can use. Either way a run names

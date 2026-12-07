@@ -79,7 +79,7 @@ def test_the_entrypoint_drops_root_before_starting_the_service():
 
 def test_the_maxcut_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
     """Laid out as the image lays out /app/workloads, the MaxCut template plans: nodes 3 to 8 (each a circuit of its
-    own, all built), any graph, ibm_kingston only, 600 s a run, 1800 s and 6 runs a UTC day. Planning approves
+    own, all built), any graph, any machine the account can use, 600 s a run, 1800 s and 6 runs a UTC day. Planning approves
     nothing; a person approves it at a terminal on the service's instance."""
     import datetime
     import shutil
@@ -103,6 +103,6 @@ def test_the_maxcut_template_covers_what_its_owner_agreed_to(tmp_path, monkeypat
     assert found["valid"], found["errors"]
     rules = {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]}
     assert rules == {"nodes": ("structural", {"type": "integer", "min": 3, "max": 8}), "graph": ("run", "any")}
-    assert len(found["saved"]) == 6 and found["backends"] == ["ibm_kingston"]
+    assert len(found["saved"]) == 6 and found["backends"] == "any"
     assert found["budget"] == {"per_run_seconds": 600, "per_day_seconds": 1800, "per_day_runs": 6}
     assert found["expires"] == "2027-01-06" and found["jobs"] == 31

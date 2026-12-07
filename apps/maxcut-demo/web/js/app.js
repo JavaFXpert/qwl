@@ -13,7 +13,11 @@ import * as M from './model.js';
   // Without it (a static copy of the page) the page replays the recorded runs.
   // server: the page's server answered. live: it can run graphs (it has the service's key). A page with a server
   // signs the presenter in only through it, whether or not it is live; the mock sign-in is for a copy without one.
-  const API = { server: false, live: false, hardware: false, presenter: false, backend: 'ibm_kingston' };
+  const API = { server: false, live: false, hardware: false, presenter: false };
+  const LEAST_BUSY = 'least_busy';
+  // A copy with no server shows example machines and queues, as it shows an example budget.
+  const EXAMPLE_MACHINES = [{ name: 'ibm_kingston', pending_jobs: 2 }, { name: 'ibm_fez', pending_jobs: 7 },
+    { name: 'ibm_torino', pending_jobs: 15 }];
   async function api(method, path, body) {
     const r = await fetch('api/' + path, {
       method, credentials: 'same-origin',
@@ -57,6 +61,9 @@ import * as M from './model.js';
     hwRuns: 1, hwSeconds: 288, // prototype: today's use of the template's budget
     budget: null,              // live: today's use of the template's budget, from the server
     failure: null,             // live: why the last run did not finish
+    machine: store.get('machine') || LEAST_BUSY,   // the presenter's choice: a machine, or the least busy
+    machines: null,            // the machines a hardware run may use now, least busy first
+    machinesAt: 0,             // when they were asked for
   };
   const STEP_MS = 330, HW_STEP_MS = 1160, HW_QUEUE_MS = 1800;
 
@@ -117,7 +124,7 @@ import * as M from './model.js';
     clearRun(); S.editing = false;
     S.run = { kind, source: rec ? 'recorded' : 'standin', data, arrived: 0, phase: 'queued', t0: performance.now(), log: [] };
     S.selNode = -1; S.selEdge = -1; closePop();
-    if (kind === 'hardware') { S.hwRuns += 1; }
+    if (kind === 'hardware') { S.hwRuns += 1; S.run.machine = machineName(); }
     syncTools(); panels(); draw();
     const n = data.steps.length;
     if (kind === 'simulator') {
@@ -153,17 +160,21 @@ import * as M from './model.js';
     const run = { kind, source: 'live', data: { steps: [], outputs: null }, arrived: 0, phase: 'queued', view: {} };
     S.run = run; syncTools(); panels(); draw();
     try {
+      const graph = { nodes: S.nodes, graph: S.graph.map((e) => e.slice()) };
+      if (kind === 'hardware') run.machine = machineName();
       const said = await api('POST', kind === 'hardware' ? 'hardware-runs' : 'simulations',
-        { nodes: S.nodes, graph: S.graph.map((e) => e.slice()) });
+        kind === 'hardware' ? { ...graph, backend: S.machine } : graph);
       if (S.run !== run) return;
-      run.token = said.run; run.view = { status: said.status, ahead: said.ahead };
-      if (kind === 'hardware') refreshBudget();
+      run.token = said.run; run.view = { status: said.status, ahead: said.ahead, backend: said.backend };
+      if (said.backend) run.machine = said.backend;
+      if (kind === 'hardware') { refreshBudget(); loadMachines(true); }
       panels(); follow(run);
     } catch (e) {
       if (S.run !== run) return;
       failRun(e.message);
       // The run may have started all the same, if the answer was lost on the way (a proxy's timeout): look for it.
       if (kind === 'hardware' && (!e.status || e.status >= 500)) setTimeout(resume, 5000);
+      if (kind === 'hardware' && e.status === 409) loadMachines(true);   // the chosen machine may have stopped
     }
   }
   function follow(run) {
@@ -196,7 +207,7 @@ import * as M from './model.js';
     panels(); syncScrub();
   }
   function failRun(msg) {
-    S.failure = { kind: S.run ? S.run.kind : 'simulator', msg };
+    S.failure = { kind: S.run ? S.run.kind : 'simulator', msg, machine: S.run && ((S.run.view || {}).backend || S.run.machine) };
     clearRun(); syncTools(); draw(); panels(); hint(msg, 9000);
   }
   // A hardware run that is going (started from another page, or before a reload): follow it, with its graph.
@@ -210,14 +221,46 @@ import * as M from './model.js';
       S.preset = rec ? rec.key : null; S.pos = (rec ? LAYOUT[rec.key] : ring(g.nodes)).map((q) => q.slice()); S.shown = [];
       clearRun(); S.failure = null;
       const run = { kind: 'hardware', source: 'live', data: { steps: [], outputs: null }, arrived: 0, phase: 'queued',
-        view: { status: found.status }, token: found.run };
+        view: { status: found.status, backend: found.backend }, token: found.run, machine: found.backend };
       S.run = run; syncTools(); draw(); panels(); hint('Following the hardware run that is going.', 6000); follow(run);
     }).catch(() => { /* none going */ });
   }
   function refreshBudget() {
     if (!API.live || !S.owner || !API.hardware) return;
     api('GET', 'budget').then((b) => { S.budget = b; syncTools(); backend(); }).catch(() => { /* shown as unknown */ });
+    loadMachines();
   }
+
+  // ------------------------------------------------------------------------------------------ the machine
+  // The presenter runs on a machine of their choice, or on the least busy one when the run starts. The server
+  // lists the machines the approved template allows that are taking jobs now, least busy first.
+  function loadMachines(fresh = false) {
+    if (!S.owner) return;
+    if (!API.server) { S.machines = EXAMPLE_MACHINES; syncMachines(); return; }
+    if (!API.live || !API.hardware || (!fresh && S.machines && Date.now() - S.machinesAt < 60000)) return;
+    S.machinesAt = Date.now();
+    api('GET', 'machines').then((m) => { S.machines = m.machines || []; syncMachines(); backend(); })
+      .catch(() => { S.machinesAt = 0; /* the list stays as it was; the server picks the least busy */ });
+  }
+  const waiting = (m) => (m.pending_jobs == null ? '' : ` · ${m.pending_jobs} waiting`);
+  function machineName() {          // the machine a run would use now, as far as the page knows
+    if (S.machine !== LEAST_BUSY) return S.machine;
+    return S.machines && S.machines.length ? S.machines[0].name : null;
+  }
+  function syncMachines() {
+    const list = S.machines || [];
+    if (S.machine !== LEAST_BUSY && list.length && !list.some((m) => m.name === S.machine)) S.machine = LEAST_BUSY;
+    const first = list[0];
+    const opts = [`<option value="${LEAST_BUSY}">Least busy${first && !narrow.matches ? ` (${first.name})` : ''}</option>`]
+      .concat(list.map((m) => `<option value="${m.name}">${m.name}${waiting(m)}</option>`));
+    if (S.machine !== LEAST_BUSY && !list.length) opts.push(`<option value="${S.machine}">${S.machine}</option>`);
+    $('machine').innerHTML = opts.join('');
+    $('machine').value = S.machine;
+  }
+  const narrow = matchMedia('(max-width: 600px)');     // a phone: the machine it picks is on the Backend tab
+  narrow.addEventListener('change', syncMachines);
+  $('machine').addEventListener('change', (ev) => { S.machine = ev.target.value; store.set('machine', S.machine); backend(); });
+  $('machine').addEventListener('focus', () => loadMachines());
 
   function play(fromStart) {
     if (!S.run) return;
@@ -439,6 +482,8 @@ import * as M from './model.js';
     $('simulate').disabled = !!busy;
     $('preset').disabled = !!busy;
     $('hardware').hidden = !S.owner || (API.server && !API.hardware);
+    $('machine-pick').hidden = $('hardware').hidden;
+    $('machine').disabled = !!busy;
     const spent = API.live ? !!(S.budget && S.budget.per_day_runs && S.budget.runs >= S.budget.per_day_runs) : S.hwRuns >= 6;
     $('hardware').disabled = !!busy || spent;
     $('scrub').style.visibility = S.mode === 'cut' ? 'visible' : 'hidden';
@@ -520,14 +565,14 @@ import * as M from './model.js';
   }
   $('signin-form').addEventListener('submit', async (ev) => {
     const ok = ev.submitter && ev.submitter.value === 'ok';
-    if (!API.server) { if (ok && $('pass').value) { S.owner = true; store.set('owner', '1'); syncTools(); panels(); } return; }
+    if (!API.server) { if (ok && $('pass').value) { S.owner = true; store.set('owner', '1'); loadMachines(); syncTools(); panels(); } return; }
     if (!ok) return;                                     // Cancel closes the dialog
     ev.preventDefault();                                 // it stays open until the server agrees
     const sent = $('pass').value;
     $('signin-err').hidden = true;
     try {
       await api('POST', 'presenter', { passphrase: sent });
-      $('pass').value = ''; $('signin').close(); S.owner = true; refreshBudget(); syncTools(); panels(); resume();
+      $('pass').value = ''; $('signin').close(); S.owner = true; refreshBudget(); loadMachines(); syncTools(); panels(); resume();
     } catch (e) { $('signin-err').textContent = e.message; $('signin-err').hidden = false; }
   });
 
@@ -651,8 +696,11 @@ import * as M from './model.js';
   function backend() {
     const r = S.run, hw = r && r.kind === 'hardware', live = r && r.source === 'live', v = (r && r.view) || {};
     const failed = !r && S.failure;
-    const name = failed ? (S.failure.kind === 'hardware' ? `${API.backend} · IBM Quantum` : 'Qiskit simulator')
-      : !r ? 'Nothing run yet' : hw ? `${v.backend || API.backend} · IBM Quantum` : r.source === 'standin' ? 'In-browser stand-in' : 'Qiskit statevector simulator';
+    const machine = hw ? v.backend || r.machine || 'IBM Quantum hardware' : null;
+    const name = failed ? (S.failure.kind === 'hardware' ? `${S.failure.machine || 'IBM Quantum hardware'} · IBM Quantum` : 'Qiskit simulator')
+      : !r ? 'Nothing run yet' : hw ? `${machine} · IBM Quantum` : r.source === 'standin' ? 'In-browser stand-in' : 'Qiskit statevector simulator';
+    const next = S.owner && !$('hardware').hidden
+      ? [['Next hardware run', S.machine === LEAST_BUSY ? `The least busy machine${machineName() ? `, now ${machineName()}` : ''}` : S.machine]] : [];
     const ahead = live && v.ahead ? ` · ${v.ahead} ahead` : '';
     const phase = failed ? 'Did not finish' : !r ? '—' : r.phase === 'queued' ? (hw ? 'Waiting for the QPU' : 'Queued' + ahead) : r.phase === 'running' ? 'Running' : 'Completed';
     const extra = live && hw ? [['IBM Quantum jobs', String((v.jobs || []).length)],
@@ -665,6 +713,7 @@ import * as M from './model.js';
       ['Primitives', 'Estimator ×30 · Sampler ×1'],
       ['Circuit', `${S.nodes} qubits · ${S.nodes} RY · measure`],
       ['Search · readout', '30 evaluations · 2000 shots'],
+      ...next,
     ].map(([k, v]) => `<div><span class="label">${k}</span><b>${v}</b></div>`).join('');
 
     const n = live && r.phase !== 'done' ? 30 : steps().length || 30;
@@ -673,7 +722,7 @@ import * as M from './model.js';
     const readDone = r && r.phase === 'done';
     const t = r ? r.data.tasks : null;
     const dur = (task) => (t && t[task] && readDone ? ((t[task].end - t[task].start)).toFixed(3) + ' s' : '');
-    $('lane-h').textContent = hw ? 'Fig. 4 — Session on ibm_kingston: one job per box' : 'Fig. 4 — Execution: one estimate per box';
+    $('lane-h').textContent = hw ? `Fig. 4 — Session on ${machine}: one job per box` : 'Fig. 4 — Execution: one estimate per box';
     $('lanes').innerHTML =
       `<div class="lane"><span>search</span><div class="track">${searchTicks}</div><span class="num">${hw ? arrived + '/' + n + ' jobs' : dur('search')}</span></div>` +
       `<div class="lane"><span>readout</span><div class="track"><i class="sample${readDone ? ' done' : ''}" style="flex:none;width:${hw ? 'calc((100% - 58px) / 30)' : '40%'}"></i></div><span class="num">${hw ? (readDone ? '1/1 job' : '0/1 job') : dur('readout')}</span></div>`;
@@ -704,6 +753,7 @@ import * as M from './model.js';
     showTab(store.get('tab') === 'backend' ? 'backend' : 'algorithm', false);
     showPart(store.get('part') || 'energy');
     loadPreset('pentagon');
+    syncMachines(); loadMachines();
     start('simulator', true);              // the opening run is a recorded one, even with a server
     resume();                              // unless the presenter has a hardware run going
   }

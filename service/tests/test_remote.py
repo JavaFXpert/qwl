@@ -153,7 +153,8 @@ def test_a_template_for_any_machine_runs_on_the_machine_a_run_names(service, cap
     workloads, home = engine.config.workloads, engine.config.home
     ends = (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat()
     text = (WORKLOADS / "maxcut-vqe.template.yaml").read_text()
-    text = text.replace('expires: "2027-01-06"', f'expires: "{ends}"').replace("backends: [ibm_kingston]", "backends: any")
+    text = text.replace('expires: "2027-01-06"', f'expires: "{ends}"')
+    assert "backends: any" in text                                             # as the MaxCut template is
     (workloads / "web.template.yaml").write_text(text)
     monkeypatch.setenv("QWL_HOME", str(home))
     monkeypatch.setattr(templates, "at_terminal", lambda: True)
