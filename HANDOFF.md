@@ -11,7 +11,10 @@ uploaded without its approval code refuses to start), and after pull request 107
 `any`, so a run can give an input such as a graph any value the workload accepts), and after pull
 request 108 (phase 1 of a web service on Render: queued simulations, an image and a blueprint). The
 owner deployed phase 1 on Render early on 2026-12-07 (UTC), and a MaxCut simulation of a graph sent to
-it came back right. It also holds the rest of that plan.
+it came back right. Brought up to date again after pull requests 110 to 113 (`/live`, a client
+example, a run in a session that keeps its session, hardware on): the same day the owner ran MaxCut on
+`ibm_kingston` through the deployed service, approved by a person, and it found the largest cut
+(phase 2, below). It also holds the rest of that plan.
 
 ## Rules for a session working on this repository
 
@@ -108,7 +111,13 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   marks a running one `interrupted` (not started again). `QWL_SERVICE_REQUIRE_KEYS=1` (set in the image)
   refuses to start without a key. `service/Dockerfile` (QWL, the service, its workloads with MaxCut as
   `maxcut-vqe`, user `qwl`, `QWL_HOME=/var/qwl`, about 960 MB) and `render.yaml` (one instance, a 5 GB
-  disk, `/health`, hardware off). `service/README.md`, "As an image, and on Render".
+  disk, `/live` as the health check since pull request 110). `service/README.md`, "As an image, and on
+  Render". `examples/clients/maxcut_service_client.py` (pull request 111) is a client for a web app's
+  server: start a simulation, check it, or wait for it.
+* **A run in a session keeps its session** (pull request 112). `qwl submit` (and so the service)
+  starts a `mode: session` run without `--detach`, so one process holds the session for the whole run.
+* **Hardware on, on Render** (pull request 113). `render.yaml` sets `QWL_SERVICE_HARDWARE=1`; the
+  approver key and the IBM account are set in Render's dashboard only.
 * **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
   `3bff59027859` since pull request 88 changed the sweep's output `halfway` (right only with 5
   points) to `last` (`counts[-1]`, right with any number).
@@ -279,11 +288,12 @@ simulations and agents (`qwl mcp --managed-standin` refuses one with a QPU). Pla
 that backend, show the person the plan and its code, and only after their yes run
 `qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin-qpu --approve CODE`.
 
-## A web service on Render (phase 1 deployed: simulations only)
+## A web service on Render (phases 1 and 2 deployed and verified)
 
 The owner's aim: a web app sends a workload's inputs (for MaxCut, a graph) and gets results back
 asynchronously, with the circuits simulated or on IBM hardware. Since 2026-12-07 Render hosts the
-service for simulations at **https://qwl-service.onrender.com** (no IBM account there).
+service at **https://qwl-service.onrender.com**: simulations, and hardware runs that a person approves
+one at a time.
 
 **What exists.** `service/` is a FastAPI prototype the owner specified on 2026-12-05 after trying a
 managed workflow for interactive use (about 3½ minutes of start-up every job, and at the time a
@@ -325,15 +335,32 @@ given to it as hashes; the IBM key only through its environment. `service/README
 2. *Hardware with an approval per run.* Configuration only: the IBM key as Render secrets,
    `QWL_SERVICE_HARDWARE=1`, approver keys. Verify once, with the owner's yes, a `minimize` in a
    session submitted through `qwl submit` on the service.
-   **Prepared** (not yet verified): the owner set the IBM key and one approver key in Render's
-   dashboard, and `render.yaml` turns hardware on. Reading the code first found that `qwl submit`
-   started every run with `--detach`, which closes a `mode: session` run's session at each unfinished
-   job, so a minimize would have queued again at IBM for every evaluation. Fixed first: a run in a
-   session now keeps one process, and its session, until it ends (CHANGELOG).
+   **Deployed and verified** on 2026-12-07. The owner set the IBM key and one approver key (`james`)
+   in Render's dashboard, and `render.yaml` turns hardware on (pull request 113). Reading the code
+   first found that `qwl submit` started every run with `--detach`, which closes a `mode: session`
+   run's session at each unfinished job, so a minimize would have queued again at IBM for every
+   evaluation. Fixed first (pull request 112): a run in a session keeps one process, and its session,
+   until it ends.
+   The verification, from the owner's Mac with keys from the Keychain (`qwl-service` for the planner
+   key, `qwl-service-approver` for the approver key; the Claude session never saw either, and the Mac
+   refuses a cloud session's Keychain reads): MaxCut of two joined triangles
+   (`[[0,1],[1,2],[2,0],[3,4],[4,5],[5,3],[0,3]]`, 6 nodes) simulated on the service (cut 5, 99.1% on a
+   largest cut), then planned for `ibm_kingston` (156 qubits, 0 jobs waiting; 6 qubits, no two-qubit
+   gates, depth 5 compiled), approval code `2459150883d9`. The owner read the plan and said yes, then
+   approved it with the approver key and submitted with the planner key. Run
+   `maxcut-vqe-20261207-105819-5150`: 30 search jobs about 5 s apart in one session and one readout,
+   10:58:19 to 11:04:28 UTC (about 6 minutes), **63 s of QPU time** as IBM reported. Cut 5 of 7, the
+   largest (partition {0, 2, 5} | {1, 3, 4}), 90.7% of shots on a largest cut, mean cut 4.876, energy
+   -1.405; both expectations passed (mean ratio 0.975 against 0.75). The approval is spent.
+   On the way: the approver key's Keychain item first held the `james=SHA256` entry rather than the
+   key, so the approval got `401`; storing the key itself fixed it. A real key is 47 characters and
+   starts with `qwl_`.
 3. *Hardware without a person per call: approval templates.* A template endpoint that submits with a
    template's code; the template approved by a person at a real terminal (a shell on the service's
    instance, against `QWL_HOME` on its disk), never round its terminal check; `graph: any` in the
-   template (pull request 107); the budget set from one measured hardware run of the cheaper MaxCut.
+   template (pull request 107); the budget set from one measured hardware run of the cheaper MaxCut
+   (now measured: 63 s of QPU time, 31 jobs, about 6 minutes of session for a 6-node graph). This
+   touches the safety model: discuss the design with the owner before building.
 4. *Hardening.* Deploys interrupt runs in flight (resumable with `qwl collect --resume`, by a person
    today); optional callback to the web app; rate limits; pruning (`qwl runs --keep N`; nothing prunes
    the simulations' records yet). The region (US East, `virginia`) is set in the blueprint already.
