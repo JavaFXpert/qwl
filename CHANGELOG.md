@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A run's optimizer steps, from `qwl collect --steps` and the service
+
+* `qwl collect RUN --json --steps` adds each step a `minimize` task recorded, in order: its number, the
+  parameters, the value, its standard error and, on an IBM backend, the job's ID. A line cut short by an
+  interruption, or a job submitted but not yet answered, is not a step. Without `--steps` the answer is as before.
+* The service asks for them, so `GET /runs/{run_id}` shows a run's steps as it goes (on a simulator, once it
+  has finished). This is how the MaxCut demo page will replay a real run, from a simulator or from IBM
+  hardware. `GET /runs` leaves the steps out.
+* It only reads what a run already recorded. Approvals, approval codes and what they cover are unchanged.
+
 ### A MaxCut demo page (prototype)
 
 * `apps/maxcut-demo/web` is a web page that shows MaxCut solved by VQE. You edit a graph of 3 to 8 nodes and

@@ -67,6 +67,34 @@ def test_the_graph_is_an_input_and_the_largest_cut_of_another_graph_is_found(tmp
 
 
 @ideal
+def test_collect_steps_gives_each_optimizer_step_of_a_run(tmp_path, capsys, monkeypatch):
+    """qwl collect RUN --steps: each evaluation the search recorded, which a page can replay; without --steps, the
+    summary alone. A line cut short, or a job submitted but not yet answered, is not a step."""
+    monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["run", str(WORKLOAD), "-q", "--set", f"graph={json.dumps(TRIANGLES)}"]) == 0
+    capsys.readouterr()
+    assert cli.main(["collect", "--json"]) == 0
+    run_id = json.loads(capsys.readouterr().out)["runs"][0]["run_id"]
+
+    assert cli.main(["collect", run_id, "--json"]) == 0
+    summary = json.loads(capsys.readouterr().out)["minimize"]["search"]
+    assert summary["evaluations"] == 30 and "steps" not in summary
+
+    found = next(tmp_path.glob(f".qwl/*/runs/{run_id}/search.evals.jsonl"))
+    with open(found, "a") as fh:
+        fh.write(json.dumps({"index": 31, "x": [0.0] * 6, "job_id": "d0waiting"}) + "\n" + '{"index": 32, "x"')
+    assert cli.main(["collect", run_id, "--json", "--steps"]) == 0
+    loop = json.loads(capsys.readouterr().out)["minimize"]["search"]
+    steps = loop["steps"]
+    assert len(steps) == loop["evaluations"] == 30 and [s["index"] for s in steps] == list(range(1, 31))
+    assert all(len(s["x"]) == 6 and set(s) <= {"index", "iteration", "x", "value", "std_error", "job_id"}
+               for s in steps)
+    assert min(s["value"] for s in steps) == pytest.approx(loop["best_value"])
+    assert "job_id" not in steps[0]          # a simulator runs no jobs
+
+
+@ideal
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in's jobs use POSIX process groups")
 def test_a_program_starts_the_uploaded_workflow_with_a_graph_and_collects_it_by_its_job_id(tmp_path, capsys):
     """What a web app's server does (examples/clients/maxcut_client.py), against the managed-workflow stand-in."""

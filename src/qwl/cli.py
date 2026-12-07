@@ -532,6 +532,8 @@ def main(argv=None):
                                         "submitted ones and those 'qwl run' made in this directory")
     co.add_argument("run", nargs="?", help="a run ID from 'qwl submit' or 'qwl run' (default: list recent runs)")
     co.add_argument("--resume", action="store_true", help="continue a run that failed or was interrupted")
+    co.add_argument("--steps", action="store_true",
+                    help="add to the JSON each step a minimize task recorded: its parameters, value and job ID")
     co.add_argument("--json", action="store_true", help="machine-readable result")
     co.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
     sm.add_argument("--home", metavar="DIR", help="where runs are kept (default ~/.qwl/agent, or QWL_HOME)")
@@ -747,7 +749,12 @@ def main(argv=None):
                     code = args.approve or report.approval_code(a)
                     return _show_run(agent.start(a, circuits, code), args.json)
                 agent.ALLOW_SUBMIT = True           # the approval code was the gate when the run was submitted
-                return _show_run(agent.collect(args.run, resume=args.resume), args.json)
+                found = agent.collect(args.run, resume=args.resume)
+                if args.steps and args.run and found.get("minimize"):
+                    for task, listed in agent.steps(args.run).items():
+                        if task in found["minimize"]:
+                            found["minimize"][task]["steps"] = listed
+                return _show_run(found, args.json)
             except agent.ToolError as e:
                 raise QwlError(str(e)) from None
         if args.cmd == "mcp":

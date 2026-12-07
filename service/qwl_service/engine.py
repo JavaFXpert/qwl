@@ -273,10 +273,11 @@ class CliEngine:
 
     async def collect(self, run_id: str, account: bool = True) -> dict:
         """Where a run stands. For a run that waits on IBM this asks IBM about its job, fetches the result once
-        the job has ended, and carries the run on: the approval code was the gate when it was submitted."""
+        the job has ended, and carries the run on: the approval code was the gate when it was submitted. Each
+        minimize task's steps so far come with it (``minimize.TASK.steps``), read from the run's own record."""
         if not RUN_ID.fullmatch(run_id or ""):
             raise EngineError(f"'{run_id}' is not a run ID", status=404)
-        rc, out, err = await self._qwl("collect", run_id, "--json", "--home", self.config.home,
+        rc, out, err = await self._qwl("collect", run_id, "--json", "--steps", "--home", self.config.home,
                                        timeout=self.config.settle + 180, account=account)
         found = _json(out)
         if not isinstance(found, dict) or "status" not in found:

@@ -108,7 +108,7 @@ every endpoint but `/health` and `/live` needs one (`401` without).
 | `GET /templates`, `GET /templates/{code}` | The templates a person approved: state, expiry, machines, input rules, budget and the UTC day's use so far *(hardware)* |
 | `POST /templates/{code}/revoke` | Stop a template now, approvers only; `{"cancel": true}` also cancels its runs' jobs still at IBM *(hardware)* |
 | `GET /runs` | The hardware runs this service submitted, and the simulations it queued (`"kind": "simulation"`) |
-| `GET /runs/{run_id}` | Status, IBM job IDs, and the outputs and expectation results once finished |
+| `GET /runs/{run_id}` | Status, IBM job IDs, and the outputs and expectation results once finished. A workload that minimizes shows each optimizer step so far under `minimize.TASK.steps` (`x`, `value`, `std_error`, and on IBM `job_id`), so a page can replay the search; `GET /runs` leaves the steps out |
 | `GET /backends` | The machines the account can use, least busy first *(hardware)* |
 
 Request bodies accept only the fields above. A workload, YAML or code in a request is refused (`422`).
