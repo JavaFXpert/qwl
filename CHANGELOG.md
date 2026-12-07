@@ -5,6 +5,13 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The MaxCut demo: a hardware run's length, and the record of its first runs
+
+* The page says a hardware run takes 5 to 10 minutes, depending on the queue, rather than about 5. The first
+  runs from the page took 5 to 9.
+* `HANDOFF.md` records the demo as deployed and verified: its first hardware run from the page, the two
+  bugs found on the way, and what is left to check.
+
 ### The MaxCut demo no longer loses a hardware run that is slow to start
 
 * On the demo's first hardware run, the service took more than 30 seconds to answer: it builds the circuits,

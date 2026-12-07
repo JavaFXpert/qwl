@@ -681,9 +681,9 @@ import * as M from './model.js';
     const lastJob = (v.jobs || []).slice(-1)[0];
     $('lane-note').textContent = failed ? S.failure.msg
       : !r ? 'Each box is one estimate of the circuit’s energy; the last is 2000 shots of the best circuit.'
-      : live && hw ? 'Each box is one IBM Quantum job, sent in turn inside one session, which holds the QPU for the whole search. A run takes about 5 minutes.' + (lastJob ? ` Latest job: ${lastJob}.` : '')
+      : live && hw ? 'Each box is one IBM Quantum job, sent in turn inside one session, which holds the QPU for the whole search. A run takes 5 to 10 minutes, depending on the queue.' + (lastJob ? ` Latest job: ${lastJob}.` : '')
       : live ? (r.phase === 'done' ? `Run just now on a Qiskit simulator${secs != null && secs >= 0 ? `, ${secs.toFixed(1)} s in all` : ''}. On a simulator every estimate is exact.` : 'Sent to a Qiskit simulator; the steps arrive when the search has finished.')
-      : hw ? 'Each box is one IBM Quantum job, sent in turn inside one session, which holds the QPU for the whole search. A real run takes about 5 minutes; this replay runs 8× faster with the simulator’s numbers.'
+      : hw ? 'Each box is one IBM Quantum job, sent in turn inside one session, which holds the QPU for the whole search. A real run takes 5 to 10 minutes, depending on the queue; this replay runs faster, with the simulator’s numbers.'
         : r.source === 'standin' ? 'This graph has no recorded run, so the prototype ran a stand-in in your browser: the same cost and circuit, a simpler optimizer than COBYLA.'
           : `Recorded run of the real workload with Qiskit, ${r.data.seconds.toFixed(2)} s in all. On a simulator every estimate is exact and instant.`;
     const b = API.live ? S.budget : { runs: S.hwRuns, per_day_runs: 6, seconds: S.hwSeconds, per_day_seconds: 1800 };
