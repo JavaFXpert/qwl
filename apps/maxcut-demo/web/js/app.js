@@ -96,7 +96,6 @@ import * as M from './model.js';
     S.run = { kind, source: rec ? 'recorded' : 'standin', data, arrived: 0, phase: 'queued', t0: performance.now(), log: [] };
     S.selNode = -1; S.selEdge = -1; closePop();
     if (kind === 'hardware') { S.hwRuns += 1; }
-    showTab('backend', false);
     syncTools(); panels(); draw();
     const n = data.steps.length;
     if (kind === 'simulator') {
@@ -104,13 +103,12 @@ import * as M from './model.js';
         S.run.phase = 'running'; panels();
         S.run.timer = setTimeout(() => {
           S.run.arrived = n; S.run.phase = 'done'; S.mode = 'cut'; S.frame = 0;
-          syncTools(); play(true); panels(); showTab('algorithm', false); showPart('search');
+          syncTools(); play(true); panels();
         }, 900);
       }, 500);
     } else {
       S.run.timer = setTimeout(() => {
         S.run.phase = 'running'; S.mode = 'cut'; S.frame = 0; syncTools();
-        showTab('algorithm', false); showPart('search');
         const next = () => {
           S.run.arrived += 1;
           S.target = S.run.arrived - 1; S.playing = true; kick();
