@@ -306,6 +306,38 @@ def test_an_approved_submission_builds_the_ibm_script_and_starts_it(monkeypatch)
     assert "stand-in-key-for-this-test" not in script + json.dumps(record) + json.dumps(out)
 
 
+def test_a_run_in_a_session_holds_its_session_until_it_ends(monkeypatch):
+    """A workload in mode: session keeps one process, and so one session, for the whole run. With --detach the
+    script stops at each job not yet finished, which closes the session; a minimize would then open a session of
+    its own for every evaluation, each waiting in IBM's queue again, as the service on Render would run it."""
+    if not have("qiskit_ibm_runtime", "scipy"):
+        pytest.skip("qiskit-ibm-runtime and scipy needed")
+    started = []
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
+
+    def launch(run_dir, record, extra):                              # records the run as the real one does, starts nothing
+        record["pid"] = None
+        (run_dir / "run.json").write_text(json.dumps(record))
+        started.append((run_dir.name, extra))
+
+    monkeypatch.setattr(agent, "_launch", launch)
+    vqe = (EX / "05-vqe.qwl.yaml").read_text()
+    assert "mode: session" in vqe and "minimize" in vqe
+    code = agent.plan(document=vqe, backend="ibm_kingston")["approval_code"]
+    run_id = agent.submit(document=vqe, backend="ibm_kingston", approval_code=code)["run_id"]
+    assert started[-1] == (run_id, [])                               # held: not stopped at each job
+    (agent.home() / "runs" / run_id / "state").mkdir(parents=True, exist_ok=True)
+    (agent.home() / "runs" / run_id / "state" / "events.jsonl").write_text(
+        json.dumps({"event": "run_failed", "error": "the machine went away"}) + "\n")
+    agent.collect(run_id, resume=True)                               # continued after an interruption: held again
+    assert started[-1] == (run_id, ["--resume"])
+    batch = vqe.replace("mode: session", "mode: batch")              # a batch is not held: its jobs need no process
+    code = agent.plan(document=batch, backend="ibm_kingston")["approval_code"]
+    agent.submit(document=batch, backend="ibm_kingston", approval_code=code)
+    assert started[-1][1] == ["--detach"]
+
+
 SLOW = """
 qwl: "0.3"
 name: slow
