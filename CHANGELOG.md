@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A MaxCut demo page (prototype)
+
+* `apps/maxcut-demo/web` is a web page that shows MaxCut solved by VQE. You edit a graph of 3 to 8 nodes and
+  its edge weights, press Simulate, and watch the cut form as the optimizer works. An Algorithm view
+  explains energy, circuit, search, readout and answer, and a Backend view shows the session and its jobs.
+  It fits one screen on a laptop or a phone, and has three looks.
+* For now it replays runs of the MaxCut example recorded on the ideal simulator
+  (`apps/maxcut-demo/tools/record.py`), and the presenter's sign-in is a mock. It calls nothing, and
+  changes nothing in the language, the service or approvals.
+* `tests/test_maxcut_demo.py` checks that the recorded steps are the energies the page draws, that every
+  answer is a largest cut, and that the page names neither QWL nor the host.
+
 ### `qwl-remote`: fuller help, and a plain answer from an older service
 
 * `qwl-remote --help`, and `--help` after each command, now say what every argument is and give worked
