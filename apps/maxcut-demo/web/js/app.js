@@ -104,12 +104,13 @@ import * as M from './model.js';
         S.run.phase = 'running'; panels();
         S.run.timer = setTimeout(() => {
           S.run.arrived = n; S.run.phase = 'done'; S.mode = 'cut'; S.frame = 0;
-          $('edit').hidden = false; syncTools(); play(true); panels(); showTab('algorithm', false);
+          $('edit').hidden = false; syncTools(); play(true); panels(); showTab('algorithm', false); showPart('search');
         }, 900);
       }, 500);
     } else {
       S.run.timer = setTimeout(() => {
         S.run.phase = 'running'; S.mode = 'cut'; S.frame = 0; $('edit').hidden = false;
+        showTab('algorithm', false); showPart('search');
         const next = () => {
           S.run.arrived += 1;
           S.target = S.run.arrived - 1; S.playing = true; kick();
@@ -202,7 +203,8 @@ import * as M from './model.js';
   function describe(p) {
     if (!p) return `A graph of ${S.nodes} nodes and ${S.graph.length} edges`;
     const side1 = p.map((v, i) => (v > 0.5 ? i : -1)).filter((i) => i >= 0);
-    return `Nodes ${side1.join(', ') || 'none'} lean to side 1, the rest to side 0`;
+    const sure = p.every((v) => v < 0.02 || v > 0.98);
+    return `${side1.length ? 'Nodes ' + side1.join(', ') : 'No node'} ${sure ? 'on' : 'leaning to'} side 1, the rest ${sure ? 'on' : 'to'} side 0`;
   }
 
   // easing loop: runs while anything moves, then stops
@@ -371,7 +373,7 @@ import * as M from './model.js';
 
   function hintText(p) {
     if (S.hintMsg) return;
-    $('hint').textContent = p ? '' : S.selNode >= 0 ? 'Tap another node to connect or disconnect it.'
+    $('hint').textContent = p ? describe(p) + '.' : S.selNode >= 0 ? 'Tap another node to connect or disconnect it.'
       : 'Tap empty space to add a node · tap two nodes to join them · tap an edge for its weight · drag to move.';
   }
   function hint(msg) { S.hintMsg = msg; $('hint').textContent = msg; clearTimeout(hint.t); hint.t = setTimeout(() => { S.hintMsg = null; draw(); }, 3200); }
@@ -405,6 +407,13 @@ import * as M from './model.js';
     if (v !== 'graph') showTab(v, false);
     drawChart(); drawCircuit();
   }
+  function showPart(name) {
+    document.querySelectorAll('.subtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.part === name)));
+    document.querySelectorAll('.part').forEach((a) => { a.hidden = a.dataset.part !== name; });
+    store.set('part', name); drawChart(); drawCircuit();
+  }
+  document.querySelectorAll('.subtabs button').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.part)));
+  document.querySelectorAll('.part .next').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.go)));
   $('tab-algorithm').addEventListener('click', () => { showTab('algorithm'); drawChart(); drawCircuit(); });
   $('tab-backend').addEventListener('click', () => showTab('backend'));
   document.querySelectorAll('.phone-tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
@@ -415,7 +424,7 @@ import * as M from './model.js';
   const currentStep = () => Math.min(Math.round(S.frame), Math.max(0, steps().length - 1));
 
   function panels() { terms(); panelsLive(); backend(); }
-  function panelsLive() { leans(); dist(); answer(); drawChart(); drawCircuit(); if (S.run && S.run.kind === 'hardware') backend(); }
+  function panelsLive() { dist(); answer(); drawChart(); drawCircuit(); if (S.run && S.run.kind === 'hardware') backend(); }
 
   function terms() {
     $('terms').innerHTML = S.graph.map(([i, j, w = 1]) => `<span>${fmt(w / 2)}·Z${sub(i)}Z${sub(j)}</span>`).join('') +
@@ -474,14 +483,6 @@ import * as M from './model.js';
       out += `<text x="${(L + Wd) / 2}" y="${H / 2}" font-size="12" text-anchor="middle" fill="var(--muted)">Run it to draw the search</text>`;
     }
     s.innerHTML = out;
-  }
-
-  function leans() {
-    const x = angles(), p = x ? M.leanings(x) : null;
-    $('leans').innerHTML = '<div class="rows">' + Array.from({ length: S.nodes }, (_, i) => {
-      const v = p ? p[i] : 0.5;
-      return `<span>node ${i}</span><div class="bar"><i style="width:${(v * 100).toFixed(1)}%"></i><span class="mid"></span></div><span class="num">${p ? (v > 0.5 ? 'side 1 ' : 'side 0 ') + (Math.max(v, 1 - v) * 100).toFixed(0) + '%' : '—'}</span>`;
-    }).join('') + '</div>';
   }
 
   function dist() {
@@ -549,6 +550,7 @@ import * as M from './model.js';
     const look = store.get('look');
     if (look) { document.documentElement.dataset.look = look; $('look').value = look; }
     showTab(store.get('tab') === 'backend' ? 'backend' : 'algorithm', false);
+    showPart(store.get('part') || 'energy');
     loadPreset('pentagon');
     start('simulator');
   }

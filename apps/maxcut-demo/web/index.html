@@ -14,14 +14,15 @@
 <body data-view="graph">
 <div class="sheet">
 
-<p class="proto" id="proto">Prototype. Runs replay real Qiskit simulator runs recorded for each preset; a graph you change uses a stand-in in your browser. “Run on IBM Quantum” replays the same numbers at a hardware session’s pace.</p>
-
 <header class="top">
   <div class="title">
     <h1>MaxCut, by variational search</h1>
     <p class="label">Qiskit · IBM Quantum · split a graph so the most weight crosses the cut</p>
   </div>
-  <div class="who" id="who"></div>
+  <div class="side-top">
+    <details class="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each preset; a graph you change uses a stand-in in your browser. “Run on IBM Quantum” replays the same numbers at a hardware session’s pace.</p></details>
+    <div class="who" id="who"></div>
+  </div>
 </header>
 
 <main class="work">
@@ -35,8 +36,8 @@
       <div class="seg" id="weights"></div>
       <button class="btn ghost" id="edge-del">Remove edge</button>
     </div>
-    <p class="hint" id="hint"></p>
   </div>
+  <p class="hint" id="hint"></p>
 
   <div class="scrub" id="scrub">
     <button class="btn icon" id="play" aria-label="Play"></button>
@@ -68,32 +69,42 @@
   </div>
 
   <div class="panel" id="algorithm" role="tabpanel" aria-labelledby="tab-algorithm">
-    <article class="part">
+    <div class="subtabs" role="tablist" aria-label="The algorithm, step by step">
+      <button role="tab" data-part="energy" aria-selected="true"><span class="n">1</span>Energy</button>
+      <button role="tab" data-part="circuit" aria-selected="false"><span class="n">2</span>Circuit</button>
+      <button role="tab" data-part="search" aria-selected="false"><span class="n">3</span>Search</button>
+      <button role="tab" data-part="readout" aria-selected="false"><span class="n">4</span>Readout</button>
+      <button role="tab" data-part="answer" aria-selected="false"><span class="n">5</span>Answer</button>
+    </div>
+    <article class="part" id="part-energy" data-part="energy">
       <h2><span class="n">1</span> The graph becomes an energy</h2>
       <p>Each edge between nodes <i>i</i> and <i>j</i> adds a term <span class="math">w/2 · Z<sub>i</sub>Z<sub>j</sub></span>. A term is lowest when its two nodes are on different sides, so the lowest energy is the largest cut: <span class="math">cut = W/2 − energy</span>, where <i>W</i> is the total weight.</p>
       <div class="terms" id="terms"></div>
+      <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
     </article>
-    <article class="part">
+    <article class="part" id="part-circuit" data-part="circuit" hidden>
       <h2><span class="n">2</span> The circuit</h2>
       <p>One qubit per node, each turned by its own angle θ. A qubit read as 1 puts its node on side 1; the angle sets how likely that is, <span class="math">sin²(θ/2)</span>.</p>
       <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: one RY rotation per qubit, then measurement"></svg></div>
+      <button class="btn ghost next" data-go="search">Next: the search ›</button>
     </article>
-    <article class="part">
+    <article class="part" id="part-search" data-part="search" hidden>
       <h2><span class="n">3</span> The search</h2>
       <p>An optimizer (COBYLA) tries angles, asks for the energy, and keeps what lowers it. Each try is one estimate of the circuit: one job on IBM Quantum hardware.</p>
       <div class="figline"><span class="label">Fig. 2 — Expected cut per step</span></div>
       <div class="fig chart-fig"><svg id="chart" role="img" aria-label="Expected cut at each optimizer step"></svg></div>
-      <div class="figline"><span class="label">Fig. 3 — Where each node leans</span></div>
-      <div class="leans" id="leans"></div>
+      <button class="btn ghost next" data-go="readout">Next: the readout ›</button>
     </article>
-    <article class="part">
+    <article class="part" id="part-readout" data-part="readout" hidden>
       <h2><span class="n">4</span> The readout</h2>
       <p>The best angles are measured 2000 times. Before any noise, the shots would follow this distribution; marked rows are largest cuts.</p>
       <div class="dist" id="dist"></div>
+      <button class="btn ghost next" data-go="answer">Next: the answer ›</button>
     </article>
-    <article class="part">
+    <article class="part" id="part-answer" data-part="answer" hidden>
       <h2><span class="n">5</span> The answer</h2>
       <div class="spec" id="answer"></div>
+      <button class="btn ghost next" data-go="energy">Back to the start ›</button>
     </article>
   </div>
 
