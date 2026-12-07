@@ -57,7 +57,11 @@ SCHEMA = {
                                            "items": {"type": ["number", "string", "boolean"]}}}},
             ]},
         },
-        "backends": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string", "minLength": 1}},
+        "backends": {
+            "description": "The machines a run may use: a list of names, or 'any' for any machine the account can "
+                           "use. Either way a run names the one machine it uses.",
+            "oneOf": [{"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string", "minLength": 1}},
+                      {"const": "any"}]},
         "budget": {
             "type": "object", "additionalProperties": False, "required": ["per_run_seconds", "per_day_seconds"],
             "description": "QPU seconds, as IBM reports usage. The day is the UTC day.",
@@ -95,10 +99,28 @@ def read(path) -> dict:
     return doc
 
 
+# The machine a template that allows any machine is planned on. Planning builds no circuit for a machine and the
+# code leaves the backend out, so any IBM name would do; this one is no machine, and a run naming it is refused.
+NOMINAL = "ibm_any"
+# What a machine's name looks like: the service's rule (qwl_service.engine.BACKEND).
+MACHINE = re.compile(r"[a-z][a-z0-9_]{1,63}")
+
+
+def any_machine(backends) -> bool:
+    """Whether a template's ``backends`` allow any machine the account can use."""
+    return backends == ANY
+
+
+def machines(backends) -> str:
+    """A template's machines, said: 'ibm_kingston, ibm_fez', or 'any machine the account can use'."""
+    return "any machine the account can use" if any_machine(backends) else ", ".join(backends)
+
+
 def _load(t, sets=None, backend=None):
     base = os.path.dirname(t["x-source"])
     profiles = [os.path.join(base, p) for p in t.get("profiles") or []]
-    return load(os.path.join(base, t["workload"]), profiles=profiles, sets=sets, backend=backend or t["backends"][0])
+    nominal = NOMINAL if any_machine(t["backends"]) else t["backends"][0]
+    return load(os.path.join(base, t["workload"]), profiles=profiles, sets=sets, backend=backend or nominal)
 
 
 def _sets(values) -> Sets:
@@ -290,9 +312,10 @@ def plan(path) -> dict:
     if jobs and t["budget"]["per_run_seconds"] // jobs < 1:
         errors.append(f"budget: a run can submit up to {jobs} jobs, and per_run_seconds "
                       f"{t['budget']['per_run_seconds']} leaves each less than a second, so it cannot be held to")
-    for name in t["backends"]:
+    for name in [] if any_machine(t["backends"]) else t["backends"]:
         if name == "least_busy":
-            errors.append("backends: least_busy is not accepted: a run under a template names its machine")
+            errors.append("backends: least_busy is not accepted: a run under a template names its machine (write "
+                          "'backends: any' to allow every machine the account can use)")
     budget = t["budget"]
     if budget["per_run_seconds"] > budget["per_day_seconds"]:
         errors.append("budget: per_run_seconds is more than per_day_seconds, so a run could never fit a day")
@@ -648,9 +671,15 @@ def authorize(code, a, given) -> dict:
         raise Refused(2, "the workload, its profiles or a file it names is not the one the template covers. "
                          "Plan the template again, and have it approved again")
     backend = a.doc["target"].get("backend")
-    if a.access != "cloud" or backend not in record["backends"]:                 # 3
+    if any_machine(record["backends"]):                                         # 3
+        named = isinstance(backend, str) and MACHINE.fullmatch(backend) and backend not in ("least_busy", NOMINAL)
+        if a.access != "cloud" or not named:
+            raise Refused(3, f"the run names {backend or 'no backend'}; the template allows any machine the account "
+                             "can use, and a run names the one it uses (least_busy is not a machine: choose one, "
+                             "such as the least busy now, and name it)")
+    elif a.access != "cloud" or backend not in record["backends"]:
         raise Refused(3, f"the run names {backend or 'no backend'}; the template allows "
-                         f"{', '.join(record['backends'])}")
+                         f"{machines(record['backends'])}")
     rules = record["inputs"]
     for name, value in given.items():                                           # 4
         if name not in rules:
@@ -805,6 +834,8 @@ def settled(code, reservation):
 def workload_of(code, given, backend):
     """The template's own workload, with its profiles, loaded with a run's inputs and backend. Raises QwlError."""
     folder, record = find(code)
+    if not backend and any_machine(record["backends"]):
+        raise QwlError(f"template {code} allows any machine the account can use: name the one this run uses")
     t = read(folder / "template.yaml")
     t["x-source"] = record["template_file"]
     a = analyze(_load(t, sets=_sets(given), backend=backend))

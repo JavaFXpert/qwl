@@ -217,6 +217,10 @@ set and their rules, the machines, a QPU budget per run and per UTC day, and an 
 (it reaches only the cost and the scoring), `ibm_kingston` only, 600 s a run (a run's session is held to
 10 minutes), 1800 s and 6 runs a UTC day, until 2027-01-06.
 
+The machines are a list, or `backends: any`: any machine the IBM account can use. Either way a run names
+the one it uses in `"backend"`; `least_busy` is refused. For the least busy one, ask `GET /backends` (least
+busy first) and name it.
+
 **Approving it takes a person at a terminal on the service's instance.** No endpoint approves a template,
 and none can: QWL refuses to approve one unless its input and output are a terminal, and the person
 types the code after reading the template's plan. In a shell on the instance (on Render: the service's

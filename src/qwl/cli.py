@@ -101,7 +101,8 @@ def _template(args) -> int:
         if args.json:
             print(json.dumps({"templates": found}, indent=2))
         for t in [] if args.json else found:
-            print(f"{t['code']}  {t['state']:<9} {t['name']}  expires {t['expires']}  on {', '.join(t['backends'])}  "
+            print(f"{t['code']}  {t['state']:<9} {t['name']}  expires {t['expires']}  "
+                  f"on {templates.machines(t['backends'])}  "
                   f"{t['budget']['per_run_seconds']} s a run, {t['budget']['per_day_seconds']} s a day")
         if not found and not args.json:
             print("no templates are approved here")
@@ -165,6 +166,8 @@ def _template(args) -> int:
 
 
 def _show_template(found) -> int:
+    from . import templates
+
     if not found["valid"]:
         for e in found["errors"]:
             print(f"error: {e}", file=sys.stderr)
@@ -172,7 +175,7 @@ def _show_template(found) -> int:
         return 1
     budget = found["budget"]
     print(f"template   {found['name']}  (workload {found['workload']})")
-    print(f"machines   {', '.join(found['backends'])}")
+    print(f"machines   {templates.machines(found['backends'])}")
     print(f"budget     {budget['per_run_seconds']} QPU seconds a run, {budget['per_day_seconds']} a UTC day"
           + (f", at most {budget['per_day_runs']} runs a day" if budget.get("per_day_runs") else ""))
     if found.get("jobs"):

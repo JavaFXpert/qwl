@@ -146,6 +146,27 @@ def test_a_run_under_a_template_its_budget_and_revoking_it(service, capsys, pers
     assert templates.show(approved)["state"] == "revoked"
 
 
+def test_a_template_for_any_machine_runs_on_the_machine_a_run_names(service, capsys, person, monkeypatch):
+    from qwl import templates
+
+    url, engine = service
+    workloads, home = engine.config.workloads, engine.config.home
+    ends = (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat()
+    text = (WORKLOADS / "maxcut-vqe.template.yaml").read_text()
+    text = text.replace('expires: "2027-01-06"', f'expires: "{ends}"').replace("backends: [ibm_kingston]", "backends: any")
+    (workloads / "web.template.yaml").write_text(text)
+    monkeypatch.setenv("QWL_HOME", str(home))
+    monkeypatch.setattr(templates, "at_terminal", lambda: True)
+    approved = templates.approve(workloads / "web.template.yaml",
+                                 templates.plan(workloads / "web.template.yaml")["code"])["code"]
+    code, out, _ = run(capsys, "templates")
+    assert code == 0 and "on any machine the account can use" in out
+    graph = ["--set", "nodes=5", "--set", f"graph={json.dumps(PENTAGON)}", "--yes"]
+    code, out, err = run(capsys, "submit", "maxcut-vqe", "--backend", "least_busy", "--template", approved, *graph)
+    assert code != 0 and "least_busy is not accepted" in out + err
+    code, out, _ = run(capsys, "submit", "maxcut-vqe", "--backend", "ibm_kingston", "--template", approved, *graph)
+    assert code == 0 and engine.calls.count("submit_templated") == 1 and "ibm_kingston" in out
+
 def test_keys_are_stored_and_made_without_being_shown(capsys, monkeypatch):
     """The Keychain is stood in for: what qwl-remote would ask of macOS's 'security' is recorded instead."""
     asked, kept = [], {}

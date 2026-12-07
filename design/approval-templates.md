@@ -129,6 +129,8 @@ order, all of them before anything is sent to IBM, and each refusal says which o
 1. The template exists, is active, and has not expired.
 2. The workload, its profiles and its files are the ones the template covers.
 3. The backend is on the template's list. (`least_busy` is not accepted: the run names a machine.)
+   Since 2026-12-07 a template may say `backends: any` instead of a list: any machine the
+   account can use, still named by each run (SPEC.md 14.1).
 4. Every input is either untouched or satisfies its rule, in type and in range.
 5. The saved circuits of this run's structural combination are loaded and verified.
 6. The run fits the per-run budget (next section).

@@ -389,6 +389,11 @@ def _budget(code):
             "runs_left": None if runs is None else max(0, runs - (today.get("runs") or 0))}
 
 
+def machines(backends):
+    """A template's machines, said: a list of names, or 'any' for any machine the account can use."""
+    return "any machine the account can use" if backends == "any" else ", ".join(backends or [])
+
+
 def cmd_templates(args):
     found = call("GET", "/templates")
     if show(found, args):
@@ -396,7 +401,7 @@ def cmd_templates(args):
     for t in found["templates"]:
         b, today = t.get("budget") or {}, t.get("today") or {}
         print(f"{t['code']}  {t['state']:<9} {t.get('name')} (workload {t.get('workload')}), expires {t.get('expires')}, "
-              f"on {', '.join(t.get('backends') or [])}")
+              f"on {machines(t.get('backends'))}")
         print(f"              today: {today.get('seconds', 0):g} of {b.get('per_day_seconds')} s, {today.get('runs', 0)}"
               f" of {b.get('per_day_runs', 'any')} run(s); {b.get('per_run_seconds')} s a run")
         for name, rule in (t.get("inputs") or {}).items():
