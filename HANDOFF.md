@@ -17,7 +17,10 @@ example, a run in a session that keeps its session, hardware on): the same day t
 (phase 2, below). And again after pull requests 115 and 116 (a session run counted at what IBM charged
 for the session; runs under an approval template on the service): the same day the owner approved the
 MaxCut template in Render's Shell tab, and a run under it, sent with the application's key alone, found
-the largest cut of a new graph on `ibm_kingston` (phase 3, below). It also holds the rest of that plan.
+the largest cut of a new graph on `ibm_kingston` (phase 3, below). It also holds the rest of that plan. And
+after pull requests 117 to 125: `qwl-remote`, a run's optimizer steps in `GET /runs/{id}`, and the MaxCut
+demo, a page and its own server. The owner set up the demo on Render the same day; it ran on `ibm_kingston`
+from the page, which followed the run step by step (below).
 
 ## Rules for a session working on this repository
 
@@ -411,8 +414,8 @@ never prints them, and `keys check` catches a Render entry stored in place of a 
 revoking a template there need the owner at a terminal; approving a template is still done in Render's
 Shell. A session in the cloud cannot read the Mac's Keychain, so the owner runs it.
 
-**The MaxCut demo (`apps/maxcut-demo`).** A prototype page, which the owner has approved, replays
-recorded simulator runs (see its README). The owner's wishes for it:
+**The MaxCut demo (`apps/maxcut-demo`). Deployed and verified** on 2026-12-07 (pull requests 121 to 125).
+It is a page and its own server, the `maxcut-demo` service in `render.yaml`. The owner's wishes for it:
 * Look A (Drafting sheet), with no dark mode; looks B and C stay available in the Look menu.
 * Everything fits one screen: tabs and sub-tabs instead of scrolling.
 * Tabs stay where the person put them.
@@ -421,16 +424,38 @@ recorded simulator runs (see its README). The owner's wishes for it:
 * The page never mentions Render, where the service runs, or QWL (a test checks this). Qiskit and IBM
   Quantum are fine to mention.
 * No measured counts are added to the workload.
-* Strangers only simulate; the presenter signs in for hardware, and the demo gets its own planner key.
+* Strangers only simulate; the presenter signs in for hardware, and the demo has its own planner key.
 
-`GET /runs/{id}` now shows a run's optimizer steps (`minimize.TASK.steps`, from `qwl collect --steps`).
-The demo's server (`apps/maxcut-demo/server`) holds that key, checks the presenter's passphrase (a scrypt
-hash), and serves the page wired to the service. Hardware runs go under the MaxCut template
-(`5ed21a81230d`). It is the `maxcut-demo` service in `render.yaml`. Its setup (a planner key `maxcut-demo`,
-the passphrase hash, the template code) is in its README. The owner does that setup: the keys and the
-passphrase are theirs. After its first deploy, check the log line "simulations limited for ADDRESS":
-Render's `X-Forwarded-For` was not checked from here, so the server takes the last entry
-(`MAXCUT_DEMO_BEHIND_PROXY=1`).
+How it works:
+* The server holds the planner key `maxcut-demo`, checks the presenter's passphrase (a scrypt hash), and
+  runs graphs through the service. Hardware runs go under the MaxCut template `5ed21a81230d`.
+* The page replays each run's optimizer steps (`minimize.TASK.steps` in `GET /runs/{id}`, from
+  `qwl collect --steps`).
+* Its setup is in its README. The owner did it: the keys and the passphrase are theirs.
+
+Verified the same day, from the page on Render:
+* Simulations of edited graphs ran.
+* The presenter signed in with the real passphrase.
+* A hardware run of the pentagon with a chord, `maxcut-vqe-20261207-183629-f3a4`, ran from 18:36:29 to
+  18:45:36 UTC; the page followed it step by step. Cut 5 of 6, the largest ({1, 2, 4} | {0, 3}), 88.3% of
+  shots on a largest cut, both expectations passed (0.942 against 0.75). IBM charged 301 s for the session
+  (its jobs alone: 63 s), and the template settled the run at that.
+* The page's budget showed 3 of 6 runs and 885 of 1800 s for the UTC day, as the template's ledger has it.
+
+Two bugs were found on the way, each fixed with a regression test:
+* Before its key and passphrase were set, the page took any passphrase (the prototype's mock sign-in;
+  pull request 124). Nothing could reach IBM that way.
+* The first hardware run from the page went ahead at IBM (`…181604-56fa`, about 296 s), but the page lost
+  it. The service takes more than 30 s to answer a hardware start, and the demo's server gave up at 30 s.
+  The server now waits up to 5 minutes and otherwise finds the run, and a presenter's page that is
+  reloaded or signs in follows a run that is going (pull request 125).
+
+Hardware runs took 5 to 9 minutes; the page says 5 to 10, depending on the queue.
+
+Still to check: whether Render passes each visitor's own address. The server takes the last entry of
+`X-Forwarded-For` (`MAXCUT_DEMO_BEHIND_PROXY=1`) for the per-visitor simulation limit, and this was not
+checked from here. The log line "simulations limited for ADDRESS" shows which address it uses, once a
+limit is reached.
 
 ## Still open
 
