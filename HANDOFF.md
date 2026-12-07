@@ -411,6 +411,23 @@ never prints them, and `keys check` catches a Render entry stored in place of a 
 revoking a template there need the owner at a terminal; approving a template is still done in Render's
 Shell. A session in the cloud cannot read the Mac's Keychain, so the owner runs it.
 
+**The MaxCut demo (`apps/maxcut-demo`).** A prototype page, which the owner has approved, replays
+recorded simulator runs (see its README). The owner's wishes for it:
+* Look A (Drafting sheet), with no dark mode; looks B and C stay available in the Look menu.
+* Everything fits one screen: tabs and sub-tabs instead of scrolling.
+* Tabs stay where the person put them.
+* Edit mode is entered with "Edit graph" and left with Cancel or Done.
+* VQE is named.
+* The page never mentions Render, where the service runs, or QWL (a test checks this). Qiskit and IBM
+  Quantum are fine to mention.
+* No measured counts are added to the workload.
+* Strangers only simulate; the presenter signs in for hardware, and the demo gets its own planner key.
+
+Next, each as its own pull request:
+1. `GET /runs/{id}` shows a run's optimizer steps (read-only).
+2. The demo's own FastAPI server: it holds that key, checks the presenter's passphrase (a hash), and
+   serves the page wired to the service. It is a second service in `render.yaml`.
+
 ## Still open
 
 * **The MaxCut workflow uploaded at IBM is the version of pull request 102** (`maxcut-vqe`, with its
