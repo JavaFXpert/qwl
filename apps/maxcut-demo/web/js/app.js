@@ -30,6 +30,7 @@ import * as M from './model.js';
     nodes: 5, graph: [], pos: [], preset: 'pentagon',
     undo: [], selNode: -1, selEdge: -1,
     mode: 'edit',              // edit: the graph as drawn; cut: nodes placed by the run
+    editing: false,            // edit mode: the graph can be changed
     run: null,                 // { kind, source, data, arrived, phase, started, clock }
     frame: 0, target: 0, playing: false,
     owner: store.get('owner') === '1',
@@ -91,7 +92,7 @@ import * as M from './model.js';
     if (!S.graph.length) { hint('Add at least one edge first.'); return; }
     const rec = matchRecorded();
     const data = rec ? rec.ideal : M.standIn(S.nodes, S.graph);
-    clearRun();
+    clearRun(); S.editing = false;
     S.run = { kind, source: rec ? 'recorded' : 'standin', data, arrived: 0, phase: 'queued', t0: performance.now(), log: [] };
     S.selNode = -1; S.selEdge = -1; closePop();
     if (kind === 'hardware') { S.hwRuns += 1; }
@@ -136,7 +137,8 @@ import * as M from './model.js';
   let box = { w: 600, h: 420 };
   const PAD = 46;
 
-  function home(i) { const [x, y] = S.pos[i]; return [PAD + x * (box.w - 2 * PAD), PAD + y * (box.h - 2 * PAD)]; }
+  const padTop = () => (S.editing ? 70 : PAD);          // room for the editing bar
+  function home(i) { const [x, y] = S.pos[i]; return [PAD + x * (box.w - 2 * PAD), padTop() + y * (box.h - padTop() - PAD)]; }
   // In the cut view a node's x follows how far it leans to a side; as it becomes sure of its side it also
   // takes its own row in that side's column (zigzagged, so edges inside a side stay visible).
   function targets() {
@@ -162,7 +164,7 @@ import * as M from './model.js';
     const p = S.mode === 'cut' ? leanFrame(S.frame) : null;
     const square = css('--node') === 'square';
     const R = box.w < 420 ? 15 : 18;
-    const showW = S.mode === 'edit' || S.graph.some((e) => (e[2] ?? 1) !== 1);
+    const showW = S.editing || S.graph.some((e) => (e[2] ?? 1) !== 1);
     let out = '';
     if (p) {
       const cx = box.w / 2;
@@ -180,7 +182,7 @@ import * as M from './model.js';
         const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
         out += `<text x="${mx}" y="${my + 4}" font-size="11" text-anchor="middle" fill="var(--muted)" paint-order="stroke" stroke="var(--sheet)" stroke-width="5">${w}</text>`;
       }
-      if (S.mode === 'edit') out += `<line class="edge-hit" data-edge="${k}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="22"/>`;
+      if (S.editing) out += `<line class="edge-hit" data-edge="${k}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="22"/>`;
     });
     S.shown.forEach(([x, y], i) => {
       const lean = p ? p[i] : 0;
@@ -239,16 +241,16 @@ import * as M from './model.js';
   // ------------------------------------------------------------------------------------------ editing
   function point(ev) { const r = svg.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
   function toNorm([x, y]) {
-    return [Math.max(0, Math.min(1, (x - PAD) / (box.w - 2 * PAD))), Math.max(0, Math.min(1, (y - PAD) / (box.h - 2 * PAD)))];
+    return [Math.max(0, Math.min(1, (x - PAD) / (box.w - 2 * PAD))), Math.max(0, Math.min(1, (y - padTop()) / (box.h - padTop() - PAD)))];
   }
   let press = null;
   svg.addEventListener('pointerdown', (ev) => {
     const nodeEl = ev.target.closest('[data-node]'), edgeEl = ev.target.closest('[data-edge]');
     press = { at: point(ev), node: nodeEl ? +nodeEl.dataset.node : -1, edge: edgeEl ? +edgeEl.dataset.edge : -1, moved: false, saved: false };
-    if (press.node >= 0 && S.mode === 'edit') svg.setPointerCapture(ev.pointerId);
+    if (press.node >= 0 && S.editing) svg.setPointerCapture(ev.pointerId);
   });
   svg.addEventListener('pointermove', (ev) => {
-    if (!press || press.node < 0 || S.mode !== 'edit') return;
+    if (!press || press.node < 0 || !S.editing) return;
     const at = point(ev);
     if (!press.moved && Math.hypot(at[0] - press.at[0], at[1] - press.at[1]) < 6) return;
     if (!press.saved) { remember(); press.saved = true; }
@@ -258,7 +260,7 @@ import * as M from './model.js';
   svg.addEventListener('pointerup', (ev) => {
     const p = press; press = null;
     if (!p || p.moved) { syncTools(); return; }
-    if (S.mode !== 'edit') { hint('Press Edit, above the graph, to change it.'); return; }
+    if (!S.editing) { hint('Press “Edit graph” to change the graph.'); return; }
     if (p.node >= 0) return tapNode(p.node);
     if (p.edge >= 0) return tapEdge(p.edge);
     if (S.selNode >= 0 || S.selEdge >= 0) { S.selNode = -1; S.selEdge = -1; closePop(); draw(); return; }
@@ -335,8 +337,8 @@ import * as M from './model.js';
   // ------------------------------------------------------------------------------------------ toolbars
   function syncTools() {
     $('count').textContent = `${S.nodes} nodes`;
-    $('fewer').disabled = S.nodes <= M.MIN_NODES || S.mode !== 'edit';
-    $('more').disabled = S.nodes >= M.MAX_NODES || S.mode !== 'edit';
+    $('fewer').disabled = S.nodes <= M.MIN_NODES;
+    $('more').disabled = S.nodes >= M.MAX_NODES;
     $('undo').disabled = !S.undo.length;
     $('preset').value = S.preset || 'custom';
     const busy = S.run && S.run.phase !== 'done';
@@ -344,11 +346,12 @@ import * as M from './model.js';
     $('hardware').hidden = !S.owner;
     $('hardware').disabled = !!busy || S.hwRuns >= 6;
     $('scrub').style.visibility = S.mode === 'cut' ? 'visible' : 'hidden';
-    $('m-edit').setAttribute('aria-pressed', String(S.mode === 'edit'));
-    $('m-cut').setAttribute('aria-pressed', String(S.mode === 'cut'));
-    $('m-edit').disabled = !!busy;
-    $('m-cut').disabled = !(S.run && S.run.phase !== 'queued');
-    fig.classList.toggle('editing', S.mode === 'edit');
+    $('tools-view').hidden = S.editing;
+    $('tools-edit').hidden = !S.editing;
+    $('editbar').hidden = !S.editing;
+    $('open-edit').hidden = S.editing;
+    $('open-edit').disabled = !!busy;
+    fig.classList.toggle('editing', S.editing);
     who();
     syncScrub();
   }
@@ -370,23 +373,31 @@ import * as M from './model.js';
     const u = S.undo.pop(); if (!u) return;
     Object.assign(S, u); S.selNode = -1; S.selEdge = -1; S.shown = []; closePop(); clearRun(); syncTools(); draw(); panels();
   });
-  // Edit keeps the last run until the graph actually changes, so Cut can go back to it without running again.
-  function setMode(m) {
-    if (m === 'cut' && !(S.run && S.run.phase !== 'queued')) { hint('Simulate first: the cut comes from a run.'); return; }
-    S.mode = m; S.selNode = -1; S.selEdge = -1; closePop();
-    if (m === 'cut' && !S.playing) S.frame = maxFrame();
-    syncTools(); kick(); panels();
+  // Edit mode keeps the last run until the graph actually changes: leaving it unchanged goes back to that result.
+  function openEdit() {
+    if (S.run && S.run.phase !== 'done') return;
+    S.editing = true; S.mode = 'edit'; S.playing = false;
+    syncTools(); kick(); draw();
   }
-  $('m-edit').addEventListener('click', () => setMode('edit'));
-  $('m-cut').addEventListener('click', () => setMode('cut'));
+  function closeEdit() {
+    S.editing = false; S.selNode = -1; S.selEdge = -1; closePop();
+    if (S.run && S.run.phase !== 'queued') { S.mode = 'cut'; S.frame = maxFrame(); }
+    syncTools(); kick(); draw(); panels();
+  }
+  $('open-edit').addEventListener('click', openEdit);
+  $('close-edit').addEventListener('click', closeEdit);
+  $('done-edit').addEventListener('click', closeEdit);
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.editing && !$('signin').open) closeEdit(); });
   $('preset').addEventListener('change', (ev) => { if (ev.target.value !== 'custom') { remember(); loadPreset(ev.target.value); } });
   $('simulate').addEventListener('click', () => start('simulator'));
   $('hardware').addEventListener('click', () => start('hardware'));
 
   function hintText(p) {
     if (S.hintMsg) return;
-    $('hint').textContent = p ? describe(p) + '.' : S.selNode >= 0 ? 'Tap another node to connect or disconnect it.'
-      : 'Editing: tap space to add a node · tap two nodes to join them · tap an edge for its weight · drag to move. Then Simulate.';
+    $('hint').textContent = p ? describe(p) + '.'
+      : !S.editing ? 'Press Simulate to find this graph’s cut, or “Edit graph” to change it.'
+        : S.selNode >= 0 ? 'Tap another node to connect or disconnect it.'
+          : 'Tap space to add a node · tap two nodes to join them · tap an edge for its weight · drag to move.';
   }
   function hint(msg) { S.hintMsg = msg; $('hint').textContent = msg; clearTimeout(hint.t); hint.t = setTimeout(() => { S.hintMsg = null; draw(); }, 3200); }
 

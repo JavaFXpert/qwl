@@ -1,4 +1,4 @@
-// The mathematics of the MaxCut workload (examples/15-maxcut-vqe.qwl.yaml), for drawing it.
+// The mathematics of the MaxCut workload, for drawing it.
 //
 // The circuit is one RY(theta_i) per qubit and nothing else (layers: 0), so its state is a product state:
 // qubit i reads 1 with probability sin^2(theta_i / 2). That makes every picture here exact, not a sketch:

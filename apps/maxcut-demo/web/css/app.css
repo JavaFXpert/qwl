@@ -37,9 +37,13 @@ p { margin: 0; }
 .pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 [data-look="instrument"] .pane { background: var(--panel); border: var(--panel-edge); border-radius: var(--radius); padding: 12px; }
 .figline { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.graphline { align-items: center; gap: 8px 12px; }
-.mode .btn { min-width: 64px; }
 .graph-fig.editing { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.graphline { align-items: center; }
+.graphline #g-meta { text-align: right; }
+.editbar { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; background: var(--accent); color: var(--accent-ink); font: 600 12px var(--mono); text-transform: var(--label-case); letter-spacing: var(--label-track); }
+.editbar .close { border: 0; color: inherit; }
+.editbar .close:hover { background: rgba(255, 255, 255, 0.15); }
+.editbar[hidden], .tools[hidden], #open-edit[hidden] { display: none; }
 
 .fig { position: relative; }
 .fig > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
