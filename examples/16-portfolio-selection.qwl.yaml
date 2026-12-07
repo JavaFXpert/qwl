@@ -1,0 +1,90 @@
+# Portfolio selection under a risk limit, by QAMOO: QAOA proposes portfolios at several preferences between profit
+# and risk, and classical code keeps the best one whose tail risk (Gaussian CVaR) is within a limit.
+# After Ruiz, Ghosh and Woerner, arXiv:2609.13790v2, and the course notebook built on it.
+#
+# Each asset is bought as one lot or not; asset i is qubit i. As in the paper, the QAOA angles are trained
+# classically (exactly, for a few assets) and the quantum computer only samples: one job, one circuit per weight.
+# The menu's numbers enter the circuit as parameter values, so the circuit for a number of assets is the same for
+# every menu. What costs QPU time (the weights, the depth, the shots) is fixed here or bounded by its input.
+#
+#   qwl run 16-portfolio-selection.qwl.yaml                                      laptop, ideal simulator
+#   qwl run 16-portfolio-selection.qwl.yaml --set cvar_limit=5 --set confidence=0.99
+#   qwl plan 16-portfolio-selection.qwl.yaml --backend ibm_kingston              IBM QPU: one job
+qwl: "0.3"
+name: portfolio-selection
+description: The most profitable portfolio within a risk limit, from candidates QAOA proposes at nine preferences.
+
+inputs:
+  assets: {type: integer, default: 10, description: "Number of assets, and of qubits"}
+  menu:
+    type: list
+    description: "One row per asset: [expected profit of one lot, response to the economy, to rates, own risk], in dollars"
+    default:                 # the notebook's ten fictional assets
+      - [5.0, 3, 1, 3.0]     # STDY
+      - [8.0, 8, 2, 5.0]     # GROW
+      - [7.0, 7, 4, 4.0]     # INDU
+      - [4.0, 1, 3, 2.0]     # UTIL
+      - [2.0, -4, 1, 3.0]    # HEDG: moves against the economy
+      - [10.0, 10, 3, 6.0]   # TECH
+      - [6.0, 4, -1, 3.5]    # HLTH
+      - [4.5, 2, 2, 2.5]     # CONS
+      - [5.5, 3, 5, 4.0]     # REAL
+      - [7.5, 5, -2, 4.5]    # GLBL
+  shots: {type: integer, default: 16, description: Shots for each weight}
+  confidence: {type: number, default: 0.95, description: CVaR confidence level}
+  cvar_limit: {type: number, default: 10, description: "The largest CVaR allowed, in dollars"}
+
+target:
+  seed: 17
+
+circuits:
+  qaoa:
+    python: lib.portfolio_selection:qaoa
+    args: {assets: "${inputs.assets}", layers: 2}     # two QAOA layers on the paper's linear ramp
+    measure_all: true
+
+tasks:
+  train:                     # classical: the two ramp slopes of each weight, by a grid and a local search
+    compute: {python: "lib.portfolio_selection:train"}
+    args: {assets: "${inputs.assets}", menu: "${inputs.menu}", layers: 2}    # the circuit's layers
+
+  propose:                   # quantum: one circuit per weight, in one job
+    sample: qaoa
+    bind:
+      cost0: ${tasks.train.result.cost0}
+      cost1: ${tasks.train.result.cost1}
+      mix: ${tasks.train.result.mix}
+    shots: ${inputs.shots}
+
+  choose:                    # classical: the archive, its front, the CVaR choice, and the grade
+    compute: {python: "lib.portfolio_selection:choose"}
+    args:
+      samples: ${tasks.propose.samples}
+      assets: ${inputs.assets}
+      menu: ${inputs.menu}
+      training: ${tasks.train.result}
+      confidence: ${inputs.confidence}
+      cvar_limit: ${inputs.cvar_limit}
+
+outputs:
+  choice: ${tasks.choose.result.choice}            # bits in asset order, profit, sd and CVaR in dollars
+  exact_best: ${tasks.choose.result.exact_best}    # by listing every portfolio: grades the choice, never makes it
+  gap: ${tasks.choose.result.gap}
+  front: ${tasks.choose.result.front}              # the archive's non-dominated portfolios
+  archive: ${tasks.choose.result.archive}          # every portfolio proposed, with the weights that proposed it
+  per_weight: ${tasks.choose.result.per_weight}
+  beats_guessing: ${tasks.choose.result.beats_guessing}
+  on_front: ${tasks.choose.result.on_front}
+  front_coverage: ${tasks.choose.result.front_coverage}
+
+expect:                      # thresholds from tools/calibrate_portfolio_selection.py: 21 menus of 4 to 10 assets,
+                             # on the ideal simulator and the noise models of two IBM machines
+  - name: beats_guessing
+    value: ${tasks.choose.result.beats_guessing}
+    at_least: 0.3            # noisy simulations: 0.59 or more; random guessing: 0.12 at most (99th percentile)
+    note: The samples' average score is nearer the best possible than a random portfolio's (0 random, 1 best).
+  - name: covers_the_front
+    value: ${tasks.choose.result.front_coverage}
+    at_least: 0.9            # noisy simulations: 0.98 or more. With so few portfolios, random guessing covers
+                             # most of the front too: this is a floor, and beats_guessing is the comparison
+    note: The archive's front covers most of the exact front's hypervolume, as the paper measures it.
