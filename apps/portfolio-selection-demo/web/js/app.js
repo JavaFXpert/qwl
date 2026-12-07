@@ -643,12 +643,12 @@ import * as M from './model.js';
     const q = m.sigma.map((row, i) => row.map((v, j) => ((1 - w) * v) / m.absSum - (i === j ? (w * m.mu[i]) / m.total : 0)));
     const s = M.scores(m, w);
     let win = 0; for (let k = 0; k < s.length; k++) if (s[k] < s[win] - 1e-12 || (Math.abs(s[k] - s[win]) <= 1e-12 && m.variance[k] < m.variance[win])) win = k;
-    $('score-note').innerHTML = `Diagonal: each asset’s variance less its profit (<span style="color:var(--accent)">■</span> where profit wins); elsewhere, covariance. Lowest score at <i>w</i> = ${w.toFixed(3)}, by listing every portfolio: <b>${holdings(win)}</b>, ${money(m.profit[win])}. A classical solver finds one winner per weight; QAOA proposes many.`;
+    $('score-note').innerHTML = `Diagonal: each asset’s variance less its profit (<span style="color:var(--accent)">■</span> where profit wins); elsewhere, covariance. Lowest score at <i>w</i> = ${w.toFixed(3)}, by listing every portfolio: <b>${holdings(win)}</b>, ${money(m.profit[win])}.`;
     heat($('qmap'), q, S.names, `The score's coefficients at w = ${w.toFixed(3)}`);
   }
 
   function drawCircuit() {
-    const s = $('circuit'), n = S.menu.length, rowH = 17, top = 8;
+    const s = $('circuit'), n = S.menu.length, rowH = 15, top = 6;
     s.parentElement.style.height = (top * 2 + rowH * n + 18) + 'px';
     const w = s.clientWidth, P = M.pairs(n).length;
     const t = trainedOrRun(S.weight), { gammas, betas } = M.ramp(t.slopes, t.kappa);
@@ -673,7 +673,7 @@ import * as M from './model.js';
     out += `<text x="${x0 + 2.5 * span}" y="${top + rowH * n + 14}" font-size="9" text-anchor="middle" fill="var(--muted)">layer 1 · γ ${gammas[0].toFixed(1)}, β ${betas[0].toFixed(2)}</text>`;
     out += `<text x="${x0 + 5.5 * span}" y="${top + rowH * n + 14}" font-size="9" text-anchor="middle" fill="var(--muted)">layer 2 · γ ${gammas[1].toFixed(1)}, β ${betas[1].toFixed(2)}</text>`;
     s.innerHTML = out;
-    $('circuit-note').textContent = `${n} qubits, ${P} pairs, two layers: per layer ${n} RZ, ${P} RZZ and ${n} RX. The menu’s numbers and the weight are the gates’ angles, so the circuit approved for ${n} assets is the one that runs, whatever the menu. On a heavy-hex IBM machine the pairs need swaps: for 10 assets, about 300 two-qubit gates after routing.`;
+    $('circuit-note').textContent = `Per layer ${n} RZ, ${P} RZZ, ${n} RX. The menu is only angles, so the approved circuit runs whatever the menu. Routed on a heavy-hex IBM machine, 10 assets take about 300 two-qubit gates.`;
   }
   function trainedOrRun(wi) {          // slopes and divisor at a weight: the run's, or training here
     const c = cur(), kappa = M.ising(c.m, W[wi]).kappa;

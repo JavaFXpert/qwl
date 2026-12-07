@@ -5,6 +5,13 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page names the QUBO
+
+* The Score part says the score is a QUBO, `score = w + xᵀQx` (only single and pair terms: one qubit per asset,
+  one coupling per pair), and Fig. 3 is "The QUBO matrix Q". The Circuit part says how Q becomes the cost layer:
+  writing each choice as `(1 − Z)/2` gives a field on each qubit and a coupling on each pair (an Ising operator), the
+  RZ and RZZ angles. Text only; the parts still fit one screen.
+
 ### The portfolio-selection demo's server
 
 * `apps/portfolio-selection-demo/server` serves the page and runs menus through the service, as the MaxCut demo's
