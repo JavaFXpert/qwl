@@ -162,7 +162,9 @@ This is the part with the least certainty, so I state what can be relied on.
   `max_iterations`. The worst case is that bound times the per-job figure. A template whose
   worst case exceeds the per-run budget is refused at plan time.
 * **Sessions and batches** are charged for time held. A template for `mode: session` or
-  `mode: batch` needs `target.max_time`, and that figure is its reservation.
+  `mode: batch` needs `target.max_time`, and that figure is its reservation. (Built: such a run
+  settles at what IBM charged for its sessions, not at its jobs' sum, which on `ibm_kingston` was
+  63 s against 291 s for the session.)
 * **Per day**: reservations and settled usage of the UTC day, summed in the ledger. A run that
   would take the sum over `per_day_seconds` is refused. Because unsettled runs count at their
   reservation, the day's total can be overstated for a while, never understated.

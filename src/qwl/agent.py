@@ -1021,7 +1021,7 @@ def _state(run_id) -> dict:
            "files": str(run_dir)}
     if _loops(state_dir):
         out["minimize"] = _loops(state_dir)
-    charged = _charged(events, jobs)
+    charged = _charged(events, jobs, record.get("mode"))
     if charged:
         out["usage"] = charged
     waiting = [e for e in latest if e["event"] == "run_waiting"]
@@ -1053,15 +1053,27 @@ def _state(run_id) -> dict:
     return out
 
 
-def _charged(events, jobs) -> dict | None:
-    """What IBM charged for the run's jobs, as the script recorded it once each result was in (job_usage events):
-    QPU seconds in all, and the jobs whose figure IBM had not finished or did not give."""
+def _charged(events, jobs, mode=None) -> dict | None:
+    """What IBM charged for the run, as the script recorded it once each result was in: QPU seconds in all, and what
+    IBM had not finished or did not give. A job records its own figure (job_usage). A run in a session or a batch is
+    charged for the session as IBM reports it (session_usage): a session holds the machine between its jobs, and on
+    ibm_kingston a run's 31 jobs reported 63 s while its session was charged 291 s. Such a run whose session has no
+    figure counts as not reported, never at its jobs' smaller sum."""
     last = {e["job_id"]: e for e in events if e["event"] == "job_usage"}
-    if not last:
+    sessions = {e["session_id"]: e for e in events if e["event"] == "session_usage" and e.get("session_id")}
+    if not last and not sessions:
         return None
-    return {"qpu_seconds": sum(e["seconds"] for e in last.values() if e.get("seconds") is not None),
-            "jobs": len(last),
-            "not_reported": [j["job_id"] for j in jobs if (last.get(j["job_id"]) or {}).get("seconds") is None]}
+    jobs_seconds = sum(e["seconds"] for e in last.values() if e.get("seconds") is not None)
+    if mode not in ("session", "batch") and not sessions:
+        return {"qpu_seconds": jobs_seconds, "jobs": len(last),
+                "not_reported": [j["job_id"] for j in jobs if (last.get(j["job_id"]) or {}).get("seconds") is None]}
+    held = {e.get("session_id") for e in last.values() if e.get("session_id")} | set(sessions)
+    missing = [f"session {sid}" for sid in sorted(held) if (sessions.get(sid) or {}).get("seconds") is None]
+    if not held:                                # the jobs did not say which session ran them: the script is older
+        missing = ["the session (this run's script does not record it)"]
+    return {"qpu_seconds": sum(e["seconds"] for e in sessions.values() if e.get("seconds") is not None),
+            "basis": "session", "sessions": len(held), "jobs": len(last), "jobs_seconds": jobs_seconds,
+            "not_reported": missing}
 
 
 def _settle_template(run_id, out) -> dict:
