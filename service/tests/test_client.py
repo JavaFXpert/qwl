@@ -14,7 +14,7 @@ import uvicorn
 from qwl_service.app import create_app
 from qwl_service.auth import hash_key
 from qwl_service.config import Config
-from test_service import TRIANGLES, WORKLOADS, StandIn
+from test_service import CHICAGO, TRIANGLES, WORKLOADS, StandIn
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 KEY = "qwl_stand-in-key-for-the-client"
@@ -88,3 +88,84 @@ def test_the_client_waits_its_turn_when_the_queue_is_full(served):
     threading.Timer(0.5, engine.hold.set).start()
     second = client.start(TRIANGLES, url=url, key=KEY, tries=300, longest_wait=0.1)    # in once the first is done
     assert second != first and client.check(first, url=url, key=KEY)["status"] in ("running", "completed")
+
+
+# ---------------------------------------------------------------- on hardware, under an approval template
+PENTAGON = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [0, 2]]          # the graph run on ibm_kingston on 2026-12-07
+APPROVER = "qwl_stand-in-approver-key"
+
+
+@pytest.fixture
+def hardware(served, monkeypatch):
+    """(url, engine): the service with hardware on, IBM stood in, and every look at a run asking QWL again."""
+    import qwl_service.app
+
+    monkeypatch.setattr(qwl_service.app, "REFRESH_AFTER", 0)
+    url, engine = served(hardware=True, approver_keys={"alice": hash_key(APPROVER)}, settle=5)
+    engine.machines = [{**CHICAGO, "name": "ibm_kingston", "pending_jobs": 0}, {**CHICAGO, "name": "ibm_fez"}]
+    return url, engine
+
+
+def finish(engine, outputs=None):
+    """IBM, as it were, finishes every run the stand-in started."""
+    for state in engine.states.values():
+        state.update(status="completed", outputs=outputs or {"cut": 5.0, "largest_cut": 5.0,
+                                                             "partition": [[1, 2, 4], [0, 3]]})
+
+
+def test_a_web_apps_server_runs_a_graph_on_hardware_under_the_template(hardware):
+    url, engine = hardware
+    threading.Timer(0.5, finish, [engine]).start()
+    answer = client.solve_on_hardware(PENTAGON, "5ed21a81230d", url=url, key=KEY, every=0.1, within=30)
+    assert answer["status"] == "completed" and answer["outputs"]["cut"] == 5.0
+    assert answer["inputs"] == {"nodes": 5, "graph": PENTAGON}                # the graph's own number of nodes
+    assert answer["template"]["code"] == "5ed21a81230d" and answer["submitted_by"] == "web"
+    assert engine.requesters == ["web"] and "submit" not in engine.calls     # no plan, no approval code
+    assert client.nodes_of([[0, 7, 2.5], [3, 1]]) == 8
+
+
+def test_the_client_waits_for_a_hardware_run_already_going_or_says_so(hardware):
+    url, engine = hardware
+    first = client.start_on_hardware(PENTAGON, "5ed21a81230d", url=url, key=KEY)
+    with pytest.raises(client.ServiceError) as busy:                            # one at a time, and once by default
+        client.start_on_hardware(PENTAGON, "5ed21a81230d", url=url, key=KEY)
+    assert busy.value.status == 409 and busy.value.retry_after == 60 and first in str(busy.value)
+    threading.Timer(0.5, finish, [engine]).start()
+    second = client.start_on_hardware(PENTAGON, "5ed21a81230d", url=url, key=KEY, tries=100, longest_wait=0.1)
+    assert second != first and client.check(first, url=url, key=KEY)["status"] == "completed"
+
+
+def test_the_client_reads_the_templates_budget_and_its_refusals(hardware, monkeypatch):
+    """Against a MaxCut template approved under the service's home, as a person approves one at a terminal (the
+    terminal check is stood in for, as in QWL's own tests), and QWL's own checks: nothing is submitted."""
+    import datetime
+
+    from qwl import templates
+
+    url, engine = hardware
+    workloads, home = engine.config.workloads, engine.config.home
+    ends = (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat()
+    text = (WORKLOADS / "maxcut-vqe.template.yaml").read_text()
+    (workloads / "web.template.yaml").write_text(text.replace('expires: "2027-01-06"', f'expires: "{ends}"'))
+    monkeypatch.setenv("QWL_HOME", str(home))
+    monkeypatch.setattr(templates, "at_terminal", lambda: True)
+    code = templates.approve(workloads / "web.template.yaml", templates.plan(workloads / "web.template.yaml")["code"])[
+        "code"]
+    assert client.budget(code, url=url, key=KEY) == {"state": "active", "expires": ends, "seconds_left": 1800,
+                                                       "runs_left": 6}
+    engine.real = True                                                          # QWL's own checks from here
+    with pytest.raises(client.ServiceError) as outside:
+        client.start_on_hardware([[0, 1], [8, 0]], code, url=url, key=KEY)     # 9 nodes: the template allows 3 to 8
+    assert outside.value.status == 403 and "check 4" in str(outside.value)
+    with pytest.raises(client.ServiceError) as elsewhere:
+        client.start_on_hardware(PENTAGON, code, backend="ibm_fez", url=url, key=KEY)
+    assert elsewhere.value.status == 403 and "check 3" in str(elsewhere.value)
+    with pytest.raises(client.ServiceError) as unknown:                         # a 409 that waiting does not change
+        client.start_on_hardware(PENTAGON, code, backend="ibm_nowhere", url=url, key=KEY, tries=5)
+    assert unknown.value.status == 409 and not unknown.value.retry_after
+    templates.revoke(code)
+    assert client.budget(code, url=url, key=KEY)["state"] == "revoked"
+    with pytest.raises(client.ServiceError) as revoked:
+        client.start_on_hardware(PENTAGON, code, url=url, key=KEY)
+    assert revoked.value.status == 403 and "revoked" in str(revoked.value)
+    assert engine.calls.count("submit") == 0 and client.check.__doc__

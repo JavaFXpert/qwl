@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The MaxCut client runs a graph on hardware under a template
+
+* `examples/clients/maxcut_service_client.py` gains `start_on_hardware(graph, template)` (the run ID at once;
+  `nodes` is the graph's own unless given), `solve_on_hardware(...)` (waits, about 5 minutes a run) and
+  `budget(template)` (the state, seconds and runs left in the UTC day), and `--template CODE` on its command
+  line. It waits and tries again only on a `409` that carries `Retry-After` (another hardware run is going); a
+  `403`, the template's refusal, is raised at once, and an interrupted hardware run is not asked for again.
+  The service README's "From a web app" has the same in JavaScript. Tests run it against the service with
+  IBM stood in, and against QWL's own template checks.
+
 ### The service runs a workload under an approval template (phase 3)
 
 * `POST /workloads/{name}/runs` takes `"template": CODE` instead of `approval_code`: a run under a template a
