@@ -11,7 +11,7 @@ services:
     plan: standard            # 2 GB of memory: Qiskit, Aer and a simulation in one process
     region: virginia          # US East
     numInstances: 1
-    healthCheckPath: /health
+    healthCheckPath: /live      # answers without starting qwl; GET /health gives the full report
     disk:
       name: qwl-home
       mountPath: /var/qwl     # QWL_HOME in the image

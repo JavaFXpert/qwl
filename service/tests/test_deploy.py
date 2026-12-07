@@ -44,7 +44,7 @@ def test_qwl_home_is_on_the_disk_and_one_instance_uses_it():
 def test_the_health_check_is_a_route_that_needs_no_key():
     paths = {route.path for route in create_app(Config(workloads=ROOT, home=ROOT / ".qwl-unused"),
                                                 engine=object()).routes}
-    assert SERVICE["healthCheckPath"] == "/health" and "/health" in paths
+    assert SERVICE["healthCheckPath"] == "/live" and {"/live", "/health"} <= paths
 
 
 def test_the_deployed_service_simulates_only_and_needs_keys():

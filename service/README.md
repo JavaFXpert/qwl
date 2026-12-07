@@ -88,13 +88,14 @@ alice, and put the entry in `QWL_SERVICE_APPROVER_KEYS` (or `QWL_SERVICE_PLANNER
 separated by commas. The service is given only hashes, so its environment holds no usable key.
 
 With no keys at all, the service is open, and it refuses to start with hardware on. Once there are keys,
-every endpoint but `/health` needs one (`401` without).
+every endpoint but `/health` and `/live` needs one (`401` without).
 
 ## API
 
 | Endpoint | What it does |
 |---|---|
 | `GET /health` | `qwl status`: whether it can simulate, whether an IBM account is set up (described in words, never shown), installed versions against the pins |
+| `GET /live` | For a host's frequent health check: `200` while the service answers and its simulation queue runs, `503` if the queue has stopped. Starts no `qwl` process |
 | `GET /workloads` | The registered workloads, with their inputs |
 | `POST /workloads/{name}/validate` | `{"inputs": {...}}` → `qwl validate --json` |
 | `POST /workloads/{name}/simulate` | `{"inputs": {...}, "simulator": "ideal" \| "aer" \| "FakeManilaV2", "seed": N}` → outputs, and each expectation's result, once the simulation has run |
@@ -204,7 +205,7 @@ docker run --rm -p 8000:8000 -e PORT=8000 -e QWL_SERVICE_PLANNER_KEYS=app=SHA256
 ```
 
 `render.yaml`, at the root of the repository, is a Render blueprint for it: one web service from that
-Dockerfile, one instance with a persistent disk at `/var/qwl`, `/health` as the health check, hardware
+Dockerfile, one instance with a persistent disk at `/var/qwl`, `/live` as the health check, hardware
 off and no IBM account (phase 1 of the plan in `HANDOFF.md`: simulations only). To deploy it:
 
 1. Make a key: `python -m qwl_service new-key app`. Keep the key for the web app's server.
