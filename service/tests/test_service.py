@@ -664,6 +664,32 @@ def test_maxcut_is_simulated_with_the_graph_a_request_gives(make):
     assert listed["minimize"]["search"]["evaluations"] == 30 and "steps" not in listed["minimize"]["search"]
 
 
+def with_portfolios(make):
+    """Register the portfolio-selection example as the image does."""
+    shutil.copy(ROOT / "examples" / "16-portfolio-selection.qwl.yaml", make.workloads / "portfolio-selection.qwl.yaml")
+    (make.workloads / "lib").mkdir()
+    for name in ("__init__.py", "portfolio_selection.py"):
+        shutil.copy(ROOT / "examples" / "lib" / name, make.workloads / "lib" / name)
+
+
+def test_portfolios_are_chosen_from_the_menu_a_request_gives(make):
+    with_portfolios(make)
+    client, _ = make()
+    menu = [[5, 3, 1, 3], [8, 8, 2, 5], [7, 7, 4, 4], [4, 1, 3, 2], [2, -4, 1, 3]]   # the notebook's first five
+    with client:
+        r = client.post("/workloads/portfolio-selection/simulations",
+                        json={"inputs": {"assets": 5, "menu": menu, "confidence": 0.9, "cvar_limit": 5}})
+        found = finished(client, r.json()["run_id"])
+        bad = client.post("/workloads/portfolio-selection/simulations",
+                          json={"inputs": {"assets": 5, "menu": menu[:4] + [[-2, 0, 0, 1]]}})
+        refused = finished(client, bad.json()["run_id"])
+    assert found["status"] == "completed", found
+    out = found["outputs"]
+    assert out["choice"] == out["exact_best"] and out["choice"]["cvar"] <= 5 and found["expectations_passed"] is True
+    assert len(out["per_weight"]) == 9 and found["seed"] == 17          # the workload's own seed
+    assert refused["status"] == "failed" and "a profit is at least 0" in refused["error"]
+
+
 def test_a_simulation_the_workload_refuses_ends_as_failed_with_its_reasons(make):
     client, _ = make()
     with client:
