@@ -236,18 +236,30 @@ docker run --rm -p 8000:8000 -e PORT=8000 -e QWL_SERVICE_PLANNER_KEYS=app=SHA256
 ```
 
 `render.yaml`, at the root of the repository, is a Render blueprint for it: one web service from that
-Dockerfile, one instance with a persistent disk at `/var/qwl`, `/live` as the health check, hardware
-off and no IBM account (phase 1 of the plan in `HANDOFF.md`: simulations only). To deploy it:
+Dockerfile, one instance with a persistent disk at `/var/qwl`, `/live` as the health check, and
+hardware on (phase 2 of the plan in `HANDOFF.md`). Secrets are set in Render's dashboard, never in the
+file. To deploy it:
 
-1. Make a key: `python -m qwl_service new-key app`. Keep the key for the web app's server.
-2. In Render, make a new Blueprint from this repository. It asks for `QWL_SERVICE_PLANNER_KEYS`: give the
-   `app=...` entry (a hash, not the key).
-3. Once it is live, `GET /health` without a key, then queue a simulation with the key, as above.
+1. Make a planner key for the web app's server, and an approver key for each person who approves runs:
+   `python -m qwl_service new-key app`, `python -m qwl_service new-key NAME`. Each prints a key, to keep,
+   and a `NAME=SHA256` entry, for Render.
+2. In Render's dashboard, set `QWL_SERVICE_PLANNER_KEYS` and `QWL_SERVICE_APPROVER_KEYS` to the entries,
+   and `QISKIT_IBM_TOKEN` and `QISKIT_IBM_INSTANCE` as secrets. **Set the approver key before the
+   blueprint turns hardware on**: with hardware on and no approver key, the service refuses to start. Its
+   log says at start how many planner and approver keys it has.
+3. Make a new Blueprint from this repository (or let it sync from `main`). Once it is live, `GET /health`
+   without a key: `ibm_set_up` should be `true`.
+4. For a hardware run, follow "A hardware run" above: simulate, ask for a plan with the planner key, read
+   it, approve it with the approver key, then submit with the planner key and the plan's `approval_code`.
+   `GET /runs/{run_id}` follows it.
 
 The blueprint was written without Render's current documentation at hand: check the plan (`standard`,
 2 GB), the region (`virginia`) and the disk's size against Render's own pages before deploying. A
-service with a disk runs as one instance, and a deploy stops it before starting the new one, so a
-simulation running at that moment ends as `interrupted`.
+service with a disk runs as one instance, and a deploy stops it before starting the new one. A
+simulation running at that moment ends as `interrupted`. A hardware run in a session (`maxcut-vqe` is
+one) loses its script, and so its session: the jobs already sent finish at IBM, and a person continues
+the run with `qwl collect RUN_ID --resume --home /var/qwl` from Render's shell. Avoid deploying while
+one runs.
 
 ## Prototype limits
 

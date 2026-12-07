@@ -325,6 +325,11 @@ given to it as hashes; the IBM key only through its environment. `service/README
 2. *Hardware with an approval per run.* Configuration only: the IBM key as Render secrets,
    `QWL_SERVICE_HARDWARE=1`, approver keys. Verify once, with the owner's yes, a `minimize` in a
    session submitted through `qwl submit` on the service.
+   **Prepared** (not yet verified): the owner set the IBM key and one approver key in Render's
+   dashboard, and `render.yaml` turns hardware on. Reading the code first found that `qwl submit`
+   started every run with `--detach`, which closes a `mode: session` run's session at each unfinished
+   job, so a minimize would have queued again at IBM for every evaluation. Fixed first: a run in a
+   session now keeps one process, and its session, until it ends (CHANGELOG).
 3. *Hardware without a person per call: approval templates.* A template endpoint that submits with a
    template's code; the template approved by a person at a real terminal (a shell on the service's
    instance, against `QWL_HOME` on its disk), never round its terminal check; `graph: any` in the

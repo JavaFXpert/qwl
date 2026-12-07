@@ -1,7 +1,10 @@
-# Render blueprint for the QWL service: phase 1, simulations only (see service/README.md, "On Render").
+# Render blueprint for the QWL service (see service/README.md, "As an image, and on Render").
 # One instance with a persistent disk for QWL_HOME. A service with a disk runs as one instance, and a deploy
-# stops the old one before the new one starts, so a simulation running then is reported as interrupted.
-# Hardware is off: nothing here contacts IBM, and no IBM account is set.
+# stops the old one before the new one starts, so a simulation running then is reported as interrupted, and a
+# hardware run's script is stopped (a person continues it: qwl collect RUN --resume --home /var/qwl).
+# Phase 2: hardware on. A run on an IBM backend needs a plan that a person with an approver key approved, for
+# one run. Set in Render's dashboard, never here: QWL_SERVICE_APPROVER_KEYS (NAME=SHA256 entries; the service
+# refuses to start with hardware on and none), QISKIT_IBM_TOKEN and QISKIT_IBM_INSTANCE (secrets).
 services:
   - type: web
     name: qwl-service
@@ -21,5 +24,5 @@ services:
         sync: false
       - key: QWL_SERVICE_REQUIRE_KEYS   # the service refuses to start without a key
         value: "1"
-      - key: QWL_SERVICE_HARDWARE
-        value: "0"
+      - key: QWL_SERVICE_HARDWARE      # plans, submissions and their collection reach IBM
+        value: "1"
