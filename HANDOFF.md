@@ -424,8 +424,13 @@ recorded simulator runs (see its README). The owner's wishes for it:
 * Strangers only simulate; the presenter signs in for hardware, and the demo gets its own planner key.
 
 `GET /runs/{id}` now shows a run's optimizer steps (`minimize.TASK.steps`, from `qwl collect --steps`).
-Next, as its own pull request: the demo's own FastAPI server. It holds that key, checks the presenter's
-passphrase (a hash), and serves the page wired to the service. It is a second service in `render.yaml`.
+The demo's server (`apps/maxcut-demo/server`) holds that key, checks the presenter's passphrase (a scrypt
+hash), and serves the page wired to the service. Hardware runs go under the MaxCut template
+(`5ed21a81230d`). It is the `maxcut-demo` service in `render.yaml`. Its setup (a planner key `maxcut-demo`,
+the passphrase hash, the template code) is in its README. The owner does that setup: the keys and the
+passphrase are theirs. After its first deploy, check the log line "simulations limited for ADDRESS":
+Render's `X-Forwarded-For` was not checked from here, so the server takes the last entry
+(`MAXCUT_DEMO_BEHIND_PROXY=1`).
 
 ## Still open
 

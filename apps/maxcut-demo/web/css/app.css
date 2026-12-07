@@ -150,6 +150,8 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
 dialog h2 { font-size: 20px; }
 dialog input { height: 44px; font-size: 16px; padding: 0 10px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); }
 dialog .row { display: flex; justify-content: flex-end; gap: 10px; }
+dialog .err { color: var(--cut); }
+.note.err[hidden] { display: none; }
 
 /* under 1000px: one view at a time, chosen by the tabs at the bottom */
 @media (max-width: 1000px) {

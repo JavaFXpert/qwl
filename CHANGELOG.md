@@ -5,6 +5,22 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The MaxCut demo's server: real runs, and hardware for the presenter
+
+* `apps/maxcut-demo/server` (FastAPI, no Qiskit) serves the demo page and runs graphs through the service.
+  It holds a planner key of its own, which the page never sees.
+* Anyone can simulate a graph of 3 to 8 nodes. The server checks the graph's shape first, and allows 20
+  simulations per visitor's address every 10 minutes.
+* A presenter signed in with a passphrase can also run the graph on IBM hardware. The passphrase is kept as
+  a salted scrypt hash, wrong tries are limited, and the cookie is signed, HTTP-only and `SameSite=Strict`.
+  The run goes under the MaxCut approval template, which the service and QWL check as for any other
+  client. The page shows each step as its job comes back, and the day's budget.
+* A page follows only the runs its server started, by a signed token, and is shown no key, code, name, path
+  or message of the service.
+* `render.yaml` gains the `maxcut-demo` service. Its key, passphrase hash and template code are set in
+  Render's dashboard. Without them it replays the recorded runs, as the page alone does.
+* Approvals, approval codes and what they cover are unchanged.
+
 ### A run's optimizer steps, from `qwl collect --steps` and the service
 
 * `qwl collect RUN --json --steps` adds each step a `minimize` task recorded, in order: its number, the

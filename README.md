@@ -218,9 +218,11 @@ status.
   once or queued, IBM machines only with a plan a named person approved, for one run, or under an approval
   template a person approved once at a terminal, within its budget. An image
   (`service/Dockerfile`) and a Render blueprint (`render.yaml`) deploy it, with hardware runs behind a person's approval. It has tests of its own (`cd service && pytest`).
-* [apps/maxcut-demo/](apps/maxcut-demo/README.md) — a prototype web page that shows MaxCut solved by VQE, from
-  recorded simulator runs of the MaxCut example: edit a graph, watch the cut form, and see the algorithm and
-  the jobs behind it.
+* [apps/maxcut-demo/](apps/maxcut-demo/README.md) — a web page that shows MaxCut solved by VQE: edit a graph,
+  watch the cut form, and see the algorithm and the jobs behind it. Its server runs graphs through the
+  service: anyone simulates, and a presenter signed in with a passphrase runs on IBM hardware under the
+  approved template. Without the server, the page replays recorded runs. Its server has tests of its own
+  (`cd apps/maxcut-demo/server && pytest`).
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```

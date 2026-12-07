@@ -9,6 +9,23 @@ import * as M from './model.js';
     set(k, v) { try { localStorage.setItem('maxcut-demo.' + k, v); } catch { /* private mode */ } },
   };
 
+  // The page's own server, when it has one: it runs graphs on the service, and lets the presenter use hardware.
+  // Without it (a static copy of the page) the page replays the recorded runs.
+  const API = { live: false, hardware: false, presenter: false, backend: 'ibm_kingston' };
+  async function api(method, path, body) {
+    const r = await fetch('api/' + path, {
+      method, credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+    });
+    let said = null;
+    try { said = await r.json(); } catch { /* no body */ }
+    if (!r.ok) {
+      const e = new Error(said && typeof said.detail === 'string' ? said.detail : `The server answered ${r.status}.`);
+      e.status = r.status; throw e;
+    }
+    return said;
+  }
+
   // ------------------------------------------------------------------------------------------ presets and layout
   const ring = (n, turn = 0) => Array.from({ length: n }, (_, k) => {
     const a = turn + (2 * Math.PI * k) / n - Math.PI / 2;
@@ -36,6 +53,8 @@ import * as M from './model.js';
     owner: store.get('owner') === '1',
     shown: [],                 // positions on screen, eased toward their targets
     hwRuns: 1, hwSeconds: 288, // prototype: today's use of the template's budget
+    budget: null,              // live: today's use of the template's budget, from the server
+    failure: null,             // live: why the last run did not finish
   };
   const STEP_MS = 330, HW_STEP_MS = 1160, HW_QUEUE_MS = 1800;
 
@@ -88,8 +107,9 @@ import * as M from './model.js';
     S.run = null; S.mode = 'edit'; S.frame = 0; S.target = 0; S.playing = false;
   }
 
-  function start(kind) {
+  function start(kind, replay = false) {
     if (!S.graph.length) { hint('Add at least one edge first.'); return; }
+    if (API.live && !replay) { liveStart(kind); return; }
     const rec = matchRecorded();
     const data = rec ? rec.ideal : M.standIn(S.nodes, S.graph);
     clearRun(); S.editing = false;
@@ -121,6 +141,60 @@ import * as M from './model.js';
         next();
       }, HW_QUEUE_MS);
     }
+  }
+
+  // ------------------------------------------------------------------------------------------ a live run
+  // Posted to the page's server, then followed: a simulation's steps arrive together when it has finished; a
+  // hardware run's arrive one by one, each an IBM Quantum job.
+  async function liveStart(kind) {
+    clearRun(); S.editing = false; S.selNode = -1; S.selEdge = -1; S.failure = null; closePop();
+    const run = { kind, source: 'live', data: { steps: [], outputs: null }, arrived: 0, phase: 'queued', view: {} };
+    S.run = run; syncTools(); panels(); draw();
+    try {
+      const said = await api('POST', kind === 'hardware' ? 'hardware-runs' : 'simulations',
+        { nodes: S.nodes, graph: S.graph.map((e) => e.slice()) });
+      if (S.run !== run) return;
+      run.token = said.run; run.view = { status: said.status, ahead: said.ahead };
+      if (kind === 'hardware') refreshBudget();
+      panels(); follow(run);
+    } catch (e) { if (S.run === run) failRun(e.message); }
+  }
+  function follow(run) {
+    run.timer = setTimeout(async () => {
+      if (S.run !== run) return;
+      let view;
+      try { view = await api('GET', 'runs/' + run.token); run.misses = 0; } catch (e) {
+        run.misses = (run.misses || 0) + 1;
+        if (e.status === 404 || run.misses > 20) { if (S.run === run) failRun(e.message); return; }
+        follow(run); return;
+      }
+      if (S.run !== run) return;
+      arrive(run, view);
+      if (S.run === run && run.phase !== 'done') follow(run);
+    }, run.kind === 'hardware' ? 4000 : 700);
+  }
+  function arrive(run, view) {
+    run.view = view; run.data.steps = view.steps || [];
+    const n = run.data.steps.length;
+    if (view.status === 'completed' && view.outputs) {
+      run.data.outputs = view.outputs; run.arrived = n; run.phase = 'done'; S.mode = 'cut';
+      if (run.kind === 'hardware') { S.target = n; S.playing = true; kick(); refreshBudget(); } else play(true);
+      syncTools(); panels(); return;
+    }
+    if (['completed', 'failed', 'interrupted'].includes(view.status)) { failRun(view.error || 'The run ended without an answer.'); return; }
+    if (view.status === 'running' || n) run.phase = 'running';
+    if (run.kind === 'hardware' && n > run.arrived) {
+      run.arrived = n; S.mode = 'cut'; S.target = n - 1; S.playing = true; kick(); syncTools();
+    }
+    panels(); syncScrub();
+  }
+  function failRun(msg) {
+    S.failure = { kind: S.run ? S.run.kind : 'simulator', msg };
+    clearRun(); syncTools(); draw(); panels(); hint(msg, 9000);
+  }
+  function refreshBudget() {
+    if (!API.live || !S.owner || !API.hardware) return;
+    api('GET', 'budget').then((b) => { S.budget = b; syncTools(); backend(); }).catch(() => { /* shown as unknown */ });
   }
 
   function play(fromStart) {
@@ -341,8 +415,10 @@ import * as M from './model.js';
     $('preset').value = S.preset || 'custom';
     const busy = S.run && S.run.phase !== 'done';
     $('simulate').disabled = !!busy;
-    $('hardware').hidden = !S.owner;
-    $('hardware').disabled = !!busy || S.hwRuns >= 6;
+    $('preset').disabled = !!busy;
+    $('hardware').hidden = !S.owner || (API.live && !API.hardware);
+    const spent = API.live ? !!(S.budget && S.budget.per_day_runs && S.budget.runs >= S.budget.per_day_runs) : S.hwRuns >= 6;
+    $('hardware').disabled = !!busy || spent;
     $('scrub').style.visibility = S.mode === 'cut' ? 'visible' : 'hidden';
     $('tools-view').hidden = S.editing;
     $('tools-edit').hidden = !S.editing;
@@ -405,20 +481,32 @@ import * as M from './model.js';
         : S.selNode >= 0 ? 'Tap another node to connect or disconnect it.'
           : 'Tap space to add a node · tap two nodes to join them · tap an edge for its weight · drag to move.';
   }
-  function hint(msg) { S.hintMsg = msg; $('hint').textContent = msg; clearTimeout(hint.t); hint.t = setTimeout(() => { S.hintMsg = null; draw(); }, 3200); }
+  function hint(msg, ms = 3200) { S.hintMsg = msg; $('hint').textContent = msg; clearTimeout(hint.t); hint.t = setTimeout(() => { S.hintMsg = null; draw(); }, ms); }
 
   // ------------------------------------------------------------------------------------------ presenter
   function who() {
     const el = $('who');
     el.innerHTML = S.owner
-      ? '<span class="dot" aria-hidden="true"></span><span>Presenter · hardware runs on</span><button class="btn link" id="signout">Sign out</button>'
+      ? `<span class="dot" aria-hidden="true"></span><span>Presenter · ${API.live && !API.hardware ? 'hardware not set up' : 'hardware runs on'}</span><button class="btn link" id="signout">Sign out</button>`
       : '<button class="btn link" id="signin-open">Presenter sign-in</button>';
     const o = $('signin-open'), x = $('signout');
-    if (o) o.onclick = () => { $('pass').value = ''; $('signin').showModal(); };
-    if (x) x.onclick = () => { S.owner = false; store.set('owner', '0'); syncTools(); panels(); };
+    if (o) o.onclick = () => { $('pass').value = ''; $('signin-err').hidden = true; $('signin').showModal(); };
+    if (x) x.onclick = () => {
+      if (API.live) api('DELETE', 'presenter').catch(() => { /* signed out here either way */ });
+      S.owner = false; S.budget = null; store.set('owner', '0'); syncTools(); panels();
+    };
   }
-  $('signin-form').addEventListener('submit', (ev) => {
-    if (ev.submitter && ev.submitter.value === 'ok' && $('pass').value) { S.owner = true; store.set('owner', '1'); syncTools(); panels(); }
+  $('signin-form').addEventListener('submit', async (ev) => {
+    const ok = ev.submitter && ev.submitter.value === 'ok';
+    if (!API.live) { if (ok && $('pass').value) { S.owner = true; store.set('owner', '1'); syncTools(); panels(); } return; }
+    if (!ok) return;                                     // Cancel closes the dialog
+    ev.preventDefault();                                 // it stays open until the server agrees
+    const sent = $('pass').value;
+    $('signin-err').hidden = true;
+    try {
+      await api('POST', 'presenter', { passphrase: sent });
+      $('pass').value = ''; $('signin').close(); S.owner = true; refreshBudget(); syncTools(); panels();
+    } catch (e) { $('signin-err').textContent = e.message; $('signin-err').hidden = false; }
   });
 
   // ------------------------------------------------------------------------------------------ tabs and views
@@ -490,7 +578,7 @@ import * as M from './model.js';
   function drawChart() {
     const s = $('chart'); if (!s.clientWidth) return;
     const Wd = s.clientWidth, H = s.clientHeight, L = 34, Rm = 12, T = 12, B = 26;
-    const st = steps(), largest = S.run ? S.run.data.outputs.largest_cut : M.largestCut(S.nodes, S.graph);
+    const st = steps(), largest = S.run && S.run.data.outputs ? S.run.data.outputs.largest_cut : M.largestCut(S.nodes, S.graph);
     const hi = Math.ceil(largest + 0.5), lo = Math.max(0, Math.floor(Math.min(W() / 2, ...st.map((_, k) => expectedAt(k))) - 0.5));
     const n = st.length || 30;
     const X = (k) => L + (k * (Wd - L - Rm)) / Math.max(1, n - 1), Y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
@@ -539,19 +627,25 @@ import * as M from './model.js';
 
   // ------------------------------------------------------------------------------------------ the backend tab
   function backend() {
-    const r = S.run, hw = r && r.kind === 'hardware';
-    const name = !r ? 'Nothing run yet' : hw ? 'ibm_kingston · IBM Quantum' : r.source === 'standin' ? 'In-browser stand-in' : 'Qiskit statevector simulator';
-    const phase = !r ? '—' : r.phase === 'queued' ? (hw ? 'Waiting for the QPU' : 'Queued') : r.phase === 'running' ? 'Running' : 'Completed';
+    const r = S.run, hw = r && r.kind === 'hardware', live = r && r.source === 'live', v = (r && r.view) || {};
+    const failed = !r && S.failure;
+    const name = failed ? (S.failure.kind === 'hardware' ? `${API.backend} · IBM Quantum` : 'Qiskit simulator')
+      : !r ? 'Nothing run yet' : hw ? `${v.backend || API.backend} · IBM Quantum` : r.source === 'standin' ? 'In-browser stand-in' : 'Qiskit statevector simulator';
+    const ahead = live && v.ahead ? ` · ${v.ahead} ahead` : '';
+    const phase = failed ? 'Did not finish' : !r ? '—' : r.phase === 'queued' ? (hw ? 'Waiting for the QPU' : 'Queued' + ahead) : r.phase === 'running' ? 'Running' : 'Completed';
+    const extra = live && hw ? [['IBM Quantum jobs', String((v.jobs || []).length)],
+      ...(v.qpu_seconds != null ? [['QPU time charged', `${Math.round(v.qpu_seconds)} s`]] : [])] : [];
     $('target').innerHTML = [
       ['Backend', name],
       ['Status', phase],
+      ...extra,
       ['Execution', hw ? 'Qiskit Runtime session' : 'Simulation'],
       ['Primitives', 'Estimator ×30 · Sampler ×1'],
       ['Circuit', `${S.nodes} qubits · ${S.nodes} RY · measure`],
       ['Search · readout', '30 evaluations · 2000 shots'],
     ].map(([k, v]) => `<div><span class="label">${k}</span><b>${v}</b></div>`).join('');
 
-    const n = steps().length || 30;
+    const n = live && r.phase !== 'done' ? 30 : steps().length || 30;
     const arrived = r ? r.arrived : 0;
     const searchTicks = Array.from({ length: n }, (_, k) => `<i class="${k < arrived ? 'done' : k === arrived && r && r.phase === 'running' ? 'now' : ''}"></i>`).join('');
     const readDone = r && r.phase === 'done';
@@ -561,14 +655,21 @@ import * as M from './model.js';
     $('lanes').innerHTML =
       `<div class="lane"><span>search</span><div class="track">${searchTicks}</div><span class="num">${hw ? arrived + '/' + n + ' jobs' : dur('search')}</span></div>` +
       `<div class="lane"><span>readout</span><div class="track"><i class="sample${readDone ? ' done' : ''}" style="flex:none;width:${hw ? 'calc((100% - 58px) / 30)' : '40%'}"></i></div><span class="num">${hw ? (readDone ? '1/1 job' : '0/1 job') : dur('readout')}</span></div>`;
-    $('lane-note').textContent = !r ? 'Each box is one estimate of the circuit’s energy; the last is 2000 shots of the best circuit.'
+    const secs = v.started_at && v.finished_at ? (Date.parse(v.finished_at) - Date.parse(v.started_at)) / 1000 : null;
+    const lastJob = (v.jobs || []).slice(-1)[0];
+    $('lane-note').textContent = failed ? S.failure.msg
+      : !r ? 'Each box is one estimate of the circuit’s energy; the last is 2000 shots of the best circuit.'
+      : live && hw ? 'Each box is one IBM Quantum job, sent in turn inside one session, which holds the QPU for the whole search. A run takes about 5 minutes.' + (lastJob ? ` Latest job: ${lastJob}.` : '')
+      : live ? (r.phase === 'done' ? `Run just now on a Qiskit simulator${secs != null && secs >= 0 ? `, ${secs.toFixed(1)} s in all` : ''}. On a simulator every estimate is exact.` : 'Sent to a Qiskit simulator; the steps arrive when the search has finished.')
       : hw ? 'Each box is one IBM Quantum job, sent in turn inside one session, which holds the QPU for the whole search. A real run takes about 5 minutes; this replay runs 8× faster with the simulator’s numbers.'
         : r.source === 'standin' ? 'This graph has no recorded run, so the prototype ran a stand-in in your browser: the same cost and circuit, a simpler optimizer than COBYLA.'
           : `Recorded run of the real workload with Qiskit, ${r.data.seconds.toFixed(2)} s in all. On a simulator every estimate is exact and instant.`;
-    $('budget').innerHTML = S.owner
-      ? `<div class="figline" style="margin-top:14px"><span class="label">Today’s hardware budget</span><span class="label">example figures</span></div>
-         <div class="meter rows"><span>runs</span><div class="bar"><i style="width:${(S.hwRuns / 6) * 100}%"></i></div><span class="num">${S.hwRuns} of 6</span>
-         <span>QPU time</span><div class="bar"><i style="width:${Math.min(100, (S.hwSeconds / 1800) * 100)}%"></i></div><span class="num">${S.hwSeconds} of 1800 s</span></div>`
+    const b = API.live ? S.budget : { runs: S.hwRuns, per_day_runs: 6, seconds: S.hwSeconds, per_day_seconds: 1800 };
+    const pct = (a, z) => (a != null && z ? Math.min(100, (a / z) * 100) : 0);
+    $('budget').innerHTML = S.owner && (!API.live || API.hardware)
+      ? `<div class="figline" style="margin-top:14px"><span class="label">Today’s hardware budget</span><span class="label">${API.live ? 'UTC day' : 'example figures'}</span></div>
+         <div class="meter rows"><span>runs</span><div class="bar"><i style="width:${pct(b && b.runs, b && b.per_day_runs)}%"></i></div><span class="num">${b ? `${b.runs} of ${b.per_day_runs}` : '—'}</span>
+         <span>QPU time</span><div class="bar"><i style="width:${pct(b && b.seconds, b && b.per_day_seconds)}%"></i></div><span class="num">${b ? `${Math.round(b.seconds)} of ${b.per_day_seconds} s` : '—'}</span></div>`
       : '';
   }
 
@@ -581,7 +682,21 @@ import * as M from './model.js';
     showTab(store.get('tab') === 'backend' ? 'backend' : 'algorithm', false);
     showPart(store.get('part') || 'energy');
     loadPreset('pentagon');
-    start('simulator');
+    start('simulator', true);              // the opening run is a recorded one, even with a server
   }
-  fetch('data/recorded.json').then((r) => r.json()).then(boot).catch(() => { $('hint').textContent = 'The recorded runs did not load.'; });
+  async function session() {
+    try {
+      const r = await fetch('api/session', { credentials: 'same-origin' });
+      const s = r.ok ? await r.json() : null;
+      if (!s || typeof s.live !== 'boolean') return;
+      Object.assign(API, s);
+      if (API.live) {
+        S.owner = !!API.presenter; $('proto').hidden = true; $('signin-note').hidden = true;
+        refreshBudget();
+      }
+    } catch { /* no server: the recorded runs */ }
+  }
+  Promise.all([session(), fetch('data/recorded.json').then((r) => r.json())])
+    .then(([, data]) => boot(data))
+    .catch(() => { $('hint').textContent = 'The recorded runs did not load.'; });
 }
