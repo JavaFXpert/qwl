@@ -14,7 +14,10 @@ owner deployed phase 1 on Render early on 2026-12-07 (UTC), and a MaxCut simulat
 it came back right. Brought up to date again after pull requests 110 to 113 (`/live`, a client
 example, a run in a session that keeps its session, hardware on): the same day the owner ran MaxCut on
 `ibm_kingston` through the deployed service, approved by a person, and it found the largest cut
-(phase 2, below). It also holds the rest of that plan.
+(phase 2, below). And again after pull requests 115 and 116 (a session run counted at what IBM charged
+for the session; runs under an approval template on the service): the same day the owner approved the
+MaxCut template in Render's Shell tab, and a run under it, sent with the application's key alone, found
+the largest cut of a new graph on `ibm_kingston` (phase 3, below). It also holds the rest of that plan.
 
 ## Rules for a session working on this repository
 
@@ -118,6 +121,16 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   starts a `mode: session` run without `--detach`, so one process holds the session for the whole run.
 * **Hardware on, on Render** (pull request 113). `render.yaml` sets `QWL_SERVICE_HARDWARE=1`; the
   approver key and the IBM account are set in Render's dashboard only.
+* **A session run is counted at what IBM charged for the session** (pull request 115). IBM charges a
+  session for the time it holds the machine, between jobs too; QWL had summed the jobs (63 s against 291 s
+  for the phase 2 run). The script records a `session_usage` event once the session has closed, and a
+  template's ledger settles at it; without it, the run counts at its reservation.
+* **Runs under an approval template on the service** (pull request 116). `"template"` instead of
+  `approval_code` on `POST /workloads/{name}/runs`, with the planner's key; `GET /templates`,
+  `POST /templates/{code}/revoke` (approvers only); one hardware run at a time (`409`); an interrupted
+  run's `note`; `service/workloads/maxcut-vqe.template.yaml`; `qwl submit --requester`. Approving or
+  resuming a template stays at a terminal on the instance:
+  `cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/maxcut-vqe.template.yaml`.
 * **An example template,** `examples/sweep.template.yaml`, for `02-sweep.qwl.yaml`. Its code is
   `3bff59027859` since pull request 88 changed the sweep's output `halfway` (right only with 5
   points) to `last` (`counts[-1]`, right with any number).
@@ -288,7 +301,7 @@ simulations and agents (`qwl mcp --managed-standin` refuses one with a QPU). Pla
 that backend, show the person the plan and its code, and only after their yes run
 `qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin-qpu --approve CODE`.
 
-## A web service on Render (phases 1 and 2 deployed and verified)
+## A web service on Render (phases 1 to 3 deployed and verified)
 
 The owner's aim: a web app sends a workload's inputs (for MaxCut, a graph) and gets results back
 asynchronously, with the circuits simulated or on IBM hardware. Since 2026-12-07 Render hosts the
@@ -349,34 +362,41 @@ given to it as hashes; the IBM key only through its environment. `service/README
    gates, depth 5 compiled), approval code `2459150883d9`. The owner read the plan and said yes, then
    approved it with the approver key and submitted with the planner key. Run
    `maxcut-vqe-20261207-105819-5150`: 30 search jobs about 5 s apart in one session and one readout,
-   10:58:19 to 11:04:28 UTC (about 6 minutes), **63 s of QPU time** as IBM reported. Cut 5 of 7, the
+   10:58:19 to 11:04:28 UTC (about 6 minutes). QWL then reported 63 s, the jobs' sum; IBM's dashboard
+   showed the session at **4 min 51 s, 4.84 RUs** (pull request 115 fixed the report). Cut 5 of 7, the
    largest (partition {0, 2, 5} | {1, 3, 4}), 90.7% of shots on a largest cut, mean cut 4.876, energy
    -1.405; both expectations passed (mean ratio 0.975 against 0.75). The approval is spent.
    On the way: the approver key's Keychain item first held the `james=SHA256` entry rather than the
    key, so the approval got `401`; storing the key itself fixed it. A real key is 47 characters and
    starts with `qwl_`.
-3. *Hardware without a person per call: approval templates.* **Built** (not yet deployed or tried on
-   hardware): `"template"` on the runs endpoint, `GET /templates`, an approvers-only revoke, one hardware
-   run at a time, and `service/workloads/maxcut-vqe.template.yaml` (nodes 3 to 8, any graph,
-   `ibm_kingston`, 600 s a run, 1800 s and 6 runs a day, until 2027-01-06; code `5ed21a81230d` as built
-   then). The owner decided: one run at a time; revoke over HTTP for approvers; a person resumes an
-   interrupted run. Approving the template in a container at a terminal, through `qwl-service-entrypoint`
-   as user `qwl`, was tried with Docker. Next: the owner approves it in Render's Shell tab, then one run
-   under it, with the owner's yes. As first planned: a template endpoint that submits with a
-   template's code; the template approved by a person at a real terminal (a shell on the service's
-   instance, against `QWL_HOME` on its disk), never round its terminal check; `graph: any` in the
-   template (pull request 107); the budget set from one measured hardware run of the cheaper MaxCut
-   (now measured: 63 s of QPU time, 31 jobs, about 6 minutes of session for a 6-node graph). This
-   touches the safety model: discuss the design with the owner before building.
+3. *Hardware without a person per call: approval templates.* **Deployed and verified** on 2026-12-07
+   (pull requests 115, 116). The owner's decisions: the MaxCut template's terms (nodes 3 to 8, any graph,
+   `ibm_kingston` only, 600 s a run, 1800 s and 6 runs a UTC day, until 2027-01-06); revoke over HTTP for
+   approvers; one hardware run at a time; a person resumes an interrupted run (the service does not).
+   The usage fix came first: the owner's dashboard showed the phase 2 session at 291 s and 4.84 RUs while
+   QWL reported its jobs' 63 s, so a template would have settled at about a fifth of the cost. The
+   account bills in RUs, about 1 RU a minute of session here; budgets stay in seconds as IBM reports them.
+   The owner approved the template in Render's Shell tab (it counts as a terminal; it runs as root, and
+   `qwl-service-entrypoint` drops to the user `qwl`), typing code `5ed21a81230d` after reading its plan.
+   Its six circuits (nodes 3 to 8) were built from the workload's own `lib.maxcut:ansatz`; the 6-node
+   one has the hash of the circuit that ran in phase 2 (`ffdd17abc303...`). A 5-node graph, a pentagon
+   with a chord (`[[0,1],[1,2],[2,3],[3,4],[4,0],[0,2]]`), was simulated on the service first (cut 5 of
+   6, the largest, 99.7% on a largest cut), then, with the owner's yes, submitted with the planner's key
+   and the template's code only: run `maxcut-vqe-20261207-125858-e639`, 12:58:58 to 13:03:53 UTC. Cut 5
+   of 6, the largest (partition {1, 2, 4} | {0, 3}), 91.5% of shots on a largest cut, mean cut 4.853;
+   both expectations passed (0.971 against 0.75). Usage: 288 s for the session (`basis: "session"`; the
+   jobs alone 63 s); the template's ledger settled the run at 288 s in place of the 600 s it reserved.
+   On the way: the owner first ran a `curl` with a Keychain lookup in Render's Shell instead of on the
+   Mac; it failed before sending anything. Keyed requests go from the Mac; the Shell is for approving,
+   resuming and revoking templates and resuming interrupted runs.
 4. *Hardening.* Deploys interrupt runs in flight (resumable with `qwl collect --resume`, by a person
    today); optional callback to the web app; rate limits; pruning (`qwl runs --keep N`; nothing prunes
    the simulations' records yet). The region (US East, `virginia`) is set in the blueprint already.
 
 **Decisions the owner has not made.**
 
-* **Whether the service resumes an interrupted template run on its own.**
-
-(The rule for a list input that was here is decided and built: `any`, pull request 107, above.)
+None open from this plan. (Decided: the rule `any` for a list input, pull request 107; a person, not
+the service, resumes an interrupted run, pull request 116.)
 
 Next: the web app calls the service from its server (the key in the server's secrets, never in the
 browser; post, then poll `GET /runs/{run_id}`); a lighter health check for Render and a tidier answer.
