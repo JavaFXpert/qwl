@@ -3,11 +3,14 @@ and nothing is submitted here; nothing contacts IBM (conftest blocks the network
 
 import datetime
 import json
+import pathlib
 
 import pytest
 
 from qwl import cli, templates
 from qwl.loader import QwlError
+
+EXAMPLES = pathlib.Path(__file__).resolve().parent.parent / "examples"
 
 WORKLOAD = """
 qwl: "0.3"
@@ -623,6 +626,91 @@ def test_the_script_records_what_ibm_charged_once_a_jobs_result_is_in(folder, tm
     assert usage_events(mod)[-1] == {"task": "scan", "job_id": "job-1", "status": "pending", "seconds": None}
 
 
+class HeldSession:
+    """A session at a stand-in for IBM: open while its jobs run, then closed, with IBM's figure a look later."""
+
+    def __init__(self, sid="s-1", seconds=291.0):
+        self.session_id, self.seconds, self.looks, self.closed = sid, seconds, 0, False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.closed = True
+
+    def details(self):
+        self.looks += 1
+        if not self.closed or self.looks < 2:
+            return {"state": "active", "usage_time": None}
+        return {"state": "closed", "mode": "dedicated", "usage_time": self.seconds, "usage": {"value": 4.84}}
+
+
+def session_script(tmp_path, monkeypatch, held):
+    """The generated script of a workload in mode: session, with Session standing in for IBM's."""
+    import importlib.util
+
+    import qiskit_ibm_runtime
+
+    from qwl.codegen import generate
+
+    a = analyze(load(EXAMPLES / "05-vqe.qwl.yaml", backend="ibm_kingston"))
+    path = tmp_path / "script_session.py"
+    path.write_text(generate(a))
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.STATE_DIR = tmp_path / "state_session"
+    monkeypatch.setattr(mod, "_backend", lambda: "ibm_kingston")
+    monkeypatch.setattr(mod.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(qiskit_ibm_runtime, "Session", lambda backend, max_time=None: held)
+    return mod
+
+
+def session_events(mod):
+    path = mod.STATE_DIR / "events.jsonl"
+    lines = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+    return [{k: e.get(k) for k in ("session_id", "seconds", "resource_units")} for e in lines
+            if e["event"] == "session_usage"]
+
+
+def test_a_session_records_what_ibm_charged_for_it_once_it_has_closed(tmp_path, monkeypatch):
+    import importlib.util
+
+    if importlib.util.find_spec("qiskit_ibm_runtime") is None:
+        pytest.skip("qiskit-ibm-runtime not installed")
+    held = HeldSession()
+    mod = session_script(tmp_path, monkeypatch, held)
+    with mod._mode() as mode:
+        assert mode is held
+    assert session_events(mod) == [{"session_id": "s-1", "seconds": 291.0, "resource_units": 4.84}]
+
+    failing = HeldSession(sid="s-2", seconds=40.0)            # a run that fails still used the session's time
+    mod = session_script(tmp_path, monkeypatch, failing)
+    with pytest.raises(RuntimeError), mod._mode():
+        raise RuntimeError("a task failed")
+    assert session_events(mod)[-1] == {"session_id": "s-2", "seconds": 40.0, "resource_units": 4.84}
+
+    queued = HeldSession(sid="s-3")                           # --detach stopped at a queued job: not the end yet
+    mod = session_script(tmp_path, monkeypatch, queued)
+    with pytest.raises(mod._Waiting), mod._mode():
+        raise mod._Waiting("search", None)
+    assert queued.looks == 0 and len(session_events(mod)) == 2
+
+    monkeypatch.setattr(mod, "USAGE_WAIT", 0)                 # IBM had not finished: no figure, never a zero
+    late = HeldSession(sid="s-4")
+    mod = session_script(tmp_path, monkeypatch, late)
+    monkeypatch.setattr(mod, "USAGE_WAIT", 0)
+    with mod._mode():
+        pass
+    assert session_events(mod)[-1] == {"session_id": "s-4", "seconds": None, "resource_units": None}
+
+    unused = HeldSession(sid=None)                            # no job ran in it: nothing to record
+    mod = session_script(tmp_path, monkeypatch, unused)
+    with mod._mode():
+        pass
+    assert len(session_events(mod)) == 3
+
+
 def test_only_jobs_on_an_ibm_backend_run_from_here_record_usage(folder, tmp_path):
     import importlib.util
 
@@ -637,14 +725,14 @@ def test_only_jobs_on_an_ibm_backend_run_from_here_record_usage(folder, tmp_path
     assert gen.result(hosted.tasks["scan"]) == "result = job.result()"   # is left as it was
 
 
-def hosted_run(home, code, reservation, events, status="completed", run_id="r1", expectations=None):
+def hosted_run(home, code, reservation, events, status="completed", run_id="r1", expectations=None, mode="job"):
     """A run under the template, as agent.start leaves it and its script records it."""
     run_dir = home / "runs" / run_id
     (run_dir / "state").mkdir(parents=True)
     if expectations is not None:
         (run_dir / "state" / "run.json").write_text(json.dumps({"expectations": expectations}))
     (run_dir / "run.json").write_text(json.dumps({
-        "run_id": run_id, "name": "rabi", "backend": "ibm_kingston", "kind": "hardware", "pid": None,
+        "run_id": run_id, "name": "rabi", "backend": "ibm_kingston", "kind": "hardware", "pid": None, "mode": mode,
         "template": {"code": code, "reservation": reservation, "reserved_seconds": 20}}))
     end = {"completed": "run_completed", "failed": "run_failed"}.get(status)
     lines = [{"event": "run_started"}] + events + ([{"event": end}] if end else [])
@@ -704,6 +792,52 @@ def test_a_failed_job_is_settled_at_what_ibm_charged_for_it(approved, home):
     out = agent.collect(hosted_run(home, code, rid, [SUBMITTED, {"event": "job_usage", "task": "scan", "job_id": "job-1",
                                                                   "status": "completed", "seconds": 2.0}], status="failed"))
     assert out["status"] == "failed" and out["template"]["settled_seconds"] == 2.0
+
+
+def session_run(seconds_of_session=291.0, sessions=("s-1",), job_session="s-1"):
+    """The events of a run in a session: 30 jobs of about 2 s (63 s together), and IBM's figure for the session."""
+    events = []
+    for i in range(30):
+        job = {"task": "scan", "job_id": f"job-{i}"}
+        events += [{"event": "job_submitted", **job},
+                   {"event": "job_usage", **job, "status": "completed", "seconds": 2.1, "session_id": job_session}]
+    for sid in sessions:
+        events.append({"event": "session_usage", "session_id": sid, "mode": "dedicated", "state": "closed",
+                       "seconds": seconds_of_session})
+    return events
+
+
+def test_a_run_in_a_session_counts_the_time_ibm_charged_for_the_session(approved, home, capsys, monkeypatch):
+    """IBM charges a session for the time it holds the machine, not only for its jobs' time. On ibm_kingston on
+    2026-12-07, a MaxCut run's 31 jobs reported 63 s together, and its session 291 s (4.84 RUs). QWL reported 63 s,
+    and a template's ledger settled at that."""
+    from qwl import agent
+
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    rid = templates.reserve(folder, approved, 600)
+    out = agent.collect(hosted_run(home, code, rid, session_run(), mode="session"))
+    assert out["usage"]["qpu_seconds"] == 291.0 and out["usage"]["basis"] == "session"
+    assert out["usage"]["jobs_seconds"] == pytest.approx(63.0) and out["usage"]["not_reported"] == []
+    assert out["template"]["settled_seconds"] == 291.0 and templates.spent(folder)["seconds"] == 291.0
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    cli._show_run(out, False)
+    assert "QPU usage 291 s for the session (its jobs alone: 63 s), as IBM reports it" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("events", [
+    session_run(sessions=()),                             # the script recorded no figure for the session
+    session_run(seconds_of_session=None),                 # IBM had not finished calculating it
+    session_run(sessions=("s-2",)),                       # a session whose jobs ran, with no figure of its own
+    session_run(sessions=(), job_session=None),           # a script from before sessions were recorded
+], ids=["none", "pending", "another-session", "older-script"])
+def test_a_run_in_a_session_without_ibms_figure_for_it_counts_at_its_reservation(approved, home, events):
+    from qwl import agent
+
+    code, folder = approved["code"], home / "templates" / approved["code"]
+    rid = templates.reserve(folder, approved, 600)
+    out = agent.collect(hosted_run(home, code, rid, events, mode="session"))
+    assert out["usage"]["not_reported"] and out["template"]["settled_seconds"] is None
+    assert templates.spent(folder)["seconds"] == 600
 
 
 def test_a_stopped_template_run_is_continued_only_while_its_template_covers_it(approved, home, monkeypatch):

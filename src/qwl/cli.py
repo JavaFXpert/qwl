@@ -307,7 +307,9 @@ def _show_run(state, as_json) -> int:
             print(f"  tasks completed  {', '.join(state['tasks_completed'])}")
         usage = state.get("usage")
         if usage:
-            print(f"  QPU usage {usage['qpu_seconds']:g} s, as IBM reports it"
+            held_for = (f" for the session (its jobs alone: {usage['jobs_seconds']:g} s)"
+                        if usage.get("basis") == "session" else "")
+            print(f"  QPU usage {usage['qpu_seconds']:g} s{held_for}, as IBM reports it"
                   + (f"; not reported yet for {', '.join(usage['not_reported'])}" if usage["not_reported"] else ""))
         elif state.get("usage_not_reported"):
             print(f"  QPU usage  not reported: {state['usage_not_reported']}")

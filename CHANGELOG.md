@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A run in a session is counted at what IBM charged for the session
+
+* A run in `mode: session` or `mode: batch` reported its QPU usage as the sum of its jobs' figures. IBM
+  charges a session for the time it holds the machine, between jobs too: on `ibm_kingston` a MaxCut run's
+  31 jobs reported 63 s, and its session was charged 291 s (4.84 RUs). An approval template's ledger
+  settled such a run at the smaller sum, so a template for a session workload could spend about four
+  times its budget. Its script now records, once the session has closed, IBM's figure for the session
+  (a `session_usage` event; each `job_usage` event names its session), and the run's `usage` counts
+  that, with `basis: "session"` and the jobs' own sum as `jobs_seconds`. A run in a session without the
+  session's figure is not settled: it counts at its reservation. Approval codes, template codes and
+  workloads are unchanged; the generated script of a client run in a session or batch changes.
+
 ### The Render blueprint turns hardware on
 
 * `render.yaml` sets `QWL_SERVICE_HARDWARE=1` (phase 2): the deployed service can plan, submit and

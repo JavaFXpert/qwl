@@ -569,10 +569,19 @@ class Gen:
             return L
         cls = "Batch" if self.mode == "batch" else "Session"
         mt = f", max_time={seconds(self.target['max_time'])}" if "max_time" in self.target else ""
-        L += [f"    from qiskit_ibm_runtime import {cls}",
-              f"    with {cls}(backend=_backend(){mt}) as mode:",
-              "        yield mode"]
-        return L
+        L.append(f"    from qiskit_ibm_runtime import {cls}")
+        if not self.metered:
+            return L + [f"    with {cls}(backend=_backend(){mt}) as mode:", "        yield mode"]
+        self.helpers.add("usage")           # once it has closed, what IBM charged for the session is recorded
+        return L + [f"    session = {cls}(backend=_backend(){mt})",
+                    "    try:",
+                    "        with session as mode:",
+                    "            yield mode",
+                    "    except BaseException as exc:",
+                    "        if type(exc).__name__ != '_Waiting':   # --detach stopped at a queued job: not the end",
+                    "            _session_charged(session)",
+                    "        raise",
+                    "    _session_charged(session)"]
 
     # ---------------------------------------------------------------------- map
     def map_code(self):
@@ -852,7 +861,30 @@ def _charged(name, job, loop):
     status, usage = _usage(job)
     final = status not in ("pending", "unavailable")
     _event("job_usage", task=name, job_id=_job_id(job), iteration=_iteration(loop), status=status,
-           seconds=usage.get("qpu_charge_time_seconds") if final else None)
+           seconds=usage.get("qpu_charge_time_seconds") if final else None,
+           session_id=getattr(job, "session_id", None))
+
+
+def _session_charged(session):
+    """What IBM charged for a session or a batch, recorded once it has closed, as a session_usage event. A session
+    is charged for the time it holds the machine, between its jobs too, so this, not the sum of its jobs, is what
+    the run used. A figure IBM has not finished in time is recorded as none, never as a zero."""
+    sid = getattr(session, "session_id", None)
+    if not sid:                             # no job ran in it
+        return
+    deadline, details = time.time() + USAGE_WAIT, {}
+    while True:
+        try:
+            details = session.details() or {}
+        except Exception:
+            details = {}
+        final = details.get("state") == "closed" and details.get("usage_time") is not None
+        if final or time.time() >= deadline:
+            break
+        time.sleep(3)
+    _event("session_usage", session_id=sid, mode=details.get("mode"), state=details.get("state"),
+           seconds=details.get("usage_time") if final else None,
+           resource_units=(details.get("usage") or {}).get("value") if final else None)
 
 
 class _Metered:

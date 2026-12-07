@@ -1871,9 +1871,22 @@ if it has not finished. A job still queued when the script stops (`--detach`)
 records nothing yet. `qwl collect RUN` (and `qwl_collect`) shows the run's
 `usage`: QPU seconds in all, and the jobs IBM has not given a figure for.
 
+A run in `mode: session` or `mode: batch` is charged for the session, not for
+its jobs: a session holds the machine between its jobs too. (On `ibm_kingston`
+a MaxCut run's 31 jobs reported 63 s together, and its session was charged
+291 s, 4.84 RUs.) Its script records, once the session has closed, what IBM
+charged for it: a `session_usage` event with the session's ID, its
+`usage_time` in seconds and its resource units, waiting for IBM's figure as
+for a job. Each `job_usage` event names its session. Such a run's `usage`
+gives `basis: "session"`: `qpu_seconds` is the sum over its sessions,
+`jobs_seconds` the sum over its jobs, and a session that ran a job of the run
+without a figure of its own is listed as not reported, so the run is never
+counted at its jobs' smaller sum. A step stopped by `--detach` at a queued job
+records no session figure.
+
 When a run under a template is collected, and has completed or failed with a
 figure for every job it submitted, its reservation is **settled**: the ledger
-counts the run at the seconds IBM charged instead of the seconds it reserved,
+counts the run at the seconds IBM charged (for a session, the session's) instead of the seconds it reserved,
 once. Until then, and for good if IBM gave no figure, the run counts at its
 reservation, so the day's total can be overstated, never understated. A run
 that failed before a job was on record is not settled, because continuing it
