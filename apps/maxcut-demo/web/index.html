@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en" data-look="drafting">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MaxCut Demo</title>
+<meta name="claude:search" content="An interactive MaxCut demo: draw a small graph, then watch a variational quantum algorithm built with Qiskit split its nodes so the most edge weight crosses the cut. Tabs explain the algorithm step by step and show what ran on the simulator or on IBM Quantum hardware. Styled like an engineering drawing on grid paper, with alternative instrument-panel and datasheet looks.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="css/looks.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="graph">
+<div class="sheet">
+
+<p class="proto" id="proto">Prototype. Runs replay real Qiskit simulator runs recorded for each preset; a graph you change uses a stand-in in your browser. “Run on IBM Quantum” replays the same numbers at a hardware session’s pace.</p>
+
+<header class="top">
+  <div class="title">
+    <h1>MaxCut, by variational search</h1>
+    <p class="label">Qiskit · IBM Quantum · split a graph so the most weight crosses the cut</p>
+  </div>
+  <div class="who" id="who"></div>
+</header>
+
+<main class="work">
+
+<section class="pane pane-graph" aria-labelledby="g-h">
+  <div class="figline"><span class="label" id="g-h">Fig. 1 — Graph</span><span class="label" id="g-meta"></span></div>
+  <div class="fig graph-fig" id="graph-fig">
+    <svg id="graph" role="img" aria-label="The graph"></svg>
+    <div class="edge-pop" id="edge-pop" hidden>
+      <span class="label">Weight</span>
+      <div class="seg" id="weights"></div>
+      <button class="btn ghost" id="edge-del">Remove edge</button>
+    </div>
+    <p class="hint" id="hint"></p>
+  </div>
+
+  <div class="scrub" id="scrub">
+    <button class="btn icon" id="play" aria-label="Play"></button>
+    <input type="range" id="step" min="0" max="31" value="0" aria-label="Optimizer step">
+    <output id="step-out" for="step"></output>
+  </div>
+
+  <div class="tools">
+    <div class="stepper" role="group" aria-label="Number of nodes">
+      <button class="btn icon" id="fewer" aria-label="Fewer nodes">−</button>
+      <span id="count"></span>
+      <button class="btn icon" id="more" aria-label="More nodes">+</button>
+    </div>
+    <label class="sel"><span class="label">Preset</span>
+      <select id="preset"></select>
+    </label>
+    <button class="btn ghost" id="undo">Undo</button>
+    <button class="btn ghost" id="edit" hidden>Edit graph</button>
+    <span class="grow"></span>
+    <button class="btn primary" id="simulate">Simulate</button>
+    <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>
+  </div>
+</section>
+
+<section class="pane pane-side">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-algorithm" aria-selected="true" aria-controls="algorithm">Algorithm</button>
+    <button role="tab" id="tab-backend" aria-selected="false" aria-controls="backend">Backend</button>
+  </div>
+
+  <div class="panel" id="algorithm" role="tabpanel" aria-labelledby="tab-algorithm">
+    <article class="part">
+      <h2><span class="n">1</span> The graph becomes an energy</h2>
+      <p>Each edge between nodes <i>i</i> and <i>j</i> adds a term <span class="math">w/2 · Z<sub>i</sub>Z<sub>j</sub></span>. A term is lowest when its two nodes are on different sides, so the lowest energy is the largest cut: <span class="math">cut = W/2 − energy</span>, where <i>W</i> is the total weight.</p>
+      <div class="terms" id="terms"></div>
+    </article>
+    <article class="part">
+      <h2><span class="n">2</span> The circuit</h2>
+      <p>One qubit per node, each turned by its own angle θ. A qubit read as 1 puts its node on side 1; the angle sets how likely that is, <span class="math">sin²(θ/2)</span>.</p>
+      <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: one RY rotation per qubit, then measurement"></svg></div>
+    </article>
+    <article class="part">
+      <h2><span class="n">3</span> The search</h2>
+      <p>An optimizer (COBYLA) tries angles, asks for the energy, and keeps what lowers it. Each try is one estimate of the circuit: one job on IBM Quantum hardware.</p>
+      <div class="figline"><span class="label">Fig. 2 — Expected cut per step</span></div>
+      <div class="fig chart-fig"><svg id="chart" role="img" aria-label="Expected cut at each optimizer step"></svg></div>
+      <div class="figline"><span class="label">Fig. 3 — Where each node leans</span></div>
+      <div class="leans" id="leans"></div>
+    </article>
+    <article class="part">
+      <h2><span class="n">4</span> The readout</h2>
+      <p>The best angles are measured 2000 times. Before any noise, the shots would follow this distribution; marked rows are largest cuts.</p>
+      <div class="dist" id="dist"></div>
+    </article>
+    <article class="part">
+      <h2><span class="n">5</span> The answer</h2>
+      <div class="spec" id="answer"></div>
+    </article>
+  </div>
+
+  <div class="panel" id="backend" role="tabpanel" aria-labelledby="tab-backend" hidden>
+    <div class="spec" id="target"></div>
+    <div class="figline"><span class="label" id="lane-h">Fig. 4 — Execution</span></div>
+    <div class="lanes" id="lanes"></div>
+    <p class="note" id="lane-note"></p>
+    <div id="budget"></div>
+  </div>
+</section>
+
+</main>
+
+<nav class="phone-tabs" aria-label="Views">
+  <button data-view="graph" aria-current="page">Graph</button>
+  <button data-view="algorithm">Algorithm</button>
+  <button data-view="backend">Backend</button>
+</nav>
+
+<footer class="foot">
+  <span class="label">Built with Qiskit and the QWL workload language · runs on IBM Quantum hardware when the presenter starts one</span>
+  <label class="sel"><span class="label">Look</span>
+    <select id="look">
+      <option value="drafting">Drafting sheet</option>
+      <option value="instrument">Bench instrument</option>
+      <option value="datasheet">Technical datasheet</option>
+    </select>
+  </label>
+</footer>
+
+</div>
+
+<dialog id="signin">
+  <form method="dialog" id="signin-form">
+    <h2>Presenter sign-in</h2>
+    <p>Signed in, you can also run the graph on IBM Quantum hardware, within today’s budget.</p>
+    <label for="pass">Passphrase</label>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <p class="note">Prototype: any passphrase signs you in.</p>
+    <div class="row"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Sign in</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
