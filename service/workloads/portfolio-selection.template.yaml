@@ -1,0 +1,27 @@
+# An approval template for the portfolio-selection workload, so that a web app can run it on IBM hardware without a
+# person approving each call. A person approves it once, in a shell on the service's instance:
+#   qwl template plan /app/workloads/portfolio-selection.template.yaml       (read what it covers; approves nothing)
+#   qwl template approve /app/workloads/portfolio-selection.template.yaml    (at a terminal: type the code it shows)
+# Then POST /workloads/portfolio-selection/runs with {"template": CODE, "backend": "ibm_kingston", "inputs": {...}},
+# naming any machine the account can use (GET /backends lists them, least busy first).
+# Any change to this file, the workload or its module gives a new code, to be approved again.
+qwl_template: "1"
+name: portfolio-selection-service
+description: Portfolio selection under a CVaR limit for a menu a web app sends, 4 to 10 assets, on any machine the
+  account can use, within a daily budget.
+workload: portfolio-selection.qwl.yaml
+inputs:
+  assets: {type: integer, min: 4, max: 10}   # the number of qubits: each value is its own circuit, all built and
+                                             # checked when the template is approved (7 of them)
+  menu: any                                  # reaches only the classical training, the circuit's parameter values
+                                             # and the scoring, never a circuit
+  shots: {type: integer, min: 16, max: 128}  # per weight: one job of 9 circuits, at most 1152 shots in all
+  confidence: {one_of: [0.9, 0.95, 0.99]}    # the risk rule is applied classically, after the job
+  cvar_limit: {type: number, min: 0, max: 100}
+backends: any                # any machine the account can use; each run names the one it uses
+budget:
+  per_run_seconds: 600       # QPU seconds as IBM charges them. A run is one sampler job of a few thousand shots at
+                             # most, expected to take seconds; the first approved run measures it.
+  per_day_seconds: 1800      # the UTC day, as for the MaxCut template
+  per_day_runs: 6
+expires: "2027-01-06"        # 30 days from 2026-12-07; at most 90 days ahead

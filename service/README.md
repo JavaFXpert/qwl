@@ -215,7 +215,11 @@ set and their rules, the machines, a QPU budget per run and per UTC day, and an 
 (`design/approval-templates.md`, SPEC 14.1). `maxcut-vqe.template.yaml` is the MaxCut one: `nodes` 3 to 8
 (each value its own circuit, all six built and approved with it), `graph` any value the workload accepts
 (it reaches only the cost and the scoring), any machine the account can use, 600 s a run (a run's session is held to
-10 minutes), 1800 s and 6 runs a UTC day, until 2027-01-06.
+10 minutes), 1800 s and 6 runs a UTC day, until 2027-01-06. `portfolio-selection.template.yaml` is the
+portfolio-selection one: `assets` 4 to 10 (seven circuits, all built and approved with it), `menu` any value the
+workload accepts (it reaches only the classical training, the circuit's parameter values and the scoring),
+`shots` 16 to 128 per weight, `confidence` 0.9, 0.95 or 0.99, `cvar_limit` 0 to 100, any machine, and the same
+budget. A run of it is one sampler job, expected to use seconds of QPU time.
 
 The machines are a list, or `backends: any`: any machine the IBM account can use. Either way a run names
 the one it uses in `"backend"`; `least_busy` is refused. For the least busy one, ask `GET /backends` (least
@@ -229,6 +233,11 @@ types the code after reading the template's plan. In a shell on the instance (on
 ```bash
 cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/maxcut-vqe.template.yaml
 ```
+
+The portfolio-selection template is approved the same way, with `portfolio-selection.template.yaml`. Simulate
+its workload through the service first, with no inputs in the request (the plan looks for a simulation of the
+workload as written): the plan then says it passed the workload's expectations. It gives no code if the latest
+such simulation failed them, and says so when there is none.
 
 `qwl-service-entrypoint` runs the command as the service's own user, `qwl`, keeping the terminal and the
 environment, so the template's ledger is the service's to write. Running from `/var/qwl` lets the plan
@@ -335,7 +344,8 @@ stood in.
 
 `service/Dockerfile` makes one image: QWL from this repository with the versions in `requirements.txt`,
 the service, and the workloads it may run, baked in under `/app/workloads` (the service's own, and
-`maxcut-vqe`, the MaxCut example of `examples/15-maxcut-vqe.qwl.yaml` with its module). It keeps
+`maxcut-vqe`, the MaxCut example of `examples/15-maxcut-vqe.qwl.yaml`, and `portfolio-selection`, the example of
+`examples/16-portfolio-selection.qwl.yaml`, each with its module). It keeps
 `QWL_HOME` at `/var/qwl`, listens on `0.0.0.0` at `PORT`, and runs as the unprivileged user `qwl`. It sets
 `QWL_SERVICE_REQUIRE_KEYS=1`, so it starts only with a key. Build it from the root of the repository:
 
@@ -364,8 +374,8 @@ file. To deploy it:
 4. For a hardware run, follow "A hardware run" above: simulate, ask for a plan with the planner key, read
    it, approve it with the approver key, then submit with the planner key and the plan's `approval_code`.
    `GET /runs/{run_id}` follows it.
-5. For hardware runs without a person per call, approve the MaxCut template in the Shell tab, as "Under a
-   template" says. The web app then submits with `"template"` and the planner key.
+5. For hardware runs without a person per call, approve the MaxCut or portfolio-selection template in the
+   Shell tab, as "Under a template" says. The web app then submits with `"template"` and the planner key.
 
 The blueprint was written without Render's current documentation at hand: check the plan (`standard`,
 2 GB), the region (`virginia`) and the disk's size against Render's own pages before deploying. A

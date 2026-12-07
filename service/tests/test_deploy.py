@@ -62,11 +62,11 @@ def test_the_deployed_service_needs_keys_and_keeps_secrets_out_of_the_repository
 def test_every_workload_baked_in_is_registered_under_its_own_name():
     baked = {destination.rsplit("/", 1)[-1]: sources for sources, destination in copied()
              if destination.endswith(".qwl.yaml")}
-    assert set(baked) == {"maxcut-vqe.qwl.yaml"}
-    (source,) = baked["maxcut-vqe.qwl.yaml"]
-    assert yaml.safe_load((ROOT / source).read_text())["name"] == "maxcut-vqe"
+    assert set(baked) == {"maxcut-vqe.qwl.yaml", "portfolio-selection.qwl.yaml"}
+    for name, (source,) in baked.items():
+        assert yaml.safe_load((ROOT / source).read_text())["name"] == name[:-len(".qwl.yaml")]
     lib = [sources for sources, destination in copied() if destination == "/app/workloads/lib/"]
-    assert lib == [["examples/lib/__init__.py", "examples/lib/maxcut.py"]]
+    assert lib == [["examples/lib/__init__.py", "examples/lib/maxcut.py", "examples/lib/portfolio_selection.py"]]
 
 
 def test_the_entrypoint_drops_root_before_starting_the_service():
@@ -77,10 +77,8 @@ def test_the_entrypoint_drops_root_before_starting_the_service():
     assert {".git", "**/.qwl", "tests", "service/tests"} <= set(ignored)
 
 
-def test_the_maxcut_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
-    """Laid out as the image lays out /app/workloads, the MaxCut template plans: nodes 3 to 8 (each a circuit of its
-    own, all built), any graph, any machine the account can use, 600 s a run, 1800 s and 6 runs a UTC day. Planning approves
-    nothing; a person approves it at a terminal on the service's instance."""
+def planned(tmp_path, monkeypatch, template):
+    """Lay out /app/workloads as the image does, and plan a template there as of the day it was written."""
     import datetime
     import shutil
 
@@ -98,11 +96,35 @@ def test_the_maxcut_template_covers_what_its_owner_agreed_to(tmp_path, monkeypat
                         parents=True, exist_ok=True)
                     shutil.copyfile(path, target / path.name if destination.endswith("/") else target)
     monkeypatch.setenv("QWL_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(templates, "_today", lambda: datetime.date(2026, 12, 7))   # the day it was written
-    found = templates.plan(tmp_path / "maxcut-vqe.template.yaml")
+    monkeypatch.setattr(templates, "_today", lambda: datetime.date(2026, 12, 7))
+    return templates.plan(tmp_path / template)
+
+
+def test_the_maxcut_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
+    """Laid out as the image lays out /app/workloads, the MaxCut template plans: nodes 3 to 8 (each a circuit of its
+    own, all built), any graph, any machine the account can use, 600 s a run, 1800 s and 6 runs a UTC day. Planning approves
+    nothing; a person approves it at a terminal on the service's instance."""
+    found = planned(tmp_path, monkeypatch, "maxcut-vqe.template.yaml")
     assert found["valid"], found["errors"]
     rules = {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]}
     assert rules == {"nodes": ("structural", {"type": "integer", "min": 3, "max": 8}), "graph": ("run", "any")}
     assert len(found["saved"]) == 6 and found["backends"] == "any"
     assert found["budget"] == {"per_run_seconds": 600, "per_day_seconds": 1800, "per_day_runs": 6}
     assert found["expires"] == "2027-01-06" and found["jobs"] == 31
+
+
+def test_the_portfolio_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
+    """The portfolio-selection template plans: 4 to 10 assets (each a circuit of its own, all seven built), any menu
+    (it reaches only the training, the circuit's parameter values and the scoring), 16 to 128 shots per weight, the
+    three confidence levels, a CVaR limit of 0 to 100, any machine, and the MaxCut template's budget. A run is one
+    job. Planning approves nothing."""
+    found = planned(tmp_path, monkeypatch, "portfolio-selection.template.yaml")
+    assert found["valid"], found["errors"]
+    rules = {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]}
+    assert rules == {"assets": ("structural", {"type": "integer", "min": 4, "max": 10}), "menu": ("run", "any"),
+                     "shots": ("run", {"type": "integer", "min": 16, "max": 128}),
+                     "confidence": ("run", {"one_of": [0.9, 0.95, 0.99]}),
+                     "cvar_limit": ("run", {"type": "number", "min": 0, "max": 100})}
+    assert len(found["saved"]) == 7 and found["backends"] == "any" and found["jobs"] == 1
+    assert found["budget"] == {"per_run_seconds": 600, "per_day_seconds": 1800, "per_day_runs": 6}
+    assert found["expires"] == "2027-01-06"

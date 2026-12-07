@@ -5,6 +5,19 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service runs the portfolio-selection example, and has a template for it
+
+* The image registers `portfolio-selection` (`examples/16-portfolio-selection.qwl.yaml` with its module), beside
+  `maxcut-vqe`. `POST /workloads/portfolio-selection/simulations` simulates it with the menu a request gives; a
+  menu the model cannot take ends the simulation as failed, with the model's reason.
+* `service/workloads/portfolio-selection.template.yaml` is its approval template: `assets` 4 to 10 (seven
+  circuits, all built when it is approved), `menu` any value the workload accepts (it reaches only the classical
+  training, the circuit's parameter values and the scoring, never a circuit), `shots` 16 to 128 per weight,
+  `confidence` 0.9, 0.95 or 0.99, `cvar_limit` 0 to 100, any machine the account can use, 600 s a run, 1800 s
+  and 6 runs a UTC day, until 2027-01-06. A run is one job.
+* Nothing is approved by this change. A person approves the template at a terminal on the service, as for MaxCut.
+  The template's code covers the workload, its module and the seven circuits as they are now.
+
 ### A new example: portfolio selection under a risk limit, by QAMOO
 
 * `examples/16-portfolio-selection.qwl.yaml` and `examples/lib/portfolio_selection.py` follow the course notebook's
