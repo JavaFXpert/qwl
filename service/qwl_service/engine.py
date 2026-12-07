@@ -218,6 +218,59 @@ class CliEngine:
             raise EngineError(_problem(err, out), status=403 if "approv" in err else 422)
         return found
 
+    async def submit_templated(self, path: pathlib.Path, inputs: dict | None, backend: str, template: str,
+                               requester: str) -> dict:
+        """Submit a run under a template that a person approved at a terminal. QWL checks the template is active,
+        that it covers this workload as it is now, this backend and these inputs, hands the run the circuits approved
+        with it, and reserves its budget, all before anything reaches IBM."""
+        if not APPROVAL_CODE.fullmatch(template or ""):
+            raise EngineError("a template's code is twelve hexadecimal digits, as 'qwl template plan' gives it",
+                              status=403)
+        rc, out, err = await self._qwl("submit", path, "--backend", backend, "--template", template,
+                                       "--requester", requester, *set_arguments(inputs), "--json",
+                                       "--home", self.config.home, timeout=self.config.settle + 180, account=True)
+        found = _json(out)
+        if not isinstance(found, dict) or not found.get("run_id"):
+            problem = _problem(err, out)
+            raise EngineError(problem, status=403 if ("not submitted" in problem or "template" in problem) else 422)
+        return found
+
+    async def templates(self) -> list:
+        """The templates approved under the service's QWL home, each with its state, budget and the UTC day's use
+        so far. Reads local files; contacts nobody."""
+        rc, out, err = await self._qwl("template", "list", "--json", timeout=60, account=False)
+        found = _json(out)
+        if rc != 0 or not isinstance(found, dict):
+            raise EngineError(_problem(err, out), status=500)
+        listed = []
+        for t in found.get("templates") or []:
+            shown = await self.template(t["code"])
+            listed.append({**t, "workload": shown.get("workload"), "inputs": shown.get("inputs"),
+                           "combinations": shown.get("combinations"), "today": shown.get("today")})
+        return listed
+
+    async def template(self, code: str) -> dict:
+        """One approved template, without its ledger. Reads local files."""
+        if not APPROVAL_CODE.fullmatch(code or ""):
+            raise EngineError(f"'{code}' is not a template's code", status=404)
+        rc, out, err = await self._qwl("template", "show", code, timeout=60, account=False)
+        found = _json(out)
+        if rc != 0 or not isinstance(found, dict):
+            raise EngineError(_problem(err, out), status=404 if "no template" in err else 500)
+        workload = pathlib.Path(found.get("workload") or "").name
+        return {**{k: v for k, v in found.items() if k not in ("ledger", "template_file", "profiles")},
+                "workload": workload[:-len(".qwl.yaml")] if workload.endswith(".qwl.yaml") else workload}
+
+    async def revoke_template(self, code: str, cancel: bool = False) -> dict:
+        """Stop a template now: nothing more is submitted under it. With ``cancel``, the jobs of its runs still at
+        IBM are cancelled as well (this asks IBM). Revoking is not undone."""
+        await self.template(code)
+        rc, out, err = await self._qwl("template", "revoke", code, *(["--cancel"] if cancel else []),
+                                       timeout=self.config.ibm_timeout if cancel else 60, account=cancel)
+        if rc != 0 and "already revoked" not in err:
+            raise EngineError(_problem(err, out), status=409 if "revoked" in err else 500)
+        return {**await self.template(code), "said": out.strip().splitlines()}
+
     async def collect(self, run_id: str, account: bool = True) -> dict:
         """Where a run stands. For a run that waits on IBM this asks IBM about its job, fetches the result once
         the job has ended, and carries the run on: the approval code was the gate when it was submitted."""

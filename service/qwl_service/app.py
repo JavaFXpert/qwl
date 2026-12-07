@@ -29,10 +29,16 @@ log = logging.getLogger("qwl_service")
 
 HARDWARE_OFF = ("this service does not contact IBM: hardware is switched off. Whoever runs the service turns it on "
                 "with QWL_SERVICE_HARDWARE=1. Simulations need no IBM account.")
-NO_CODE = ("refused: a run on a quantum computer needs the approval_code of its plan. Ask for the plan with "
-           "POST /workloads/{name}/plan with the same inputs and backend; a person with an approver key reviews "
-           "it and approves it with POST /plans/CODE/approve; then submit with that code. This service never "
-           "makes or guesses a code.")
+NO_CODE = ("refused: a run on a quantum computer needs the approval_code of its plan, or the code of a template a "
+           "person approved (template). Ask for the plan with POST /workloads/{name}/plan with the same inputs and "
+           "backend; a person with an approver key reviews it and approves it with POST /plans/CODE/approve; then "
+           "submit with that code. GET /templates lists the approved templates. This service never makes or "
+           "guesses a code.")
+BUSY = ("this service runs one hardware run at a time, and run {run_id} is still going ({status}). Try again once it "
+        "has finished: GET /runs/{run_id} follows it.")
+INTERRUPTED = ("the run's script stopped before the run ended (most likely a restart or a deploy of the service). "
+               "Jobs already at IBM finish there. The service does not continue it on its own: a person can, from a "
+               "shell on the service, with: qwl collect {run_id} --resume --home $QWL_HOME")
 NO_APPROVERS = ("QWL_SERVICE_HARDWARE=1 needs at least one approver key in QWL_SERVICE_APPROVER_KEYS: a run on a "
                 "quantum computer is approved by a named person. Make a key with: python -m qwl_service new-key NAME")
 REFRESH_AFTER = 5.0       # seconds: a GET of a run asks IBM again only if the last look is older than this
@@ -63,6 +69,12 @@ class PlanBody(_Body):
 class RunBody(_Body):
     backend: str
     approval_code: str | None = None
+    template: str | None = None         # instead of approval_code: the code of a template a person approved
+
+
+class RevokeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cancel: bool = False                # also cancel the jobs of its runs still at IBM
 
 
 class Service:
@@ -176,6 +188,17 @@ class Service:
                 log.info("run %s %s", run_id, record["state"]["status"])
             return record
 
+    async def nothing_running(self) -> None:
+        """One hardware run at a time: refuse while a run this service submitted has not finished. A run is looked
+        at again first, so one that ended since the collector's last look does not hold the next back. Called with
+        the 'hardware' lock held, so two submissions cannot both find the service idle."""
+        for record in self.runs.pending():
+            record = await self.refresh(record["run_id"]) or record
+            status = (record.get("state") or {}).get("status")
+            if status not in FINISHED:
+                raise HTTPException(409, BUSY.format(run_id=record["run_id"], status=status),
+                                    headers={"Retry-After": "60"})
+
     async def collect_pending(self) -> int:
         """One pass of the collector: a look at every run that has not finished. -> how many were looked at."""
         pending = self.runs.pending()
@@ -249,11 +272,16 @@ def _view(record: dict, waiting: list = ()) -> dict:
     if record.get("kind") == SIMULATION:
         return _simulation_view(record, list(waiting))
     state = {k: v for k, v in (record.get("state") or {}).items() if k != "next"}
-    return {**state, "run_id": record["run_id"], "workload": record["workload"], "backend": record["backend"],
+    view = {**state, "run_id": record["run_id"], "workload": record["workload"], "backend": record["backend"],
             "inputs": record.get("inputs"), "approval_code": record.get("approval_code"),
             **{k: record[k] for k in ("planned_by", "approved_by", "approved_at", "submitted_by") if record.get(k)},
             "submitted_at": record.get("submitted_at"), "checked_at": record.get("checked_at"),
             **({"last_error": record["last_error"]} if record.get("last_error") else {})}
+    if record.get("template"):          # QWL's own account of it (budget reserved, settled), with the code
+        view["template"] = {**(state.get("template") or {}), "code": record["template"]}
+    if state.get("status") == "interrupted":
+        view["note"] = INTERRUPTED.format(run_id=record["run_id"])
+    return view
 
 
 @contextlib.contextmanager
@@ -455,12 +483,16 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
     async def submit(name: str, body: RunBody, who: Caller = Depends(caller)):
         path = service.workload(name)
         service.hardware()
+        if body.approval_code and body.template:
+            raise HTTPException(422, "give an approval_code or a template, not both")
+        if body.template:
+            return await submit_templated(name, path, body, who)
         if not body.approval_code:
             raise HTTPException(403, NO_CODE.replace("{name}", name))
         if not APPROVAL_CODE.fullmatch(body.approval_code):
             raise HTTPException(403, "an approval code is twelve hexadecimal digits, as the plan gives it")
         backend, code = service.backend(body.backend), body.approval_code
-        async with service.lock("code:" + code):      # one submission at a time per approval
+        async with service.lock("hardware"), service.lock("code:" + code):   # one submission at a time
             record = service.approvals.load(code)
             if record is None or record["state"] == "planned":
                 raise HTTPException(403, f"refused: plan {code} has not been approved. A person with an approver "
@@ -476,6 +508,7 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
             if (record["workload"], record["backend"], record["inputs"]) != (name, backend, body.inputs):
                 raise HTTPException(409, f"refused: plan {code} was approved for workload {record['workload']} on "
                                          f"{record['backend']} with inputs {record['inputs']}, not for this request")
+            await service.nothing_running()     # the approval is still good if this refuses
             # The machine as it is now, not as it was when the plan was made: one question about that machine.
             machine = await service.engine.backend(backend)
             if not machine.get("operational"):
@@ -492,15 +525,59 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
                 raise
             record.update(state="used", used_by_run=state["run_id"], used_at=now())
             service.approvals.save(record)
-        run = {"run_id": state["run_id"], "workload": name, "backend": backend, "inputs": body.inputs,
-               "approval_code": code, "planned_by": record.get("planned_by"), "approved_by": record["approved_by"],
-               "approved_at": record["approved_at"], "submitted_by": who.name, "submitted_at": now(),
-               "checked_at": now(), "checked": time.time(), "state": public(state),
-               "queue_at_submit": {k: machine.get(k) for k in ("pending_jobs", "status")}}
-        service.runs.save(run)
+            run = {"run_id": state["run_id"], "workload": name, "backend": backend, "inputs": body.inputs,
+                   "approval_code": code, "planned_by": record.get("planned_by"),
+                   "approved_by": record["approved_by"], "approved_at": record["approved_at"],
+                   "submitted_by": who.name, "submitted_at": now(), "checked_at": now(), "checked": time.time(),
+                   "state": public(state), "queue_at_submit": {k: machine.get(k) for k in ("pending_jobs", "status")}}
+            service.runs.save(run)
         log.info("submitted %s: workload %s on %s by %s, approved by %s, status %s", state["run_id"], name, backend,
                  who.name, record["approved_by"], state.get("status"))
         return _view(run)
+
+    async def submit_templated(name: str, path, body: RunBody, who: Caller):
+        """A run under a template a person approved at a terminal: QWL checks the template covers this workload,
+        backend and these inputs, and reserves its budget, before anything reaches IBM. The planner's key is
+        enough: the template is the person's approval."""
+        if not APPROVAL_CODE.fullmatch(body.template):
+            raise HTTPException(403, "a template's code is twelve hexadecimal digits, as 'qwl template plan' gives it")
+        backend = service.backend(body.backend)
+        async with service.lock("hardware"):
+            await service.nothing_running()
+            machine = await service.engine.backend(backend)
+            if not machine.get("operational"):
+                raise HTTPException(409, f"{backend} is not operational now (status '{machine.get('status')}'); "
+                                         "nothing was submitted")
+            state = await service.engine.submit_templated(path, body.inputs, backend, body.template, who.name)
+            run = {"run_id": state["run_id"], "workload": name, "backend": backend, "inputs": body.inputs,
+                   "template": body.template, "submitted_by": who.name, "submitted_at": now(),
+                   "checked_at": now(), "checked": time.time(), "state": public(state),
+                   "queue_at_submit": {k: machine.get(k) for k in ("pending_jobs", "status")}}
+            service.runs.save(run)
+        log.info("submitted %s: workload %s on %s by %s, under template %s, status %s", state["run_id"], name, backend,
+                 who.name, body.template, state.get("status"))
+        return _view(run)
+
+    @app.get("/templates")
+    async def list_templates(who: Caller = Depends(caller)):
+        """The templates a person approved here: state, expiry, machines, input rules, budget and today's use."""
+        service.hardware()
+        return {"templates": await service.engine.templates()}
+
+    @app.get("/templates/{code}")
+    async def show_template(code: str, who: Caller = Depends(caller)):
+        service.hardware()
+        return await service.engine.template(code)
+
+    @app.post("/templates/{code}/revoke")
+    async def revoke_template(code: str, body: RevokeBody | None = None, who: Caller = Depends(approver)):
+        """Stop a template now, from anywhere, with an approver's key: nothing more is submitted under it. It only
+        takes permission away; approving a template, or resuming one, takes a person at a terminal."""
+        service.hardware()
+        cancel = bool(body and body.cancel)
+        found = await service.engine.revoke_template(code, cancel)
+        log.warning("template %s revoked by %s%s", code, who.name, " (its runs' jobs cancelled)" if cancel else "")
+        return {**found, "revoked_by": who.name}
 
     @app.get("/runs")
     async def runs(who: Caller = Depends(caller)):

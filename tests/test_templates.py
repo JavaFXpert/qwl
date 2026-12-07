@@ -526,6 +526,12 @@ def test_qwl_submit_takes_a_template_instead_of_an_approval_code(folder, approve
     assert "an approval code or a template, not both" in capsys.readouterr().err
     assert cli.main(base + ["--set", "shots=99999"]) == 1
     assert "not submitted (check 4)" in capsys.readouterr().err and len(starts.calls) == 1
+    assert cli.main(base + ["--requester", "app"]) == 0                     # who asked, as a service says it
+    capsys.readouterr()
+    assert starts.calls[-1]["template"]["requester"] == "app"
+    assert templates.show(approved["code"])["ledger"][-1]["requester"] == "app"
+    assert cli.main(["submit", workload, "--backend", "ibm_fez", "--approve", "0" * 12, "--requester", "app"]) == 1
+    assert "given with --template" in capsys.readouterr().err and len(starts.calls) == 2
 
 
 def test_the_script_of_a_template_run_gets_the_approved_circuits_and_the_cap(folder, approved, home, monkeypatch):

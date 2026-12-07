@@ -5,6 +5,24 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service runs a workload under an approval template (phase 3)
+
+* `POST /workloads/{name}/runs` takes `"template": CODE` instead of `approval_code`: a run under a template a
+  person approved at a terminal, with the planner's key and no person per call. QWL makes every template
+  check (active, the workload as approved, the machine, the inputs, the approved circuits, the budget) before
+  anything reaches IBM, and records the key's name in the template's ledger. `GET /templates` and
+  `GET /templates/{code}` list the approved templates with their budget and the day's use;
+  `POST /templates/{code}/revoke`, approvers only, stops one at once (`{"cancel": true}` also cancels its
+  runs' jobs at IBM). No endpoint approves or resumes a template: that stays at a terminal, on the service's
+  instance (`qwl-service-entrypoint qwl template approve FILE`, which runs it as the service's user).
+* The service runs one hardware run at a time: a submission while another run has not finished gets `409`
+  (`Retry-After: 60`), and an approval stays good. An interrupted hardware run's answer has a `note` on how a
+  person continues it; the service does not.
+* `service/workloads/maxcut-vqe.template.yaml`: MaxCut on 3 to 8 nodes (six circuits) and any graph, on
+  `ibm_kingston`, 600 s a run, 1800 s and 6 runs a UTC day, until 2027-01-06.
+* `qwl submit --template CODE --requester NAME` records who asked for the run, as `qwl_submit`'s
+  `requester` does. Approval codes, template codes and workloads are unchanged.
+
 ### A run in a session is counted at what IBM charged for the session
 
 * A run in `mode: session` or `mode: batch` reported its QPU usage as the sum of its jobs' figures. IBM
