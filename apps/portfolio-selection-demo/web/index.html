@@ -118,16 +118,17 @@
     </article>
     <article class="part" id="part-score" data-part="score" hidden>
       <h2><span class="n">2</span> One preference at a time</h2>
-      <p>The rule we care about, a limit on the average loss in the worst years (CVaR), has a square root in it, so no quadratic score holds it. Instead a score weighs profit against variance by a <b>return weight</b> <i>w</i>, from 0 (only variance) to 1 (only profit), in nine steps:</p>
+      <p>The risk rule, a limit on the average loss in the worst years (CVaR), has a square root in it, so no quadratic score holds it. Instead a <b>return weight</b> <i>w</i>, from 0 (only variance) to 1 (only profit) in nine steps, weighs the two:</p>
       <p class="math wrap">score = w·(1 − profit/Σμ) + (1 − w)·variance/Σ|Σ|</p>
-      <div class="figline"><span class="label">Fig. 3 — The score as a matrix Q</span><span class="label">lower is better</span></div>
+      <p>It has only single and pair terms, so it is a <b>QUBO</b>: <span class="math">score = w + xᵀQx</span>, where <i>x</i> is the row of choices. One qubit per asset, one coupling per pair.</p>
+      <div class="figline"><span class="label">Fig. 3 — The QUBO matrix Q</span><span class="label">lower is better</span></div>
       <div class="fig heat-fig"><svg id="qmap" role="img" aria-label="The score's coefficients at this weight"></svg></div>
       <p id="score-note"></p>
       <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
     </article>
     <article class="part" id="part-circuit" data-part="circuit" hidden>
       <h2><span class="n">3</span> The circuit</h2>
-      <p>QAOA starts from every portfolio at once, then runs two layers, twice. The <b>cost layer</b> tags each portfolio with a phase from its score; the <b>mixer</b> lets those phases interfere, so low scores grow likely.</p>
+      <p>QAOA starts from every portfolio at once, then runs two layers, twice. The <b>cost layer</b> tags each portfolio with a phase from its score; the <b>mixer</b> lets those phases interfere, so low scores grow likely. Writing each choice as <span class="math">(1 − Z)/2</span> turns Q into a field on each qubit and a coupling on each pair (an Ising operator): those are the RZ and RZZ angles.</p>
       <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: Hadamards, two cost and mixer layers, and measurement"></svg></div>
       <p class="note" id="circuit-note"></p>
       <button class="btn ghost next" data-go="training">Next: the training ›</button>
