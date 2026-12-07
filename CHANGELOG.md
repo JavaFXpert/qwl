@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A client for the service, for a web app's server
+
+* `examples/clients/maxcut_service_client.py` calls the service's `maxcut-vqe` workload from a program,
+  with Python's standard library only: `start(graph)` queues a simulation and returns its run ID,
+  `check(run_id)` says how it stands, `solve(graph)` does both and waits, waiting its turn when the queue
+  is full and asking again when a restart interrupted the run. The key comes from `QWL_KEY`, the address
+  from `QWL_URL`. `service/README.md` ("From a web app") has the same calls in JavaScript.
+
 ### The service: a light health check, and a finished simulation says each thing once
 
 * `GET /live` answers a host's frequent health checks without starting a `qwl` process: `200` while the
