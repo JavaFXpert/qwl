@@ -27,9 +27,18 @@ class Service:
     """Answers as the service does, and records what it was asked."""
 
     def __init__(self):
-        self.asked, self.runs, self.answer = [], {}, None
+        self.asked, self.runs, self.answer, self.handler = [], {}, None, None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.handler is not None:            # a test's own answers, which may call self.answer_as_usual
+            handler, self.handler = self.handler, None
+            try:
+                return handler(request)
+            finally:
+                self.handler = handler
+        return self.answer_as_usual(request)
+
+    def answer_as_usual(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         self.asked.append((request.method, request.url.path, body, request.headers.get("authorization")))
         if self.answer:
@@ -48,10 +57,17 @@ class Service:
         if path.endswith("/runs") and request.method == "POST":
             run_id = f"maxcut-vqe-20261207-000000-{len(self.runs):04d}"
             self.runs[run_id] = {"run_id": run_id, "status": "running", "backend": "ibm_kingston",
+                                 "inputs": body["inputs"], "submitted_at": "2026-12-07T19:16:00Z",
                                  "approval_code": None, "template": {"code": TEMPLATE, "reserved_seconds": 600},
                                  "jobs": [{"task": "search", "job_id": "d1job"}], "submitted_by": "maxcut-demo",
                                  "minimize": {"search": {"evaluations": 1, "steps": [{**STEPS[0], "job_id": "d1job"}]}}}
             return httpx.Response(202, json=self.runs[run_id])
+        if path == "/whoami":
+            return httpx.Response(200, json={"name": "maxcut-demo", "role": "planner"})
+        if path == "/runs":
+            return httpx.Response(200, json={"runs": [{**{k: v for k, v in r.items() if k != "minimize"},
+                                                       "submitted_by": "maxcut-demo", "workload": "maxcut-vqe"}
+                                                      for r in reversed(list(self.runs.values()))]})
         if path.startswith("/runs/"):
             found = self.runs.get(path.rsplit("/", 1)[1])
             return httpx.Response(200, json=found) if found else httpx.Response(404, json={"detail": "no run"})
@@ -203,6 +219,7 @@ def test_hardware_is_for_the_presenter_alone(make):
     assert client.get("/api/session").json()["presenter"] is False
     assert client.post("/api/hardware-runs", json=PENTAGON).status_code == 403
     assert client.get("/api/budget").status_code == 403
+    assert client.get("/api/hardware-runs/current").status_code == 403
     assert service.asked == []
     signed_in(client)
     assert client.get("/api/session").json() == {"live": True, "presenter": True, "hardware": True,
@@ -313,3 +330,28 @@ def test_settings_come_from_the_environment_and_are_never_described():
     for shown in (config.describe(), repr(config)):
         assert KEY not in shown and ENTRY not in shown and "s3cret" not in shown
     assert not Config.from_env({}).live and Config.from_env({}).secret != Config.from_env({}).secret
+
+
+def test_a_hardware_run_the_service_takes_long_to_start_is_found_not_lost(make):
+    """Found on the first hardware run from the deployed demo: the service took more than the demo's 30 s to answer
+    (it builds the circuits, checks the machine, opens the session and waits for the first step), the demo said the
+    service did not answer, and the page lost a run that was going at IBM."""
+    client, service = make()
+    signed_in(client)
+    real = service.answer_as_usual
+
+    def slow(request):
+        if request.method == "POST" and request.url.path.endswith("/runs"):
+            real(request)                                     # the service starts the run...
+            raise httpx.ReadTimeout("no answer yet", request=request)    # ...but answers after the demo gave up
+        return real(request)
+
+    service.handler = slow
+    r = client.post("/api/hardware-runs", json=PENTAGON)
+    assert r.status_code == 202, r.text
+    run_id = r.json()["run"].split(".")[0]
+    assert run_id.startswith("maxcut-vqe-") and r.json()["status"] == "running"
+    assert client.get(f"/api/runs/{r.json()['run']}").json()["jobs"] == ["d1job"]
+    found = client.get("/api/hardware-runs/current")      # and a page that lost it, or was reloaded, finds it again
+    assert found.status_code == 200 and found.json()["run"] == r.json()["run"]
+    assert found.json()["inputs"] == PENTAGON

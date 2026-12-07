@@ -12,6 +12,8 @@ import time
 import pytest
 import uvicorn
 
+import httpx
+
 from maxcut_demo import passphrase
 from maxcut_demo.app import create_app
 from maxcut_demo.config import Config
@@ -29,7 +31,9 @@ const { chromium } = require('playwright');
     if (!(await pg.evaluate(() => document.getElementById('signin').open))) await pg.click('#signin-open');
     await pg.fill('#pass', phrase); await pg.click('#signin button[value=ok]'); await pg.waitForTimeout(700);
     out.tries.push({ who: (await pg.textContent('#who')).trim(), open: await pg.evaluate(() => document.getElementById('signin').open),
-                     said: (await pg.textContent('#signin-err')).trim(), hardware: await pg.isVisible('#hardware') });
+                     said: (await pg.textContent('#signin-err')).trim(), hardware: await pg.isVisible('#hardware'),
+                     hint: (await pg.textContent('#hint')).trim(), meta: (await pg.textContent('#g-meta')).trim(),
+                     execution: (await pg.textContent('#target')).replace(/\s+/g, ' ') });
   }
   out.errors = errors; console.log(JSON.stringify(out)); await b.close();
 })();
@@ -55,8 +59,9 @@ def serve(monkeypatch):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(create_app(Config(secure_cookies=False, **options)), host="127.0.0.1",
-                                               port=port, log_level="warning"))
+        transport = options.pop("transport", None)
+        server = uvicorn.Server(uvicorn.Config(create_app(Config(secure_cookies=False, **options), transport=transport),
+                                               host="127.0.0.1", port=port, log_level="warning"))
         threading.Thread(target=server.run, daemon=True).start()
         while not server.started:
             time.sleep(0.02)
@@ -93,3 +98,19 @@ def test_the_presenter_signs_in_with_the_passphrase_alone(serve):
     assert wrong["open"] and "not the presenter" in wrong["said"] and "Sign out" not in wrong["who"]
     assert not right["open"] and "Sign out" in right["who"]
     assert not right["hardware"] and "hardware not set up" in right["who"]    # no service and no template yet
+
+
+def test_a_presenter_who_signs_in_during_a_hardware_run_follows_it(serve):
+    """Found on the first hardware run from the deployed demo: the page lost a run that was going. A presenter's page
+    that signs in (or is reloaded) while the demo's hardware run is going follows it, with its graph."""
+    from test_demo_server import PENTAGON, Service
+
+    service = Service()
+    with httpx.Client(transport=httpx.MockTransport(service), base_url="http://service.test") as c:
+        c.post("/workloads/maxcut-vqe/runs", json={"template": "abcdef012345", "backend": "ibm_kingston",
+                                                   "inputs": PENTAGON})
+    url = serve(service_url="http://service.test", service_key="qwl_stand-in", template="abcdef012345",
+                presenter=passphrase.hash_passphrase(PASS), transport=httpx.MockTransport(service))
+    (signed,) = browse(url, [PASS])["tries"]
+    assert "Sign out" in signed["who"] and "Following the hardware run" in signed["hint"]
+    assert signed["meta"].startswith("5 nodes · 6 edges") and "Qiskit Runtime session" in signed["execution"]
