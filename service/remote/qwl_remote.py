@@ -216,13 +216,22 @@ def cmd_keys(args):
                      else f"Keychain '{_keychain_item(role)}'")
             try:
                 k = key(role)
-                who = call("GET", "/whoami", role=role)
+                try:
+                    who = call("GET", "/whoami", role=role)
+                except Problem as e:
+                    if e.status == 404:                      # about the service, not this key: stop here
+                        raise Problem(f"{base_url()} has no /whoami: it is a QWL service older than qwl-remote "
+                                      "(a deploy may still be going: try again in a minute or two), or not a QWL "
+                                      "service. Your keys were not checked.") from None
+                    raise
                 ok = who["role"] == role
                 problems += not ok
                 print(f"{role:<9} {where}: accepted as {who['name']} ({who['role']})"
                       + ("" if ok else f": expected a {role} key"))
                 print(f"          its entry for Render ends in ={entry(who['name'], k).split('=')[1]}")
             except Problem as e:
+                if "has no /whoami" in str(e):
+                    raise
                 problems += 1
                 print(f"{role:<9} {where}: {e}")
         if problems:
@@ -414,53 +423,116 @@ def cmd_revoke(args):
 
 
 # ---------------------------------------------------------------------------------------------------- main
+GRAPH = "[[0,1],[1,2],[2,3],[3,4],[4,0],[0,2]]"            # a pentagon with a chord: its largest cut is 5
+
+EXAMPLES = {
+    None: f"""examples:
+  qwl-remote keys check
+  qwl-remote simulate maxcut-vqe --set nodes=5 --set graph='{GRAPH}'
+  qwl-remote templates
+  qwl-remote submit maxcut-vqe --backend ibm_kingston --template CODE --set nodes=5 --set graph='{GRAPH}'
+  qwl-remote follow RUN_ID
+
+'qwl-remote COMMAND --help' says more about each command. Keys are read from the Keychain items
+'qwl-service' (planner) and 'qwl-service-approver' (approver), or from QWL_PLANNER_KEY and QWL_APPROVER_KEY;
+none is ever printed. The service is QWL_URL, or {DEFAULT_URL}.""",
+    "keys": """examples:
+  qwl-remote keys check
+  qwl-remote keys store approver
+  qwl-remote keys new planner webapp""",
+    "check": "example:\n  qwl-remote keys check",
+    "store": "examples:\n  qwl-remote keys store planner\n  qwl-remote keys store approver",
+    "new": """example:
+  qwl-remote keys new planner webapp
+
+The key goes into the Keychain and is not shown. Add the entry it prints to Render's
+QWL_SERVICE_PLANNER_KEYS (or QWL_SERVICE_APPROVER_KEYS), after a comma.""",
+    "simulate": f"""examples:
+  qwl-remote simulate maxcut-vqe --set nodes=5 --set graph='{GRAPH}'
+  qwl-remote simulate maxcut-vqe --inputs '{{"nodes": 3, "graph": [[0,1],[1,2],[2,0]]}}' --simulator aer --seed 11""",
+    "plan": f"""example:
+  qwl-remote plan maxcut-vqe --backend ibm_kingston --set nodes=5 --set graph='{GRAPH}'
+
+Then an approver reads it with 'qwl-remote approve CODE', and the run is submitted with
+'qwl-remote submit ... --code CODE' and the same workload, backend and inputs.""",
+    "approve": """example:
+  qwl-remote approve CODE
+
+Shows the plan; you approve it for one run by typing its code.""",
+    "submit": f"""examples:
+  qwl-remote submit maxcut-vqe --backend ibm_kingston --template CODE --set nodes=5 --set graph='{GRAPH}'
+  qwl-remote submit maxcut-vqe --backend ibm_kingston --code CODE --set nodes=5 --set graph='{GRAPH}'
+
+Under --code, the workload, backend and inputs must be those of the approved plan. One hardware run at a
+time: while another is going, the service answers 409.""",
+    "show": "example:\n  qwl-remote show maxcut-vqe-20261207-125858-e639",
+    "follow": "example:\n  qwl-remote follow maxcut-vqe-20261207-125858-e639",
+    "revoke": """examples:
+  qwl-remote revoke 5ed21a81230d
+  qwl-remote revoke 5ed21a81230d --cancel""",
+}
+
+
 def parser():
-    p = argparse.ArgumentParser(prog="qwl-remote", description=__doc__.split("\n\n")[0])
-    p.add_argument("--json", action="store_true", help="print the service's answer as JSON")
-    sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("health", help="whether the service is up, hardware is on and IBM is set up (no key)")
-    k = sub.add_parser("keys", help="your keys in the Keychain: check them, store one, or make a new one")
-    ks = k.add_subparsers(dest="action", required=True)
-    ks.add_parser("check", help="whether each key is there, is a key, and what the service accepts it as")
-    st = ks.add_parser("store", help="store a key you have (pasted, not shown) in the Keychain")
-    st.add_argument("role", choices=["planner", "approver"])
-    nw = ks.add_parser("new", help="make a new key, store it, and print the entry for Render")
-    nw.add_argument("role", choices=["planner", "approver"])
+    def command(within, name, help):
+        return within.add_parser(name, help=help, description=help[0].upper() + help[1:] + ".",
+                                 epilog=EXAMPLES.get(name), formatter_class=argparse.RawDescriptionHelpFormatter)
+
+    p = argparse.ArgumentParser(prog="qwl-remote", description=__doc__.split("\n\n")[0], epilog=EXAMPLES[None],
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--json", action="store_true", help="print the service's answer as JSON (before the command)")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND", help="one of:")
+    command(sub, "health", "whether the service is up, hardware is on and IBM is set up (no key)")
+    k = command(sub, "keys", "your keys in the Keychain: check them, store one, or make a new one")
+    ks = k.add_subparsers(dest="action", required=True, metavar="ACTION", help="one of:")
+    command(ks, "check", "whether each key is there, is a key, and what the service accepts it as")
+    st = command(ks, "store", "store a key you have (pasted, not shown) in the Keychain")
+    st.add_argument("role", choices=["planner", "approver"], help="which key it is")
+    nw = command(ks, "new", "make a new key, store it, and print the entry for Render")
+    nw.add_argument("role", choices=["planner", "approver"], help="which kind of key to make")
     nw.add_argument("name", help="the name the service records for it, such as webapp or a person's name")
     nw.add_argument("--replace", action="store_true", help="replace the key already in the Keychain")
-    sub.add_parser("workloads", help="the workloads the service runs, with their inputs")
+    command(sub, "workloads", "the workloads the service runs, with their inputs")
+
+    def workload(sp):
+        sp.add_argument("workload", help="the workload's name, as 'qwl-remote workloads' lists it")
+
+    def backend(sp):
+        sp.add_argument("--backend", required=True, help="the IBM quantum computer, such as ibm_kingston")
 
     def inputs(sp):
-        sp.add_argument("--set", action="append", metavar="NAME=VALUE", help="an input (VALUE as JSON if it reads as JSON)")
-        sp.add_argument("--inputs", metavar="JSON", help="the inputs as one JSON object")
+        sp.add_argument("--set", action="append", metavar="NAME=VALUE",
+                        help="one input; repeat for each. A VALUE that reads as JSON is taken as JSON")
+        sp.add_argument("--inputs", metavar="JSON", help="the inputs as one JSON object (--set adds to it)")
 
-    sm = sub.add_parser("simulate", help="simulate a workload and print its outputs and expectations")
-    sm.add_argument("workload")
+    sm = command(sub, "simulate", "simulate a workload and print its outputs and expectations")
+    workload(sm)
     inputs(sm)
-    sm.add_argument("--simulator", default="ideal")
-    sm.add_argument("--seed", type=int)
-    pl = sub.add_parser("plan", help="ask for the plan of a hardware run, with its approval code (uses no QPU time)")
-    pl.add_argument("workload")
-    pl.add_argument("--backend", required=True)
+    sm.add_argument("--simulator", default="ideal",
+                    help="ideal (the default), aer, or a fake machine such as FakeManilaV2")
+    sm.add_argument("--seed", type=int, help="a seed, for a repeatable result (a workload's own seed wins)")
+    pl = command(sub, "plan", "ask for the plan of a hardware run, with its approval code (uses no QPU time)")
+    workload(pl)
+    backend(pl)
     inputs(pl)
-    ap = sub.add_parser("approve", help="read a plan and approve it for one run (approver key; at a terminal)")
-    ap.add_argument("code")
-    su = sub.add_parser("submit", help="submit a hardware run with an approval code or under a template")
-    su.add_argument("workload")
-    su.add_argument("--backend", required=True)
+    ap = command(sub, "approve", "read a plan and approve it for one run (approver key; at a terminal)")
+    ap.add_argument("code", help="the plan's approval code, as 'qwl-remote plan' printed it")
+    su = command(sub, "submit", "submit a hardware run with an approval code or under a template")
+    workload(su)
+    backend(su)
     inputs(su)
     su.add_argument("--code", help="the approval code of an approved plan")
-    su.add_argument("--template", help="the code of an approved template")
-    su.add_argument("--yes", action="store_true", help="do not ask: submit")
-    sub.add_parser("runs", help="the runs the service has: hardware runs and simulations")
-    sh = sub.add_parser("show", help="one run")
-    sh.add_argument("run")
-    fo = sub.add_parser("follow", help="follow a run until it ends, then show it")
-    fo.add_argument("run")
+    su.add_argument("--template", help="the code of an approved template ('qwl-remote templates' lists them)")
+    su.add_argument("--yes", action="store_true", help="do not ask for a typed yes: submit")
+    command(sub, "runs", "the runs the service has: hardware runs and simulations")
+    sh = command(sub, "show", "one run")
+    sh.add_argument("run", help="the run's ID, as 'qwl-remote runs' lists it")
+    fo = command(sub, "follow", "follow a run until it ends, then show it")
+    fo.add_argument("run", help="the run's ID, as 'qwl-remote runs' lists it")
     fo.add_argument("--every", type=float, default=15.0, help="seconds between looks (default 15)")
-    sub.add_parser("templates", help="the approved templates, with today's budget")
-    rv = sub.add_parser("revoke", help="stop a template now (approver key; at a terminal)")
-    rv.add_argument("code")
+    command(sub, "templates", "the approved templates, with today's budget")
+    rv = command(sub, "revoke", "stop a template now (approver key; at a terminal)")
+    rv.add_argument("code", help="the template's code, as 'qwl-remote templates' lists it")
     rv.add_argument("--cancel", action="store_true", help="also cancel its runs' jobs still at IBM")
     return p
 

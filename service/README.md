@@ -296,7 +296,7 @@ no Keychain, `QWL_PLANNER_KEY` and `QWL_APPROVER_KEY` give them. The service is 
 | `templates` | The approved templates with what is left of today's budget, or the command that approves one |
 | `revoke CODE [--cancel]` | Stops a template; the approver types its code |
 
-`--json` before the command prints the service's answer as it is. Inputs are `--set NAME=VALUE`, where a
+`qwl-remote --help`, and `qwl-remote COMMAND --help`, give every option with examples. `--json` before the command prints the service's answer as it is. Inputs are `--set NAME=VALUE`, where a
 VALUE that reads as JSON is taken as JSON, or `--inputs '{...}'`.
 
 The tool adds rules of its own and loosens none of the service's. `approve`, `revoke` and `submit`

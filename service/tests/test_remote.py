@@ -179,3 +179,73 @@ def test_keys_are_stored_and_made_without_being_shown(capsys, monkeypatch):
     out = capsys.readouterr().out
     assert kept["qwl-service-approver"] == good and good not in out
     assert hashlib.sha256(good.encode()).hexdigest() in out
+
+
+def test_keys_check_against_a_service_older_than_qwl_remote(capsys, monkeypatch):
+    """On 2026-12-07, while Render was still deploying the service that added GET /whoami, 'keys check' got 404
+    for each key and ended '2 key(s) need attention', as if the keys were wrong. It says what is wrong instead."""
+    import http.server
+
+    class Older(http.server.BaseHTTPRequestHandler):                   # FastAPI's answer to a path it lacks
+        def do_GET(self):
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"detail":"Not Found"}')
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Older)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("QWL_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("QWL_PLANNER_KEY", KEY)
+        monkeypatch.setenv("QWL_APPROVER_KEY", APPROVER)
+        code, out, err = run(capsys, "keys", "check")
+    finally:
+        server.shutdown()
+    assert code == 1 and "need attention" not in err
+    assert "has no /whoami" in err and "a deploy may still be going" in err and "keys were not checked" in err
+
+
+def test_the_help_and_its_examples(capsys):
+    """Every command has help with what each argument is, and every example in the help is a command qwl-remote
+    takes as written."""
+    import argparse
+    import shlex
+
+    with pytest.raises(SystemExit):
+        remote.main(["--help"])
+    top = capsys.readouterr().out
+    assert "examples:" in top and "qwl-remote COMMAND --help" in top
+    commands = [["health"], ["keys"], ["keys", "check"], ["keys", "store"], ["keys", "new"], ["workloads"],
+                ["simulate"], ["plan"], ["approve"], ["submit"], ["runs"], ["show"], ["follow"], ["templates"],
+                ["revoke"]]
+    examples = [line.strip() for line in top.splitlines() if line.strip().startswith("qwl-remote ")]
+    for words in commands:
+        with pytest.raises(SystemExit):
+            remote.main([*words, "--help"])
+        said = capsys.readouterr().out
+        assert said.startswith(f"usage: qwl-remote {' '.join(words)}")
+        examples += [l.strip() for l in said.splitlines() if l.strip().startswith("qwl-remote ")
+                     and "--help" not in l]
+    assert len(examples) > 20
+
+    def parsers(p):
+        yield p
+        for action in p._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for each in action.choices.values():
+                    yield from parsers(each)
+
+    for each in parsers(remote.parser()):                                # each argument says what it is
+        for action in each._actions:
+            assert action.help, f"{each.prog}: {action.dest} has no help"
+    for example in examples:
+        argv = shlex.split(example)[1:]
+        if argv[0] in ("simulate", "plan", "submit"):
+            parsed = remote.parser().parse_args(argv)
+            remote.inputs_of(parsed)                                                     # the inputs are JSON
+        else:
+            remote.parser().parse_args(argv)
