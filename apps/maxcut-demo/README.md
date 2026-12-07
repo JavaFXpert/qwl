@@ -46,7 +46,8 @@ The server holds a planner key of the service, in its own environment; the page 
 | `MAXCUT_DEMO_SECURE_COOKIES` | Default `1`. `0` only to sign in over plain HTTP on your own machine |
 
 Without the service's address and key, the page replays the recorded runs; without the passphrase or the
-template, it offers no hardware runs.
+template, it offers no hardware runs. A page whose server answers signs the presenter in only through it: the
+mock sign-in, which takes any passphrase, is only for a copy of the page with no server.
 
 **Setting it up on Render** (`render.yaml` has it as the `maxcut-demo` service). On your Mac:
 
@@ -76,6 +77,7 @@ and the presenter's sign-in is a mock.
 
 * `tests/test_maxcut_demo.py` (the repository's suite): the recordings agree with `model.js`, and the page
   names neither the workload language nor where the service runs.
-* `cd apps/maxcut-demo/server && pytest` (35 tests): what the server passes on and keeps back, who may run on
-  hardware, the passphrase, the limits, the blueprint entry, and a real simulation through the real service over HTTP. Nothing
-  reaches IBM or the deployed service.
+* `cd apps/maxcut-demo/server && pytest` (37 tests): what the server passes on and keeps back, who may run on
+  hardware, the passphrase, the limits, the blueprint entry, a real simulation through the real service over
+  HTTP, and the page's sign-in in a browser (where Node's Playwright is installed). Nothing reaches IBM or the
+  deployed service.

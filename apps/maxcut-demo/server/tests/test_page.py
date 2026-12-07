@@ -1,0 +1,95 @@
+"""The page in a browser (Chromium, through Node's Playwright), served by the demo server: what it does when its
+server answers. Skipped where Node or Playwright is not installed."""
+
+import json
+import pathlib
+import shutil
+import socket
+import subprocess
+import threading
+import time
+
+import pytest
+import uvicorn
+
+from maxcut_demo import passphrase
+from maxcut_demo.app import create_app
+from maxcut_demo.config import Config
+
+PASS = "a long presenter passphrase"
+SCRIPT = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url, tries] = [process.argv[1], JSON.parse(process.argv[2])];
+  const b = await chromium.launch(); const pg = await b.newPage(); const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.goto(url); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+  const out = { proto: await pg.isVisible('#proto summary'), tries: [] };
+  for (const phrase of tries) {
+    if (!(await pg.evaluate(() => document.getElementById('signin').open))) await pg.click('#signin-open');
+    await pg.fill('#pass', phrase); await pg.click('#signin button[value=ok]'); await pg.waitForTimeout(700);
+    out.tries.push({ who: (await pg.textContent('#who')).trim(), open: await pg.evaluate(() => document.getElementById('signin').open),
+                     said: (await pg.textContent('#signin-err')).trim(), hardware: await pg.isVisible('#hardware') });
+  }
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def node_playwright() -> bool:
+    if not shutil.which("node"):
+        return False
+    return subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+
+
+pytestmark = pytest.mark.skipif(not node_playwright(), reason="needs Node.js and its Playwright")
+
+
+@pytest.fixture
+def serve(monkeypatch):
+    for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    servers = []
+
+    def start(**options) -> str:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(create_app(Config(secure_cookies=False, **options)), host="127.0.0.1",
+                                               port=port, log_level="warning"))
+        threading.Thread(target=server.run, daemon=True).start()
+        while not server.started:
+            time.sleep(0.02)
+        servers.append(server)
+        return f"http://127.0.0.1:{port}/"
+
+    yield start
+    for server in servers:
+        server.should_exit = True
+
+
+def browse(url, tries) -> dict:
+    done = subprocess.run(["node", "-e", SCRIPT, url, json.dumps(tries)], capture_output=True, text=True, timeout=120,
+                          cwd=pathlib.Path(__file__).parent)
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout)
+    assert found["errors"] == []
+    return found
+
+
+def test_a_server_not_yet_set_up_signs_nobody_in(serve):
+    """Found on the first deploy: the server answered, without the service's key or a passphrase, and the page
+    fell back to the prototype's sign-in, which takes any passphrase."""
+    found = browse(serve(), ["anything at all"])
+    attempt = found["tries"][0]
+    assert attempt["open"] and "No presenter is set up" in attempt["said"]
+    assert "Sign out" not in attempt["who"] and not attempt["hardware"]
+    assert found["proto"]           # not live: it replays the recorded runs, and its note says so
+
+
+def test_the_presenter_signs_in_with_the_passphrase_alone(serve):
+    found = browse(serve(presenter=passphrase.hash_passphrase(PASS)), ["not the passphrase", PASS])
+    wrong, right = found["tries"]
+    assert wrong["open"] and "not the presenter" in wrong["said"] and "Sign out" not in wrong["who"]
+    assert not right["open"] and "Sign out" in right["who"]
+    assert not right["hardware"] and "hardware not set up" in right["who"]    # no service and no template yet
