@@ -172,3 +172,12 @@ def test_a_menu_the_model_refuses_stops_the_run_before_the_quantum_task(tmp_path
     assert "a profit is at least 0" in capfd.readouterr().err
     events = next(tmp_path.glob(".qwl/portfolio-selection/runs/*/events.jsonl")).read_text()
     assert '"task": "train"' in events and '"task": "propose"' not in events
+
+
+@needs_qiskit
+def test_training_breaks_exact_ties_by_grid_order(ps):
+    """At depth 2 the slope dbeta has a period of 2 pi, and the grid spans 3 pi, so some cells tie exactly. The first
+    in grid order is kept, in the module as in the demo page's copy, whatever the last digit of the arithmetic."""
+    training = ps.train(10, MENU)
+    assert training["slopes"][0][1] < 2 * np.pi and training["slopes"][-1][1] < 2 * np.pi
+    assert ps._level(0.1 + 0.2) == ps._level(0.3)

@@ -167,7 +167,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (407 tests) runs every local path on simulators: all examples
+The test suite (417 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -224,6 +224,10 @@ status.
   service: anyone simulates, and a presenter signed in with a passphrase runs on IBM hardware under the
   approved template. Without the server, the page replays recorded runs. Its server has tests of its own
   (`cd apps/maxcut-demo/server && pytest`).
+* [apps/portfolio-selection-demo/](apps/portfolio-selection-demo/README.md) — a web page that shows portfolio
+  selection under a risk limit by QAMOO: edit a menu of fictional assets, watch QAOA propose portfolios at nine
+  preferences, and move the risk rule to choose again from the same proposals. Without a server, the page replays
+  recorded runs and computes a changed menu in the browser.
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```

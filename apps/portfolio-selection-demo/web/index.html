@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en" data-look="drafting">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfolio Selection Demo</title>
+<meta name="claude:search" content="An interactive portfolio-selection demo: edit a menu of fictional assets, then watch QAOA, built with Qiskit, propose portfolios at nine preferences between profit and risk, and classical code keep the most profitable one whose tail risk (CVaR) is within a limit. After the QAMOO method of Ruiz, Ghosh and Woerner. Tabs explain the model, the score, the circuit, its training, the archive and the choice, and show what ran on the simulator or on IBM Quantum hardware. Styled like an engineering drawing on grid paper, with alternative instrument-panel and datasheet looks.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="css/looks.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="plane">
+<div class="sheet">
+
+<header class="top">
+  <div class="title">
+    <h1>Portfolio selection, by QAOA</h1>
+    <p class="label">Quantum approximate multi-objective optimization · Qiskit · IBM Quantum</p>
+  </div>
+  <div class="side-top">
+    <details class="proto" id="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each preset. A menu you change is computed in your browser: the same training and circuit, simulated exactly, with its samples drawn here. “Run on IBM Quantum” replays the same numbers at a hardware job’s pace.</p></details>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+
+<main class="work">
+
+<section class="pane pane-plane" aria-labelledby="p-h">
+  <div class="figline planeline"><span class="label" id="p-h">Fig. 1 — Portfolios</span><span class="label grow" id="p-meta"></span><button class="btn" id="open-edit">✎ Edit menu</button></div>
+  <div class="fig plane-fig" id="plane-fig">
+    <svg id="plane" role="img" aria-label="Every portfolio of the menu, by risk and expected profit"></svg>
+    <div class="editbar" id="editbar" hidden><span>Editing the menu</span></div>
+    <div class="pop" id="pop" hidden></div>
+  </div>
+  <p class="hint" id="hint"></p>
+
+  <div class="rule" id="rule" role="group" aria-label="Risk rule">
+    <span class="label">Rule</span>
+    <div class="seg" id="conf">
+      <button class="btn" data-conf="0.9" aria-pressed="false">90%</button>
+      <button class="btn" data-conf="0.95" aria-pressed="true">95%</button>
+      <button class="btn" data-conf="0.99" aria-pressed="false">99%</button>
+    </div>
+    <span class="label">CVaR at most</span>
+    <div class="stepper" role="group" aria-label="CVaR limit">
+      <button class="btn icon" id="less" aria-label="Lower limit">−</button>
+      <span id="limit"></span>
+      <button class="btn icon" id="moreLimit" aria-label="Higher limit">+</button>
+    </div>
+  </div>
+
+  <div class="scrub" id="scrub">
+    <button class="btn icon" id="play" aria-label="Play"></button>
+    <input type="range" id="step" min="0" max="9" value="0" aria-label="Preference">
+    <output id="step-out" for="step"></output>
+  </div>
+
+  <div class="tools" id="tools-view">
+    <label class="sel"><span class="label">Preset</span>
+      <select id="preset"></select>
+    </label>
+    <span class="grow"></span>
+    <button class="btn primary" id="simulate">Simulate</button>
+    <label class="sel machine" id="machine-pick" hidden><span class="label">Machine</span>
+      <select id="machine" aria-label="IBM Quantum machine"></select>
+    </label>
+    <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>
+  </div>
+  <div class="tools" id="tools-edit" hidden>
+    <div class="stepper" role="group" aria-label="Number of assets">
+      <button class="btn icon" id="fewer" aria-label="Fewer assets">−</button>
+      <span id="count"></span>
+      <button class="btn icon" id="more" aria-label="More assets">+</button>
+    </div>
+    <button class="btn ghost" id="undo">Undo</button>
+    <span class="grow"></span>
+    <button class="btn" id="cancel-edit">Cancel</button>
+    <button class="btn primary" id="done-edit">Done</button>
+  </div>
+</section>
+
+<section class="pane pane-side">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-algorithm" aria-selected="true" aria-controls="algorithm">Algorithm</button>
+    <button role="tab" id="tab-backend" aria-selected="false" aria-controls="backend">Backend</button>
+  </div>
+
+  <div class="panel" id="algorithm" role="tabpanel" aria-labelledby="tab-algorithm">
+    <div class="subtabs" role="tablist" aria-label="The algorithm, step by step">
+      <button role="tab" data-part="model" aria-selected="true"><span class="n">1</span>Model</button>
+      <button role="tab" data-part="score" aria-selected="false"><span class="n">2</span>Score</button>
+      <button role="tab" data-part="circuit" aria-selected="false"><span class="n">3</span>Circuit</button>
+      <button role="tab" data-part="training" aria-selected="false"><span class="n">4</span>Training</button>
+      <button role="tab" data-part="archive" aria-selected="false"><span class="n">5</span>Archive</button>
+      <button role="tab" data-part="choice" aria-selected="false"><span class="n">6</span>Choice</button>
+    </div>
+    <div class="wpick" id="wpick" hidden>
+      <button class="btn icon" id="w-prev" aria-label="Previous preference">‹</button>
+      <span id="w-label"></span>
+      <button class="btn icon" id="w-next" aria-label="Next preference">›</button>
+    </div>
+
+    <article class="part" id="part-model" data-part="model">
+      <h2><span class="n">1</span> A menu of assets</h2>
+      <p>Each asset is one lot, bought or not: one qubit each. Expected profits add up; risks do not. Two shared factors, the economy and rates, move several assets at once, and each has a risk of its own. Together they make the covariance <span class="math">Σ</span>.</p>
+      <div class="model-grid">
+        <div class="rows menu-rows" id="menu-rows"></div>
+        <div class="model-cov">
+          <div class="figline"><span class="label">Fig. 2 — Covariance Σ</span></div>
+          <div class="fig heat-fig"><svg id="cov" role="img" aria-label="The covariance of every pair of assets"></svg></div>
+          <span class="label" id="cov-key"></span>
+        </div>
+      </div>
+      <p class="note">Fictional assets and numbers, as in the course notebook this follows. Not investment advice.</p>
+      <button class="btn ghost next" data-go="score">Next: the score ›</button>
+    </article>
+    <article class="part" id="part-score" data-part="score" hidden>
+      <h2><span class="n">2</span> One preference at a time</h2>
+      <p>The rule we care about, a limit on the average loss in the worst years (CVaR), has a square root in it, so no quadratic score holds it. Instead a score weighs profit against variance by a <b>return weight</b> <i>w</i>, from 0 (only variance) to 1 (only profit), in nine steps:</p>
+      <p class="math wrap">score = w·(1 − profit/Σμ) + (1 − w)·variance/Σ|Σ|</p>
+      <div class="figline"><span class="label">Fig. 3 — The score as a matrix Q</span><span class="label">lower is better</span></div>
+      <div class="fig heat-fig"><svg id="qmap" role="img" aria-label="The score's coefficients at this weight"></svg></div>
+      <p id="score-note"></p>
+      <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
+    </article>
+    <article class="part" id="part-circuit" data-part="circuit" hidden>
+      <h2><span class="n">3</span> The circuit</h2>
+      <p>QAOA starts from every portfolio at once, then runs two layers, twice. The <b>cost layer</b> tags each portfolio with a phase from its score; the <b>mixer</b> lets those phases interfere, so low scores grow likely.</p>
+      <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: Hadamards, two cost and mixer layers, and measurement"></svg></div>
+      <p class="note" id="circuit-note"></p>
+      <button class="btn ghost next" data-go="training">Next: the training ›</button>
+    </article>
+    <article class="part" id="part-training" data-part="training" hidden>
+      <h2><span class="n">4</span> Training, on a classical computer</h2>
+      <p>The angles follow a <b>linear ramp</b> of two slopes, Δγ and Δβ: a grid of 25 × 25 is tried, then a local search refines the best. Each try is the circuit’s average score, worked out exactly here, as the paper works it out classically. The quantum computer only samples.</p>
+      <div class="figline"><span class="label">Fig. 4 — Average score over the slopes</span><span class="label">darker is lower · ● kept</span></div>
+      <div class="fig landscape-fig"><svg id="landscape" role="img" aria-label="Average score at each pair of slopes"></svg></div>
+      <p class="note" id="train-note"></p>
+      <div class="dist" id="dist"></div>
+      <button class="btn ghost next" data-go="archive">Next: the archive ›</button>
+    </article>
+    <article class="part" id="part-archive" data-part="archive" hidden>
+      <h2><span class="n">5</span> The archive</h2>
+      <p>Every portfolio any preference proposed is kept, not just each one’s best: a useful trade-off can lose at every weight. The portfolios no other proposal beats on both profit and variance form the <b>front</b>.</p>
+      <div class="figline"><span class="label">Fig. 5 — Archive and fronts</span><span class="label" id="arch-key"></span></div>
+      <div class="fig archive-fig"><svg id="archive" role="img" aria-label="The archive, its front, the exact front and the weighted-sum winners"></svg></div>
+      <div class="rows" id="arch-stats"></div>
+      <button class="btn ghost next" data-go="choice">Next: the choice ›</button>
+    </article>
+    <article class="part" id="part-choice" data-part="choice" hidden>
+      <h2><span class="n">6</span> The choice</h2>
+      <p>Each proposal’s CVaR is worked out, those over the limit are dropped, and the most profitable of the rest is chosen. If the whole front is found, the best portfolio under the rule is on it (the paper’s Theorem II.1); a sampled front gives a good guess, graded here against every portfolio.</p>
+      <div class="spec" id="answer"></div>
+      <p class="note" id="baseline"></p>
+      <p class="note">After Ruiz, Ghosh and Woerner, arXiv:2609.13790v2 (2026): 100 assets adapted to the machine’s wiring, 100 preferences, 100,000 shots each. Here, the same method at a teaching size, where every portfolio can be listed. Neither shows a quantum advantage: on the paper’s three risk-limited fronts, a classical solver did better (its Table 1).</p>
+      <button class="btn ghost next" data-go="model">Back to the start ›</button>
+    </article>
+  </div>
+
+  <div class="panel" id="backend" role="tabpanel" aria-labelledby="tab-backend" hidden>
+    <div class="spec" id="target"></div>
+    <div class="figline"><span class="label" id="lane-h">Fig. 6 — Execution</span></div>
+    <div class="lanes" id="lanes"></div>
+    <p class="note" id="lane-note"></p>
+    <div class="figline"><span class="label">Fig. 7 — Average score, before and after noise</span><span class="label" id="noise-key"></span></div>
+    <div class="fig noise-fig"><svg id="noise" role="img" aria-label="Average score at each preference: noise-free, sampled, and a random portfolio's"></svg></div>
+    <p class="note" id="noise-note"></p>
+    <div id="budget"></div>
+  </div>
+</section>
+
+</main>
+
+<nav class="phone-tabs" aria-label="Views">
+  <button data-view="plane" aria-current="page">Portfolios</button>
+  <button data-view="algorithm">Algorithm</button>
+  <button data-view="backend">Backend</button>
+</nav>
+
+<footer class="foot">
+  <span class="label">Built with Qiskit · fictional assets · runs on IBM Quantum hardware when the presenter starts one</span>
+  <label class="sel"><span class="label">Look</span>
+    <select id="look">
+      <option value="drafting">Drafting sheet</option>
+      <option value="instrument">Bench instrument</option>
+      <option value="datasheet">Technical datasheet</option>
+    </select>
+  </label>
+</footer>
+
+</div>
+
+<dialog id="signin">
+  <form method="dialog" id="signin-form">
+    <h2>Presenter sign-in</h2>
+    <p>Signed in, you can also run the menu on IBM Quantum hardware, within today’s budget.</p>
+    <label for="pass">Passphrase</label>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <p class="note" id="signin-note">Prototype: any passphrase signs you in.</p>
+    <p class="note err" id="signin-err" role="alert" hidden></p>
+    <div class="row"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Sign in</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

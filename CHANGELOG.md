@@ -5,6 +5,24 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection demo's page
+
+* `apps/portfolio-selection-demo/web` is a page for the portfolio-selection example, in the MaxCut demo's three
+  looks (Drafting sheet by default): every portfolio of a menu by risk and profit, each preference's proposals
+  landing in turn, the archive's front, and the CVaR rule as a line that chooses again from the same proposals
+  when it moves. An editor for the menu (4 to 10 fictional assets) with Cancel and Done; six Algorithm parts
+  (model, score, circuit, training, archive, choice), with the classical weighted-sum winners and random guessing
+  as comparisons; a Backend view with the shots per preference and a chart of noise against what the shots alone
+  explain. It fits one screen, with tabs on a phone.
+* Without a server it replays runs recorded on the ideal simulator (`tools/record.py`), and computes a changed
+  menu in the browser: `js/model.js` trains and chooses exactly as the workload's module does (a test holds them
+  to the same numbers). The page names neither the workload language nor the host. Its server comes next.
+* The workload's module breaks exact ties in training by grid order: at depth 2 the slope dbeta has a period of
+  2 pi and the grid spans 3 pi, so cells can tie exactly, and the last digit of the arithmetic had decided which
+  was kept. Results are unchanged (the tied slopes give the same distribution); at weights 0 and 1 the slopes
+  reported can differ by 2 pi. The module changed, so the portfolio-selection template's code changed too; it had
+  not been approved.
+
 ### The service runs the portfolio-selection example, and has a template for it
 
 * The image registers `portfolio-selection` (`examples/16-portfolio-selection.qwl.yaml` with its module), beside
