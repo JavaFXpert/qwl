@@ -36,6 +36,12 @@ BETAS = np.linspace(0.0, 3 * math.pi, 25)
 HALVINGS = 6
 
 
+def _level(energy):
+    """Energies are compared at 12 decimals, so exact ties (the slope dbeta has a period of 2 pi at depth 2, and the
+    grid spans 3 pi) go to the first in grid order, here and in the demo page's copy of this training alike."""
+    return round(energy, 12)
+
+
 # ------------------------------------------------------------------------------------------------- the model
 def model(assets, menu):
     """The menu as (mu, sigma), checked: ``assets`` rows of four finite numbers, profits at least 0 and not all 0,
@@ -169,8 +175,8 @@ def _refine(energy, start):
             moves = [(min(GAMMAS[-1], max(GAMMAS[0], here[0] * factor ** a)),
                       min(BETAS[-1], max(BETAS[0], here[1] + b * step)))
                      for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
-            found = min(((energy(*m), m) for m in moves), key=lambda t: t[0])
-            if found[0] < best - 1e-15:
+            found = min(((energy(*m), m) for m in moves), key=lambda t: _level(t[0]))
+            if _level(found[0]) < _level(best):
                 best, here = found
             else:
                 break
@@ -198,7 +204,7 @@ def train(assets, menu, layers=2):
             return float(probabilities(s, kappa, (dgamma, dbeta), layers) @ s)
 
         grid = [(energy(g, b), (float(g), float(b))) for g in GAMMAS for b in BETAS]
-        slopes, best = _refine(energy, min(grid, key=lambda t: t[0])[1])
+        slopes, best = _refine(energy, min(grid, key=lambda t: _level(t[0]))[1])
         out["weights"].append(weight)
         out["slopes"].append([float(slopes[0]), float(slopes[1])])
         out["kappa"].append(kappa)
