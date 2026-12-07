@@ -305,6 +305,49 @@ def test_each_check_of_a_template_run(folder, approved, home, monkeypatch):
     assert checks == [3, 4, 2, 5, 1]
 
 
+
+def test_a_template_may_allow_any_machine_and_its_code_says_so(folder):
+    listed = planned(folder)
+    found = planned(folder, backends="any")
+    assert found["valid"], found["errors"]
+    assert found["backends"] == "any"
+    assert found["code"] != listed["code"] and planned(folder, backends="any")["code"] == found["code"]
+    assert found["circuits"] == listed["circuits"]                 # the same circuits: none is built for a machine
+    with pytest.raises(QwlError, match="backends"):
+        planned(folder, backends="all")
+
+
+@pytest.fixture
+def any_machine(folder, home, person):
+    path = folder / "rabi.template.yaml"
+    path.write_text(json.dumps(template(backends="any")))
+    return templates.approve(path, templates.plan(path)["code"])
+
+
+def test_a_run_under_any_machine_names_the_one_it_uses(folder, any_machine, home):
+    code, starts = any_machine["code"], Starts()
+    for machine in ("ibm_torino", "ibm_marrakesh"):                # machines no list named
+        a, given = run_of(folder, backend=machine, shots=500)
+        templates.submit(code, a, given, starts)
+    assert [c["a"].doc["target"]["backend"] for c in starts.calls] == ["ibm_torino", "ibm_marrakesh"]
+    for machine in ("least_busy", templates.NOMINAL):              # not machines
+        a, given = run_of(folder, backend=machine)
+        with pytest.raises(templates.Refused, match="check 3.*names the one it uses"):
+            templates.submit(code, a, given, starts)
+    a = analyze(load(folder / "rabi.qwl.yaml", simulator="aer"))   # no machine at all
+    with pytest.raises(templates.Refused, match="check 3"):
+        templates.submit(code, a, {}, starts)
+    with pytest.raises(QwlError, match="allows any machine the account can use: name the one"):
+        templates.workload_of(code, {}, None)
+    assert len(starts.calls) == 2
+    assert [line.get("backend") for line in templates.show(code)["ledger"] if line["event"] == "started"] \
+        == ["ibm_torino", "ibm_marrakesh"]
+
+
+def test_qwl_template_list_says_any_machine(any_machine, capsys):
+    assert cli.main(["template", "list"]) == 0
+    assert "on any machine the account can use" in capsys.readouterr().out
+
 @pytest.mark.parametrize("text", [
     WORKLOAD.replace('shots: "${inputs.shots}"', "shots: 100000"),          # a fixed value, past the rule for it
     WORKLOAD.replace("outputs:", "outputs:\n  extra: ${inputs.shots}"),     # any other change to the document

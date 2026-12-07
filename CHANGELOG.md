@@ -5,6 +5,19 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### An approval template may allow any machine (`backends: any`)
+
+* A template's `backends` may be `any` instead of a list: a run under it may use any machine the IBM account
+  can use. This changes what approval codes cover: a template's code covers `any` as it covers a list, so a
+  person approving such a template approves every machine the account can use, now and later.
+* Each run still names the one machine it uses, and its record, its ledger line and its IBM jobs say which.
+  `least_busy` is still refused, under a list or under `any`: a caller wants the least busy machine asks
+  which it is now and names it. A run naming no machine is refused too (check 3).
+* The budget, the inputs' rules and the expiry hold on every machine, as before. IBM checks each job's
+  circuits against its machine and refuses one the machine cannot run before any QPU time is used.
+* Nothing changes for templates with a list, or for plans approved one at a time: a plan's approval code
+  still names its one machine.
+
 ### The MaxCut demo: a hardware run's length, and the record of its first runs
 
 * The page says a hardware run takes 5 to 10 minutes, depending on the queue, rather than about 5. The first

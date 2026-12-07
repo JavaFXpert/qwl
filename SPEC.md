@@ -1739,6 +1739,7 @@ inputs:                            # an input not listed here is fixed at the wo
   rounds: {one_of: [1, 2, 3]}
   label:  any                      # any value the workload itself accepts (run inputs only)
 backends: [ibm_kingston, ibm_fez]  # the only machines a run may name; least_busy is not accepted
+                                   # (or: backends: any)
 budget:                            # QPU seconds, as IBM reports usage; the day is the UTC day
   per_run_seconds: 20
   per_day_seconds: 600
@@ -1770,6 +1771,17 @@ from disk or starts has to be what the template code covers. Every other
 value, however large (`shots`, say), is still held to the budget by each
 job's `max_execution_time`, as below. A value is taken as given: a reference
 written inside it (`${...}`) is text, never resolved.
+
+**`backends`.** Either a list of the machines a run may name, or `any`: any
+machine the IBM account can use. Either way a run names the one machine it
+uses, and its record says which. `least_busy` is not a machine: a caller that
+wants the least busy one asks which it is now (`qwl backends`, or a service's
+`GET /backends`) and names it. A template that allows any machine is planned
+without one (planning builds no circuit for a machine, and the code leaves the
+backend out); IBM checks each job's circuits against the machine it is
+submitted to, and refuses one the machine cannot run before any QPU time is
+used. Its other limits are the same as for a list: the budget, the inputs'
+rules and the expiry hold on every machine.
 
 **`qwl template plan`** checks the template and the workload, builds the
 circuits of every combination of the structural inputs' values (at most 64),
@@ -1822,7 +1834,9 @@ and a refusal says which one failed (`not submitted (check N): ...`):
    profiles and the run's inputs and backend, naming the same files with the
    same contents. Any other document is refused, even one that differs only
    in a value the template fixes.
-3. The run's backend is on the template's list.
+3. The run's backend is on the template's list. Under `backends: any`, the
+   run names a machine: a name such as `ibm_kingston`, never `least_busy` or
+   none, on an IBM backend.
 4. Every input the run sets is a templated one and satisfies its rule, and so
    does the value each templated input will have (the workload's own value,
    when the run does not set it). The workload, loaded with the run's inputs,
