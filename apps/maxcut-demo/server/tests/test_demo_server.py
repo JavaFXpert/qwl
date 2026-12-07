@@ -20,6 +20,14 @@ PASS = "a long presenter passphrase"
 ENTRY = passphrase.hash_passphrase(PASS)
 TEMPLATE = "abcdef012345"
 PENTAGON = {"nodes": 5, "graph": [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [0, 2]]}
+MACHINES = [   # as the service's GET /backends gives them: ready ones first, least busy first
+    {"name": "ibm_small", "qubits": 5, "operational": True, "pending_jobs": 0, "status": "active", "ready": True},
+    {"name": "ibm_fez", "qubits": 156, "operational": True, "pending_jobs": 3, "status": "active", "ready": True},
+    {"name": "ibm_torino", "qubits": 133, "operational": True, "pending_jobs": 5, "status": "active", "ready": True},
+    {"name": "ibm_kingston", "qubits": 156, "operational": True, "pending_jobs": 12, "status": "active", "ready": True},
+    {"name": "ibm_marrakesh", "qubits": 156, "operational": True, "pending_jobs": 0, "status": "maintenance",
+     "ready": False},
+]
 STEPS = [{"index": 1, "x": [0.1] * 5, "value": -0.4, "std_error": 0.0}, {"index": 2, "x": [0.2] * 5, "value": -1.9}]
 
 
@@ -28,6 +36,7 @@ class Service:
 
     def __init__(self):
         self.asked, self.runs, self.answer, self.handler = [], {}, None, None
+        self.allowed, self.machines = "any", [dict(m) for m in MACHINES]   # the template's backends; IBM's machines
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.handler is not None:            # a test's own answers, which may call self.answer_as_usual
@@ -56,7 +65,7 @@ class Service:
             return httpx.Response(202, json={"run_id": run_id, "status": "queued", "ahead": 0})
         if path.endswith("/runs") and request.method == "POST":
             run_id = f"maxcut-vqe-20261207-000000-{len(self.runs):04d}"
-            self.runs[run_id] = {"run_id": run_id, "status": "running", "backend": "ibm_kingston",
+            self.runs[run_id] = {"run_id": run_id, "status": "running", "backend": body["backend"],
                                  "inputs": body["inputs"], "submitted_at": "2026-12-07T19:16:00Z",
                                  "approval_code": None, "template": {"code": TEMPLATE, "reserved_seconds": 600},
                                  "jobs": [{"task": "search", "job_id": "d1job"}], "submitted_by": "maxcut-demo",
@@ -71,8 +80,11 @@ class Service:
         if path.startswith("/runs/"):
             found = self.runs.get(path.rsplit("/", 1)[1])
             return httpx.Response(200, json=found) if found else httpx.Response(404, json={"detail": "no run"})
+        if path == "/backends":
+            return httpx.Response(200, json={"backends": self.machines})
         if path.startswith("/templates/"):
             return httpx.Response(200, json={"code": TEMPLATE, "state": "active", "expires": "2027-01-06",
+                                             "backends": self.allowed,
                                              "budget": {"per_run_seconds": 600, "per_day_seconds": 1800,
                                                         "per_day_runs": 6},
                                              "today": {"day": "2026-12-07", "runs": 1, "seconds": 291}})
@@ -112,8 +124,7 @@ def test_the_page_is_served_with_strict_headers(make):
 
 def test_without_the_service_the_page_replays_recorded_runs(make):
     client, service = make(service_url=None, service_key=None)
-    assert client.get("/api/session").json() == {"live": False, "presenter": False, "hardware": False,
-                                                 "backend": "ibm_kingston"}
+    assert client.get("/api/session").json() == {"live": False, "presenter": False, "hardware": False}
     assert client.post("/api/simulations", json=PENTAGON).status_code == 503
     assert client.get("/").status_code == 200 and service.asked == []
 
@@ -222,12 +233,12 @@ def test_hardware_is_for_the_presenter_alone(make):
     assert client.get("/api/hardware-runs/current").status_code == 403
     assert service.asked == []
     signed_in(client)
-    assert client.get("/api/session").json() == {"live": True, "presenter": True, "hardware": True,
-                                                 "backend": "ibm_kingston"}
+    assert client.get("/api/session").json() == {"live": True, "presenter": True, "hardware": True}
     r = client.post("/api/hardware-runs", json=PENTAGON)
     assert r.status_code == 202, r.text
     no_secret_in(r)
-    assert service.asked[-1][1:] == ("/workloads/maxcut-vqe/runs", {"template": TEMPLATE, "backend": "ibm_kingston",
+    assert r.json()["backend"] == "ibm_fez"                                   # the least busy, by default
+    assert service.asked[-1][1:] == ("/workloads/maxcut-vqe/runs", {"template": TEMPLATE, "backend": "ibm_fez",
                                                                    "inputs": PENTAGON}, f"Bearer {KEY}")
     view = client.get(f"/api/runs/{r.json()['run']}").json()
     assert view["kind"] == "hardware" and view["jobs"] == ["d1job"] and view["steps"][0]["job_id"] == "d1job"
@@ -236,6 +247,67 @@ def test_hardware_is_for_the_presenter_alone(make):
     assert client.delete("/api/presenter").status_code == 204
     assert client.post("/api/hardware-runs", json=PENTAGON).status_code == 403
 
+
+def asked_for(service, path):
+    return [a for a in service.asked if a[1] == path]
+
+
+def test_the_presenter_chooses_a_machine_or_the_least_busy(make):
+    client, service = make()
+    assert client.get("/api/machines").status_code == 403 and service.asked == []     # the presenter's alone
+    signed_in(client)
+    found = client.get("/api/machines").json()
+    # Ready machines with room for 8 qubits, least busy first: not one in maintenance, not one too small.
+    assert [m["name"] for m in found["machines"]] == ["ibm_fez", "ibm_torino", "ibm_kingston"]
+    assert found["least_busy"] == "ibm_fez" and found["machines"][0] == {"name": "ibm_fez", "pending_jobs": 3,
+                                                                         "qubits": 156}
+    client.get("/api/machines")
+    assert len(asked_for(service, "/backends")) == 1                          # kept a minute: IBM is asked once
+    r = client.post("/api/hardware-runs", json={**PENTAGON, "backend": "ibm_kingston"})
+    assert r.status_code == 202 and r.json()["backend"] == "ibm_kingston"
+    assert service.asked[-1][2]["backend"] == "ibm_kingston"
+    view = client.get(f"/api/runs/{r.json()['run']}").json()
+    assert view["backend"] == "ibm_kingston"
+    service.runs.clear()
+    service.machines[1]["pending_jobs"] = 40                                  # fez is busy now
+    r = client.post("/api/hardware-runs", json={**PENTAGON, "backend": "least_busy"})
+    assert r.json()["backend"] == "ibm_torino" and service.asked[-1][2]["backend"] == "ibm_torino"   # asked again
+    assert not any(a[2] and a[2].get("backend") == "least_busy" for a in service.asked)   # never sent on
+
+
+@pytest.mark.parametrize("choice, status, said", [
+    ("ibm_marrakesh", 409, "is not taking jobs now"),                         # in maintenance
+    ("ibm_small", 409, "is not taking jobs now"),                             # too few qubits
+    ("ibm_elsewhere", 409, "is not one this page may use"),
+    ("IBM Fez; rm", 422, "Choose a machine from the list"),
+])
+def test_a_machine_that_cannot_take_the_run_is_refused_here(make, choice, status, said):
+    client, service = make()
+    signed_in(client)
+    r = client.post("/api/hardware-runs", json={**PENTAGON, "backend": choice})
+    assert r.status_code == status and said in r.json()["detail"]
+    assert asked_for(service, "/workloads/maxcut-vqe/runs") == []
+
+
+def test_a_template_with_a_list_offers_only_its_machines(make):
+    client, service = make()
+    service.allowed = ["ibm_kingston", "ibm_marrakesh"]
+    signed_in(client)
+    assert client.get("/api/machines").json() == {"least_busy": "ibm_kingston", "machines": [
+        {"name": "ibm_kingston", "pending_jobs": 12, "qubits": 156}]}
+    r = client.post("/api/hardware-runs", json={**PENTAGON, "backend": "ibm_fez"})
+    assert r.status_code == 409 and asked_for(service, "/workloads/maxcut-vqe/runs") == []
+    assert client.post("/api/hardware-runs", json=PENTAGON).json()["backend"] == "ibm_kingston"
+
+
+def test_when_no_machine_is_taking_jobs_nothing_is_sent(make):
+    client, service = make()
+    service.machines = [dict(MACHINES[-1])]                                   # the only one is in maintenance
+    signed_in(client)
+    assert client.get("/api/machines").json() == {"machines": [], "least_busy": None}
+    r = client.post("/api/hardware-runs", json=PENTAGON)
+    assert r.status_code == 503 and "No IBM Quantum machine is taking jobs now" in r.json()["detail"]
+    assert asked_for(service, "/workloads/maxcut-vqe/runs") == []
 
 def test_without_a_template_or_a_presenter_there_is_no_hardware(make):
     client, service = make(template=None)
@@ -283,6 +355,7 @@ def test_wrong_passphrases_are_limited_and_the_right_one_then_waits(make):
 def test_hardware_refusals_in_the_pages_words(make):
     client, service = make()
     signed_in(client)
+    client.get("/api/machines")                     # the machines are known: what follows is the run's answer
     service.answer = httpx.Response(409, json={"detail": "another hardware run is going"}, headers={"Retry-After": "60"})
     r = client.post("/api/hardware-runs", json=PENTAGON)
     assert r.status_code == 409 and r.headers["retry-after"] == "60" and "Another hardware run" in r.json()["detail"]

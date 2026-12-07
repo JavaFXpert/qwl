@@ -3,6 +3,7 @@ it: real simulations, nothing reaches IBM."""
 
 import importlib.util
 import pathlib
+import re
 import shutil
 import socket
 import threading
@@ -146,6 +147,7 @@ def test_the_client_reads_the_templates_budget_and_its_refusals(hardware, monkey
     workloads, home = engine.config.workloads, engine.config.home
     ends = (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat()
     text = (WORKLOADS / "maxcut-vqe.template.yaml").read_text()
+    text = re.sub(r"backends: any.*", "backends: [ibm_kingston]", text)     # a list: check 3 refuses another machine
     (workloads / "web.template.yaml").write_text(text.replace('expires: "2027-01-06"', f'expires: "{ends}"'))
     monkeypatch.setenv("QWL_HOME", str(home))
     monkeypatch.setattr(templates, "at_terminal", lambda: True)

@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The MaxCut demo: the presenter chooses the machine, least busy by default
+
+* Beside "Run on IBM Quantum", a Machine menu offers "Least busy" and each machine the template allows that
+  is taking jobs now, with its queue, least busy first. Only the signed-in presenter sees it.
+* "Least busy" becomes a machine when the run starts: the demo's server asks the service's `GET /backends`
+  and names the machine in the run. A machine that is not taking jobs, or that the template does not allow,
+  is refused before anything is sent. The Backend tab shows the machine.
+* `service/workloads/maxcut-vqe.template.yaml` now says `backends: any`. It gives a new template code, to be
+  approved at a terminal on the service; the template approved before (`ibm_kingston` alone) keeps working,
+  and the menu then offers only that machine.
+* `MAXCUT_DEMO_BACKEND` is gone: the machine is chosen in the page.
+
 ### An approval template may allow any machine (`backends: any`)
 
 * A template's `backends` may be `any` instead of a list: a run under it may use any machine the IBM account

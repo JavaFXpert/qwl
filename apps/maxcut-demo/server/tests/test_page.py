@@ -114,3 +114,48 @@ def test_a_presenter_who_signs_in_during_a_hardware_run_follows_it(serve):
     (signed,) = browse(url, [PASS])["tries"]
     assert "Sign out" in signed["who"] and "Following the hardware run" in signed["hint"]
     assert signed["meta"].startswith("5 nodes · 6 edges") and "Qiskit Runtime session" in signed["execution"]
+
+
+CHOOSE = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url, phrase, choice] = process.argv.slice(1);
+  const b = await chromium.launch(); const pg = await b.newPage(); const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.goto(url); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+  const out = { before: await pg.isVisible('#machine') };
+  await pg.click('#signin-open'); await pg.fill('#pass', phrase); await pg.click('#signin button[value=ok]');
+  await pg.waitForFunction(() => document.getElementById('machine').options.length > 1);
+  out.options = await pg.$$eval('#machine option', (os) => os.map((o) => [o.value, o.textContent]));
+  await pg.selectOption('#machine', choice);
+  await pg.waitForFunction(() => !document.getElementById('hardware').disabled);
+  await pg.click('#hardware');
+  await pg.waitForFunction(() => /Session on ibm_/.test(document.getElementById('lane-h').textContent));
+  await pg.click('#tab-backend');
+  out.lane = (await pg.textContent('#lane-h')).trim();
+  out.target = (await pg.textContent('#target')).replace(/\s+/g, ' ');
+  await pg.reload(); await pg.waitForFunction(() => document.getElementById('machine').options.length > 1);
+  out.kept = await pg.inputValue('#machine');
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_the_presenter_chooses_the_machine_a_hardware_run_uses(serve):
+    from test_demo_server import Service
+
+    service = Service()
+    url = serve(service_url="http://service.test", service_key="qwl_stand-in", template="abcdef012345",
+                presenter=passphrase.hash_passphrase(PASS), transport=httpx.MockTransport(service))
+    done = subprocess.run(["node", "-e", CHOOSE, url, PASS, "ibm_torino"], capture_output=True, text=True,
+                          timeout=120, cwd=pathlib.Path(__file__).parent)
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout)
+    assert found["errors"] == [] and found["before"] is False                 # not before signing in
+    assert found["options"] == [["least_busy", "Least busy (ibm_fez)"], ["ibm_fez", "ibm_fez · 3 waiting"],
+                                ["ibm_torino", "ibm_torino · 5 waiting"], ["ibm_kingston", "ibm_kingston · 12 waiting"]]
+    posted = [a[2] for a in service.asked if a[1] == "/workloads/maxcut-vqe/runs"]
+    assert [p["backend"] for p in posted] == ["ibm_torino"]
+    assert found["lane"].startswith("Fig. 4 — Session on ibm_torino")
+    assert "ibm_torino · IBM Quantum" in found["target"] and "Next hardware runibm_torino" in found["target"]
+    assert found["kept"] == "ibm_torino"                                       # the choice is kept

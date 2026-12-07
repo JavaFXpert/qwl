@@ -25,8 +25,15 @@ The server holds a planner key of the service, in its own environment; the page 
   The page follows the run, then replays its 30 steps.
 * **The presenter** signs in with a passphrase and can also run the graph on IBM hardware. The run goes
   under the MaxCut approval template that a person approved at a terminal on the service
-  (`service/workloads/maxcut-vqe.template.yaml`). The service and QWL check the template, its machine, its
-  inputs and its budget before anything reaches IBM; the server adds no way round them. The page shows each
+  (`service/workloads/maxcut-vqe.template.yaml`). The service and QWL check the template, its machines, its
+  inputs and its budget before anything reaches IBM; the server adds no way round them.
+* **The machine.** Beside "Run on IBM Quantum", the presenter's Machine menu offers "Least busy" (the
+  default) and each machine the template allows that is taking jobs now, with its queue: the machines IBM
+  says will run a job now, with room for 8 qubits, least busy first (`GET /api/machines`, from the
+  service's `GET /backends`, asked again after a minute). "Least busy" becomes a machine when the run
+  starts, and the run names it: the service never sees `least_busy`. The menu remembers the choice; a
+  machine that stops taking jobs is refused before anything is sent. The Backend tab says which machine
+  the next run would use, and which one a run is on. The page shows each
   step as its job comes back, the job IDs, the QPU time charged, and what is left of the day's budget.
   The service answers a hardware run only once it is going, which can take a minute; the server waits up to
   5 minutes, and if the answer still does not come, finds the run among the service's runs. A presenter's
@@ -43,7 +50,6 @@ The server holds a planner key of the service, in its own environment; the page 
 | `MAXCUT_DEMO_SERVICE_KEY` | A planner key of the service, for the demo alone (secret) |
 | `MAXCUT_DEMO_PRESENTER` | The passphrase's hash, from `python -m maxcut_demo passphrase` (secret) |
 | `MAXCUT_DEMO_TEMPLATE` | The code of the MaxCut template approved on the service |
-| `MAXCUT_DEMO_BACKEND` | Default `ibm_kingston`, the template's machine |
 | `MAXCUT_DEMO_SECRET` | Signs the cookie and the run tokens. Without it, a restart signs the presenter out |
 | `MAXCUT_DEMO_BEHIND_PROXY` | `1` on a host's proxy: a visitor's address is the last one in `X-Forwarded-For` |
 | `MAXCUT_DEMO_SECURE_COOKIES` | Default `1`. `0` only to sign in over plain HTTP on your own machine |
@@ -59,7 +65,9 @@ mock sign-in, which takes any passphrase, is only for a copy of the page with no
    the demo's `MAXCUT_DEMO_SERVICE_KEY`.
 2. The presenter's passphrase: `cd apps/maxcut-demo/server && python3 -m maxcut_demo passphrase` (at a
    terminal; it prints only the hash). Put the hash in `MAXCUT_DEMO_PRESENTER`.
-3. The template's code (the one approved on the service) in `MAXCUT_DEMO_TEMPLATE`.
+3. The template's code (the one approved on the service) in `MAXCUT_DEMO_TEMPLATE`. With `backends: any`
+   (the MaxCut template's since 2026-12-07), every machine the account can use is in the Machine menu; with
+   a list, only those.
 
 After the first deploy, check the visitor-address setting. Its log line "simulations limited for ADDRESS"
 should show a visitor's address, not the host's. If it shows the host's, every visitor shares one limit.
@@ -80,7 +88,7 @@ and the presenter's sign-in is a mock.
 
 * `tests/test_maxcut_demo.py` (the repository's suite): the recordings agree with `model.js`, and the page
   names neither the workload language nor where the service runs.
-* `cd apps/maxcut-demo/server && pytest` (39 tests): what the server passes on and keeps back, who may run on
-  hardware, the passphrase, the limits, the blueprint entry, a real simulation through the real service over
+* `cd apps/maxcut-demo/server && pytest` (47 tests): what the server passes on and keeps back, who may run on
+  hardware, the passphrase, the limits, the choice of machine, the blueprint entry, a real simulation through the real service over
   HTTP, and the page's sign-in in a browser (where Node's Playwright is installed). Nothing reaches IBM or the
   deployed service.
