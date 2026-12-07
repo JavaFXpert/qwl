@@ -125,6 +125,37 @@ simulations that were waiting; one that was running is marked `interrupted`, wit
 ask again, and is not started again. A workload that fixes its seed (`target.seed`) uses it whatever the
 request asks, as QWL always does; the answer then has a `seed_note` saying so.
 
+### From a web app
+
+Call the service from the web app's **server**, with the key in the server's secrets (an environment
+variable of its host), never from the browser: whoever holds the key can run simulations here, and the
+service sets no CORS headers for a page to call it. The pattern is the one above: post, keep the
+`run_id`, and look again (from the server, or from the page through the server) until the run has
+finished. On `429`, wait as `Retry-After` says and ask again; on `interrupted`, ask again.
+
+`examples/clients/maxcut_service_client.py` does this in Python, with the standard library only:
+`start(graph)` returns a run ID, `check(run_id)` how the run stands, and `solve(graph)` both, waiting.
+`service/tests/test_client.py` runs it against the service served over HTTP. The same in JavaScript,
+for a Node server (18 or later):
+
+```js
+const headers = {Authorization: `Bearer ${process.env.QWL_KEY}`, "Content-Type": "application/json"};
+const url = process.env.QWL_URL;                       // https://qwl-service.onrender.com
+
+async function start(graph) {                          // -> the run ID, at once
+  const r = await fetch(`${url}/workloads/maxcut-vqe/simulations`,
+                        {method: "POST", headers, body: JSON.stringify({inputs: {graph}})});
+  if (!r.ok) throw new Error(`${r.status}: ${(await r.json()).detail}`);   // 429: wait Retry-After, ask again
+  return (await r.json()).run_id;
+}
+
+async function check(runId) {                          // status: queued, running, completed, failed, interrupted
+  const r = await fetch(`${url}/runs/${runId}`, {headers});
+  if (!r.ok) throw new Error(`${r.status}: ${(await r.json()).detail}`);
+  return r.json();                                     // completed: .outputs.cut, .outputs.partition, ...
+}
+```
+
 ### A hardware run
 
 1. `POST /workloads/bell-demo-direct/simulate`: a plan reports whether the latest simulation of the
