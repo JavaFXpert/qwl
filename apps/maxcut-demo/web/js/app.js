@@ -11,7 +11,9 @@ import * as M from './model.js';
 
   // The page's own server, when it has one: it runs graphs on the service, and lets the presenter use hardware.
   // Without it (a static copy of the page) the page replays the recorded runs.
-  const API = { live: false, hardware: false, presenter: false, backend: 'ibm_kingston' };
+  // server: the page's server answered. live: it can run graphs (it has the service's key). A page with a server
+  // signs the presenter in only through it, whether or not it is live; the mock sign-in is for a copy without one.
+  const API = { server: false, live: false, hardware: false, presenter: false, backend: 'ibm_kingston' };
   async function api(method, path, body) {
     const r = await fetch('api/' + path, {
       method, credentials: 'same-origin',
@@ -416,7 +418,7 @@ import * as M from './model.js';
     const busy = S.run && S.run.phase !== 'done';
     $('simulate').disabled = !!busy;
     $('preset').disabled = !!busy;
-    $('hardware').hidden = !S.owner || (API.live && !API.hardware);
+    $('hardware').hidden = !S.owner || (API.server && !API.hardware);
     const spent = API.live ? !!(S.budget && S.budget.per_day_runs && S.budget.runs >= S.budget.per_day_runs) : S.hwRuns >= 6;
     $('hardware').disabled = !!busy || spent;
     $('scrub').style.visibility = S.mode === 'cut' ? 'visible' : 'hidden';
@@ -487,18 +489,18 @@ import * as M from './model.js';
   function who() {
     const el = $('who');
     el.innerHTML = S.owner
-      ? `<span class="dot" aria-hidden="true"></span><span>Presenter · ${API.live && !API.hardware ? 'hardware not set up' : 'hardware runs on'}</span><button class="btn link" id="signout">Sign out</button>`
+      ? `<span class="dot" aria-hidden="true"></span><span>Presenter · ${API.server && !API.hardware ? 'hardware not set up' : 'hardware runs on'}</span><button class="btn link" id="signout">Sign out</button>`
       : '<button class="btn link" id="signin-open">Presenter sign-in</button>';
     const o = $('signin-open'), x = $('signout');
     if (o) o.onclick = () => { $('pass').value = ''; $('signin-err').hidden = true; $('signin').showModal(); };
     if (x) x.onclick = () => {
-      if (API.live) api('DELETE', 'presenter').catch(() => { /* signed out here either way */ });
+      if (API.server) api('DELETE', 'presenter').catch(() => { /* signed out here either way */ });
       S.owner = false; S.budget = null; store.set('owner', '0'); syncTools(); panels();
     };
   }
   $('signin-form').addEventListener('submit', async (ev) => {
     const ok = ev.submitter && ev.submitter.value === 'ok';
-    if (!API.live) { if (ok && $('pass').value) { S.owner = true; store.set('owner', '1'); syncTools(); panels(); } return; }
+    if (!API.server) { if (ok && $('pass').value) { S.owner = true; store.set('owner', '1'); syncTools(); panels(); } return; }
     if (!ok) return;                                     // Cancel closes the dialog
     ev.preventDefault();                                 // it stays open until the server agrees
     const sent = $('pass').value;
@@ -666,7 +668,7 @@ import * as M from './model.js';
           : `Recorded run of the real workload with Qiskit, ${r.data.seconds.toFixed(2)} s in all. On a simulator every estimate is exact and instant.`;
     const b = API.live ? S.budget : { runs: S.hwRuns, per_day_runs: 6, seconds: S.hwSeconds, per_day_seconds: 1800 };
     const pct = (a, z) => (a != null && z ? Math.min(100, (a / z) * 100) : 0);
-    $('budget').innerHTML = S.owner && (!API.live || API.hardware)
+    $('budget').innerHTML = S.owner && (!API.server || API.hardware)
       ? `<div class="figline" style="margin-top:14px"><span class="label">Today’s hardware budget</span><span class="label">${API.live ? 'UTC day' : 'example figures'}</span></div>
          <div class="meter rows"><span>runs</span><div class="bar"><i style="width:${pct(b && b.runs, b && b.per_day_runs)}%"></i></div><span class="num">${b ? `${b.runs} of ${b.per_day_runs}` : '—'}</span>
          <span>QPU time</span><div class="bar"><i style="width:${pct(b && b.seconds, b && b.per_day_seconds)}%"></i></div><span class="num">${b ? `${Math.round(b.seconds)} of ${b.per_day_seconds} s` : '—'}</span></div>`
@@ -689,11 +691,10 @@ import * as M from './model.js';
       const r = await fetch('api/session', { credentials: 'same-origin' });
       const s = r.ok ? await r.json() : null;
       if (!s || typeof s.live !== 'boolean') return;
-      Object.assign(API, s);
-      if (API.live) {
-        S.owner = !!API.presenter; $('proto').hidden = true; $('signin-note').hidden = true;
-        refreshBudget();
-      }
+      Object.assign(API, s, { server: true });
+      S.owner = !!API.presenter; $('signin-note').hidden = true;
+      $('proto').hidden = API.live;           // not live: the recorded runs and the stand-in, as the note says
+      refreshBudget();
     } catch { /* no server: the recorded runs */ }
   }
   Promise.all([session(), fetch('data/recorded.json').then((r) => r.json())])

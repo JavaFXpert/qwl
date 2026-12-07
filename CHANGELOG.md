@@ -5,6 +5,17 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The MaxCut demo: no mock sign-in on a page that has its server
+
+* On its first deploy, before its key and passphrase were set, the demo's page took any passphrase. Its server
+  answered that it was not connected to the service, and the page then fell back to the prototype's mock
+  sign-in. That sign-in could start nothing at IBM: the server refuses hardware runs without a real sign-in,
+  and the service checks the template.
+* Now a page whose server answers signs the presenter in only through that server. With no passphrase set,
+  it says so. The mock stays only for a copy of the page with no server, such as the artifact.
+* `apps/maxcut-demo/server/tests/test_page.py` drives the page in a browser (Chromium, through Node's
+  Playwright) to check this.
+
 ### The MaxCut demo's server: real runs, and hardware for the presenter
 
 * `apps/maxcut-demo/server` (FastAPI, no Qiskit) serves the demo page and runs graphs through the service.
