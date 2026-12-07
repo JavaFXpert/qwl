@@ -137,8 +137,11 @@ finished. On `429`, wait as `Retry-After` says and ask again; on `interrupted`, 
 
 `examples/clients/maxcut_service_client.py` does this in Python, with the standard library only:
 `start(graph)` returns a run ID, `check(run_id)` how the run stands, and `solve(graph)` both, waiting.
-`service/tests/test_client.py` runs it against the service served over HTTP. The same in JavaScript,
-for a Node server (18 or later):
+On hardware, under a template a person approved ("Under a template", below):
+`start_on_hardware(graph, template)` returns a run ID (`nodes` is the graph's own unless given),
+`check(run_id)` follows it, `solve_on_hardware(graph, template)` waits for it (about 5 minutes), and
+`budget(template)` says what is left of the UTC day. `service/tests/test_client.py` runs it against the
+service served over HTTP. The same in JavaScript, for a Node server (18 or later):
 
 ```js
 const headers = {Authorization: `Bearer ${process.env.QWL_KEY}`, "Content-Type": "application/json"};
@@ -156,7 +159,25 @@ async function check(runId) {                          // status: queued, runnin
   if (!r.ok) throw new Error(`${r.status}: ${(await r.json()).detail}`);
   return r.json();                                     // completed: .outputs.cut, .outputs.partition, ...
 }
+
+async function startOnHardware(graph, template) {      // -> the run ID; follow it with check(), every 15 s or so
+  const nodes = 1 + Math.max(...graph.flatMap(([i, j]) => [i, j]));
+  const r = await fetch(`${url}/workloads/maxcut-vqe/runs`, {method: "POST", headers,
+    body: JSON.stringify({backend: "ibm_kingston", template, inputs: {nodes, graph}})});
+  const said = await r.json();
+  if (r.status === 409 && r.headers.get("Retry-After"))  // another hardware run is going: try again later
+    throw Object.assign(new Error(said.detail), {retryAfter: Number(r.headers.get("Retry-After"))});
+  if (!r.ok) throw new Error(`${r.status}: ${said.detail ?? said.error}`);   // 403: the template refused it
+  return said.run_id;
+}
 ```
+
+A hardware run is not a simulation: it uses QPU time from the template's daily budget, takes minutes,
+and is not asked for again on `interrupted` (a person continues it; its `note` says how). Answer the
+user's request with the run ID and look again from the server, rather than holding the request open. On
+`409` with `Retry-After`, another hardware run is going: say so, or try later. On `403`, the template
+refused the run, and the reason (the budget or run count for the day, the template's state, or inputs
+outside it) does not change by waiting: offer a simulation instead.
 
 ### A hardware run
 
