@@ -40,6 +40,8 @@ SPENT = ("used", "submitting")
 NO_KEYS = ("QWL_SERVICE_REQUIRE_KEYS=1 needs at least one key in QWL_SERVICE_PLANNER_KEYS or "
            "QWL_SERVICE_APPROVER_KEYS: a service on a public address is not left open. Make a key with: "
            "python -m qwl_service new-key NAME")
+# What QWL's record of a simulation says that the service's own record says already, or that is always empty.
+SAID_ALREADY = ("name", "backend", "started", "finished")
 RESTARTED = ("the service stopped (a restart or a deploy) while this simulation was running, and nothing of it was "
              "kept: ask for it again")
 
@@ -72,6 +74,7 @@ class Service:
         self._locks: dict[str, asyncio.Lock] = {}
         self.queue: asyncio.Queue | None = None       # simulations waiting their turn; made in the event loop
         self.waiting: list[str] = []                  # their run IDs, in order
+        self.simulator_task: asyncio.Task | None = None  # the worker that runs them
 
     # ------------------------------------------------------------------ queued simulations
     def start_queue(self) -> None:
@@ -101,7 +104,8 @@ class Service:
         try:
             path = self.workload(record["workload"])
             found = await self.engine.simulate(path, record["inputs"], record["simulator"], record.get("seed"))
-            state = {k: v for k, v in public(found).items() if k not in ("next", "run_id")}
+            state = {k: v for k, v in public(found).items()
+                     if k not in ("next", "run_id", *SAID_ALREADY) and not (k == "jobs" and not v)}
             record.update(state=state, qwl_run_id=found.get("run_id"))
         except HTTPException as e:                   # the workload was taken off the service meanwhile
             record["state"] = {"status": "failed", "error": e.detail}
@@ -296,7 +300,7 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
     async def lifespan(app):
         with _only_service(config.home):
             service.start_queue()
-            simulator = asyncio.create_task(service.simulator())
+            simulator = service.simulator_task = asyncio.create_task(service.simulator())
             task = asyncio.create_task(service.collector()) if config.hardware else None
             log.info("QWL service %s: workloads in %s, home %s, hardware %s, %d planner and %d approver key(s)",
                      __version__, config.workloads, config.home, "on" if config.hardware else "off",
@@ -331,6 +335,16 @@ def create_app(config: Config | None = None, engine=None) -> FastAPI:
                 "ibm_hosts": status.get("ibm_hosts"), "workloads": len(service.workloads.describe()),
                 "runs_pending": len(service.runs.pending()), "simulations_waiting": len(service.waiting)}
         return JSONResponse(redact(body), status_code=200 if body["ok"] else 503)
+
+    @app.get("/live")
+    async def live():
+        """For a host's frequent health check: the service answers and its simulation queue is running. Starts no
+        qwl process and contacts nobody (GET /health asks qwl about versions and the account, about 1 s)."""
+        task = service.simulator_task
+        if task is None or task.done():
+            return JSONResponse({"ok": False, "error": "the simulation queue is not running: restart the service"},
+                                status_code=503)
+        return {"ok": True, "simulations_waiting": len(service.waiting)}
 
     @app.get("/workloads")
     async def workloads(who: Caller = Depends(caller)):

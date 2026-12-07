@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service: a light health check, and a finished simulation says each thing once
+
+* `GET /live` answers a host's frequent health checks without starting a `qwl` process: `200` while the
+  service answers and its simulation queue runs, `503` if the queue has stopped. `render.yaml` uses it in
+  place of `/health`, which Render called every few seconds, each call starting `qwl status`. `/health`
+  is unchanged, for a person or a monitor.
+* A finished simulation's answer no longer repeats QWL's record of the run beside the service's:
+  `name`, `backend` (always empty for a simulation), `started`, `finished`, and an empty `jobs` are left
+  out; `started_at` and `finished_at` stay.
+
 ### The service as an image, with queued simulations, and a Render blueprint (simulations only)
 
 * `POST /workloads/{name}/simulations` queues a simulation and answers at once (`202`) with a run ID;

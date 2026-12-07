@@ -690,3 +690,33 @@ def test_the_service_listens_where_its_host_says():
     assert address({}) == ("127.0.0.1", 8000)
     assert address({"PORT": "10000", "QWL_SERVICE_HOST": "0.0.0.0"}) == ("0.0.0.0", 10000)    # as Render sets it
     assert address({"PORT": "10000", "QWL_SERVICE_PORT": "9000"}) == ("127.0.0.1", 9000)
+
+
+# ---------------------------------------------------------------- what a host checks, and what a client reads
+def test_the_liveness_check_asks_qwl_nothing_and_says_whether_the_queue_runs(make):
+    client, engine = make(keys=({"app": hash_key(PLANNER_KEY)}, {}))
+    asked = []
+
+    async def status():
+        asked.append("status")
+        return {}
+
+    engine.status = status
+    with client:
+        r = client.get("/live", headers={"Authorization": ""})         # no key needed, as for /health
+        assert r.status_code == 200 and r.json() == {"ok": True, "simulations_waiting": 0}
+        client.app.state.service.simulator_task.cancel()                # the queue's worker is gone
+        time.sleep(0.1)
+        r = client.get("/live", headers={"Authorization": ""})
+        assert r.status_code == 503 and r.json()["ok"] is False and "queue" in r.json()["error"]
+    assert asked == []                                                 # no qwl process started for it
+
+
+def test_a_finished_simulation_says_each_thing_once(make):
+    client, _ = make()
+    with client:
+        found = finished(client, client.post(f"/workloads/{NAME}/simulations").json()["run_id"])
+    assert found["status"] == "completed" and found["started_at"] and found["finished_at"]
+    for twice in ("name", "backend", "started", "finished", "jobs"):     # QWL's record of the run, said again
+        assert twice not in found, twice
+    assert found["workload"] == NAME and found["target"] == "ideal simulator" and found["simulator"] == "ideal"
