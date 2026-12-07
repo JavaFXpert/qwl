@@ -9,8 +9,9 @@ after pull request 102 (a MaxCut VQE example that a program calls with a graph, 
 pull request 103 (the same example, cheaper per call), and after pull request 105 (a managed workflow
 uploaded without its approval code refuses to start), and after pull request 107 (a template rule
 `any`, so a run can give an input such as a graph any value the workload accepts), and after pull
-request 108 (phase 1 of a web service on Render: queued simulations, an image and a blueprint, built
-and run locally, not yet deployed). It also holds the rest of that plan.
+request 108 (phase 1 of a web service on Render: queued simulations, an image and a blueprint). The
+owner deployed phase 1 on Render early on 2026-12-07 (UTC), and a MaxCut simulation of a graph sent to
+it came back right. It also holds the rest of that plan.
 
 ## Rules for a session working on this repository
 
@@ -278,10 +279,11 @@ simulations and agents (`qwl mcp --managed-standin` refuses one with a QPU). Pla
 that backend, show the person the plan and its code, and only after their yes run
 `qwl deploy WORKFLOW.qwl.yaml --standin ~/qwl-standin-qpu --approve CODE`.
 
-## A web service on Render (phase 1 built, not deployed)
+## A web service on Render (phase 1 deployed: simulations only)
 
 The owner's aim: a web app sends a workload's inputs (for MaxCut, a graph) and gets results back
-asynchronously, with the circuits simulated or on IBM hardware. Render does not host QWL yet.
+asynchronously, with the circuits simulated or on IBM hardware. Since 2026-12-07 Render hosts the
+service for simulations at **https://qwl-service.onrender.com** (no IBM account there).
 
 **What exists.** `service/` is a FastAPI prototype the owner specified on 2026-12-05 after trying a
 managed workflow for interactive use (about 3½ minutes of start-up every job, and at the time a
@@ -292,8 +294,8 @@ given to it as hashes; the IBM key only through its environment. `service/README
 
 **The plan, in phases.**
 
-1. *Simulation only, no IBM.* **Built** (pull request 108), **not deployed.** What it is: see "What is
-   on main". Tried in this session's container with Docker (the build went through a local base image
+1. *Simulation only, no IBM.* **Built** (pull request 108) and **deployed** (below). What it is: see
+   "What is on main". Tried in this session's container with Docker (the build went through a local base image
    that trusts the session's proxy; the Dockerfile itself is unchanged by that): without a key it
    refused to start; with one it ran as user `qwl` and `/health` gave `pins_match: true`; a MaxCut
    simulation of two joined triangles (graph in the request) found the largest cut, 5, in about 6 s;
@@ -302,12 +304,24 @@ given to it as hashes; the IBM key only through its environment. `service/README
    the running one `interrupted` and ran the two waiting; results outlived the container (a volume at
    `/var/qwl`). MaxCut fixes `target.seed: 7`, which wins over a request's seed, as QWL always does;
    the answer carries a `seed_note` saying so.
-   **To deploy** (the owner, in Render's dashboard): `python -m qwl_service new-key app`, keep the key
-   for the web app's server, make a Blueprint from this repository, and give the `app=...` entry as
-   `QWL_SERVICE_PLANNER_KEYS`. render.com could not be reached from the session, so the blueprint was
-   written from memory of Render's format: check `plan: standard` (2 GB), `region: virginia`, the disk
-   and the health check against Render's pages first. Render's request timeout and health-check
-   timing were not verified either; `/health` takes well under a second here.
+   **Deployed** by the owner from Render's dashboard, with a Claude session guiding (it could not see
+   or drive the dashboard; render.com and onrender.com are not reachable from the session's network,
+   so it checked from the owner's Mac). The owner made a key with plain Python (the same as
+   `python -m qwl_service new-key app`; the key stays with the owner, the Keychain was suggested), made
+   a Blueprint named `qwl-service` from `main`, and gave the `app=...` entry as
+   `QWL_SERVICE_PLANNER_KEYS`. Render accepted `render.yaml` as written ("Create web service qwl-service
+   (Standard)"). Render now applies changes to `render.yaml` on `main` by itself, and every push to
+   `main` redeploys the service (a simulation running then ends as `interrupted`). The log at start:
+   `workloads in /app/workloads, home /var/qwl, hardware off, 1 planner and 0 approver key(s)`.
+   Checked: `/health` from the Mac gave `ok`, `can_simulate`, `hardware_enabled: false`, `ibm_set_up:
+   false`, `pins_match: true`, 2 workloads; requests without a key got `401`; a MaxCut simulation of
+   two joined triangles (`[[0,1],[1,2],[2,0],[3,4],[4,5],[5,3],[0,3]]`), queued with the key, completed
+   in about 9 s from request to result (3 s of it the run): cut 5 of 7 edges, the largest, 99.1% of
+   shots on a largest cut, both expectations passed, seed 7 (the workload's own).
+   Seen then: Render's health check calls `/health` every few seconds, each call starting `qwl status`
+   (well under a second, but constant work on one CPU); and a finished simulation's answer carries
+   QWL's `started`/`finished`, `name` and `backend: null` beside the service's `started_at`/
+   `finished_at`. Both are small clean-ups, not faults.
 2. *Hardware with an approval per run.* Configuration only: the IBM key as Render secrets,
    `QWL_SERVICE_HARDWARE=1`, approver keys. Verify once, with the owner's yes, a `minimize` in a
    session submitted through `qwl submit` on the service.
@@ -325,8 +339,12 @@ given to it as hashes; the IBM key only through its environment. `service/README
 
 (The rule for a list input that was here is decided and built: `any`, pull request 107, above.)
 
-Next: the owner deploys phase 1 and calls it from the web app. Phase 2 starts only with the owner's
-yes, since it puts the IBM key on Render.
+Next: the web app calls the service from its server (the key in the server's secrets, never in the
+browser; post, then poll `GET /runs/{run_id}`); a lighter health check for Render and a tidier answer.
+Phase 2 starts only with the owner's yes, since it puts the IBM key on Render. Turning hardware on
+also needs approver keys in the same change: with `QWL_SERVICE_HARDWARE=1` and none, the service
+refuses to start, and since Render follows `render.yaml` on `main`, a push of that alone would take
+the deployed service down.
 
 ## Still open
 
