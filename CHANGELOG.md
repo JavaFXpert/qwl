@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The Render blueprint turns hardware on
+
+* `render.yaml` sets `QWL_SERVICE_HARDWARE=1` (phase 2): the deployed service can plan, submit and
+  collect runs on IBM machines. Each run still needs a plan that a person with an approver key read and
+  approved, for one run. The approver keys and the IBM account are set in Render's dashboard, not in the
+  file, and the service refuses to start with hardware on and no approver key. Approval codes, the
+  language and existing workloads are unchanged.
+
 ### A submitted run in a session keeps its session until it ends
 
 * `qwl submit` (and `qwl_submit`, and so the service) started every run with `--detach`, which ends the

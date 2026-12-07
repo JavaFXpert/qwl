@@ -47,12 +47,15 @@ def test_the_health_check_is_a_route_that_needs_no_key():
     assert SERVICE["healthCheckPath"] == "/live" and {"/live", "/health"} <= paths
 
 
-def test_the_deployed_service_simulates_only_and_needs_keys():
+def test_the_deployed_service_needs_keys_and_keeps_secrets_out_of_the_repository():
     env = {v["key"]: v for v in SERVICE["envVars"]}
-    assert env["QWL_SERVICE_HARDWARE"]["value"] == "0"
+    assert env["QWL_SERVICE_HARDWARE"]["value"] == "1"
     assert env["QWL_SERVICE_REQUIRE_KEYS"]["value"] == "1" and env_of_image()["QWL_SERVICE_REQUIRE_KEYS"] == "1"
     assert env["QWL_SERVICE_PLANNER_KEYS"].get("sync") is False                    # set in the dashboard, never here
-    assert not any(k.startswith("QISKIT_IBM") for k in env)                         # no IBM account in phase 1
+    for secret in ("QISKIT_IBM_TOKEN", "QISKIT_IBM_INSTANCE", "QWL_SERVICE_APPROVER_KEYS"):
+        assert "value" not in env.get(secret, {}), secret                          # the dashboard holds them
+    text = (ROOT / "render.yaml").read_text()
+    assert "QWL_SERVICE_APPROVER_KEYS" in text and "QISKIT_IBM_TOKEN" in text     # named, so a reader knows to set them
     assert env_of_image()["QWL_SERVICE_HOST"] == "0.0.0.0"
 
 

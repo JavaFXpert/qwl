@@ -216,7 +216,7 @@ status.
 * [AGENTS-SETUP.md](AGENTS-SETUP.md) — running workloads from an AI agent: Grok Bot, Claude, any MCP client.
 * [service/](service/README.md) — a prototype HTTP service that runs registered workloads on request: simulators at
   once or queued, IBM machines only with a plan a named person approved, for one run. An image
-  (`service/Dockerfile`) and a Render blueprint (`render.yaml`) deploy it, for simulations only so far. It has tests of its own (`cd service && pytest`).
+  (`service/Dockerfile`) and a Render blueprint (`render.yaml`) deploy it, with hardware runs behind a person's approval. It has tests of its own (`cd service && pytest`).
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```
