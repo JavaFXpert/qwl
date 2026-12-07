@@ -89,6 +89,7 @@ qwl run hello.qwl.yaml
 | Run the classical side on Slurm with a QPU (QRMI) | `runtime: {type: slurm}` | `profiles/ibm-hpc.yaml` |
 | Run it as an IBM managed workflow | `runtime: {type: managed_workflow}` | `profiles/ibm-managed.yaml` |
 | Deploy a variational algorithm once and call it from a program (a web app), with a new graph each time | `minimize`, a `list` input, a managed workflow | `15-maxcut-vqe`, `profiles/maxcut-managed.yaml`, `clients/maxcut_client.py` |
+| Train classically, sample several circuits in one job, then apply a rule no QUBO holds (QAMOO portfolio selection under a CVaR limit) | `compute`, a `sample` sweep bound from computed values | `16-portfolio-selection` |
 
 ## Use it from an AI agent
 
@@ -166,7 +167,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (388 tests) runs every local path on simulators: all examples
+The test suite (407 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated

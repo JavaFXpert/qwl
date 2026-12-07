@@ -5,6 +5,28 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A new example: portfolio selection under a risk limit, by QAMOO
+
+* `examples/16-portfolio-selection.qwl.yaml` and `examples/lib/portfolio_selection.py` follow the course notebook's
+  main example and the paper it is built on (Ruiz, Ghosh and Woerner, arXiv:2609.13790v2): buy one lot of each
+  asset or none, propose portfolios by QAOA at nine preferences between profit and variance, pool them, and choose
+  the most profitable one whose Gaussian CVaR is within a limit. The answer key, made by listing every portfolio,
+  grades the choice and never makes it.
+* As in the paper, the QAOA angles are trained classically (here exactly, for up to 12 assets): two linear-ramp
+  slopes per weight, by a grid and a local search (its App. C), at depth 2. The quantum computer only samples:
+  one job, one circuit per weight. The menu's numbers enter the circuit as parameter values, so the circuit for a
+  number of assets is the same for every menu.
+* Inputs: `assets`, `menu` (one row per asset: profit, response to two shared factors, own risk), `shots` per
+  weight, `confidence` and `cvar_limit`. A menu the model cannot take stops the run before the quantum task.
+* The outputs are summaries: the choice and the exact best, the archive and its front, and for each weight the
+  trained (noise-free) and sampled average scores and the classical weighted-sum winner. No histogram.
+* Two expectations, set from noisy simulations of 21 menus on the noise models of two IBM machines
+  (`tools/calibrate_portfolio_selection.py`): the samples beat random guessing (0.3 on a scale where random is 0
+  and the best is 1; the noisy runs reached 0.59 or more, random guessing 0.12 at most), and the archive's front
+  covers at least 90% of the exact front's hypervolume. With so few portfolios random guessing covers most of the
+  front too, so that one is a floor, not a comparison. Neither depends on the risk limit a run asks for.
+* No language change. The example has not run on hardware.
+
 ### The MaxCut demo: the presenter chooses the machine, least busy by default
 
 * Beside "Run on IBM Quantum", a Machine menu offers "Least busy" and each machine the template allows that
