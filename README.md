@@ -171,7 +171,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (559 tests) runs every local path on simulators: all examples
+The test suite (574 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -234,6 +234,11 @@ status.
   service: anyone simulates, and a presenter signed in with a passphrase runs on IBM hardware under the approved
   template. Without the server, the page replays recorded runs and computes a changed menu in the browser. Its server
   has tests of its own (`cd apps/portfolio-selection-demo/server && pytest`).
+* [apps/portfolio-allocation-demo/](apps/portfolio-allocation-demo/README.md) — a web page for unit 3 of the course
+  notebooks: four fictional assets held in units of $100 under business rules, fees and a risk limit. QAOA, two local
+  searches and random guessing propose holdings, each graded against the exact best of all 256; change a rule that is
+  checked after the run and the same proposals are graded again. The page replays recorded runs and computes a
+  changed case in the browser.
 * [apps/finance-landscape-demo/](apps/finance-landscape-demo/README.md) — web pages for unit 1 of the course
   notebooks, one per example: Decide (which trades settle together: QAOA proposes batches, the ledger check
   chooses), Price (an option) and Risk (the chance of a severe loss on two loans whose

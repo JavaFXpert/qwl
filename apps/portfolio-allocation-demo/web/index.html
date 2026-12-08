@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en" data-look="drafting">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfolio Allocation Demo</title>
+<meta name="claude:search" content="An interactive portfolio-allocation demo: four fictional assets take 0 to 3 units of $100 each, with exactly $400 invested, under business rules, trading fees and a risk limit. QAOA, built with Qiskit, proposes holdings; classical code checks every rule; and its proposals are compared with two local searches and random guessing, all graded against the exact best of all 256 holdings. Tabs explain the holdings, the score and its budget penalty, the circuit, its training, the rules and the comparison, and show what ran on the simulator or on IBM Quantum hardware. Styled like an engineering drawing on grid paper, with alternative instrument-panel and datasheet looks.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="css/looks.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="plane">
+<div class="sheet">
+
+<header class="top">
+  <div class="title">
+    <h1>Portfolio allocation, by QAOA</h1>
+    <p class="label">Holdings under rules, fees and risk · a matched comparison · Qiskit · IBM Quantum</p>
+  </div>
+  <div class="side-top">
+    <details class="proto" id="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each of the eight cases. A case you change is computed in your browser: the same training and circuits, simulated exactly, with the samples drawn here. “Run on IBM Quantum” replays the same numbers at a hardware job’s pace.</p></details>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+
+<main class="work">
+
+<section class="pane pane-plane" aria-labelledby="p-h">
+  <div class="figline planeline"><span class="label" id="p-h">Fig. 1 — Holdings</span><span class="label grow" id="p-meta"></span><button class="btn" id="open-edit">✎ Edit case</button></div>
+  <div class="fig plane-fig" id="plane-fig">
+    <svg id="plane" role="img" aria-label="Every holding, by risk and expected net profit"></svg>
+    <div class="editbar" id="editbar" hidden><span>Editing the case’s rules</span></div>
+    <div class="editor" id="editor" hidden></div>
+  </div>
+  <p class="hint" id="hint"></p>
+  <div class="pick" id="pick" hidden></div>
+  <div class="chips" id="chips" aria-label="The case’s rules"></div>
+
+  <div class="scrub" id="scrub">
+    <button class="btn icon" id="play" aria-label="Play"></button>
+    <input type="range" id="step" min="0" max="5" value="0" aria-label="Method">
+    <output id="step-out" for="step"></output>
+  </div>
+
+  <div class="tools" id="tools-view">
+    <label class="sel"><span class="label">Case</span>
+      <select id="preset"></select>
+    </label>
+    <span class="grow"></span>
+    <button class="btn primary" id="simulate">Simulate</button>
+    <label class="sel machine" id="machine-pick" hidden><span class="label">Machine</span>
+      <select id="machine" aria-label="IBM Quantum machine"></select>
+    </label>
+    <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>
+  </div>
+  <div class="tools" id="tools-edit" hidden>
+    <span class="note" id="edit-note"></span>
+    <span class="grow"></span>
+    <button class="btn" id="cancel-edit">Cancel</button>
+    <button class="btn primary" id="done-edit">Done</button>
+  </div>
+</section>
+
+<section class="pane pane-side">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-algorithm" aria-selected="true" aria-controls="algorithm">Algorithm</button>
+    <button role="tab" id="tab-backend" aria-selected="false" aria-controls="backend">Backend</button>
+  </div>
+
+  <div class="panel" id="algorithm" role="tabpanel" aria-labelledby="tab-algorithm">
+    <div class="subtabs" role="tablist" aria-label="The algorithm, step by step">
+      <button role="tab" data-part="holdings" aria-selected="true"><span class="n">1</span>Holdings</button>
+      <button role="tab" data-part="score" aria-selected="false"><span class="n">2</span>Score</button>
+      <button role="tab" data-part="circuit" aria-selected="false"><span class="n">3</span>Circuit</button>
+      <button role="tab" data-part="training" aria-selected="false"><span class="n">4</span>Training</button>
+      <button role="tab" data-part="rules" aria-selected="false"><span class="n">5</span>Rules</button>
+      <button role="tab" data-part="comparison" aria-selected="false"><span class="n">6</span>Compare</button>
+    </div>
+    <div class="wpick" id="cpick" hidden>
+      <button class="btn icon" id="c-prev" aria-label="Previous circuit">‹</button>
+      <span id="c-label"></span>
+      <button class="btn icon" id="c-next" aria-label="Next circuit">›</button>
+    </div>
+
+    <article class="part" id="part-holdings" data-part="holdings">
+      <h2><span class="n">1</span> How much of each asset</h2>
+      <p>Four fictional assets, each held as 0, 1, 2 or 3 units of $100, and exactly <b>$400</b> invested: four units. The <b>base</b> task starts with $400 cash; the <b>rebalancing</b> task starts holding one unit of each, with $25 cash to pay any fees. Either way profit is the change in wealth over a year.</p>
+      <div class="model-grid">
+        <div class="rows menu-rows" id="menu-rows"></div>
+        <div class="switches">
+          <div class="figline"><span class="label">Two switches an asset</span></div>
+          <div class="rows switch-rows" id="switch-rows"></div>
+        </div>
+      </div>
+      <p id="encode-note"></p>
+      <p class="note">Fictional assets and numbers, as in the course notebook this follows. Not investment advice.</p>
+      <button class="btn ghost next" data-go="score">Next: the score ›</button>
+    </article>
+    <article class="part" id="part-score" data-part="score" hidden>
+      <h2><span class="n">2</span> A score, and a penalty for the budget</h2>
+      <p>The score balances net profit against variance with a <b>return weight</b> <i>w</i>, as in unit 2, on scales fixed by the assets (M, the most profit any counts could make; V, a bound on the variance):</p>
+      <p class="math wrap">score = w·(1 − net profit/M) + (1 − w)·variance/V</p>
+      <p>Nothing in QAOA’s usual mixer keeps the budget, so the circuit lowers the score plus a <b>penalty</b> <span class="math">λ·(units − 4)²</span>. A penalty larger than the score’s range makes every lowest score meet the budget; it does not stop a sample from breaking it. The other rules never enter the circuit.</p>
+      <div class="figline"><span class="label">Fig. 2 — The QUBO matrix, two switches an asset</span><span class="label">lower is better</span></div>
+      <div class="fig heat-fig"><svg id="qmap" role="img" aria-label="The score's coefficients for this circuit"></svg></div>
+      <p id="score-note"></p>
+      <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
+    </article>
+    <article class="part" id="part-circuit" data-part="circuit" hidden>
+      <h2><span class="n">3</span> The circuit</h2>
+      <p>Eight qubits, one layer. From every holding at once, the <b>cost layer</b> turns each one’s phase by its score; the <b>mixer</b> makes the phases interfere, so low scores grow likely. The budget penalty couples every pair of switches, so all 28 pairs get an RZZ. The mixer can flip any switch, so samples can break the budget.</p>
+      <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: Hadamards, a cost layer, a mixer and measurement on eight qubits"></svg></div>
+      <p class="note" id="circuit-note"></p>
+      <button class="btn ghost next" data-go="training">Next: the training ›</button>
+    </article>
+    <article class="part" id="part-training" data-part="training" hidden>
+      <h2><span class="n">4</span> Training, on a classical computer</h2>
+      <p>Two angles, γ and β, for each of the six circuits: a grid of 41 × 41 is tried, then a local search refines the best. Each try is the circuit’s average score, worked out exactly here (256 holdings). The quantum computer only samples.</p>
+      <div class="figline"><span class="label">Fig. 3 — Average score over the angles</span><span class="label">darker is lower · ● kept</span></div>
+      <div class="fig landscape-fig"><svg id="landscape" role="img" aria-label="Average score at each pair of angles"></svg></div>
+      <p class="note" id="train-note"></p>
+      <div class="dist" id="dist"></div>
+      <button class="btn ghost next" data-go="rules">Next: the rules ›</button>
+    </article>
+    <article class="part" id="part-rules" data-part="rules" hidden>
+      <h2><span class="n">5</span> Every rule, checked classically</h2>
+      <p>Each sampled bitstring is decoded into four counts, and the holding is checked against every rule of the case: the budget, the sector cap, the cap on assets held, cash after fees, and the risk limit.</p>
+      <div class="rows rule-rows" id="rule-rows"></div>
+      <div class="figline"><span class="label" id="ledger-h">Fig. 4 — A holding’s year</span></div>
+      <div class="ledger" id="ledger"></div>
+      <button class="btn ghost next" data-go="comparison">Next: the comparison ›</button>
+    </article>
+    <article class="part" id="part-comparison" data-part="comparison" hidden>
+      <h2><span class="n">6</span> A matched comparison</h2>
+      <p>Five methods propose holdings for the same case, and each is graded against the <b>exact references</b>, found by checking all 256: the lowest score at <i>w</i> = 0.5 and the highest net profit, ties kept. The references grade; they never guide a search.</p>
+      <div class="spec" id="exact"></div>
+      <div class="figline"><span class="label">Fig. 5 — Each method against the exact best</span><span class="seg" id="seed" role="group" aria-label="Seed of the classical methods"></span></div>
+      <div class="board" id="board"></div>
+      <p class="note" id="board-note"></p>
+      <div class="figline"><span class="label">Fig. 6 — Same rules, more assets</span></div>
+      <div class="rows scale-rows" id="scale-rows"></div>
+      <p id="conclusion"></p>
+      <button class="btn ghost next" data-go="holdings">Back to the start ›</button>
+    </article>
+  </div>
+
+  <div class="panel" id="backend" role="tabpanel" aria-labelledby="tab-backend" hidden>
+    <div class="spec" id="target"></div>
+    <div class="figline"><span class="label" id="lane-h">Fig. 7 — Execution</span></div>
+    <div class="lanes" id="lanes"></div>
+    <p class="note" id="lane-note"></p>
+    <div class="figline"><span class="label">Fig. 8 — Samples on the budget, before and after noise</span><span class="label" id="noise-key"></span></div>
+    <div class="fig noise-fig"><svg id="noise" role="img" aria-label="Each circuit's share of samples on the budget: noise-free, sampled, and by chance"></svg></div>
+    <p class="note" id="noise-note"></p>
+    <div id="budget"></div>
+  </div>
+</section>
+
+</main>
+
+<nav class="phone-tabs" aria-label="Views">
+  <button data-view="plane" aria-current="page">Holdings</button>
+  <button data-view="algorithm">Algorithm</button>
+  <button data-view="backend">Backend</button>
+</nav>
+
+<footer class="foot">
+  <span class="label">Built with Qiskit · fictional assets · runs on IBM Quantum hardware when the presenter starts one</span>
+  <label class="sel"><span class="label">Look</span>
+    <select id="look">
+      <option value="drafting">Drafting sheet</option>
+      <option value="instrument">Bench instrument</option>
+      <option value="datasheet">Technical datasheet</option>
+    </select>
+  </label>
+</footer>
+
+</div>
+
+<dialog id="signin">
+  <form method="dialog" id="signin-form">
+    <h2>Presenter sign-in</h2>
+    <p>Signed in, you can also run the case on IBM Quantum hardware, within today’s budget.</p>
+    <label for="pass">Passphrase</label>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <p class="note" id="signin-note">Prototype: any passphrase signs you in.</p>
+    <p class="note err" id="signin-err" role="alert" hidden></p>
+    <div class="row"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Sign in</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
