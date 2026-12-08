@@ -1,0 +1,88 @@
+# Which trades to settle together: QAOA proposes batches of trades, and the ledger decides which can settle.
+# After the course notebook's section 1.2 (unit 1) and the unbalanced penalisation of Montañez-Barrera et al.,
+# arXiv:2211.13914.
+#
+# Each trade is in the batch or out; trade i is qubit i. A batch settles all at once, and is feasible when no account
+# ends short of cash or shares. The score QAOA lowers is the batch's priority, negated, plus a penalty on the
+# balances a batch could overdraw: the penalty discourages an overdraft and does not forbid it, so the circuit runs at
+# five strengths of it, every batch proposed goes into one archive, and the ledger check chooses. The angles are
+# trained classically (exactly, for a few trades) and the quantum computer only samples: one job, one circuit per
+# strength. The ledger's numbers enter the circuit as parameter values, so the circuit for a number of trades is the
+# same for every ledger.
+#
+#   qwl run 19-trade-settlement.qwl.yaml                                        laptop, ideal simulator
+#   qwl plan 19-trade-settlement.qwl.yaml --backend ibm_kingston                IBM QPU: one job
+qwl: "0.3"
+name: trade-settlement
+description: The batch of trades of highest priority that can settle together, from batches QAOA proposes.
+
+inputs:
+  trade_count: {type: integer, default: 4, description: "Number of trades, and of qubits"}
+  accounts:
+    type: list
+    description: "One row per account: [cash in dollars, shares]"
+    default:                 # the notebook's ledger: A, B and C
+      - [40, 0]
+      - [10, 1]
+      - [0, 1]
+  trades:
+    type: list
+    description: "One row per trade: [buyer, seller, cash, shares, priority]; accounts are numbered from 0"
+    default:                 # the notebook's four trades, T1 to T4
+      - [0, 1, 40, 1, 8]     # T1: A pays B $40 for a share
+      - [1, 2, 30, 1, 7]     # T2: B pays C $30
+      - [2, 0, 20, 1, 6]     # T3: C pays A $20
+      - [0, 2, 70, 1, 20]    # T4: A pays C $70; A can never have $70
+  shots: {type: integer, default: 32, description: Shots for each strength of the penalty}
+
+target:
+  seed: 19
+
+circuits:
+  qaoa:
+    python: lib.trade_settlement:qaoa
+    args: {trades: "${inputs.trade_count}", layers: 2}     # two QAOA layers on the linear ramp
+    measure_all: true
+
+tasks:
+  train:                     # classical: the two ramp slopes at each strength, by a grid and a local search
+    compute: {python: "lib.trade_settlement:train"}
+    args: {accounts: "${inputs.accounts}", trades: "${inputs.trades}", layers: 2}
+
+  propose:                   # quantum: one circuit per strength, in one job
+    sample: qaoa
+    bind:
+      cost0: ${tasks.train.result.cost0}
+      cost1: ${tasks.train.result.cost1}
+      mix: ${tasks.train.result.mix}
+    shots: ${inputs.shots}
+
+  choose:                    # classical: the archive, the ledger check, the choice, and the grade
+    compute: {python: "lib.trade_settlement:choose"}
+    args:
+      samples: ${tasks.propose.samples}
+      accounts: ${inputs.accounts}
+      trades: ${inputs.trades}
+      training: ${tasks.train.result}
+
+outputs:
+  choice: ${tasks.choose.result.choice}            # bits in trade order, priority, closing balances
+  exact_best: ${tasks.choose.result.exact_best}    # by checking every batch: grades the choice, never makes it
+  found_best: ${tasks.choose.result.found_best}
+  gap: ${tasks.choose.result.gap}
+  archive: ${tasks.choose.result.archive}          # every batch proposed, checked, with the strengths that proposed it
+  per_strength: ${tasks.choose.result.per_strength}
+  feasible_share: ${tasks.choose.result.feasible_share}
+  feasible_by_chance: ${tasks.choose.result.feasible_by_chance}
+  beats_guessing: ${tasks.choose.result.beats_guessing}
+  batches: ${tasks.choose.result.batches}
+
+expect:                      # the threshold from tools/calibrate_trade_settlement.py: 18 ledgers of 3 to 8 trades,
+                             # on the ideal simulator and the noise models of two IBM machines
+  - name: beats_guessing
+    value: ${tasks.choose.result.beats_guessing}
+    at_least: 0.3            # noisy simulations: 0.47 or more; random guessing: 0.18 at most (99th percentile)
+    note: The samples' average score is nearer the lowest possible than a random batch's (0 random, 1 lowest).
+# Not expected: that more of the samples settle than by chance. The penalty discourages an overdraft and does not
+# forbid it: on one of the 18 ledgers fewer sampled batches settled than random ones would, the ideal simulator's
+# too. Nor that the best batch is found: with a few trades random guessing finds it too (85% of the ledgers).

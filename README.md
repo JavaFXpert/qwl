@@ -92,6 +92,7 @@ qwl run hello.qwl.yaml
 | Train classically, sample several circuits in one job, then apply a rule no QUBO holds (QAMOO portfolio selection under a CVaR limit) | `compute`, a `sample` sweep bound from computed values | `16-portfolio-selection` |
 | Estimate an average by amplitude estimation (an option's price, a severe-loss probability), several circuits in one job, graded against the exact sum | `compute`, a list-form `sample`, values bound per circuit | `17-amplitude-estimation` |
 | Use expectation values as features for a classical classifier, in a fair comparison with classical features (one estimator job over every observation) | `compute`, `estimate` with a computed bind table | `18-quantum-features` |
+| Choose which trades settle together: QAOA proposes batches under a penalty at five strengths, and the ledger check decides | `compute`, a `sample` sweep bound from computed values | `19-trade-settlement` |
 
 ## Use it from an AI agent
 
@@ -169,7 +170,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (492 tests) runs every local path on simulators: all examples
+The test suite (510 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated

@@ -5,6 +5,32 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A new example: which trades settle together
+
+* `examples/19-trade-settlement.qwl.yaml` and `examples/lib/trade_settlement.py` follow the course notebook "Where
+  Quantum Computing Fits in Finance", section 1.2: accounts hold cash and shares, each trade moves cash one way and a
+  share the other and has a priority, and a batch of trades settles all at once when no account ends short. The best
+  batch is the feasible one of highest priority. The notebook checks all 16 batches of its four trades and runs no
+  quantum method; here QAOA proposes batches (one qubit per trade, 3 to 8 trades, 2 to 4 accounts) and the ledger
+  check decides. With every batch checked, the answer key grades the choice and never makes it.
+* The score QAOA lowers is the batch's priority (as a share of all, negated) plus the unbalanced penalisation of
+  Montañez-Barrera et al. (arXiv:2211.13914), -z + 2 z², on each balance a batch can overdraw, z the balance over the
+  span it can take: no slack qubits. Settlement conserves cash and shares, so the paper's linear term, summed over
+  every balance with one weight, would be the same for every batch; the penalty is therefore put only on the
+  balances some batch can overdraw, each in its own span. The penalty discourages an overdraft and does not forbid it:
+  on the notebook's trades the weakest strength ranks 1111 (A short of cash) lowest, and from strength 1 the
+  notebook's 1110 (21 points). The circuit runs at five strengths (0.25 to 4), one circuit each in one job; every
+  batch proposed goes into one archive.
+* As in the portfolio-selection example, the angles of each strength are trained classically and exactly on the
+  linear ramp, two layers, and the quantum computer only samples. The outputs are summaries: the choice and the exact
+  best with their closing ledgers, every batch proposed with the strengths that proposed it and which balances it
+  overdraws, each strength's scores, and the share of samples that settle against the share of all batches.
+* One expectation, from `tools/calibrate_trade_settlement.py` (18 ledgers of 3 to 8 trades, the ideal simulator and
+  two machines' noise models): `beats_guessing` at least 0.3 (noisy 0.47 or more; random guessing 0.18 at most). Two
+  things are not expected, and the file says why: that more samples settle than by chance (on one ledger fewer did,
+  on the ideal simulator too), and that the best batch is found (random guessing finds it on 85% of the ledgers).
+* 17 new tests, and the test of every example covers it; the README states 510 tests.
+
 ### The finance-landscape demo: its Learn page
 
 * `apps/finance-landscape-demo/web/learn.html`: the course notebook's quantum features (unit 1, section 1.5) in a
