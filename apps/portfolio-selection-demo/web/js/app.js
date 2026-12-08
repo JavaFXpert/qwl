@@ -367,8 +367,21 @@ import * as M from './model.js';
     const { X, Y } = editorAxes();
     let out = `<line x1="${X(-FMAX)}" x2="${X(FMAX)}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--muted)" stroke-dasharray="4 4"/>`;
     out += `<line x1="${X(0)}" x2="${X(0)}" y1="${Y(-FMAX)}" y2="${Y(FMAX)}" stroke="var(--muted)" stroke-dasharray="4 4"/>`;
-    out += `<text x="${X(FMAX)}" y="${Y(0) - 6}" font-size="10" text-anchor="end" fill="var(--muted)">with the economy →</text>`;
-    out += `<text x="${X(0) + 6}" y="${Y(FMAX) + 10}" font-size="10" fill="var(--muted)">↑ with rates</text>`;
+    const label = (x, y, anchor, text) => `<text x="${x}" y="${y}" font-size="10" text-anchor="${anchor}" fill="var(--muted)" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">${text}</text>`;
+    out += label(X(FMAX), Y(0) - 6, 'end', 'rises with the economy →');
+    out += label(X(-FMAX), Y(0) - 6, 'start', '← falls with the economy');
+    out += label(X(0) + 6, Y(FMAX) + 10, 'start', '↑ rises with interest rates');
+    out += label(X(0) + 6, Y(-FMAX) - 4, 'start', '↓ falls with interest rates');
+    // The asset tapped: a line to each other asset, as thick as the risk the two share through the factors; ink if
+    // they move together, the accent if one offsets the other.
+    if (S.sel >= 0) {
+      const a = S.menu[S.sel], shared = S.menu.map((b) => a[1] * b[1] + a[2] * b[2]);
+      const top = Math.max(1, ...shared.map(Math.abs));
+      S.menu.forEach((b, j) => {
+        if (j === S.sel || Math.abs(shared[j]) < 0.5) return;
+        out += `<line x1="${X(a[1])}" y1="${Y(a[2])}" x2="${X(b[1])}" y2="${Y(b[2])}" stroke="${shared[j] < 0 ? 'var(--accent)' : 'var(--ink)'}" stroke-width="${(1 + 5 * Math.abs(shared[j]) / top).toFixed(1)}" opacity="0.45"${shared[j] < 0 ? ' stroke-dasharray="6 4"' : ''}/>`;
+      });
+    }
     S.menu.forEach((r, i) => {
       const x = X(r[1]), y = Y(r[2]), R = radius(r[3]), sel = i === S.sel;
       out += `<g class="asset" data-asset="${i}"><circle cx="${x}" cy="${y}" r="${R}" fill="var(--sheet)" stroke="${sel ? 'var(--accent)' : 'var(--ink)'}" stroke-width="${sel ? 3 : 1.5}"/>` +
@@ -377,7 +390,7 @@ import * as M from './model.js';
     });
     svg.innerHTML = out;
     svg.setAttribute('aria-label', `${S.menu.length} assets on the plane of the two shared factors`);
-    $('p-meta').textContent = `${S.menu.length} assets · size is own risk`;
+    $('p-meta').textContent = `${S.menu.length} assets · disc size is own risk`;
     hintText();
   }
   function point(ev) { const r = svg.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
@@ -396,14 +409,14 @@ import * as M from './model.js';
     press.moved = true;
     const [e, r] = editorAxes().inv(at), row = S.menu[press.asset];
     row[1] = Math.max(-FMAX, Math.min(FMAX, half(e))); row[2] = Math.max(-FMAX, Math.min(FMAX, half(r)));
-    closePop(); drawEditor();
+    closePop(); drawEditor(); menuRows(); if (visible('cov')) covMap();
   });
   svg.addEventListener('pointerup', (ev) => {
     const p = press; press = null;
     if (!p) return;
     if (p.moved) { edited(); return; }
     if (!S.editing) { hint('Press “Edit menu” to change the assets.'); return; }
-    if (p.asset >= 0) { S.sel = S.sel === p.asset ? -1 : p.asset; if (S.sel >= 0) openPop(S.sel); else closePop(); drawEditor(); return; }
+    if (p.asset >= 0) { S.sel = S.sel === p.asset ? -1 : p.asset; drawEditor(); if (S.sel >= 0) openPop(S.sel); else closePop(); return; }
     if (S.sel >= 0) { S.sel = -1; closePop(); drawEditor(); return; }
     const [e, r] = editorAxes().inv(point(ev));
     addAsset([Math.max(-FMAX, Math.min(FMAX, half(e))), Math.max(-FMAX, Math.min(FMAX, half(r)))]);
@@ -424,14 +437,24 @@ import * as M from './model.js';
   const pop = $('pop');
   function openPop(i) {
     const r = S.menu[i];
-    pop.innerHTML = `<span class="label">${S.names[i]}</span>` +
-      `<span class="label">Profit</span><div class="stepper"><button class="btn icon" data-act="p-" aria-label="Less profit">−</button><span>${money(r[0])}</span><button class="btn icon" data-act="p+" aria-label="More profit">+</button></div>` +
-      `<span class="label">Own risk</span><div class="stepper"><button class="btn icon" data-act="o-" aria-label="Less own risk">−</button><span>${money(r[3])}</span><button class="btn icon" data-act="o+" aria-label="More own risk">+</button></div>` +
-      `<button class="btn ghost" data-act="rm">Remove</button>`;
+    pop.innerHTML = `<b class="pop-name">${S.names[i]}</b>` +
+      `<div class="pop-row"><span><b>Profit</b><small>expected, a year</small></span><div class="stepper"><button class="btn icon" data-act="p-" aria-label="Less profit">−</button><span>${money(r[0])}</span><button class="btn icon" data-act="p+" aria-label="More profit">+</button></div></div>` +
+      `<div class="pop-row"><span><b>Own risk</b><small>swings no other asset shares</small></span><div class="stepper"><button class="btn icon" data-act="o-" aria-label="Less own risk">−</button><span>${money(r[3])}</span><button class="btn icon" data-act="o+" aria-label="More own risk">+</button></div></div>` +
+      `<button class="btn ghost" data-act="rm">Remove ${S.names[i]}</button>`;
     pop.hidden = false;
-    const { X, Y } = editorAxes(), x = X(r[1]), y = Y(r[2]), w = pop.offsetWidth, h = pop.offsetHeight, R = radius(r[3]);
-    pop.style.left = Math.max(8, Math.min(box.w - w - 8, x - w / 2)) + 'px';
-    pop.style.top = (y + R + 10 + h < box.h ? y + R + 10 : Math.max(8, y - R - h - 10)) + 'px';
+    // in the corner of the figure that covers the fewest assets (then the farthest from this one), so the asset
+    // and its lines stay in view
+    const { X, Y } = editorAxes(), x = X(r[1]), y = Y(r[2]), w = pop.offsetWidth, h = pop.offsetHeight;
+    const W0 = fig.clientWidth, H0 = fig.clientHeight;               // as laid out now, after the hint changed
+    const corners = [[8, ED.t - 4], [W0 - w - 8, ED.t - 4], [8, H0 - h - 8], [W0 - w - 8, H0 - h - 8]];
+    const covered = ([cx, cy]) => S.menu.filter((row) => {           // assets the box would sit on
+      const ax = X(row[1]), ay = Y(row[2]), R = radius(row[3]) + 14;
+      return ax + R > cx && ax - R < cx + w && ay + R > cy && ay - R < cy + h;
+    }).length;
+    const far = ([cx, cy]) => Math.hypot(cx + w / 2 - x, cy + h / 2 - y);
+    const [left, top] = corners.reduce((a, c) => (covered(c) < covered(a) || (covered(c) === covered(a) && far(c) > far(a)) ? c : a));
+    pop.style.left = Math.max(8, left) + 'px';
+    pop.style.top = Math.max(8, top) + 'px';
   }
   function closePop() { pop.hidden = true; }
   pop.addEventListener('click', (ev) => {
@@ -538,8 +561,8 @@ import * as M from './model.js';
   function hintText() {
     if (S.hintMsg) return;
     $('hint').textContent = S.editing
-      ? (S.sel >= 0 ? 'Drag it to change how it moves with the economy and rates; use the steps for its profit and own risk.'
-        : 'Tap an asset to change it · drag it to move it · tap space to add one.')
+      ? (S.sel >= 0 ? `The lines show what ${S.names[S.sel]} moves with: thick for much shared risk, dashed where one offsets the other. Drag it to change how it moves with the economy and rates.`
+        : 'Each disc is an asset: across, how its profit moves with the economy; up, with interest rates. Assets out the same way from the centre rise and fall together, the farther out the more; opposite ways, one offsets the other; near the centre, little is shared. Disc size: its own risk. Inside: its expected profit a year. Tap one to change it, drag to move it, tap space to add one.')
       : !S.run ? 'Press Simulate to have QAOA propose portfolios, or “Edit menu” to change the assets.'
         : S.run.phase !== 'done' ? (S.run.kind === 'hardware' ? 'Training on a classical computer, then one job on the quantum computer…' : 'Training, then sampling…')
           : `${describe()}. The rule is a line: what is below it fails; change the rule to choose again.`;

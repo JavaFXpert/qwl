@@ -28,9 +28,12 @@ with no new run.
   profit-minded, and the archive's front is drawn through them. The rule `CVaR <= limit` is the line
   `profit = kappa * sd - limit`; what falls below it fails. At the end the exact front and the best possible portfolio
   are shown beside the choice.
-* **Edit menu** (with Cancel and Done): each asset is a disc on the plane of the two shared factors (the economy across,
-  rates up), its size its own risk. Drag to move it, tap it for its profit and own risk, tap space to add one: 4 to 10
-  assets.
+* **Edit menu** (with Cancel and Done): each asset is a disc on the plane of the two shared factors: across, how its
+  profit rises or falls with the economy; up, with interest rates (the axes say so at both ends). Assets out the same
+  way from the centre rise and fall together; opposite ways, one offsets the other. Its size is its own risk, and the
+  number inside its expected profit a year. Tap an asset and lines show what it moves with (thick for much shared
+  risk, dashed where it offsets), and a box gives its profit and own risk, each with what it means. Drag to move it,
+  tap space to add one: 4 to 10 assets. The Model part's table and covariance follow as you drag.
 * **Algorithm**, in six parts: the model and its covariance, the score as a matrix at a chosen preference, the circuit
   and its angles, the training landscape (computed in the browser) with the circuit's likeliest portfolios, the
   archive with its front, the exact front and the classical weighted-sum winners, and the choice graded against every

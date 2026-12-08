@@ -158,6 +158,12 @@ dialog .err { color: var(--cut); }
 .plane-fig .asset { cursor: grab; }
 .rule { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rule[hidden] { display: none; }
+.pop .stepper span { min-width: 6ch; }
+.pop { flex-direction: column; align-items: stretch; gap: 6px; max-width: 300px; }
+.pop-name { font: 600 14px var(--mono); }
+.pop-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pop-row > span { display: flex; flex-direction: column; font-size: 13px; line-height: 1.2; }
+.pop-row small { color: var(--muted); font-size: 11px; }
 .rule .stepper span { min-width: 5ch; }
 .wpick { display: flex; align-items: center; justify-content: center; gap: 10px; font-family: var(--mono); font-size: 13px; }
 .wpick[hidden] { display: none; }

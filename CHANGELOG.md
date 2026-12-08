@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page's menu editor says what its directions mean
+
+* The axes say what they are at both ends: an asset's profit rises or falls with the economy (across) and with
+  interest rates (up). The hint under the figure explains the picture: assets out the same way from the centre rise
+  and fall together, the farther out the more; opposite ways, one offsets the other; near the centre, little is
+  shared; disc size is own risk; the number inside is expected profit a year.
+* Tapping an asset draws a line to each other asset, as thick as the risk the two share, dashed where one offsets the
+  other. Its box names what each setting means (profit: expected, a year; own risk: swings no other asset shares), and
+  sits in the corner of the figure that covers the fewest assets.
+* While an asset is dragged, the Model part's table and covariance follow. Nothing changes in what a menu is or how it
+  is run.
+
 ### The portfolio-selection page's Choice part says what it shows, and how to use it
 
 * Each figure of the choice now carries a line saying what it is: the portfolio to buy, its expected profit (a
