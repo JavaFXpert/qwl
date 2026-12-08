@@ -5,6 +5,41 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A new example: how much of each asset, under rules, fees and a risk limit
+
+* `examples/20-portfolio-allocation.qwl.yaml` and `examples/lib/portfolio_allocation.py` follow the course notebook
+  "Portfolio Allocation and Rebalancing" (unit 3 of three), its section 3.7: four fictional assets (unit 2's STDY,
+  GROW, UTIL and HEDG) each take 0 to 3 units of $100, and a holding invests exactly $400. Each count is two bits, a
+  one-unit and a two-unit switch, so the search uses eight qubits; 31 of the 256 holdings meet the budget.
+* The rules of a case are inputs: a cap on STDY and GROW together, a cap on the assets held, rebalancing from one
+  unit of each with $25 cash and fees paid from it (a rate on gross traded dollars and a fixed fee per changed
+  asset; cash may not go below zero), and a CVaR limit under a Gaussian or a stress-scenario model of the year.
+* QAOA (one layer) lowers the notebook's score plus a budget penalty at three weights (0, 0.5, 1) and two strengths
+  of it: weak (0.01), and the smallest whole number above the score's range (2, or 3 with high fees), which makes
+  every global minimum meet the budget. Only the fees and the budget enter the circuit; every other rule is checked
+  classically on every holding proposed. The angles are trained classically and exactly, by a grid over (gamma, beta)
+  and a local search where the notebook used COBYLA from seeded starts; the quantum computer only samples: one job,
+  six circuits, 1024 shots each by default. The menu and the fees reach the circuit as parameter values, so one
+  circuit of 28 couplings runs every case.
+* Then the notebook's matched comparison: the two QAOA pools beside a local search of 80 evaluations, a pool of
+  three such searches (237) and 3072 random draws, at the notebook's seeds 11, 29 and 47, all graded against the
+  exact references (lowest score and highest net profit, ties kept) of all 256 holdings, which never guide a search.
+  The classical methods' random numbers come from a small generator written for this module, not NumPy's, so the
+  demo page can repeat them exactly; per-seed results differ from the notebook's saved ones (Local 80 misses the best
+  profit by $3 at seeds 29 and 47 here, by $1 at seed 47 there). The outputs are summaries: which holdings each
+  method proposed, never how often.
+* On the notebook's numbers it gives the notebook's results: the eight cases' feasible holdings (31, 20, 11, 11, 4,
+  4, 6 and 1) and exact references, the fee ledger, both risk models of no trade ($7.09 against $44), the penalty
+  bounds, and the capstone's sector cap of 1. At the sufficient penalty about 29% of samples meet the budget,
+  against 31 in 256 by chance (the notebook: 18 to 32%).
+* Expectations from `tools/calibrate_portfolio_allocation.py` (the notebook's eight cases and four random ones, the
+  ideal simulator and two machines' noise models): `beats_guessing` at least 0.3 (noisy 0.597 or more; random
+  guessing 0.032 at most) and `meets_the_budget`, the sufficient pool's share on the budget at least 0.05 above
+  chance (noisy 0.139 or more; random guessing 0.016 at most). Not expected: that QAOA finds the exact best, which
+  random guessing finds too on 256 holdings.
+* A case the module refuses (a sector cap of 9, fees without rebalancing) stops the run before the quantum task.
+  29 new tests (28, and the test of every example covers it); the README states 559 tests.
+
 ### The finance-landscape demo: kernels, and sequence models in the self-check
 
 * The Learn page's "Another representation" part has an optional note, "Kernels, in the research", from the course
