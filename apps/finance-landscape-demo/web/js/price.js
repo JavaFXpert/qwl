@@ -116,7 +116,8 @@ import * as M from './model.js';
 
   // ------------------------------------------------------------------------------------------ a live run
   // Posted to the page's server, then followed: the outputs arrive together when the run has finished (one job).
-  function body() { return { ...cur().inputs, shots: S.shots, option: { ...S.option } }; }
+  // The page sends its option; the server checks it and works out the workload's inputs, as option() does here.
+  function body() { return { option: { ...S.option }, shots: S.shots }; }    // the server works out the inputs
   async function liveStart(kind) {
     clearRun(); S.editing = false; S.failure = null;
     const run = { kind, source: 'live', outputs: null, phase: 'queued', view: {}, key: cur().key, shots: S.shots };
@@ -174,7 +175,7 @@ import * as M from './model.js';
   function resume() {
     if (!API.live || !S.owner || !API.hardware) return;
     api('GET', `${PAGE}/hardware-runs/current`).then((found) => {
-      const o = found && found.option;
+      const o = found && found.model;
       if (!validOption(o) || (S.run && S.run.source === 'live' && S.run.phase !== 'done')) return;
       S.editing = false; S.option = { down: o.down, up: o.up, rate: o.rate, strike: o.strike }; S.preset = matchPreset();
       if (SHOTS.includes(found.shots)) S.shots = found.shots;
@@ -754,7 +755,7 @@ import * as M from './model.js';
       const r = await fetch('api/session', { credentials: 'same-origin' });
       const s = r.ok ? await r.json() : null;
       if (!s || typeof s.live !== 'boolean') return;
-      Object.assign(API, s, { server: true });
+      Object.assign(API, s, { server: true, hardware: Array.isArray(s.hardware) && s.hardware.includes(PAGE) });
       S.owner = !!API.presenter; $('signin-note').hidden = true;
       $('proto').hidden = API.live;
       refreshBudget();

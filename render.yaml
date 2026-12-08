@@ -87,3 +87,34 @@ services:
         generateValue: true
       - key: PORTFOLIO_SELECTION_DEMO_BEHIND_PROXY    # a visitor's address is the last one in X-Forwarded-For
         value: "1"
+
+  # The finance-landscape demo's pages and their server (apps/finance-landscape-demo; see its README): unit 1 of the
+  # course notebooks, a page per example. Like the other demos it needs no Qiskit, and runs models through qwl-service
+  # with a planner key of its own. Set in Render's dashboard, never here: FINANCE_LANDSCAPE_DEMO_SERVICE_KEY (the key
+  # itself; its NAME=SHA256 entry, finance-landscape-demo=..., goes in qwl-service's QWL_SERVICE_PLANNER_KEYS),
+  # FINANCE_LANDSCAPE_DEMO_PRESENTER (python -m finance_landscape_demo passphrase) and
+  # FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE (the code of the amplitude-estimation template approved on qwl-service).
+  # Without the key the pages replay recorded runs; without the passphrase or a template they offer no hardware runs.
+  - type: web
+    name: finance-landscape-demo
+    runtime: python
+    plan: starter             # no Qiskit here: a small instance; it does not sleep between visits
+    region: virginia
+    buildCommand: pip install -r apps/finance-landscape-demo/server/requirements.txt
+    startCommand: cd apps/finance-landscape-demo/server && python -m finance_landscape_demo
+    healthCheckPath: /api/live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: FINANCE_LANDSCAPE_DEMO_SERVICE_URL
+        value: https://qwl-service.onrender.com
+      - key: FINANCE_LANDSCAPE_DEMO_SERVICE_KEY
+        sync: false
+      - key: FINANCE_LANDSCAPE_DEMO_PRESENTER
+        sync: false
+      - key: FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE
+        sync: false
+      - key: FINANCE_LANDSCAPE_DEMO_SECRET          # signs the presenter's cookie and the pages' run tokens
+        generateValue: true
+      - key: FINANCE_LANDSCAPE_DEMO_BEHIND_PROXY    # a visitor's address is the last one in X-Forwarded-For
+        value: "1"
