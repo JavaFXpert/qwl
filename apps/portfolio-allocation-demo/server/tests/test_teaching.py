@@ -160,3 +160,28 @@ def test_the_capstone_and_the_pair_calculator(serve):
     assert "2 × 1 × 2 × 26" in found["cross"] and "104" in found["cross"] and "as shown" in found["cross"]   # the notebook's
     assert "2 × 1 × 2 × 19" in found["own"] and "76" in found["own"]                    # one asset's two lots
     assert "STDY’s 2-unit switch" in found["diag"] and "as shown" in found["diag"]
+
+
+def test_each_part_carries_the_notebooks_checks_and_one_worked_out_from_the_page(serve):
+    """HANDOFF.md's convention: the notebook's own checks in its words, each in the part that teaches its idea, and a
+    check on every part worked out from the case on the page; each with the question, "Think it through first, then
+    look", and the answer behind a toggle, in the part, not in a dialog."""
+    found = look(serve(), """
+      out.parts = {};
+      for (const part of ['holdings', 'score', 'circuit', 'training', 'rules', 'comparison']) {
+        await p.click(`.subtabs [data-part="${part}"]`); await p.waitForTimeout(120);
+        out.parts[part] = await p.$$eval(`#part-${part} .check`, (cs) => cs.map((c) => ({ label: c.querySelector('.label').textContent,
+          think: !!c.querySelector(':scope > .think'), hidden: !c.querySelector('details').open, inDialog: !!c.closest('dialog') })));
+        await p.click(`#check-${part} summary`);
+        (out.answers = out.answers || {})[part] = await text(`#check-${part} details .note`);
+      }
+    """)
+    own = {"holdings": 3, "score": 4, "circuit": 0, "training": 0, "rules": 7, "comparison": 2}
+    for part, listed in found["parts"].items():
+        assert sum(c["label"].startswith("Check your understanding") for c in listed) == own[part], part
+        assert sum(c["label"] == "Check · worked out from this page" for c in listed) == 1, part
+        assert all(c["think"] and c["hidden"] and not c["inDialog"] for c in listed), part
+    assert sum(own.values()) == 16                                           # every check in notebook 3
+    answers = found["answers"]
+    assert "meets the $400 budget" in answers["holdings"] and "28" in answers["circuit"] and "1681" in answers["training"]
+    assert "of 31" in answers["rules"] and "99.999" in answers["comparison"] and "Together" in answers["score"]

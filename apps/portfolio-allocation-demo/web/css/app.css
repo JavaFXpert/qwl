@@ -277,3 +277,12 @@ dialog .err { color: var(--cut); }
 .cap-rows { grid-template-columns: max-content max-content max-content; gap: 3px 16px; font-size: 13px; justify-content: start; }
 .cap-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
 .pair-note { font-size: 13px; }
+
+/* Checks: the notebook's own and the page's, in the parts (HANDOFF.md) */
+.check { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
+.check > p { margin: 0 0 4px; }
+.check > .label { color: var(--accent); }
+.check > .think { color: var(--muted); font-size: 12px; }
+.check.computed { border-left-style: dashed; }
+.check.computed:empty { display: none; }
+.check .about p { margin-top: 6px; }
