@@ -435,3 +435,23 @@ def test_the_server_works_out_the_ledgers_inputs_as_the_page_and_the_recorder_do
     record = recorder()
     for preset in DECIDE:
         assert pages.ledger_inputs(preset["model"]) == record.decide_inputs(preset["model"]) == preset["inputs"]
+
+
+# ---------------------------------------------------------------------------------------------------- teaching
+# The course notebook's checks, each on the page of its section: a question, its explanation behind a toggle
+CHECKS = {"decide.html": ["Why can choices that look good one at a time break the ledger’s limits together?"],
+          "price.html": ["At a strike of $110", "Why don’t many ordinary measurements"],
+          "risk.html": ["the same expected loss differ in their exposure to a severe loss"],
+          "learn.html": ["For a request that did not fill (y = 0)", "Does a better prediction score show a speedup"]}
+
+
+@pytest.mark.parametrize("page", sorted(CHECKS))
+def test_each_page_carries_the_notebooks_checks_with_their_answers_hidden(page):
+    html = (WEB / page).read_text()
+    checks = re.findall(r'<div class="check">(.*?)</div>', html, re.S)
+    assert len(checks) == len(CHECKS[page])
+    for question, check in zip(CHECKS[page], checks):
+        shown, hidden = check.split("<details", 1)
+        assert question in shown and "Show the explanation" in hidden and "</details>" in hidden
+    if page == "learn.html":                                   # the answer is in the check, not in the text before it
+        assert "0.64" not in html.split('<div class="check">')[0]
