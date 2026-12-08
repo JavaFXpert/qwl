@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: where each page fits
+
+* "Where this fits", a button in each page's header, opens the course notebook's section 1.1 for that page: the
+  three kinds of task (optimization, estimation, learning) with each one's output and the quantum step proposed for
+  it, this page's marked and the others linked; the course's two questions of every proposal (which step would the
+  quantum computer perform, and how would we know whether it helped?); the notebook's six-step workflow, filled in
+  for the page's example; and Check 1.1. On a phone the tasks stack.
+* `js/fits.js` holds it, shared by the pages; each page's spec gives its task and its six steps. A test checks each
+  page's. The README states 525 tests.
+
 ### The finance-landscape demo: the notebook's checks
 
 * Each page carries its section's "Check your understanding" from the course notebook, in the part that teaches it:

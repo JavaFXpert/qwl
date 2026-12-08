@@ -32,6 +32,14 @@ function jointChart(m, w, h, { tag }, top0 = 26) {
 }
 
 run({
+  fits: { task: 'estimation', steps: [
+    'How likely are the two loans to lose more than the threshold together?',
+    'Each loan’s chance of default and loss given default, and how much their defaults depend on each other',
+    'A probability (or the expected loss)',
+    'Amplitude estimation of the tail probability (the quantum step)',
+    'Against the exact sum, classical Monte Carlo and ordinary sampling',
+    'Dependence moves the tail while the expected loss stays put; the answer is only as good as the dependence model',
+  ] },
   page: 'risk', firstPreset: 'rho8', firstPart: 'loans',
   parts: ['loans', 'dependence', 'circuit', 'amplify', 'estimate', 'judge'],
   inputs: (m) => M.loans(m),
