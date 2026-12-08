@@ -15,6 +15,94 @@ listed under "Unreleased": documents that were valid stay valid.
   Decide's Fig. 1 says its batches run highest priority first (shorter on a phone).
 * `server/tests/test_teaching.py` holds the teaching's browser tests; its first checks all four pages' controls,
   axes and editors. The server has 95 tests.
+### The portfolio-allocation demo's server
+
+* `apps/portfolio-allocation-demo/server` serves the page and runs cases through the service, as the
+  portfolio-selection demo's server runs menus; it is that server, copied and adapted, with the same passphrase code
+  (a test checks it against the MaxCut demo's). A page sends a case: the four assets, the sector cap (0 to 6), the
+  cap on assets held (1 to 4), the funding, the fees (0 to 20% and $0 to $10, only when rebalancing), the risk model,
+  the confidence, the limit, 1 to 8 scenarios whose probabilities add up to 1, and 256, 512 or 1024 shots per circuit.
+  Anything else is refused before the service sees it.
+* Anyone may simulate, 20 times per address every 10 minutes. Only the presenter may run on hardware, under the
+  approved portfolio-allocation template (`PORTFOLIO_ALLOCATION_DEMO_TEMPLATE`), on the machine they choose or the
+  least busy one with room for 8 qubits. A hardware run slow to start is found, not lost, and a reloaded page follows
+  it with its case.
+* `render.yaml` has it as the `portfolio-allocation-demo` service; its key, passphrase and template are set in
+  Render's dashboard. Its README says how. 62 tests of its own, among them a real simulation through the real service
+  and the page in a browser; the repository's suite is unchanged.
+
+### The portfolio-allocation demo: its page
+
+* `apps/portfolio-allocation-demo/web` is the demo of unit 3 of the course notebooks ("Portfolio Allocation and
+  Rebalancing", its section 3.7). Fig. 1 draws all 256 holdings by risk and expected net profit (specks break the
+  budget, rings break another rule of the case, filled dots are allowed), with the Gaussian risk limit as a line;
+  each method's proposals land in turn (QAOA at each penalty, Local 80, Local grid 237, Uniform 3072, the classical
+  ones at a chosen seed), then the exact references. Tap any dot for that holding: its counts, switches and Qiskit
+  bitstring, its net profit, risk and CVaR, the rules it breaks and the methods that proposed it.
+* The notebook's eight cases are the presets. Edit mode (Cancel, Done) changes the case's rules: the funding and the
+  fees change the circuit's score and need a new run; a cap or the risk limit is only checked after the run, and
+  Done grades the same proposals again with no new run, as the notebook's capstone does.
+* Six parts after the notebook: how much of each asset (two switches an asset, 31 of 256 on the budget), the score
+  and its budget penalty (the QUBO matrix of a chosen circuit, and the penalty's bound), the circuit (eight qubits,
+  28 couplings, one layer), the training landscape over (γ, β) and the likeliest holdings, every rule and one
+  holding's year under both risk models, and the comparison: the exact references, a board of the five methods,
+  how fast random coverage falls with more assets, and a qualified conclusion. The Backend tab has the shots per
+  circuit (256 to 1024) and a chart of each circuit's samples on the budget, before and after noise, against chance.
+* `js/model.js` is the workload's module line for line, in the same order of operations: the page trains, compares
+  and grades as the module does, the local searches' and random guessing's results digit for digit (their random
+  numbers are the module's). `web/data/recorded.json` holds a run of each case on the ideal simulator
+  (`tools/record.py`). Code is copied from the portfolio-selection demo, not shared.
+* No server yet: the page replays the recorded runs, and computes a changed case in the browser. 15 new tests; the
+  README states 574 tests.
+
+### The service runs the portfolio-allocation example, and has a template for it
+
+* The image registers `portfolio-allocation` (`examples/20-portfolio-allocation.qwl.yaml` with its module).
+  `POST /workloads/portfolio-allocation/simulations` simulates it for the case a request sends; a case the module
+  refuses ends the simulation as failed, with its reason.
+* `service/workloads/portfolio-allocation.template.yaml` is its approval template: one circuit of eight qubits for every
+  case, built and checked at approval; any `menu`, `rebalance`, `limit_risk` and `scenarios` (the workload checks
+  them), `sector_cap` 0 to 6, `held_cap` 0 to 4, `fee_rate` 0 to 0.2, `fixed_fee` 0 to 10, `risk_model` gaussian or
+  scenario, `confidence` 0.9, 0.95 or 0.99, `cvar_limit` 0 to 100 (all of them reach only the classical training, the
+  circuit's parameter values and the checks after the job), `shots` 256 to 1024 per circuit, any machine, 600 s a run,
+  1800 s and 6 runs a UTC day, until 2027-01-07. A run is one sampler job of six circuits, at most 6144 shots; the
+  first approved run measures what it costs.
+* Nothing is approved by this change. A person approves the template at a terminal on the service, as for the others.
+
+### A new example: how much of each asset, under rules, fees and a risk limit
+
+* `examples/20-portfolio-allocation.qwl.yaml` and `examples/lib/portfolio_allocation.py` follow the course notebook
+  "Portfolio Allocation and Rebalancing" (unit 3 of three), its section 3.7: four fictional assets (unit 2's STDY,
+  GROW, UTIL and HEDG) each take 0 to 3 units of $100, and a holding invests exactly $400. Each count is two bits, a
+  one-unit and a two-unit switch, so the search uses eight qubits; 31 of the 256 holdings meet the budget.
+* The rules of a case are inputs: a cap on STDY and GROW together, a cap on the assets held, rebalancing from one
+  unit of each with $25 cash and fees paid from it (a rate on gross traded dollars and a fixed fee per changed
+  asset; cash may not go below zero), and a CVaR limit under a Gaussian or a stress-scenario model of the year.
+* QAOA (one layer) lowers the notebook's score plus a budget penalty at three weights (0, 0.5, 1) and two strengths
+  of it: weak (0.01), and the smallest whole number above the score's range (2, or 3 with high fees), which makes
+  every global minimum meet the budget. Only the fees and the budget enter the circuit; every other rule is checked
+  classically on every holding proposed. The angles are trained classically and exactly, by a grid over (gamma, beta)
+  and a local search where the notebook used COBYLA from seeded starts; the quantum computer only samples: one job,
+  six circuits, 1024 shots each by default. The menu and the fees reach the circuit as parameter values, so one
+  circuit of 28 couplings runs every case.
+* Then the notebook's matched comparison: the two QAOA pools beside a local search of 80 evaluations, a pool of
+  three such searches (237) and 3072 random draws, at the notebook's seeds 11, 29 and 47, all graded against the
+  exact references (lowest score and highest net profit, ties kept) of all 256 holdings, which never guide a search.
+  The classical methods' random numbers come from a small generator written for this module, not NumPy's, so the
+  demo page can repeat them exactly; per-seed results differ from the notebook's saved ones (Local 80 misses the best
+  profit by $3 at seeds 29 and 47 here, by $1 at seed 47 there). The outputs are summaries: which holdings each
+  method proposed, never how often.
+* On the notebook's numbers it gives the notebook's results: the eight cases' feasible holdings (31, 20, 11, 11, 4,
+  4, 6 and 1) and exact references, the fee ledger, both risk models of no trade ($7.09 against $44), the penalty
+  bounds, and the capstone's sector cap of 1. At the sufficient penalty about 29% of samples meet the budget,
+  against 31 in 256 by chance (the notebook: 18 to 32%).
+* Expectations from `tools/calibrate_portfolio_allocation.py` (the notebook's eight cases and four random ones, the
+  ideal simulator and two machines' noise models): `beats_guessing` at least 0.3 (noisy 0.597 or more; random
+  guessing 0.032 at most) and `meets_the_budget`, the sufficient pool's share on the budget at least 0.05 above
+  chance (noisy 0.139 or more; random guessing 0.016 at most). Not expected: that QAOA finds the exact best, which
+  random guessing finds too on 256 holdings.
+* A case the module refuses (a sector cap of 9, fees without rebalancing) stops the run before the quantum task.
+  29 new tests (28, and the test of every example covers it); the README states 559 tests.
 
 ### The finance-landscape demo: kernels, and sequence models in the self-check
 
