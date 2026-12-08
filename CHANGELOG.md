@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation page: the capstone, and a pair calculator
+
+* The notebook's capstone (3.9) is a panel in the Rules part: predict first, then lower or raise the cap on STDY and
+  GROW (the page's real rule) and read the case before against now (allowed holdings, the best allowed, the best the
+  run proposed), the explanation behind a toggle. On the Sector cap case, 2 units to 1 gives 20 → 11 allowed and
+  $24 → $20, as the notebook works out, with no new run.
+* Tapping a cell of Fig. 2, the QUBO matrix, works out its coefficient as the notebook works the 76a₀a₁ and 104 terms:
+  the variance's part and the penalty's, and on the diagonal the profit's too; with fees, the fees' part. A browser
+  test checks both. The server has 67 tests.
+
 ### The portfolio-allocation page: settings drawn while their part is open
 
 * With the Score part open, Fig. 1 draws the chosen circuit's line of equal score through its lowest-scoring holding

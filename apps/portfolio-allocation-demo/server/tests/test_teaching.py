@@ -131,3 +131,32 @@ def test_what_each_setting_means_is_drawn_while_its_part_is_open(serve):
     assert found["lowest"] == found["model"]                                  # each circuit's weight, the model's lowest
     assert found["front"] == 8 and found["missed"] == ["0202", "0211"]        # the notebook's eight against six
     assert "keeps only 6" in found["note"]
+
+
+def test_the_capstone_and_the_pair_calculator(serve):
+    """The capstone (the notebook's 3.9): on the Sector cap case, lowering the cap from 2 units to 1 leaves 11 allowed
+    holdings of 20, the best (0,1,3,0) at $20, and the same proposals graded again with no new run. The pair
+    calculator: a tapped cell of Q is worked out as the notebook works its terms, and adds up to the cell."""
+    found = look(serve(), """
+      await p.selectOption('#preset', 'sector'); await ran();
+      await p.click('.subtabs [data-part="rules"]'); await p.waitForTimeout(150);
+      out.cap = await text('#cap-out');
+      await p.click('#cap-less'); await p.waitForTimeout(200);
+      out.after = await p.$$eval('#cap-rows span', (s) => s.map((x) => x.textContent));
+      out.why = await p.$eval('#cap-why', (e) => e.textContent);
+      out.stillRun = await p.evaluate(() => !document.getElementById('simulate').disabled && document.getElementById('step-out').textContent);
+      await p.selectOption('#preset', 'base'); await p.waitForTimeout(200);
+      await p.click('.subtabs [data-part="score"]');
+      while (!(await p.$eval('#c-prev', (b) => b.disabled))) await p.click('#c-prev');
+      await p.click('#c-next');                                                          // w = 0.5, the weak penalty
+      await p.click('#qmap [data-q="0,3"]'); out.cross = await text('#q-note');
+      await p.click('#qmap [data-q="0,1"]'); out.own = await text('#q-note');
+      await p.click('#qmap [data-q="1,1"]'); out.diag = await text('#q-note');
+    """)
+    rows = dict(zip(found["after"][3::3], zip(found["after"][4::3], found["after"][5::3])))
+    assert found["cap"] == "2 units" and rows["STDY + GROW at most"] == ("2 units", "1 unit")
+    assert rows["allowed holdings"] == ("20", "11") and rows["the best allowed (exact)"][1] == "0130, $20"
+    assert "only removes holdings: 20 → 11" in found["why"] and "never rise" in found["why"]
+    assert "2 × 1 × 2 × 26" in found["cross"] and "104" in found["cross"] and "as shown" in found["cross"]   # the notebook's
+    assert "2 × 1 × 2 × 19" in found["own"] and "76" in found["own"]                    # one asset's two lots
+    assert "STDY’s 2-unit switch" in found["diag"] and "as shown" in found["diag"]
