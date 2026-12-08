@@ -312,7 +312,10 @@ import * as M from './model.js';
     out += `<g clip-path="url(#plot)"><polygon points="${X(0)},${Y(-S.limit)} ${X(xmax)},${Y(k * xmax - S.limit)} ${X(xmax)},${Y(lo)} ${X(0)},${Y(lo)}" fill="var(--cut)" opacity="0.07"/>`;
     out += `<line x1="${X(0)}" y1="${Y(-S.limit)}" x2="${X(xmax)}" y2="${Y(k * xmax - S.limit)}" stroke="var(--cut)" stroke-width="1.5" stroke-dasharray="6 4"/></g>`;
     const sdAtTop = (ymax * 0.92 + S.limit) / k;
-    if (sdAtTop < xmax * 0.95) out += `<text x="${X(sdAtTop) + 6}" y="${Y(ymax * 0.92)}" font-size="10" fill="var(--cut)">CVaR ${money(S.limit)} at ${Math.round(S.conf * 100)}%</text>`;
+    if (sdAtTop < xmax * 0.95) {             // the line's label, on the side of it with room
+      const left = X(sdAtTop) > w * 0.55;
+      out += `<text x="${X(sdAtTop) + (left ? -6 : 6)}" y="${Y(ymax * 0.92)}" font-size="10" text-anchor="${left ? 'end' : 'start'}" fill="var(--cut)" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">worst ${Math.round(100 - S.conf * 100)}% lose ≤ ${money(S.limit)}</text>`;
+    }
     // every portfolio, faintly: the answer key, used only to grade
     let dots = '';
     for (let i = 0; i < m.profit.length; i++) dots += `<circle cx="${X(Math.sqrt(m.variance[i])).toFixed(1)}" cy="${Y(m.profit[i]).toFixed(1)}" r="1.8" fill="var(--uncut)" opacity="0.6"/>`;
@@ -364,8 +367,21 @@ import * as M from './model.js';
     const { X, Y } = editorAxes();
     let out = `<line x1="${X(-FMAX)}" x2="${X(FMAX)}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--muted)" stroke-dasharray="4 4"/>`;
     out += `<line x1="${X(0)}" x2="${X(0)}" y1="${Y(-FMAX)}" y2="${Y(FMAX)}" stroke="var(--muted)" stroke-dasharray="4 4"/>`;
-    out += `<text x="${X(FMAX)}" y="${Y(0) - 6}" font-size="10" text-anchor="end" fill="var(--muted)">with the economy →</text>`;
-    out += `<text x="${X(0) + 6}" y="${Y(FMAX) + 10}" font-size="10" fill="var(--muted)">↑ with rates</text>`;
+    const label = (x, y, anchor, text) => `<text x="${x}" y="${y}" font-size="10" text-anchor="${anchor}" fill="var(--muted)" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">${text}</text>`;
+    out += label(X(FMAX), Y(0) - 6, 'end', 'rises with the economy →');
+    out += label(X(-FMAX), Y(0) - 6, 'start', '← falls with the economy');
+    out += label(X(0) + 6, Y(FMAX) + 10, 'start', '↑ rises with interest rates');
+    out += label(X(0) + 6, Y(-FMAX) - 4, 'start', '↓ falls with interest rates');
+    // The asset tapped: a line to each other asset, as thick as the risk the two share through the factors; ink if
+    // they move together, the accent if one offsets the other.
+    if (S.sel >= 0) {
+      const a = S.menu[S.sel], shared = S.menu.map((b) => a[1] * b[1] + a[2] * b[2]);
+      const top = Math.max(1, ...shared.map(Math.abs));
+      S.menu.forEach((b, j) => {
+        if (j === S.sel || Math.abs(shared[j]) < 0.5) return;
+        out += `<line x1="${X(a[1])}" y1="${Y(a[2])}" x2="${X(b[1])}" y2="${Y(b[2])}" stroke="${shared[j] < 0 ? 'var(--accent)' : 'var(--ink)'}" stroke-width="${(1 + 5 * Math.abs(shared[j]) / top).toFixed(1)}" opacity="0.45"${shared[j] < 0 ? ' stroke-dasharray="6 4"' : ''}/>`;
+      });
+    }
     S.menu.forEach((r, i) => {
       const x = X(r[1]), y = Y(r[2]), R = radius(r[3]), sel = i === S.sel;
       out += `<g class="asset" data-asset="${i}"><circle cx="${x}" cy="${y}" r="${R}" fill="var(--sheet)" stroke="${sel ? 'var(--accent)' : 'var(--ink)'}" stroke-width="${sel ? 3 : 1.5}"/>` +
@@ -374,7 +390,7 @@ import * as M from './model.js';
     });
     svg.innerHTML = out;
     svg.setAttribute('aria-label', `${S.menu.length} assets on the plane of the two shared factors`);
-    $('p-meta').textContent = `${S.menu.length} assets · size is own risk`;
+    $('p-meta').textContent = `${S.menu.length} assets · disc size is own risk`;
     hintText();
   }
   function point(ev) { const r = svg.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
@@ -393,14 +409,14 @@ import * as M from './model.js';
     press.moved = true;
     const [e, r] = editorAxes().inv(at), row = S.menu[press.asset];
     row[1] = Math.max(-FMAX, Math.min(FMAX, half(e))); row[2] = Math.max(-FMAX, Math.min(FMAX, half(r)));
-    closePop(); drawEditor();
+    closePop(); drawEditor(); menuRows(); if (visible('cov')) covMap();
   });
   svg.addEventListener('pointerup', (ev) => {
     const p = press; press = null;
     if (!p) return;
     if (p.moved) { edited(); return; }
     if (!S.editing) { hint('Press “Edit menu” to change the assets.'); return; }
-    if (p.asset >= 0) { S.sel = S.sel === p.asset ? -1 : p.asset; if (S.sel >= 0) openPop(S.sel); else closePop(); drawEditor(); return; }
+    if (p.asset >= 0) { S.sel = S.sel === p.asset ? -1 : p.asset; drawEditor(); if (S.sel >= 0) openPop(S.sel); else closePop(); return; }
     if (S.sel >= 0) { S.sel = -1; closePop(); drawEditor(); return; }
     const [e, r] = editorAxes().inv(point(ev));
     addAsset([Math.max(-FMAX, Math.min(FMAX, half(e))), Math.max(-FMAX, Math.min(FMAX, half(r)))]);
@@ -421,14 +437,24 @@ import * as M from './model.js';
   const pop = $('pop');
   function openPop(i) {
     const r = S.menu[i];
-    pop.innerHTML = `<span class="label">${S.names[i]}</span>` +
-      `<span class="label">Profit</span><div class="stepper"><button class="btn icon" data-act="p-" aria-label="Less profit">−</button><span>${money(r[0])}</span><button class="btn icon" data-act="p+" aria-label="More profit">+</button></div>` +
-      `<span class="label">Own risk</span><div class="stepper"><button class="btn icon" data-act="o-" aria-label="Less own risk">−</button><span>${money(r[3])}</span><button class="btn icon" data-act="o+" aria-label="More own risk">+</button></div>` +
-      `<button class="btn ghost" data-act="rm">Remove</button>`;
+    pop.innerHTML = `<b class="pop-name">${S.names[i]}</b>` +
+      `<div class="pop-row"><span><b>Profit</b><small>expected, a year</small></span><div class="stepper"><button class="btn icon" data-act="p-" aria-label="Less profit">−</button><span>${money(r[0])}</span><button class="btn icon" data-act="p+" aria-label="More profit">+</button></div></div>` +
+      `<div class="pop-row"><span><b>Own risk</b><small>swings no other asset shares</small></span><div class="stepper"><button class="btn icon" data-act="o-" aria-label="Less own risk">−</button><span>${money(r[3])}</span><button class="btn icon" data-act="o+" aria-label="More own risk">+</button></div></div>` +
+      `<button class="btn ghost" data-act="rm">Remove ${S.names[i]}</button>`;
     pop.hidden = false;
-    const { X, Y } = editorAxes(), x = X(r[1]), y = Y(r[2]), w = pop.offsetWidth, h = pop.offsetHeight, R = radius(r[3]);
-    pop.style.left = Math.max(8, Math.min(box.w - w - 8, x - w / 2)) + 'px';
-    pop.style.top = (y + R + 10 + h < box.h ? y + R + 10 : Math.max(8, y - R - h - 10)) + 'px';
+    // in the corner of the figure that covers the fewest assets (then the farthest from this one), so the asset
+    // and its lines stay in view
+    const { X, Y } = editorAxes(), x = X(r[1]), y = Y(r[2]), w = pop.offsetWidth, h = pop.offsetHeight;
+    const W0 = fig.clientWidth, H0 = fig.clientHeight;               // as laid out now, after the hint changed
+    const corners = [[8, ED.t - 4], [W0 - w - 8, ED.t - 4], [8, H0 - h - 8], [W0 - w - 8, H0 - h - 8]];
+    const covered = ([cx, cy]) => S.menu.filter((row) => {           // assets the box would sit on
+      const ax = X(row[1]), ay = Y(row[2]), R = radius(row[3]) + 14;
+      return ax + R > cx && ax - R < cx + w && ay + R > cy && ay - R < cy + h;
+    }).length;
+    const far = ([cx, cy]) => Math.hypot(cx + w / 2 - x, cy + h / 2 - y);
+    const [left, top] = corners.reduce((a, c) => (covered(c) < covered(a) || (covered(c) === covered(a) && far(c) > far(a)) ? c : a));
+    pop.style.left = Math.max(8, left) + 'px';
+    pop.style.top = Math.max(8, top) + 'px';
   }
   function closePop() { pop.hidden = true; }
   pop.addEventListener('click', (ev) => {
@@ -467,9 +493,10 @@ import * as M from './model.js';
     $('open-edit').hidden = S.editing;
     $('open-edit').disabled = !!busy;
     fig.classList.toggle('editing', S.editing);
-    document.querySelectorAll('#conf button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.conf === S.conf)));
-    $('limit').textContent = money(S.limit);
-    $('less').disabled = S.limit <= 0; $('moreLimit').disabled = S.limit >= 100;
+    document.querySelectorAll('[data-conf]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.conf === S.conf)));
+    document.querySelectorAll('.limit-out').forEach((el) => { el.textContent = money(S.limit); });
+    document.querySelectorAll('.limit-less').forEach((el) => { el.disabled = S.limit <= 0; });
+    document.querySelectorAll('.limit-more').forEach((el) => { el.disabled = S.limit >= 100; });
     who();
     syncScrub();
   }
@@ -523,9 +550,9 @@ import * as M from './model.js';
   $('hardware').addEventListener('click', () => start('hardware'));
   // The rule is applied after the run, classically: changing it chooses again from the same archive.
   function setRule() { store.set('conf', S.conf); store.set('limit', S.limit); syncTools(); draw(); panels(); }
-  document.querySelectorAll('#conf button').forEach((b) => b.addEventListener('click', () => { S.conf = +b.dataset.conf; setRule(); }));
-  $('less').addEventListener('click', () => { S.limit = Math.max(0, S.limit - 1); setRule(); });
-  $('moreLimit').addEventListener('click', () => { S.limit = Math.min(100, S.limit + 1); setRule(); });
+  document.querySelectorAll('[data-conf]').forEach((b) => b.addEventListener('click', () => { S.conf = +b.dataset.conf; setRule(); }));
+  document.querySelectorAll('.limit-less').forEach((el) => el.addEventListener('click', () => { S.limit = Math.max(0, S.limit - 1); setRule(); }));
+  document.querySelectorAll('.limit-more').forEach((el) => el.addEventListener('click', () => { S.limit = Math.min(100, S.limit + 1); setRule(); }));
   $('target').addEventListener('change', (ev) => {        // the shots select lives in the Backend's spec grid
     if (ev.target.id !== 'shots') return;
     S.shots = +ev.target.value; store.set('shots', S.shots); clearRun(); syncTools(); draw(); panels();
@@ -534,8 +561,8 @@ import * as M from './model.js';
   function hintText() {
     if (S.hintMsg) return;
     $('hint').textContent = S.editing
-      ? (S.sel >= 0 ? 'Drag it to change how it moves with the economy and rates; use the steps for its profit and own risk.'
-        : 'Tap an asset to change it · drag it to move it · tap space to add one.')
+      ? (S.sel >= 0 ? `The lines show what ${S.names[S.sel]} moves with: thick for much shared risk, dashed where one offsets the other. Drag it to change how it moves with the economy and rates.`
+        : 'Each disc is an asset: across, how its profit moves with the economy; up, with interest rates. Assets out the same way from the centre rise and fall together, the farther out the more; opposite ways, one offsets the other; near the centre, little is shared. Disc size: its own risk. Inside: its expected profit a year. Tap one to change it, drag to move it, tap space to add one.')
       : !S.run ? 'Press Simulate to have QAOA propose portfolios, or “Edit menu” to change the assets.'
         : S.run.phase !== 'done' ? (S.run.kind === 'hardware' ? 'Training on a classical computer, then one job on the quantum computer…' : 'Training, then sampling…')
           : `${describe()}. The rule is a line: what is below it fails; change the rule to choose again.`;
@@ -748,27 +775,28 @@ import * as M from './model.js';
     ].join('') : '';
   }
 
+  // Each figure of the choice says what it is: a visitor need not know CVaR to read it.
   function answer() {
-    const c = cur(), m = c.m;
-    if (!done()) {
-      const exact = M.best(m, Array.from(m.profit.keys()), S.conf, S.limit);
-      $('answer').innerHTML = `<div><span class="label">Chosen</span><b>—</b></div><div><span class="label">Best possible</span><b>${exact === null ? 'none passes' : money(m.profit[exact])}</b></div>`;
-      $('baseline').textContent = '';
-      return;
-    }
-    const { chosen, exact } = choice();
-    const show = (k) => (k === null ? 'none passes' : holdings(k));
+    const c = cur(), m = c.m, n = S.menu.length, worst = { 0.9: '10%', 0.95: '5%', 0.99: '1%' }[S.conf];
+    const cell = (label, value, hint) => `<div><span class="label">${label}</span><b>${value}</b><small>${hint}</small></div>`;
+    const { chosen, exact } = done() ? choice() : { chosen: null, exact: M.best(m, Array.from(m.profit.keys()), S.conf, S.limit) };
+    const none = done() ? 'none passes' : '—';
+    const cv = chosen === null ? null : M.cvar(m, chosen, S.conf);
     $('answer').innerHTML = [
-      ['Chosen', show(chosen)],
-      ['Expected profit', chosen === null ? '—' : money(m.profit[chosen])],
-      [`Risk · CVaR at ${Math.round(S.conf * 100)}%`, chosen === null ? '—' : `${money(Math.sqrt(m.variance[chosen]))} · ${money(M.cvar(m, chosen, S.conf))} of ${money(S.limit)}`],
-      ['Best possible · missed', exact === null ? 'none passes' : `${money(m.profit[exact])} · ${chosen === null ? '—' : money(m.profit[exact] - m.profit[chosen])}`],
-    ].map(([k, v]) => `<div><span class="label">${k}</span><b>${v}</b></div>`).join('');
+      cell('Chosen', chosen === null ? none : holdings(chosen), done() ? 'buy one lot of each' : 'run it to propose portfolios'),
+      cell('Expected profit', chosen === null ? '—' : money(m.profit[chosen]), 'a year’s profit, on average'),
+      cell('Risk', chosen === null ? '—' : money(Math.sqrt(m.variance[chosen])), 'a year’s typical swing around it'),
+      cell(`Loss in the worst ${worst}`, cv === null ? '—' : money(cv), cv !== null && cv < 0
+        ? `still a gain, on average: passes` : `on average (CVaR); limit ${money(S.limit)}`),
+      cell('Best possible', exact === null ? 'none passes' : money(m.profit[exact]), `of all ${(2 ** n).toLocaleString()} portfolios, by this rule`),
+      cell('Missed', chosen === null || exact === null ? '—' : money(m.profit[exact] - m.profit[chosen]), 'profit the search left behind'),
+    ].join('');
+    if (!done()) { $('baseline').textContent = ''; return; }
     const shots = W.length * S.run.shots, key = `${S.conf}|${S.limit}|${shots}`;
     if (!c.guess.has(key)) c.guess.set(key, M.guessing(m, shots, S.conf, S.limit, 1000));
     const g = c.guess.get(key).map((v) => (v === null ? -1 : v)).sort((a, b) => a - b), med = g[Math.floor(g.length / 2)];
     const hit = exact === null ? 0 : g.filter((v) => v >= m.profit[exact] - 1e-9).length / g.length;
-    $('baseline').textContent = `The bar to clear: ${shots} random portfolios instead. Over 1,000 tries their best under the rule has a median of ${med < 0 ? 'nothing passing' : money(med)}, and is the best possible ${(100 * hit).toFixed(0)}% of the time.`;
+    $('baseline').textContent = `The bar to clear: ${shots} portfolios picked at random instead of proposed. Their best that passes is typically ${med < 0 ? 'none at all' : money(med)}, and the best possible ${(100 * hit).toFixed(0)}% of the time.`;
   }
 
   // ------------------------------------------------------------------------------------------ the backend tab

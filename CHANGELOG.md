@@ -5,6 +5,28 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page's menu editor says what its directions mean
+
+* The axes say what they are at both ends: an asset's profit rises or falls with the economy (across) and with
+  interest rates (up). The hint under the figure explains the picture: assets out the same way from the centre rise
+  and fall together, the farther out the more; opposite ways, one offsets the other; near the centre, little is
+  shared; disc size is own risk; the number inside is expected profit a year.
+* Tapping an asset draws a line to each other asset, as thick as the risk the two share, dashed where one offsets the
+  other. Its box names what each setting means (profit: expected, a year; own risk: swings no other asset shares), and
+  sits in the corner of the figure that covers the fewest assets.
+* While an asset is dragged, the Model part's table and covariance follow. Nothing changes in what a menu is or how it
+  is run.
+
+### The portfolio-selection page's Choice part says what it shows, and how to use it
+
+* Each figure of the choice now carries a line saying what it is: the portfolio to buy, its expected profit (a
+  year's, on average), its risk (a year's typical swing), its loss in the worst years (its CVaR, against the
+  limit), the best possible under the rule (out of every portfolio) and what the search missed.
+* The rule's controls are in the Choice part too, in step with the ones under Fig. 1, so a visitor can make the rule
+  stricter and watch the choice move without leaving the tab. Both say it in plain words: the worst 10%, 5% or 1%
+  of years lose at most $N (the rule line's label in Fig. 1 too).
+* The citation and Theorem II.1 fold into "About the method". Text and layout only.
+
 ### The portfolio-selection page names the QUBO
 
 * The Score part says the score is a QUBO, `score = w + xᵀQx` (only single and pair terms: one qubit per asset,

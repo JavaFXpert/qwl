@@ -37,17 +37,17 @@
   <p class="hint" id="hint"></p>
 
   <div class="rule" id="rule" role="group" aria-label="Risk rule">
-    <span class="label">Rule</span>
+    <span class="label">Worst</span>
     <div class="seg" id="conf">
-      <button class="btn" data-conf="0.9" aria-pressed="false">90%</button>
-      <button class="btn" data-conf="0.95" aria-pressed="true">95%</button>
-      <button class="btn" data-conf="0.99" aria-pressed="false">99%</button>
+      <button class="btn" data-conf="0.9" aria-pressed="false" title="the worst 10 years in 100">10%</button>
+      <button class="btn" data-conf="0.95" aria-pressed="true" title="the worst 5 years in 100">5%</button>
+      <button class="btn" data-conf="0.99" aria-pressed="false" title="the worst year in 100">1%</button>
     </div>
-    <span class="label">CVaR at most</span>
+    <span class="label">of years lose at most</span>
     <div class="stepper" role="group" aria-label="CVaR limit">
-      <button class="btn icon" id="less" aria-label="Lower limit">−</button>
-      <span id="limit"></span>
-      <button class="btn icon" id="moreLimit" aria-label="Higher limit">+</button>
+      <button class="btn icon limit-less" aria-label="Lower limit">−</button>
+      <span class="limit-out"></span>
+      <button class="btn icon limit-more" aria-label="Higher limit">+</button>
     </div>
   </div>
 
@@ -152,10 +152,26 @@
     </article>
     <article class="part" id="part-choice" data-part="choice" hidden>
       <h2><span class="n">6</span> The choice</h2>
-      <p>Each proposal’s CVaR is worked out, those over the limit are dropped, and the most profitable of the rest is chosen. If the whole front is found, the best portfolio under the rule is on it (the paper’s Theorem II.1); a sampled front gives a good guess, graded here against every portfolio.</p>
-      <div class="spec" id="answer"></div>
+      <p>A portfolio passes if its <b>CVaR</b>, its average loss in its worst years, is within the limit; the most profitable proposal that passes is chosen. Make the rule stricter and watch:</p>
+      <div class="rule" role="group" aria-label="Risk rule, here too">
+        <span class="label">Worst</span>
+        <div class="seg">
+          <button class="btn" data-conf="0.9" aria-pressed="false" title="the worst 10 years in 100">10%</button>
+          <button class="btn" data-conf="0.95" aria-pressed="true" title="the worst 5 years in 100">5%</button>
+          <button class="btn" data-conf="0.99" aria-pressed="false" title="the worst year in 100">1%</button>
+        </div>
+        <span class="label">of years lose at most</span>
+        <div class="stepper" role="group" aria-label="CVaR limit">
+          <button class="btn icon limit-less" aria-label="Lower limit">−</button>
+          <span class="limit-out"></span>
+          <button class="btn icon limit-more" aria-label="Higher limit">+</button>
+        </div>
+      </div>
+      <div class="spec answer" id="answer"></div>
       <p class="note" id="baseline"></p>
-      <p class="note">After Ruiz, Ghosh and Woerner, arXiv:2609.13790v2 (2026): 100 assets adapted to the machine’s wiring, 100 preferences, 100,000 shots each. Here, the same method at a teaching size, where every portfolio can be listed. Neither shows a quantum advantage: on the paper’s three risk-limited fronts, a classical solver did better (its Table 1).</p>
+      <details class="about"><summary>About the method</summary>
+        <p class="note">If the whole front were found, the best portfolio under the rule would be on it (Theorem II.1 of Ruiz, Ghosh and Woerner, arXiv:2609.13790v2, 2026); a sampled front gives a good guess, graded here against every portfolio. Their hardware run used 100 assets adapted to the machine’s wiring, 100 preferences and 100,000 shots each; this is the same method at a teaching size, where every portfolio can be listed. Neither shows a quantum advantage: on the paper’s three risk-limited fronts, a classical solver did better (its Table 1).</p>
+      </details>
       <button class="btn ghost next" data-go="model">Back to the start ›</button>
     </article>
   </div>
