@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt
@@ -34,7 +34,7 @@ class Page:
 # money growing by `rate`, and a call struck at `strike`. The page's bounds; its model.js works out the same inputs.
 TODAY = 100
 PRICE_BOUNDS = {"down": (40, 195), "up": (45, 200), "strike": (50, 200), "rate": (0, 0.1)}
-PRICE_SHOTS = (64, 128, 256, 512, 1024)       # per circuit point: the template allows 64 to 1024
+SHOTS = (64, 128, 256, 512, 1024)             # per circuit point: the template allows 64 to 1024
 
 
 class Option(BaseModel):
@@ -47,14 +47,14 @@ class Option(BaseModel):
 
 class PriceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    option: Option
+    model: Option
     shots: StrictInt = 256
 
 
 def option_inputs(option: dict) -> dict:
     """The workload's inputs for a call: the risk-neutral weights (the ones that price the asset itself correctly),
     each scenario's payoff, the bound (the notebook's $40, or the next $10 above the largest payoff) and the discount.
-    The page's model.js: option(); the recorder's inputs()."""
+    The page's model.js: option(); the recorder's price_inputs()."""
     p = (TODAY * (1 + option["rate"]) - option["down"]) / (option["up"] - option["down"])
     payoffs = [max(option["down"] - option["strike"], 0), max(option["up"] - option["strike"], 0)]
     return {"scenario_qubits": 1, "probabilities": [round(1 - p, 12), round(p, 12)], "payoffs": payoffs,
@@ -64,7 +64,7 @@ def option_inputs(option: dict) -> dict:
 def price_inputs(body: PriceRequest) -> tuple[dict, dict]:
     """A down price of $40 to $195, an up price of $45 to $200, a strike of $50 to $200 and a rate of 0 to 10%, with no
     free money (down < 100 (1 + rate) < up); 64, 128, 256, 512 or 1024 shots per circuit."""
-    option = body.option.model_dump()
+    option = body.model.model_dump()
     for name, (lo, hi) in PRICE_BOUNDS.items():
         if not number(option[name]) or not lo <= option[name] <= hi:
             raise HTTPException(422, "the down price is $40 to $195, the up price $45 to $200, the strike $50 to $200, "
@@ -72,15 +72,72 @@ def price_inputs(body: PriceRequest) -> tuple[dict, dict]:
     grown = TODAY * (1 + option["rate"])
     if not option["down"] < grown < option["up"]:
         raise HTTPException(422, "no free money: the asset has to be able to do worse and better than money in the bank")
-    if body.shots not in PRICE_SHOTS:
-        raise HTTPException(422, f"shots per circuit are one of {', '.join(map(str, PRICE_SHOTS))}")
+    check_shots(body.shots)
     return {**option_inputs(option), "shots": body.shots}, option
 
 
+def check_shots(shots):
+    if shots not in SHOTS:
+        raise HTTPException(422, f"shots per circuit are one of {', '.join(map(str, SHOTS))}")
+
+
+# ---------------------------------------------------------------------------------------------- Risk
+# The course notebook's two loans (unit 1, section 1.4): $100 each, defaulting with probability pd% in a year, losing
+# lgd1% and lgd2% when they do (so a loss in dollars is the LGD), and a dependence rho that mixes ordinary years (each
+# defaults on its own) with shared-fate years (both or neither). The page's bounds; its model.js works out the same.
+LOAN_BOUNDS = {"pd": (1, 30), "lgd1": (10, 100), "lgd2": (10, 100), "rho": (0, 1), "threshold": (0, 190)}
+
+
+class Loans(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pd: StrictInt | StrictFloat
+    lgd1: StrictInt | StrictFloat
+    lgd2: StrictInt | StrictFloat
+    rho: StrictInt | StrictFloat
+    threshold: StrictInt | StrictFloat
+    measure: Literal["tail", "expected"]
+
+
+class RiskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: Loans
+    shots: StrictInt = 256
+
+
+def loans_inputs(loans: dict) -> dict:
+    """The workload's inputs for the two loans: the four joint outcomes' probabilities (neither, loan 1 only, loan 2
+    only, both), and either 1 for a loss above the threshold and 0 otherwise (bound 1), or the loss itself (bound the
+    largest loss). The page's model.js: loans(); the recorder's risk_inputs()."""
+    p, r = loans["pd"] / 100, loans["rho"]
+    q = 1 - p
+    probabilities = [round(v, 12) for v in ((1 - r) * q * q + r * q, (1 - r) * p * q, (1 - r) * p * q,
+                                            (1 - r) * p * p + r * p)]
+    losses = [0, loans["lgd1"], loans["lgd2"], loans["lgd1"] + loans["lgd2"]]
+    if loans["measure"] == "tail":
+        return {"scenario_qubits": 2, "probabilities": probabilities,
+                "payoffs": [1 if loss > loans["threshold"] else 0 for loss in losses], "bound": 1, "discount": 1}
+    return {"scenario_qubits": 2, "probabilities": probabilities, "payoffs": losses,
+            "bound": loans["lgd1"] + loans["lgd2"], "discount": 1}
+
+
+def risk_inputs(body: RiskRequest) -> tuple[dict, dict]:
+    """A chance of default of 1% to 30%, each loss given default 10% to 100%, a dependence of 0 to 1, a threshold of
+    $0 to $190, the chance of a severe loss or the expected loss; 64, 128, 256, 512 or 1024 shots per circuit."""
+    loans = body.model.model_dump()
+    for name, (lo, hi) in LOAN_BOUNDS.items():
+        if not number(loans[name]) or not lo <= loans[name] <= hi:
+            raise HTTPException(422, "the chance of default is 1% to 30%, each loss given default 10% to 100%, the "
+                                     "dependence 0 to 1, and the threshold $0 to $190")
+    check_shots(body.shots)
+    return {**loans_inputs(loans), "shots": body.shots}, loans
+
+
+ESTIMATES = ("estimate", "exact", "error", "amplitude", "trace", "ordinary", "monte_carlo", "work")
 PAGES = {page.name: page for page in [
     Page(name="price", workload="amplitude-estimation", qubits=2, request=PriceRequest, inputs=price_inputs,
-         belongs=lambda inputs: isinstance(inputs, dict) and inputs.get("scenario_qubits", 1) == 1,
-         outputs=("estimate", "exact", "error", "amplitude", "trace", "ordinary", "monte_carlo", "work")),
+         belongs=lambda inputs: isinstance(inputs, dict) and inputs.get("scenario_qubits", 1) == 1, outputs=ESTIMATES),
+    Page(name="risk", workload="amplitude-estimation", qubits=3, request=RiskRequest, inputs=risk_inputs,
+         belongs=lambda inputs: isinstance(inputs, dict) and inputs.get("scenario_qubits") == 2, outputs=ESTIMATES),
 ]}
 
 
@@ -94,5 +151,5 @@ def recorded_model(page: Page, web, inputs: dict) -> dict | None:
     given = {k: v for k, v in (inputs or {}).items() if k != "shots"}
     for preset in presets:
         if isinstance(preset, dict) and preset.get("inputs") == given:
-            return preset.get("option")
+            return preset.get("model")
     return None

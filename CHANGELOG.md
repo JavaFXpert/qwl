@@ -5,6 +5,23 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: its Risk page
+
+* `apps/finance-landscape-demo/web/risk.html` is the unit's two loans (section 1.4): $100 each, the same chance of
+  default, a loss given default each, and a dependence ρ that mixes ordinary years with shared-fate ones. The chance
+  of a loss above a threshold (1% independent, 8.2% at ρ = 0.8) or the expected loss ($10 at any ρ) is estimated as on
+  the Price page, with the same workload and template: the four joint outcomes on two qubits and an ancilla, one job.
+* Edit mode shows the four outcomes as bars, at this dependence and at none, with the severe ones marked; steppers
+  change the chance of default, each LGD, ρ and the threshold, and a switch picks what to estimate. Six parts follow
+  the notebook: the loans, defaults together (its table and chart), the circuit on three qubits, amplification of a
+  rare event, the four methods, and what it shows and doesn't. A row of links under the title moves between pages.
+* `web/js/estimation.js` now holds what the two pages share (the run, the presenter, Fig. 1, amplification, the
+  estimate and the Backend tab); `price.js` and `risk.js` hold each page's own model, editor, units and parts. A page
+  sends `{"model": ..., "shots": ...}`; the recordings keep the page's model under `model`.
+* `tools/record.py` records both pages (`price.json`, `risk.json`). The server has the Risk page in `pages.py`: its
+  bounds, its inputs worked out as `model.js` and the recorder do, and machines with room for three qubits. 71 server
+  tests (14 new); the repository's suite gains 7, and the README states 469 tests.
+
 ### The finance-landscape demo's server
 
 * `apps/finance-landscape-demo/server` serves the demo's pages and runs their models through the service, as the

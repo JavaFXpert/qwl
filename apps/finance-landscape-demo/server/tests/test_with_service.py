@@ -54,7 +54,7 @@ def test_an_option_is_priced_by_the_service_and_followed_to_its_answer(service):
     demo = TestClient(create_app(Config(service_url=service, service_key=KEY, secure_cookies=False)))
     assert demo.get("/api/session").json()["live"] is True
     option = {"down": 70, "up": 150, "rate": 0.02, "strike": 105}       # an option a visitor made in edit mode
-    r = demo.post("/api/price/simulations", json={"option": option, "shots": 512})
+    r = demo.post("/api/price/simulations", json={"model": option, "shots": 512})
     assert r.status_code == 202, r.text
     run = r.json()["run"]
     deadline = time.monotonic() + 240
@@ -70,4 +70,20 @@ def test_an_option_is_priced_by_the_service_and_followed_to_its_answer(service):
     assert [t["power"] for t in out["trace"]] == [0, 1, 2, 4] and all(t["shots"] == 512 for t in out["trace"])
     assert out["ordinary"]["shots"] == 2048 and view["expectations_passed"] is True
     assert view["backend"] == "ideal" and view["finished_at"]
-    assert demo.post("/api/price/hardware-runs", json={"option": option}).status_code == 403
+    assert demo.post("/api/price/hardware-runs", json={"model": option}).status_code == 403
+
+
+def test_loans_are_estimated_by_the_service_and_followed_to_their_answer(service):
+    demo = TestClient(create_app(Config(service_url=service, service_key=KEY, secure_cookies=False)))
+    loans = {"pd": 10, "lgd1": 40, "lgd2": 60, "rho": 0.8, "threshold": 80, "measure": "tail"}    # the notebook's
+    r = demo.post("/api/risk/simulations", json={"model": loans})
+    assert r.status_code == 202, r.text
+    deadline = time.monotonic() + 240
+    while True:
+        view = demo.get(f"/api/runs/{r.json()['run']}").json()
+        if view["status"] not in ("queued", "running") or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    assert view["status"] == "completed", view
+    out = view["outputs"]
+    assert out["exact"] == pytest.approx(0.082) and abs(out["error"]) < 0.02 and view["expectations_passed"] is True
