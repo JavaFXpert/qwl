@@ -156,7 +156,7 @@ def test_the_presenter_chooses_the_machine_a_hardware_run_uses(serve):
                                 ["ibm_torino", "ibm_torino · 5 waiting"], ["ibm_kingston", "ibm_kingston · 12 waiting"]]
     posted = [a[2] for a in service.asked if a[1] == "/workloads/portfolio-selection/runs"]
     assert [p["backend"] for p in posted] == ["ibm_torino"]
-    assert found["lane"].startswith("Fig. 6 — One job on ibm_torino")
+    assert found["lane"].startswith("Fig. 7 — One job on ibm_torino")
     assert "ibm_torino · IBM Quantum" in found["target"] and "Next hardware runibm_torino" in found["target"]
     assert found["kept"] == "ibm_torino"                                       # the choice is kept
 

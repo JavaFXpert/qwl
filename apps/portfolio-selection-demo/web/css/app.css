@@ -173,6 +173,7 @@ dialog .err { color: var(--cut); }
 .part .fig { flex: 1 1 120px; min-height: 110px; }
 .part .circuit-fig { flex: none; min-height: 0; }
 .noise-fig { flex: 1 1 120px; min-height: 120px; }
+.part .tail-fig { flex: none; height: 130px; min-height: 0; }
 .part svg text, .noise-fig svg text { font-family: var(--mono); }
 .model-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; flex: none; }
 .model-cov { display: flex; flex-direction: column; gap: 6px; min-height: 0; }

@@ -101,3 +101,20 @@ def test_the_looks_are_the_maxcut_demos():
     """Copied unchanged from the MaxCut demo, so a change to one is made to both."""
     mine, theirs = WEB / "css" / "looks.css", ROOT / "apps" / "maxcut-demo" / "web" / "css" / "looks.css"
     assert mine.read_text() == theirs.read_text()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_page_tail_constants_are_the_normal_distributions():
+    """The loss-tail chart's VaR and CVaR multipliers (model.js) are Phi^-1(alpha) and phi(Phi^-1(alpha)) / (1 - alpha)
+    for the three confidence levels the page offers, as the paper's Eq. 7 and the workload's module have them."""
+    import statistics
+
+    script = (f"import * as M from {json.dumps((WEB / 'js' / 'model.js').as_uri())};\n"
+              "console.log(JSON.stringify({ z: M.Z, kappa: M.KAPPA }));\n")
+    done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    got, normal = json.loads(done.stdout), statistics.NormalDist()
+    for alpha in (0.9, 0.95, 0.99):
+        z = normal.inv_cdf(alpha)
+        assert got["z"][str(alpha)] == pytest.approx(z, abs=1e-12)
+        assert got["kappa"][str(alpha)] == pytest.approx(normal.pdf(z) / (1 - alpha), abs=1e-12)

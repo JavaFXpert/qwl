@@ -20,6 +20,8 @@ export const BETAS = Array.from({ length: N_GRID }, (_, k) => (k * 3 * Math.PI) 
 const HALVINGS = 6;
 // kappa of the Gaussian CVaR, phi(Phi^-1(alpha)) / (1 - alpha) (paper Eq. 7), at the three levels the page offers
 export const KAPPA = { 0.9: 1.7549833193248678, 0.95: 2.062712807507429, 0.99: 2.665214220345806 };
+// Phi^-1(alpha): how many standard deviations past the mean loss the worst tail begins (VaR = -mean + z * sd)
+export const Z = { 0.9: 1.2815515655446008, 0.95: 1.6448536269514715, 0.99: 2.3263478740408408 };
 
 export function weights() { return Array.from({ length: WEIGHTS }, (_, k) => k / (WEIGHTS - 1)); }
 

@@ -36,8 +36,10 @@ with no new run.
   tap space to add one: 4 to 10 assets. The Model part's table and covariance follow as you drag.
 * **Algorithm**, in six parts: the model and its covariance, the score as a matrix at a chosen preference, the circuit
   and its angles, the training landscape (computed in the browser) with the circuit's likeliest portfolios, the
-  archive with its front, the exact front and the classical weighted-sum winners, and the choice graded against every
-  portfolio and against random guessing with the same number of shots.
+  archive with its front, the exact front and the classical weighted-sum winners, and the choice: the rule's controls,
+  the chosen portfolio's year as the model spreads it (a bell curve with its worst years shaded, VaR where they begin,
+  CVaR their average, against the limit), each figure of the choice with what it means, graded against every portfolio
+  and against random guessing with the same number of shots.
 * **Backend:** what ran and where, the shots per preference (16 to 128), one job of nine circuits, and the noise chart:
   for each preference the trained circuit's average score before noise, the band the shots alone allow, the run's own
   sampled average and best sample, and a random portfolio's average.
