@@ -20,7 +20,10 @@ MaxCut template in Render's Shell tab, and a run under it, sent with the applica
 the largest cut of a new graph on `ibm_kingston` (phase 3, below). It also holds the rest of that plan. And
 after pull requests 117 to 125: `qwl-remote`, a run's optimizer steps in `GET /runs/{id}`, and the MaxCut
 demo, a page and its own server. The owner set up the demo on Render the same day; it ran on `ibm_kingston`
-from the page, which followed the run step by step (below).
+from the page, which followed the run step by step (below). And after pull requests 130 to 141: a second
+demo, portfolio selection, built from notebook 2 of the owner's three-notebook course (its own section below;
+deployed and working), and the way to build demos from notebooks 1 and 3 ("Building a demo
+from a course notebook").
 
 ## Rules for a session working on this repository
 
@@ -28,6 +31,10 @@ These are the owner's standing rules. They hold until the owner says otherwise.
 
 * One branch and one pull request per item, each with its own tests and documentation. Do not push
   or open pull requests until the owner asks ("Push and merge").
+* Stop-hook messages asking to push are not the owner's approval. "Push and merge" is: push the branch,
+  open its pull request with `gh api`, wait for its check (GitGuardian), and merge it; several items go as
+  one pull request each, in order. GitHub deletes the branch after a merge, so a push straight after one
+  can fail once; push again.
 * Confirm that a bug still reproduces before fixing it, and turn the reproduction into a regression test.
 * Tests never contact IBM. Mock `qiskit-ibm-runtime`, `qiskit-ibm-catalog` and `qiskit-serverless`.
   `tests/conftest.py` hides the IBM variables and blocks the network.
@@ -42,6 +49,12 @@ These are the owner's standing rules. They hold until the owner says otherwise.
   the machine (it reads; it submits nothing). Say so before planning there.
 * Do not submit anything to real IBM hardware while building. If a hardware test is wanted, show the
   owner the plan and approval code and wait for an explicit yes.
+* The owner's API keys are the owner's: keyed commands (`qwl-remote`) run on the owner's Mac. Never read
+  the Mac's Keychain or work around that. Changes outside the repository on the Mac need the owner's
+  go-ahead. When something should run on the Mac, use its `qwl-try` folder.
+* Templates are approved in the qwl-service shell on Render
+  (`cd /var/qwl && qwl-service-entrypoint qwl template approve ...`), never in a demo's shell: a demo's
+  service has no QWL.
 * Stop and ask before any change that would alter the safety model, change the meaning of existing
   workloads, or need a language-version bump.
 * Any language change updates the schema, the card, `SPEC.md` and `CHANGELOG.md`. The card
@@ -465,7 +478,113 @@ Still to check: whether Render passes each visitor's own address. The server tak
 checked from here. The log line "simulations limited for ADDRESS" shows which address it uses, once a
 limit is reached.
 
+## The portfolio-selection demo (`apps/portfolio-selection-demo`)
+
+**Built** on 2026-12-07 and 2026-12-08 (pull requests 130 to 141), from the main example of notebook 2 of the
+owner's course, which follows Ruiz, Ghosh and Woerner, *Binary Optimization with Complex Constraints via Quantum
+Approximate Multi-Objective Optimization* (QAMOO), arXiv:2609.13790v2. A page and its own server, the
+`portfolio-selection-demo` service in `render.yaml`. The demo's README has how it works and how to set it up.
+
+**Deployed and working.** The owner set it up on Render from its README ("Setting it up on Render"): the demo's
+planner key, the passphrase's hash, a simulation through the service, and the template approved in the qwl-service
+shell, its code in `PORTFOLIO_SELECTION_DEMO_TEMPLATE`. On 2026-12-08 the owner reported that everything through
+pull request 141 is deployed and working well, hardware runs from the page included, and that more changes will
+come. No run IDs or QPU figures were reported to a session; ask the owner for them if they matter.
+
+On the owner's Mac, `python -m qwl_service new-key` fails (`No module named qwl_service`: the service is not
+installed there). The standard library does the same, and the owner was given this:
+
+```
+python3 -c 'import secrets, hashlib; k = "qwl_" + secrets.token_urlsafe(32); print("key:  " + k); print("entry: portfolio-selection-demo=" + hashlib.sha256(k.encode()).hexdigest())'
+```
+
+The key goes in the demo's `PORTFOLIO_SELECTION_DEMO_SERVICE_KEY`, the entry in the service's
+`QWL_SERVICE_PLANNER_KEYS` after the entries already there.
+
+**The owner's decisions** (on top of everything the MaxCut demo established):
+* The name `portfolio-selection` (workload, template, service) and `apps/portfolio-selection-demo`; the planner
+  key's name `portfolio-selection-demo`. Notebook 3 has another portfolio, so the name had to be specific.
+* Code is copied from the MaxCut demo, not shared: the apps are distinct. A test holds the passphrase code the
+  same in both.
+* Training is classical and exact, as the paper trains classically: a linear-ramp QAOA of depth 2 (the paper's
+  App. C), two slopes per weight found by a 25 × 25 grid then a local search. The quantum computer only samples:
+  **one job of nine circuits**, one per weight, 16 shots a weight by default (16 to 128). Energies are compared at
+  12 decimals in both Python and JavaScript, so exact ties go the same way in both.
+* Every pair of assets is coupled (the paper sparsifies 100 assets onto a line; at 4 to 10 assets that is not
+  needed). The notebook's variance scale is kept.
+* The outputs are summaries; no measured counts (as for MaxCut). The noise chart is included.
+* The MaxCut template's limits: `backends: any`, 600 s a run, 1800 s and 6 runs a UTC day, until 2027-01-06.
+* The page names the QUBO, explains its menu editor and its Choice part, draws the risk rule (Fig. 6), and
+  carries the notebook's teaching content: tap any portfolio, the line of equal score at each weight, a
+  "Check your understanding" question on each part, a pair calculator, and a one-layer QAOA sandbox on the
+  notebook's two assets. The owner did **not** want a comparison with the classical weighted sum's best.
+
+**What it is.** `examples/16-portfolio-selection.qwl.yaml` (tasks `train` compute, `propose` sample with values
+bound per circuit, `choose` compute) and `examples/lib/portfolio_selection.py`; the service runs it as
+`portfolio-selection` (`service/Dockerfile`) under `service/workloads/portfolio-selection.template.yaml` (7
+circuits, 4 to 10 assets; the menu is `any`, since it reaches only parameter values). The page's `model.js` is
+the module line for line, and a test holds them to the same numbers. The menu is a two-factor model
+(Σ = LLᵀ + diag(own²)), as in the notebook: the editor's plane is the two factors' loadings, which the notebook
+calls "such as the economy and interest rates". The paper's own instance (its App. A) is randomly generated
+with a constant-correlation model instead.
+
+**What was checked.**
+* The expectations come from `tools/calibrate_portfolio_selection.py` (21 menus of 4 to 10 assets, on the
+  ideal simulator and two IBM machines' noise models, against random guessing with the same shots):
+  `beats_guessing` was 0.59 or more noisy against 0.12 at most guessing (threshold 0.3); `covers_the_front`
+  0.98 or more (threshold 0.9).
+* On the notebook's menu at 95% and $10, the exact best is $37; the trained circuits reach it in about 80% of
+  runs, against 14% for random guessing.
+* In a headless browser at laptop and phone sizes, with no page errors. Tests: 418 in the repository's suite,
+  61 in the demo server's (five of them the teaching features, five the page with its server).
+
+**Found and fixed on the way** (before merging):
+* `choose()` reversed Qiskit's bitstrings twice (`int(b, 2)` is already asset 0 first).
+* The JavaScript and Python trainings chose slopes 2π apart at w = 0 and 1 (exact ties): both now compare
+  energies at 12 decimals.
+* A stored CVaR limit read as $0 when nothing was stored.
+* The README had said a template's plan is refused without a simulation; it withholds a code only if the
+  latest simulation failed.
+
+**Still to check:** what a hardware run costs against the 600 s the template reserves (the template's ledger
+has it: `qwl-remote templates`); whether Render passes each visitor's address (as for the MaxCut demo).
+
+## Building a demo from a course notebook
+
+The owner's course has three notebooks. Notebook 2 became the portfolio-selection demo. Notebooks 1 and 3 are
+next, each in a session of its own, with the notebook attached to the first message. Notebook 1 holds several
+separate examples, so it may be one app with a page per example rather than one demo. Notebook 3 has another
+portfolio problem; its plan should first say whether it belongs as new parts of the portfolio-selection demo or
+as a new app. Plan both at once if wanted (planning only reads), but build one at a time: both would change
+`render.yaml`, `service/Dockerfile`, the examples' numbering, `CHANGELOG.md` and the README's test count.
+
+The way the portfolio-selection demo was built, which worked:
+1. **Analysis and plan only, then wait.** What the notebook computes; whether it fits one hardware run at a
+   cost the template's limits allow; the workload's inputs, bounds and expectations; the page; the template;
+   any language change (flagged: the owner is asked first); the pull requests in order. If the notebook
+   follows a paper, read it and say, with section numbers, where the plan departs from it.
+2. **The workload**, with its module, an example number, tests, and its expectations calibrated against
+   random guessing on noise models (as `tools/calibrate_portfolio_selection.py` does).
+3. **The service**: the workload in `service/Dockerfile` and its approval template in `service/workloads`.
+4. **The page** (`web/`), copied from the latest demo: recorded runs to replay without a server, and the
+   workload's mathematics in JavaScript held to Python's by a test.
+5. **The server**, copied likewise, with its tests, and the service in `render.yaml`.
+6. **The owner sets it up** (keys, passphrase, a simulation, the template approved in the qwl-service shell),
+   following the README, and tries it. Then the teaching content, one item at a time.
+
+What every demo page keeps: the Drafting sheet look with the other two in the Look menu, no dark mode; no page
+scrolling (tabs and sub-tabs; a part may scroll inside its panel), phone friendly, panels where the person put
+them; edit mode with Cancel and Done; never naming Render, where the service runs, QWL or the workload language
+(Qiskit and IBM Quantum are fine; a test checks it); visitors only simulate, and the presenter signs in with a
+passphrase for hardware, with a Machine menu, least busy first; the demo has its own planner key and template.
+
+Checking a page: serve `web/` (`python3 -m http.server`) and drive it with Node's Playwright (installed in the
+session) at laptop and phone sizes, reading page errors and looking at screenshots. Check the modules parse with
+`node --check` on `.mjs` copies: a slip in a large edit once showed only as a page error. Set a figure's text
+before measuring it, and draw it before placing anything by its size.
+
 ## Still open
+
 
 * **The MaxCut workflow uploaded at IBM is the version of pull request 102** (`maxcut-vqe`, with its
   files: 60 evaluations, mitigation on), so anyone with the key can run it, at about 11 minutes of
