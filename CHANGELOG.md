@@ -5,6 +5,15 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page: one QAOA layer on two assets
+
+* The Circuit part opens a sandbox on the course notebook's two assets at w = 0.5: sliders for γ and β, the circuit
+  run to the start, the cost layer or the mixer, the four portfolios' probabilities and amplitudes (length and phase),
+  the gates' angles and the average score. After the cost layer alone every probability is still 25%; the mixer moves
+  probability toward low scores. "Best angles" finds one layer's lowest average (0.332, against 0.425 for a random
+  guess and 0.300 for the best portfolio). Each portfolio is written A first, with Qiskit's bitstring (qubit 0 on the
+  right) beside it.
+
 ### The portfolio-selection page: a pair calculator
 
 * In the Model part, tap two assets in the table and a line under it works out the pair the way the course notebook

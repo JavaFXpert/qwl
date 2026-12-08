@@ -133,6 +133,7 @@
       <p>QAOA starts from every portfolio at once, then runs two layers, twice. The <b>cost layer</b> tags each portfolio with a phase from its score; the <b>mixer</b> lets those phases interfere, so low scores grow likely. Writing each choice as <span class="math">(1 − Z)/2</span> turns Q into a field on each qubit and a coupling on each pair (an Ising operator): those are the RZ and RZZ angles.</p>
       <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: Hadamards, two cost and mixer layers, and measurement"></svg></div>
       <p class="note" id="circuit-note"></p>
+      <button class="btn ghost try" id="sandbox-open">Try one layer on two assets ›</button>
       <button class="btn ghost next" data-go="training">Next: the training ›</button>
     </article>
     <article class="part" id="part-training" data-part="training" hidden>
@@ -221,6 +222,24 @@
     <p class="note">Think it through first, then look.</p>
     <div id="check-a" hidden></div>
     <div class="row"><button class="btn" id="check-show">Show the answer</button><button class="btn primary" id="check-close">Close</button></div>
+  </div>
+</dialog>
+
+<dialog id="sandbox" aria-labelledby="sandbox-h">
+  <div class="sandbox-body">
+    <h2 id="sandbox-h">One layer, two assets</h2>
+    <p>The course notebook’s two assets: A earns 3 a year with variance 3, B earns 2 with variance 5, and they move against each other (covariance −1). At <i>w</i> = 0.5 the four portfolios score 0.50 (none), 0.55 (B), 0.35 (A) and 0.30 (both). As an Ising operator the score is 0.425 + 0.10 (Z<sub>A</sub> − 0.25 Z<sub>A</sub>Z<sub>B</sub>): B’s own field happens to be 0.</p>
+    <div class="seg" id="sb-stage" role="group" aria-label="How far the circuit has run">
+      <button class="btn" data-stage="start" aria-pressed="false">Start</button><button class="btn" data-stage="cost" aria-pressed="false">+ cost layer</button><button class="btn" data-stage="mix" aria-pressed="true">+ mixer</button>
+    </div>
+    <label class="sb-slider" for="sb-gamma"><span>γ</span><input type="range" id="sb-gamma" min="0" max="3.14" step="0.01" value="0.40"><output id="sb-gamma-v"></output></label>
+    <label class="sb-slider" for="sb-beta"><span>β</span><input type="range" id="sb-beta" min="-1.57" max="1.57" step="0.01" value="-0.40"><output id="sb-beta-v"></output></label>
+    <p class="note" id="sb-gates"></p>
+    <div class="sb-fig"><svg id="sb-bars" viewBox="0 0 480 250" role="img" aria-label="The four portfolios: their probabilities and phases"></svg></div>
+    <p id="sb-avg"></p>
+    <p id="sb-says"></p>
+    <p class="note">Qiskit writes a bitstring with qubit 0 on the right, so asset A’s bit comes last in its counts: Qiskit’s 01 is A alone. This page writes A first.</p>
+    <div class="row"><button class="btn" id="sb-best">Best angles</button><button class="btn primary" id="sb-close">Close</button></div>
   </div>
 </dialog>
 

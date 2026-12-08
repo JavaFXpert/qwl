@@ -1057,6 +1057,84 @@ import * as M from './model.js';
   $('check-close').addEventListener('click', () => $('check').close());
   document.querySelectorAll('.part .check').forEach((b) => b.addEventListener('click', () => openCheck(b.dataset.check)));
 
+  // ------------------------------------------------------------------------------------------ the two-asset sandbox
+  // The course notebook's two assets at w = 0.5. Index k: bit 0 is asset A, bit 1 asset B (Z = +1 on a 0).
+  // The cost layer is exp(-i gamma H / kappa) with H / kappa = Z_A - 0.25 Z_A Z_B (kappa = 0.10, the offset a global
+  // phase), so its gates are RZ(2 gamma) on A and RZZ(-gamma / 2) on A, B; the mixer is RX(2 beta) on each.
+  const SB = { score: [0.50, 0.35, 0.55, 0.30], names: ['none', 'A', 'B', 'A + B'], stage: 'mix' };
+  function sbState(gamma, beta, stage) {
+    const re = [0.5, 0.5, 0.5, 0.5], im = [0, 0, 0, 0];
+    if (stage === 'start') return { re, im };
+    for (let k = 0; k < 4; k++) {
+      const za = k & 1 ? -1 : 1, zb = k & 2 ? -1 : 1, a = -gamma * (za - 0.25 * za * zb);
+      re[k] = 0.5 * Math.cos(a); im[k] = 0.5 * Math.sin(a);
+    }
+    if (stage === 'cost') return { re, im };
+    const c = Math.cos(beta), s = Math.sin(beta);           // exp(-i beta X) on each qubit
+    for (const bit of [1, 2]) for (let k = 0; k < 4; k++) {
+      if (k & bit) continue;
+      const j = k | bit, r0 = re[k], i0 = im[k], r1 = re[j], i1 = im[j];
+      re[k] = c * r0 + s * i1; im[k] = c * i0 - s * r1;
+      re[j] = c * r1 + s * i0; im[j] = c * i1 - s * r0;
+    }
+    return { re, im };
+  }
+  const sbProbs = ({ re, im }) => re.map((r, k) => r * r + im[k] * im[k]);
+  const sbAverage = (p) => p.reduce((t, x, k) => t + x * SB.score[k], 0);
+  function sbBest() {                         // the lowest average one layer reaches, on a grid of 0.01
+    let best = { avg: Infinity };
+    for (let g = 0; g <= 314; g++) for (let b = -157; b <= 157; b++) {
+      const avg = sbAverage(sbProbs(sbState(g / 100, b / 100, 'mix')));
+      if (avg < best.avg - 1e-12) best = { avg, gamma: g / 100, beta: b / 100 };
+    }
+    return best;
+  }
+  const logical = (k) => `${k & 1}${(k >> 1) & 1}`;       // A first
+  const qiskit = (k) => `${(k >> 1) & 1}${k & 1}`;        // qubit 0 on the right
+  function sandbox() {
+    const gamma = Number($('sb-gamma').value), beta = Number($('sb-beta').value), stage = SB.stage;
+    $('sb-gamma-v').textContent = gamma.toFixed(2); $('sb-beta-v').textContent = beta.toFixed(2);
+    document.querySelectorAll('#sb-stage .btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stage === stage)));
+    $('sb-gates').textContent = `Cost layer: RZ(${fmt(2 * gamma, 2)}) on A, RZZ(${fmt(-gamma / 2, 2)}) on A and B, nothing on B. Mixer: RX(${fmt(2 * beta, 2)}) on each.`;
+    const st = sbState(gamma, beta, stage), p = sbProbs(st), avg = sbAverage(p);
+    const svg = $('sb-bars'), W = Math.max(300, svg.clientWidth || 480);   // drawn at the size shown, so text stays legible
+    svg.setAttribute('viewBox', `0 0 ${W} 250`);
+    const order = [0, 2, 1, 3], colW = W / 4, top = 26, h = 104, R = 18, bw = Math.min(52, colW * 0.5);   // 00, 01, 10, 11
+    let out = '';
+    order.forEach((k, col) => {
+      const x = col * colW + colW / 2, bh = h * p[k], base = top + h, cy = 226;
+      out += `<rect x="${x - bw / 2}" y="${base - bh}" width="${bw}" height="${bh}" fill="${SB.score[k] === 0.3 ? 'var(--accent)' : 'var(--ink)'}"/>`;
+      out += `<line x1="${x - colW * 0.42}" x2="${x + colW * 0.42}" y1="${base}" y2="${base}" stroke="var(--rule)"/>`;
+      out += `<text x="${x}" y="${base - bh - 6}" font-size="12" text-anchor="middle" fill="var(--ink)">${(100 * p[k]).toFixed(1)}%</text>`;
+      out += `<text x="${x}" y="${base + 17}" font-size="13" font-weight="600" text-anchor="middle" fill="var(--ink)">${logical(k)} · ${SB.names[k]}</text>`;
+      out += `<text x="${x}" y="${base + 33}" font-size="11" text-anchor="middle" fill="var(--muted)">Qiskit ${qiskit(k)}</text>`;
+      out += `<text x="${x}" y="${base + 48}" font-size="11" text-anchor="middle" fill="var(--muted)">score ${SB.score[k].toFixed(2)}</text>`;
+      const mag = Math.hypot(st.re[k], st.im[k]), ang = Math.atan2(st.im[k], st.re[k]);
+      out += `<circle cx="${x}" cy="${cy}" r="${R}" fill="none" stroke="var(--hair)"/>`;
+      out += `<line x1="${x}" y1="${cy}" x2="${x + R * mag * Math.cos(ang)}" y2="${cy - R * mag * Math.sin(ang)}" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/>`;
+    });
+    out += `<text x="2" y="12" font-size="10" fill="var(--muted)">PROBABILITY</text><text x="2" y="200" font-size="10" fill="var(--muted)">AMPLITUDE: LENGTH AND PHASE</text>`;
+    $('sb-bars').innerHTML = out;
+    $('sb-avg').innerHTML = `Average score <b>${avg.toFixed(3)}</b> · a random guess averages 0.425 · the best portfolio scores 0.300`;
+    const top1 = order.reduce((a, k) => (p[k] > p[a] + 1e-9 ? k : a), order[0]);
+    $('sb-says').textContent = stage === 'start'
+      ? 'The Hadamards: every portfolio equally likely, 25% each, all with the same phase.'
+      : stage === 'cost'
+        ? 'The cost layer turns each portfolio’s phase by its score (the hands turn as you move γ), yet every probability is still 25%: a phase alone changes nothing you can measure.'
+        : avg < 0.425 - 5e-4
+          ? `The mixer makes the phases interfere: probability has moved toward low scores, and ${SB.names[top1]} (${logical(top1)}) is now likeliest. One layer cannot put it all on the best; the page’s circuit uses two.`
+          : 'The mixer makes the phases interfere, but at these angles probability has not moved toward low scores. Try other angles, or the best ones.';
+  }
+  $('sandbox-open').addEventListener('click', () => { $('sandbox').showModal(); sandbox(); });
+  $('sb-close').addEventListener('click', () => $('sandbox').close());
+  $('sb-gamma').addEventListener('input', sandbox);
+  $('sb-beta').addEventListener('input', sandbox);
+  $('sb-stage').addEventListener('click', (e) => { const b = e.target.closest('[data-stage]'); if (b) { SB.stage = b.dataset.stage; sandbox(); } });
+  $('sb-best').addEventListener('click', () => {
+    SB.best = SB.best || sbBest();
+    $('sb-gamma').value = SB.best.gamma; $('sb-beta').value = SB.best.beta; SB.stage = 'mix'; sandbox();
+  });
+
   // ------------------------------------------------------------------------------------------ the backend tab
   function backend() {
     const r = S.run, hw = r && r.kind === 'hardware', live = r && r.source === 'live', v = (r && r.view) || {};
