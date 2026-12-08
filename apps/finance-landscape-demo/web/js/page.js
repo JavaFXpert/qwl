@@ -24,6 +24,7 @@
 //   fits: { task, steps }                     "Where this fits": the page's kind of task, and its six workflow steps
 import { mountFits } from './fits.js';
 import { fillAudit } from './audit.js';
+import { hideCard } from './card.js';
 
 export function run(spec) {
   const PAGE = spec.page;
@@ -123,6 +124,7 @@ export function run(spec) {
   // ------------------------------------------------------------------------------------------ the run
   const done = () => S.run && S.run.phase === 'done';
   function clearRun() {
+    hideCard();
     if (S.run && S.run.timer) clearTimeout(S.run.timer);
     clearTimeout(S.timer); S.run = null; S.frame = -1; S.playing = false;
   }

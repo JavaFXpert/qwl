@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: tap an item in Fig. 1 for a card
+
+* The third kind of teaching. A tap in each page's Fig. 1 opens a card saying what was tapped and how it compares:
+  Decide's batches (trades, priority, whether it settles or who ends short, what beats it, which strengths proposed
+  it), Price's and Risk's method rows and the exact line (estimate, error, 95% interval, work, rank among the
+  estimates so far), and Learn's observations (features, label, set, and each classifier's prediction and squared
+  error). `js/card.js` holds the card; it closes on ×, Escape or the same tap, sits away from what was tapped, and
+  goes when the run or the model changes.
+* A browser test taps an item on each page. The server has 97 tests.
+
 ### The finance-landscape demo: each page shows its model
 
 * The second kind of teaching. Decide's Penalty part names the QUBO, score(x) = xᵀ Q x + c, and draws Q (Fig. 3) at

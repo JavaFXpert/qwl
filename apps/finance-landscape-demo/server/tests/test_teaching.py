@@ -100,3 +100,60 @@ def test_each_page_names_and_shows_the_model_its_algorithm_works_on(serve):
     assert "φ(x) = (⟨IZ⟩, ⟨ZI⟩, ⟨IX⟩, ⟨XI⟩, ⟨ZZ⟩)" in found["learnModel"] and "p(label 1) = σ(w · z + w₀)" in found["learnModel"]
     rows = found["weights"][3:]                                             # after the three headings
     assert [rows[i] for i in (0, 4, 8)] == ["original", "quadratic", "quantum"]   # each fit's intercept and weights
+
+
+# ------------------------------------------------------------------------- tap an item in Fig. 1 for its card
+CARDS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  const ran = async (page) => {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html'); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    await pg.click('#simulate');
+    await pg.waitForFunction(() => /Every strength|All four methods/.test(document.getElementById('step-out').textContent)
+      || /Test log loss/.test(document.getElementById('hint').textContent), null, { timeout: 30000 });
+    await pg.waitForTimeout(300);
+    return pg;
+  };
+  const card = (pg) => pg.evaluate(() => { const c = document.getElementById('card'); return c && !c.hidden ? c.textContent.replace(/\s+/g, ' ') : null; });
+  let pg = await ran('decide');
+  await pg.click('[data-batch="15"]'); out.decide = await card(pg);                       // 1111
+  await pg.keyboard.press('Escape');                                                      // a card may cover other tiles
+  await pg.click('[data-batch="7"]'); out.decide1110 = await card(pg);                    // bits 1110 are index 7
+  await pg.click('.card-close'); out.decideClosed = await card(pg);
+  await pg.close();
+  for (const page of ['price', 'risk']) {
+    pg = await ran(page);
+    await pg.click('[data-method="monte_carlo"] rect'); out[page] = await card(pg);
+    await pg.click('[data-method="monte_carlo"] rect'); out[page + 'Again'] = await card(pg);     // the same tap closes it
+    await pg.$eval('[data-method="exact"] line', (l) => l.dispatchEvent(new MouseEvent('click', { bubbles: true })));  // a line: no width to aim at
+    out[page + 'Exact'] = await card(pg);
+    await pg.close();
+  }
+  pg = await ran('learn');
+  const at = await pg.$eval('#plane circle[r="5"]', (c) => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  await pg.mouse.click(at[0], at[1]); await pg.waitForTimeout(200);
+  out.learn = await card(pg); out.ring = await pg.$$eval('#plane circle[r="11"]', (c) => c.length);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+  out.learnClosed = await card(pg); out.ringAfter = await pg.$$eval('#plane circle[r="11"]', (c) => c.length);
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_tapping_an_item_in_fig_1_opens_a_card_saying_what_it_is_and_how_it_compares(serve):
+    found = node(CARDS, serve().replace("price.html", ""))
+    assert "Batch 1111" in found["decide"] and "no: A ends short of cash" in found["decide"]
+    assert "the best is 1110 (21)" in found["decide"] and "proposed" in found["decide"]
+    assert "Batch 1110" in found["decide1110"] and "nothing: it is the best that settles" in found["decide1110"]
+    assert found["decideClosed"] is None
+    for page in ("price", "risk"):
+        assert found[page].startswith("Monte Carlo") and "random draws on a classical computer" in found[page]
+        assert "95%" in found[page] and "estimates so far." in found[page]
+        assert found[page + "Again"] is None and "The exact answer" in found[page + "Exact"]
+    assert "x₁ = 1.23, x₂ = −0.75" in found["learn"] and "test: scored once" in found["learn"]
+    assert "originalp = " in found["learn"] and found["ring"] == 1                 # textContent: no space between cells
+    assert found["learnClosed"] is None and found["ringAfter"] == 0        # closing the card unmarks the point

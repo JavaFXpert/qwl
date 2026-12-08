@@ -131,6 +131,12 @@ The pages carry the course notebook's teaching the way the portfolio-selection p
   Price and Risk: a = Σ pᵢ · payoffᵢ / bound = sin²θ with this model's numbers, the chance of reading 1 after k
   steps, and the likelihood the estimate maximises. Learn: the feature map (the angles, the circuit's state and its
   five expectation values) and the classifier, p = σ(w · z + w₀); after a run, each representation's fitted weights.
+* **Tap an item in Fig. 1 for a card** saying what it is and how it compares (`js/card.js`; × or Escape closes it,
+  and it sits away from what was tapped). Decide: a batch, its trades and priority, whether it settles or who ends
+  short, how many settling batches beat it and the best, and which strengths proposed it. Price and Risk: a method's
+  estimate, its error, its 95% interval and the work it took, and where it ranks among the estimates so far; or the
+  exact answer, the key that grades them. Learn: the observation nearest the tap, its features, label and set, and
+  each classifier's prediction and squared error there, ringed until the card closes.
 
 ## The Decide page
 
@@ -283,7 +289,7 @@ http://127.0.0.1:8765/.
   server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (96 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (97 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the

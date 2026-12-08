@@ -1,5 +1,6 @@
 import * as L from './learning.js';
 import { run } from './page.js';
+import { showCard } from './card.js';
 
 // The Learn page: the course notebook's quantum features (its section 1.5), compared fairly with the original
 // features, a classical quadratic map and a constant baseline. Its model is a dataset: { dataset }; its setting is
@@ -14,6 +15,8 @@ const fmt3 = (v) => v.toFixed(3);
 let rep = (() => { try { return localStorage.getItem('finance-landscape-demo.learn.rep') || 'quantum'; } catch { return 'quantum'; } })();
 let shading = null;                                  // the last grid of predictions drawn, and what it was drawn for
 let engine = null;                                   // the page engine's context, kept from its last call
+let chosen = null;                                   // the observation tapped, and where Fig. 1 drew it
+let drawn = null;
 
 // what a classifier of one representation predicts at a point, from the run's model
 function featuresAt(name, scaler, x1, x2) {
@@ -83,6 +86,8 @@ run({
         out += `<rect x="${(pad.l + i * cw).toFixed(1)}" y="${(h - pad.b - (j + 1) * ch).toFixed(1)}" width="${(cw + 0.6).toFixed(1)}" height="${(ch + 0.6).toFixed(1)}" fill="${p >= 0.5 ? 'var(--accent)' : 'var(--ink)'}" opacity="${(0.04 + 0.32 * Math.abs(p - 0.5) * 2).toFixed(3)}"/>`;
       }
     }
+    drawn = { X, Y, w, h };
+    if (chosen !== null && pts[chosen]) out += `<circle cx="${X(pts[chosen][0]).toFixed(1)}" cy="${Y(pts[chosen][1]).toFixed(1)}" r="11" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
     for (const [a, b, label, set] of pts) {
       const x = X(a), y = Y(b), colour = label ? 'var(--accent)' : 'var(--ink)';
       out += set === 2 ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="var(--sheet)" stroke="${colour}" stroke-width="2"/>`
@@ -209,6 +214,32 @@ run({
       : 'On the simulator the measured features are the exact ones, so the two quantum bars agree. On hardware, shots and noise move the measured one.';
   },
 });
+
+// A card for the observation nearest a tap: its features, label and set, and what each classifier predicts for it
+document.getElementById('plane').addEventListener('click', (ev) => {
+  if (!engine || !drawn) return;
+  const svg = document.getElementById('plane'), r = svg.getBoundingClientRect(), pts = points(engine.S.model);
+  const px = ev.clientX - r.left, py = ev.clientY - r.top;
+  let best = -1, dist = 18 * 18;                      // within 18 px
+  pts.forEach(([a, b], i) => { const d = (drawn.X(a) - px) ** 2 + (drawn.Y(b) - py) ** 2; if (d < dist) { dist = d; best = i; } });
+  if (best < 0) return;
+  const [a, b, label, set] = pts[best], { S, done } = engine;
+  const rows = [['features', `x₁ = ${a.toFixed(2).replace('-', '−')}, x₂ = ${b.toFixed(2).replace('-', '−')}`], ['label', `${label} (${label ? 'blue' : 'ink'})`],
+    ['set', ['training: fits the classifiers', 'validation: chooses C', 'test: scored once'][set]]];
+  if (done()) {
+    const scaler = L.prepare(pts).scaler;
+    for (const r2 of S.run.outputs.results.filter((x) => x.weights)) {
+      const p = L.predict(r2, featuresAt(r2.representation, scaler, a, b));
+      rows.push([r2.representation, `p = ${p.toFixed(2)}; squared error ${((p - label) ** 2).toFixed(2)}${(p >= 0.5) === (label === 1) ? '' : ', wrong side'}`]);
+    }
+  }
+  chosen = showCard(`obs:${best}`, `Observation ${best + 1} of ${pts.length}`, rows,
+    done() ? (set === 2 ? 'A test row: it counts in the test scores, and influenced no choice.' : 'Not a test row: it shaped the fit or the choice of C, so it does not count in the test scores.')
+      : 'Run it to see what each classifier predicts here.', drawn.X(a) > drawn.w / 2 ? 'left' : 'right') ? best : null;
+  engine.refresh();
+});
+
+document.addEventListener('card-closed', () => { if (chosen !== null) { chosen = null; if (engine) engine.refresh(); } });
 
 // The representation the figure shades
 function syncRep() { document.querySelectorAll('#rep [data-rep]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rep === rep))); }

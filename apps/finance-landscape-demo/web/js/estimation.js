@@ -1,5 +1,6 @@
 import * as M from './model.js';
 import { run as page } from './page.js';
+import { showCard } from './card.js';
 
 // What the estimation pages (Price, Risk) add to the page engine (page.js): the setting (shots per circuit point),
 // Fig. 1 (the likelihood narrowing power by power, with each method's estimate under it), the amplification and
@@ -51,6 +52,7 @@ function spanTicks(lo, hi, n) {
 }
 
 function figure(ctx) {
+  lastCtx = ctx;
   const { S, cur, done, tag, unit, box } = ctx;
   const P = cur().prepared, U = unit(), { w, h } = box(), [lo, hi] = view(ctx);
   const pad = { l: 16, r: 16, t: 26, b: 30 }, rowH = 26, stripH = ROWS.length * rowH + 8;
@@ -77,8 +79,9 @@ function figure(ctx) {
   // the strip: each method's estimate, with its interval where it has one
   ROWS.forEach(([key, label], i) => {
     const top = base + 6 + i * rowH, y = top + 17;
-    out += `<text x="${pad.l + 2}" y="${top + 8}" font-size="10" fill="var(--muted)">${label}</text>`;
     const at = key === 'amplified' ? estimates.amplified : o ? o[key].estimate : null;
+    out += `<g data-method="${key}" style="cursor:pointer"><rect x="${pad.l}" y="${top}" width="${w - pad.l - pad.r}" height="${rowH}" fill="transparent"/>`;
+    out += `<text x="${pad.l + 2}" y="${top + 8}" font-size="10" fill="var(--muted)">${label}${at == null ? '' : ' · tap for its card'}</text></g>`;
     if (at == null) return;
     if (key !== 'amplified') {
       const [a, b] = o[key].interval;
@@ -89,7 +92,7 @@ function figure(ctx) {
     out += `<text x="${right}" y="${y + 4}" font-size="10" fill="var(--ink)" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">${U.fmt(at)}</text>`;
   });
   // the exact value: the answer key, used only to grade
-  out += `<line x1="${X(P.exact)}" x2="${X(P.exact)}" y1="${pad.t - 2}" y2="${h - pad.b}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+  out += `<g data-method="exact" style="cursor:pointer"><line x1="${X(P.exact)}" x2="${X(P.exact)}" y1="${pad.t - 2}" y2="${h - pad.b}" stroke="transparent" stroke-width="14"/><line x1="${X(P.exact)}" x2="${X(P.exact)}" y1="${pad.t - 2}" y2="${h - pad.b}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 4"/></g>`;
   out += tag(X(P.exact) + (X(P.exact) > w * 0.7 ? -6 : 6), pad.t + 8, `exact ${U.fmt(P.exact)}`, X(P.exact) > w * 0.7 ? 'end' : 'start');
   return { html: out, label: describe(ctx) };
 }
@@ -125,6 +128,39 @@ function wave(ctx, words) {
   }
   s.innerHTML = out;
 }
+
+// A card for a method tapped in Fig. 1: its estimate, its error against the exact answer, its interval and its work
+let lastCtx = null;
+function methodCard(key) {
+  const ctx = lastCtx;
+  if (!ctx) return;
+  const { S, cur, done, LAST, unit } = ctx, P = cur().prepared, U = unit(), rows = seen(ctx);
+  const o = done() && S.frame >= LAST ? S.run.outputs : null, err = (v) => `${v - P.exact >= 0 ? '+' : '−'}${U.fmt(Math.abs(v - P.exact))}`;
+  const amplified = rows.length ? (P.bound * M.mostLikely(rows)) / P.discount : null;
+  const values = { amplified, ordinary: o && o.ordinary.estimate, monte_carlo: o && o.monte_carlo.estimate };
+  const ranked = Object.entries(values).filter(([, v]) => v != null).sort((a, b) => Math.abs(a[1] - P.exact) - Math.abs(b[1] - P.exact)).map(([k]) => k);
+  const place = (k) => (ranked.length < 2 ? '' : `It is ${['the closest', 'the second closest', 'the farthest'][ranked.indexOf(k)]} of the ${ranked.length} estimates so far.`);
+  const interval = ([a, b]) => `${U.fmt(a)} to ${U.fmt(b)}, 95%`;
+  const cards = {
+    exact: () => ['The exact answer', [['value', U.fmt(P.exact)], ['how', `each scenario’s ${U.name === 'expected loss' ? 'loss' : 'value'} times its probability, summed`]],
+      'The answer key: it grades the methods and never makes an estimate. With few scenarios it is the cheapest of all.'],
+    amplified: () => ['Amplitude estimation', [['estimate', amplified == null ? 'run it' : U.fmt(amplified)], ['error', amplified == null ? '—' : err(amplified)],
+      ['from', `the counts of ${rows.length} of 4 circuits: A after ${rows.map((r) => r.power).join(', ')} steps`],
+      ['work', o ? `${o.work.shots.toLocaleString()} shots; A or its inverse ${(o.work.a_calls + o.work.a_inverse_calls).toLocaleString()} times` : 'shots × (2k + 1) uses of A, per circuit']],
+      amplified == null ? '' : `The most likely value of the likelihood over the counts so far. ${place('amplified')}`],
+    ordinary: () => ['Ordinary sampling', o ? [['estimate', U.fmt(o.ordinary.estimate)], ['error', err(o.ordinary.estimate)], ['interval', interval(o.ordinary.interval)],
+      ['work', `${o.ordinary.shots.toLocaleString()} shots of A alone, A ${o.ordinary.a_calls.toLocaleString()} times`]] : [['estimate', 'once the run is shown whole']],
+      o ? `The share of 1s from A alone, scaled: no amplification. ${place('ordinary')}` : ''],
+    monte_carlo: () => ['Monte Carlo', o ? [['estimate', U.fmt(o.monte_carlo.estimate)], ['error', err(o.monte_carlo.estimate)], ['interval', interval(o.monte_carlo.interval)],
+      ['work', `${o.monte_carlo.draws.toLocaleString()} random draws on a classical computer`]] : [['estimate', 'once the run is shown whole']],
+      o ? `Classical: random scenarios drawn from the model and averaged; no circuit. ${place('monte_carlo')}` : ''],
+  };
+  showCard(key, ...cards[key]());
+}
+document.getElementById('plane').addEventListener('click', (ev) => {
+  const g = ev.target.closest('[data-method]');
+  if (g) methodCard(g.dataset.method);
+});
 
 // The model amplitude estimation works on, in symbols, with this model's numbers
 function modelBox({ $, cur, fmt }, U) {
