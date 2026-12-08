@@ -249,6 +249,8 @@ run({
       $('trade-rows').innerHTML = ['<span class="head">trade</span><span class="head">cash</span><span class="head">shares</span><span class="head num">priority</span>']
         .concat(m.trades.map((t, i) => `<span>${trade(i)}</span><span>${NAMES[t[0]]} → ${NAMES[t[1]]}: ${money(t[2])}</span><span>${NAMES[t[1]]} → ${NAMES[t[0]]}: ${t[3]}</span><span class="num">${t[4]}</span>`)).join('');
       $('net-h').textContent = `Batch ${b.bits}: opening + net change = closing`;
+      $('trade-switch').innerHTML = m.trades.map((_, i) => `<button class="btn" data-t="${i}" aria-pressed="${b.bits[i] === '1'}">${trade(i)}</button>`).join('');
+      balances(ctx, L, k);
       $('net-rows').innerHTML = ['<span class="head">account</span><span class="head num">cash</span><span class="head num">change</span><span class="head num">closing</span><span class="head num">shares</span><span class="head num">change</span><span class="head num">closing</span>']
         .concat(m.accounts.map((a, i) => {
           const c = b.closing[i], cls = (v) => (v < -1e-9 ? ' class="num short"' : ' class="num"');
@@ -355,6 +357,34 @@ run({
   },
 });
 
+// Fig. 3: a batch's closing balances, each account's cash and shares against zero, each resource on its own scale
+function balances({ $ }, L, k) {
+  const s = $('balances');
+  if (!s || !s.clientWidth) return;
+  const w = s.clientWidth, h = s.clientHeight, pad = { l: 10, r: 10, t: 14, b: 18 }, c = L.closing[k];
+  const span = [0, 1].map((r) => Math.max(1, ...c.map((row) => Math.abs(row[r])), ...L.accounts.map((a) => a[r])));
+  const zero = pad.t + (h - pad.t - pad.b) / 2, half = (h - pad.t - pad.b) / 2;
+  const col = (w - pad.l - pad.r) / L.A;
+  let out = `<line x1="${pad.l}" x2="${w - pad.r}" y1="${zero}" y2="${zero}" stroke="var(--ink)"/>`;
+  c.forEach((row, a) => {
+    const x0 = pad.l + col * a;
+    out += `<text x="${x0 + col / 2}" y="${h - 4}" font-size="10" text-anchor="middle" fill="var(--ink)" font-weight="600">${NAMES[a]}</text>`;
+    row.forEach((v, r) => {
+      const bw = Math.min(28, col * 0.3), x = x0 + col / 2 + (r ? 2 : -bw - 2), y = v >= 0 ? zero - (v / span[r]) * half : zero;
+      const bh = Math.max(1, (Math.abs(v) / span[r]) * half), neg = v < -1e-9;
+      out += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="${neg ? 'var(--accent)' : 'var(--ink)'}" opacity="${r ? 0.55 : 1}"/>`;
+      out += `<text x="${x + bw / 2}" y="${v >= 0 ? y - 3 : y + bh + 10}" font-size="9" text-anchor="middle" fill="${neg ? 'var(--accent)' : 'var(--muted)'}">${r ? `${units(v)} sh` : money(v)}</text>`;
+    });
+  });
+  s.innerHTML = out;
+}
+document.getElementById('trade-switch').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-t]');
+  if (!b || !engine) return;
+  picked = current(engine) ^ (1 << +b.dataset.t);
+  engine.refresh();
+});
+
 // A card for a tapped batch: its trades, whether it settles, what beats it, and who proposed it
 function batchCard(k) {
   const { S, done } = engine, L = ledgerOf(S.model), b = T.batch(L, k), o = done() ? S.run.outputs : null;
@@ -378,7 +408,7 @@ function batchCard(k) {
 // Fig. 3: Q at the chosen strength, a cell per pair of trades, the diagonal the trades' own terms
 function drawQ($, L) {
   document.querySelectorAll('#q-strength [data-q]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.q === qStrength)));
-  $('qubo-h').textContent = `Fig. 3 — Q at strength ${qStrength}`;
+  $('qubo-h').textContent = `Fig. 4 — Q at strength ${qStrength}`;
   const { q, offset } = T.qubo(L, qStrength), n = L.n, s = $('qubo');
   const top = Math.max(...q.flat().map(Math.abs), 1e-9);
   const lowest = (() => { const sc = T.scores(L, qStrength); let k = 0; for (let j = 1; j < L.N; j++) if (sc[j] < sc[k]) k = j; return k; })();

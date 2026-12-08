@@ -204,3 +204,99 @@ def test_what_each_setting_means_is_drawn(serve):
     # the lowest score at each strength, as the replay reaches it: 1111, then 0011, then the notebook's 1110
     assert found["decide"] == {"0.25": [15], "0.5": [12], "1": [7]} and found["decideEnd"] == 0
     assert "± 0.100" in found["learn"]["bars"] and "about ±0.1: about 100 shots a basis" in found["learn"]["note"]
+
+
+# ------------------------------------------------------------------------- the key picture, live with a control
+LIVE = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  const open = async (page, part) => {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html'); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    await pg.click(`.subtabs [data-part="${part}"]`); await pg.waitForTimeout(300);
+    return pg;
+  };
+  const slide = (pg, id, v) => pg.$eval(id, (r, v) => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+  let pg = await open('decide', 'ledger');
+  const bars = () => pg.$$eval('#balances rect', (r) => r.map((x) => x.getAttribute('fill')));
+  out.decide = { before: await bars() };
+  await pg.click('#trade-switch [data-t="3"]'); await pg.waitForTimeout(200);                // T4 in: 1111
+  out.decide.after = await bars(); out.decide.labels = await pg.$eval('#balances', (s) => s.textContent);
+  await pg.close();
+  pg = await open('price', 'contract');
+  for (const k of ['90', '120']) { await slide(pg, '#try-strike', k); await pg.waitForTimeout(150);
+    out['price' + k] = { said: await pg.textContent('#try-strike-out'), fig: await pg.$eval('#payoff', (s) => s.textContent), rows: await pg.textContent('#scen-rows') }; }
+  out.priceModel = await pg.textContent('#p-meta');
+  await pg.close();
+  pg = await open('risk', 'dependence');
+  for (const r of ['0', '1']) { await slide(pg, '#try-rho', r); await pg.waitForTimeout(150); out['risk' + r] = await pg.textContent('#dep-note'); }
+  await pg.close();
+  pg = await open('learn', 'fair');
+  out.tune = await pg.$$eval('#tune circle[r="6"]', (c) => c.length);
+  await pg.selectOption('#preset', 'circles'); await pg.waitForTimeout(400);
+  out.tuneCircles = await pg.$eval('#tune', (s) => s.innerHTML.length);
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_the_notebooks_key_picture_moves_with_the_pages_controls(serve):
+    found = node(LIVE, serve().replace("price.html", ""))
+    d = found["decide"]                                     # 1110 settles; switching T4 in leaves A's cash below zero
+    assert "var(--accent)" not in d["before"] and "var(--accent)" in d["after"] and "−$50" in d["labels"]
+    assert found["price90"]["said"].startswith("$90: worth") and "K $90" in found["price90"]["fig"]
+    assert found["price120"]["said"] == "$120: worth $4.76 today" and "up $130 → $10" in found["price120"]["fig"]
+    assert "strike $100" in found["priceModel"].lower()                     # the model itself is untouched
+    assert "1.00% independent, 1.00% at ρ = 0" in found["risk0"]            # the tail: 1% with no dependence
+    assert "10.00% at ρ = 1" in found["risk1"] and "$10.00 independent, $10.00 at ρ = 1" in found["risk1"]   # the expected loss stays
+    assert found["tune"] == 3 and found["tuneCircles"] > 0                  # each representation's chosen C
+
+
+# ------------------------------------------------------------------------- the notebook's hand calculations
+CALC = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  const open = async (page, part) => {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html'); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    await pg.click(`.subtabs [data-part="${part}"]`); await pg.waitForTimeout(300);
+    return pg;
+  };
+  let pg = await open('decide', 'ledger');
+  out.decideStart = await pg.textContent('#net-h');
+  await pg.click('#trade-switch [data-t="2"]'); await pg.waitForTimeout(150);          // T3 out: 1100
+  out.decide1100 = { head: await pg.textContent('#net-h'), note: await pg.textContent('#net-note') };
+  await pg.close();
+  pg = await open('price', 'price');
+  out.priceStart = await pg.textContent('#c-out');
+  await pg.fill('#c-strike', '110'); await pg.waitForTimeout(150); out.price110 = await pg.textContent('#c-out');
+  await pg.fill('#c-down', '110'); await pg.waitForTimeout(150); out.priceBad = await pg.textContent('#c-out');
+  await pg.close();
+  pg = await open('risk', 'dependence');
+  out.riskStart = await pg.textContent('#c-mix');
+  await pg.fill('#c-rho', '0'); await pg.waitForTimeout(150); out.risk0 = await pg.textContent('#c-mix');
+  await pg.close();
+  pg = await open('learn', 'observe');
+  out.learn1 = await pg.textContent('#c-err');
+  await pg.selectOption('#c-y', '0'); await pg.waitForTimeout(150); out.learn0 = await pg.textContent('#c-err');
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_the_notebooks_hand_calculations_are_calculators_on_the_page(serve):
+    found = node(CALC, serve().replace("price.html", ""))
+    assert found["decideStart"].startswith("Batch 1110") and found["decide1100"]["head"].startswith("Batch 1100")
+    assert "T1, T2: 15 points" in found["decide1100"]["note"] and "settles" in found["decide1100"]["note"]
+    assert "$14.29" in found["priceStart"] and "= 0.500" in found["priceStart"]              # the notebook's call
+    assert "$10.00 on the date" in found["price110"] and "0.2500" in found["price110"] and "$9.52" in found["price110"]
+    assert "free money" in found["priceBad"].lower() or "no free" in found["priceBad"].lower()
+    assert "88.20%" in found["riskStart"] and "8.20%" in found["riskStart"] and "add to 100.00%" in found["riskStart"]
+    assert "81.00%" in found["risk0"] and "loan 1 defaults: 10.00%" in found["risk0"]          # the notebook's table at ρ = 0
+    assert "(0.8 − 1)² = 0.0400" in found["learn1"] and "(0.8 − 0)² = 0.6400" in found["learn0"]

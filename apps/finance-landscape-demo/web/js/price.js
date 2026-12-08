@@ -7,6 +7,33 @@ const LIMITS = { down: [40, 195], up: [45, 200], strike: [50, 200], rate: [0, 0.
 const valid = (o) => !!o && ['down', 'up', 'rate', 'strike'].every((k) => typeof o[k] === 'number') &&
   (() => { try { M.checkOption(o); return true; } catch { return false; } })();
 
+let tryStrike = null;                 // the strike Fig. 2 is drawn at: the model's until the slider moves it
+const pick = (i) => [i.scenario_qubits, i.probabilities, i.payoffs, i.bound, i.discount];
+let calcFor = null;                   // the model the calculator was last filled from
+
+// The calculator: the notebook's price, worked by hand for any down, up, rate and strike
+function calculator($, model, money, whole, fmt) {
+  const key = JSON.stringify(model);
+  if (calcFor !== key) {
+    calcFor = key;
+    $('c-down').value = model.down; $('c-up').value = model.up; $('c-rate').value = Math.round(model.rate * 100); $('c-strike').value = model.strike;
+  }
+  const o = { down: +$('c-down').value, up: +$('c-up').value, rate: +$('c-rate').value / 100, strike: +$('c-strike').value };
+  let i;
+  try { i = M.option(o); } catch (e) { $('c-out').innerHTML = `<p class="note">${e.message}</p>`; return; }
+  const [q, p] = i.probabilities, pay = i.payoffs, mean = q * pay[0] + p * pay[1];
+  $('c-out').innerHTML = [
+    ['weight up', `(100 × ${fmt(1 + o.rate, 2)} − ${whole(o.down)}) / (${whole(o.up)} − ${whole(o.down)}) = <b>${fmt(p, 3)}</b>; down ${fmt(q, 3)}`],
+    ['payoffs', `max(${whole(o.down)} − ${whole(o.strike)}, 0) = ${whole(pay[0])}; max(${whole(o.up)} − ${whole(o.strike)}, 0) = ${whole(pay[1])}`],
+    ['average payoff', `${fmt(q, 3)} × ${whole(pay[0])} + ${fmt(p, 3)} × ${whole(pay[1])} = <b>${money(mean)}</b> on the date`],
+    ['ancilla reads 1', `${money(mean)} / bound ${whole(i.bound)} = <b>${fmt(mean / i.bound, 4)}</b>`],
+    ['price today', `${money(mean)} / ${fmt(1 + o.rate, 2)} = <b>${money(mean / (1 + o.rate))}</b>`],
+  ].map(([k, v]) => `<span class="label">${k}</span><span>${v}</span>`).join('');
+}
+['c-down', 'c-up', 'c-rate', 'c-strike'].forEach((id) => document.getElementById(id).addEventListener('input', () => { if (engine) engine.refresh(); }));
+let engine = null;
+document.getElementById('try-strike').addEventListener('input', (ev) => { tryStrike = +ev.target.value; if (engine) engine.refresh(); });
+
 run({
   fits: { task: 'estimation', steps: [
     'What is a call option on this asset worth today?',
@@ -87,8 +114,15 @@ run({
   },
   shows: {
     // 1. The payoff, a hockey stick, with the two scenarios on it
-    contract({ $, S, cur, money, whole, fmt, tag, ticks }) {
-      const o = S.model, P = cur().prepared, p = P.probabilities;
+    contract(ctx) {
+      const { $, S, cur, money, whole, fmt, tag, ticks } = ctx;
+      engine = ctx;
+      if (tryStrike === null) tryStrike = S.model.strike;
+      const slider = $('try-strike');
+      slider.value = String(Math.min(120, Math.max(90, tryStrike)));
+      const o = { ...S.model, strike: tryStrike }, P = tryStrike === S.model.strike ? cur().prepared : M.prepare(...pick(M.option(o)));
+      const p = P.probabilities;
+      $('try-strike-out').textContent = `$${tryStrike}: worth ${money(P.exact)} today${tryStrike === S.model.strike ? ' (the model’s strike)' : ''}`;
       const avgPrice = p[0] * o.down + p[1] * o.up, wrong = M.payoff(avgPrice, o.strike), right = p[0] * P.payoffs[0] + p[1] * P.payoffs[1];
       $('scen-rows').innerHTML = ['<span class="head">scenario</span><span class="head num">price on the date</span><span class="head num">payoff</span><span class="head num">weight</span>']
         .concat([['down', o.down, P.payoffs[0], p[0]], ['up', o.up, P.payoffs[1], p[1]]].map(([n, s, pay, wt]) =>
@@ -114,7 +148,10 @@ run({
     },
 
     // 2. The exact price, step by step
-    price({ $, S, cur, money, whole, fmt }) {
+    price(ctx) {
+      const { $, S, cur, money, whole, fmt } = ctx;
+      engine = ctx;
+      calculator($, S.model, money, whole, fmt);
       const o = S.model, P = cur().prepared, p = P.probabilities, bank = M.TODAY * (1 + o.rate);
       const avg = p[0] * P.payoffs[0] + p[1] * P.payoffs[1];
       const cell = (label, value, small) => `<div><span class="label">${label}</span><b>${value}</b><small>${small}</small></div>`;

@@ -143,6 +143,17 @@ The pages carry the course notebook's teaching the way the portfolio-selection p
   shots chosen, before any run; more shots, a narrower band. Learn: its precision does nothing on the simulator, so
   it is drawn where it acts, in the Backend tab (Fig. 7): the precision set for each feature, against the run's own
   feature error.
+* **The notebook's key picture moves with a control.** Decide: Fig. 3 in the Ledger part, each account's closing cash
+  and shares against zero for the batch traced, below zero in the accent. Price: "Try a strike", $90 to $120, moves
+  the payoff (Fig. 2), the scenarios and the price, leaving the model as it is. Risk: "Try a dependence" moves the
+  four outcomes (Fig. 2) and the note: the tail rises from 1% to 10% while the expected loss stays $10. Learn: Fig. 3
+  in the Fair test part, each representation's validation log loss at C of 0.1, 1 and 10, the C it keeps filled, for
+  the dataset chosen.
+* **The notebook's hand calculations are calculators.** Decide: switches build any batch, and its ledger is worked
+  out, opening + net change = closing. Price: any down, up, rate and strike, worked to a price step by step (the
+  weight, the payoffs, their average, the ancilla's probability, the discount). Risk: the four outcomes from a PD and a
+  ρ, each formula evaluated, with the check that each loan still defaults at its PD. Learn: a prediction p and a
+  label y, scored by squared error and log loss.
 
 ## The Decide page
 
@@ -292,10 +303,10 @@ http://127.0.0.1:8765/.
   recordings are the workload's fit of the exact features, `learning.js` makes the whole comparison as the workload's
   module does (from exact features and from noisy ones), the Decide recordings agree with the workload's check of
   their archives, `settlement.js` scores, trains and chooses as the workload's module does, the recorder and the
-  server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the pages name
+  server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the tuning figure's losses are the recorded fits' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (98 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (100 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the

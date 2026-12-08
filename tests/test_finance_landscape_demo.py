@@ -503,3 +503,22 @@ def test_the_self_check_and_the_glossary_are_the_notebooks_and_the_pages_use_eve
                      for p in ("decide", "price", "risk", "learn")).lower() + (WEB / "js" / "estimation.js").read_text().lower()
     for term in terms:                                         # each term's head word, as the pages use it
         assert term.split()[0].lower() in pages, term
+
+
+@needs_node
+def test_the_tuning_figure_is_the_fits_own_choice_of_c():
+    """learning.js tuning(): each representation's validation log loss at each C; its lowest is the C the recorded run
+    chose, at the validation log loss it recorded."""
+    script = (f"import * as L from {json.dumps(LEARNING)};\nconst sets = {json.dumps({p['key']: p['points'] for p in LEARN})};\n"
+              "console.log(JSON.stringify(Object.fromEntries(Object.entries(sets).map(([k, pts]) => [k, L.tuning(pts)]))));")
+    done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    tuned = json.loads(done.stdout)
+    for preset in LEARN:
+        for result in preset["ideal"]["results"]:
+            if result["representation"] == "constant":
+                continue
+            tried = tuned[preset["key"]][result["representation"]]
+            assert [t["C"] for t in tried] == [0.1, 1, 10]
+            best = min(tried, key=lambda t: t["loss"])
+            assert best["C"] == result["C"] and best["loss"] == pytest.approx(result["validation_log_loss"], abs=1e-8)

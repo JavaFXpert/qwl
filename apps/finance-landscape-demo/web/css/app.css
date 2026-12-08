@@ -252,6 +252,23 @@ dialog.fits[open] { display: flex; flex-direction: column; }
 .weight-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
 .weight-rows .muted { color: var(--muted); }
 .prec-fig { flex: none; height: 64px; }
+/* The live figures' sliders, and the calculators */
+.try { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
+.try input[type=range] { flex: 1 1 auto; accent-color: var(--accent); }
+.try output { font-family: var(--mono); font-size: 12px; min-width: 16ch; }
+.calc { border: 1px dashed var(--muted); border-radius: var(--radius); padding: 8px 12px; margin: 10px 0; }
+.calc > .label { font-size: 11px; color: var(--muted); margin: 0 0 6px; }
+.calc-in { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; font-family: var(--mono); }
+.calc-in input, .calc-in select { width: 6.5em; margin-left: 4px; font: inherit; padding: 2px 4px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); color: var(--ink); }
+.calc-in select { width: auto; }
+.calc-out { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin-top: 8px; font-size: 12px; }
+.calc-out .label { font-size: 10px; color: var(--muted); padding-top: 2px; }
+.calc-out p { grid-column: 1 / -1; margin: 0; }
+.trade-switch { display: flex; flex-wrap: wrap; margin: 4px 0 8px; }
+.trade-switch .btn { min-height: 32px; padding: 0 10px; font-size: 12px; }
+.trade-switch .btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.part .balance-fig { flex: none; height: 130px; min-height: 0; }
+.part .tune-fig { flex: none; height: 150px; min-height: 0; }
 /* The card for what was tapped in Fig. 1 */
 .card { position: absolute; top: 8px; right: 8px; z-index: 4; width: min(300px, calc(100% - 16px)); background: var(--paper); border: 1.5px solid var(--ink); border-radius: var(--radius); padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 .card[hidden] { display: none; }

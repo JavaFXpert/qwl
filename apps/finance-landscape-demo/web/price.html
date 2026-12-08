@@ -80,6 +80,7 @@
       <p>The right, not the obligation, to buy an asset on a fixed date at a price agreed today, the <b>strike</b> K. On that date it is worth its <b>payoff</b>: <span class="math">max(S − K, 0)</span>, where S is the asset’s price then. The holder is never forced into a loss.</p>
       <div class="figline"><span class="label">Fig. 2 — Payoff on the date</span><span class="label" id="payoff-key"></span></div>
       <div class="fig payoff-fig"><svg id="payoff" role="img" aria-label="The option's payoff against the asset's price on the date"></svg></div>
+      <label class="try"><span class="label">Try a strike</span><input type="range" id="try-strike" min="90" max="120" step="5" title="Move the strike and watch the payoffs, the average and the price follow; the model stays as it is" aria-label="Try a strike"><output id="try-strike-out"></output></label>
       <div class="rows scen-rows" id="scen-rows"></div>
       <p class="note" id="first-note"></p>
       <button class="btn ghost next" data-go="price">Next: the price ›</button>
@@ -89,6 +90,11 @@
       <p><b>Discounting.</b> Money could instead be invested risk-free at the rate for the period, so a dollar on the payoff date is worth less today: divide by one plus the rate.</p>
       <p><b>Pricing weights.</b> The weights are <b>risk-neutral</b>: not a forecast of how often the asset rises, but the ones that price the asset itself correctly. Then the model offers no way to make money from nothing, and the same weights price every contract on the asset.</p>
       <div class="spec steps" id="price-steps"></div>
+      <div class="calc" id="price-calc">
+        <p class="label">Calculator: price any option by hand</p>
+        <div class="calc-in"><label>down $<input type="number" id="c-down" step="5" min="40" max="195"></label><label>up $<input type="number" id="c-up" step="5" min="45" max="200"></label><label>rate %<input type="number" id="c-rate" step="1" min="0" max="10"></label><label>strike $<input type="number" id="c-strike" step="5" min="50" max="200"></label></div>
+        <div class="calc-out" id="c-out"></div>
+      </div>
       <details class="about"><summary>Why would anyone use a quantum computer for this?</summary>
         <p class="note">With two scenarios the exact sum is trivial. A realistic contract may depend on many assets and dates, and the scenarios grow exponentially. Banks use Monte Carlo: random scenarios, averaged. Its error shrinks like 1/√N, so ten times the accuracy costs a hundred times the samples. Amplitude estimation’s error shrinks like 1/N in the uses of a model circuit, in principle. Fewer uses need not mean less time: each use, error correction included, can cost more than the scaling saves (Section 1.7 of the course asks what the complete cost is).</p>
       </details>

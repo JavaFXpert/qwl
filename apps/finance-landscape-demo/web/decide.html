@@ -79,8 +79,12 @@
       <p>Agreeing to a trade and completing it are separate steps: until the cash and the asset change hands, a trade is a promise. Completing it is <b>settlement</b>. Here accounts hold cash and shares of one <b>security</b>, and in each trade the <b>buyer</b> pays cash and receives a share from the <b>seller</b>. The <b>priority</b> is an invented score for how much the operations team wants each trade done: points, not dollars.</p>
       <p>You choose a <b>batch</b>: trades to settle together. <b>Whole trades only</b>: each is in or out. <b>All at once</b>: what an account receives in the batch can cover what it sends. <b>No account ends below zero</b> in cash or shares. The best batch is the one of highest total priority that keeps every account at zero or more.</p>
       <div class="rows trade-rows" id="trade-rows"></div>
-      <div class="figline"><span class="label" id="net-h">One batch: opening + net change = closing</span><span class="label">tap a batch in Fig. 1</span></div>
+      <div class="figline"><span class="label">Build a batch: switch trades in or out</span><span class="label">or tap one in Fig. 1</span></div>
+      <div class="seg trade-switch" id="trade-switch" role="group" aria-label="Trades in the batch" title="Switch a trade in or out of the batch"></div>
+      <div class="figline"><span class="label" id="net-h">One batch: opening + net change = closing</span></div>
       <div class="rows net-rows" id="net-rows"></div>
+      <div class="figline"><span class="label">Fig. 3 — Closing balances, against zero</span><span class="label">accent: below zero</span></div>
+      <div class="fig balance-fig"><svg id="balances" role="img" aria-label="Each account's closing cash and shares for the batch, against zero"></svg></div>
       <p class="note" id="net-note"></p>
       <button class="btn ghost next" data-go="batches">Next: every batch ›</button>
     </article>
@@ -97,7 +101,7 @@
       <p>How strong should it be? Too weak and the most valuable batches win even when they overdraw; too strong and an empty batch looks best. So the circuit runs at five strengths, and the lowest-scoring batch at each is:</p>
       <div class="rows ladder-rows" id="ladder-rows"></div>
       <div class="model-box"><p class="label">The model QAOA lowers: a QUBO</p><p class="math">score(x) = xᵀ Q x + c</p><p class="note">x is the batch’s bits (1 for a trade in). Q’s diagonal holds each trade’s own terms: minus its share of the priorities, plus its part of the penalty; each pair of trades meets twice off the diagonal, in the penalty’s squared term. c is the same for every batch.</p></div>
-      <div class="figline"><span class="label" id="qubo-h">Fig. 3 — Q at strength 1</span><div class="seg" id="q-strength" role="group" aria-label="The penalty's strength Q is drawn at" title="Draw Q at this strength of the penalty"><button class="btn" data-q="0.25">0.25</button><button class="btn" data-q="0.5">0.5</button><button class="btn" data-q="1">1</button><button class="btn" data-q="2">2</button><button class="btn" data-q="4">4</button></div></div>
+      <div class="figline"><span class="label" id="qubo-h">Fig. 4 — Q at strength 1</span><div class="seg" id="q-strength" role="group" aria-label="The penalty's strength Q is drawn at" title="Draw Q at this strength of the penalty"><button class="btn" data-q="0.25">0.25</button><button class="btn" data-q="0.5">0.5</button><button class="btn" data-q="1">1</button><button class="btn" data-q="2">2</button><button class="btn" data-q="4">4</button></div></div>
       <div class="fig qubo-fig"><svg id="qubo" role="img" aria-label="The matrix Q, one row and column per trade"></svg></div>
       <p class="note" id="qubo-note"></p>
       <p class="note">Settlement moves cash and shares between accounts and creates none, so the balances of all accounts always add up to the same totals. A penalty applied to every balance alike would then be the same for every batch; it is applied only where an overdraft is possible.</p>
