@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: a check on every Algorithm part
+
+* The seventh kind of teaching. Each of the 22 Algorithm parts ends with "Check · worked out from this page": a
+  question whose answer, hidden until asked for, is computed from the model shown (on Decide's notebook ledger, for
+  instance, T3 alone leaves C at −$20; on Price, the amplified circuits use A or its inverse 4,608 times at 256 shots).
+  The engine redraws a check only when its answer changes, so an open answer stays open through a replay. A page
+  gives its checks in its spec (`checks`).
+* A browser test opens every part on the four pages and checks each answer is hidden until asked, then right. The
+  server has 101 tests.
+
 ### The finance-landscape demo: live key pictures, and calculators
 
 * The fifth and sixth kinds of teaching. Each page's key picture moves with a control: Decide's closing balances

@@ -15,6 +15,7 @@ const fmt3 = (v) => v.toFixed(3);
 let rep = (() => { try { return localStorage.getItem('finance-landscape-demo.learn.rep') || 'quantum'; } catch { return 'quantum'; } })();
 let shading = null;                                  // the last grid of predictions drawn, and what it was drawn for
 let engine = null;                                   // the page engine's context, kept from its last call
+let tuned = null;                                    // each representation's validation loss at each C, by dataset
 let chosen = null;                                   // the observation tapped, and where Fig. 1 drew it
 let drawn = null;
 
@@ -114,6 +115,32 @@ run({
       o ? `Test log loss on 48 held-out rows: quantum ${fmt3(by.quantum.test_log_loss)}, quadratic ${fmt3(by.quadratic.test_log_loss)}, original ${fmt3(by.original.test_log_loss)}, constant ${fmt3(by.constant.test_log_loss)}.` : 'Test log loss on 48 held-out rows.',
       'Scaling, one estimator job (the circuit at 240 observations, five expectation values each, to the precision set), and three classical fits per representation.',
       'One split, and only 48 test rows; nothing about real market data, calibration, speed or profit.'];
+  },
+  checks: {
+    observe: ({ S }) => {
+      const pts = points(S.model), train = pts.filter((p) => p[3] === 0), r = train.reduce((t, p) => t + p[2], 0) / train.length;
+      return [`A classifier that always predicts the training rows’ share of label 1, ${r.toFixed(3)}: what log loss does it score on rows split like these?`,
+        `−(${r.toFixed(2)} ln ${r.toFixed(2)} + ${(1 - r).toFixed(2)} ln ${(1 - r).toFixed(2)}) = <b>${(-(r * Math.log(r) + (1 - r) * Math.log(1 - r))).toFixed(3)}</b> when the test rows share it: the bar any classifier must clear.`];
+    },
+    features: () => [`If a scaled feature is x̃₁ = 1, what angle a does the circuit use? And at x̃₁ = 3?`,
+      `(π/2) tanh 1 = <b>${(Math.PI / 2 * Math.tanh(1)).toFixed(3)}</b>; (π/2) tanh 3 = <b>${(Math.PI / 2 * Math.tanh(3)).toFixed(3)}</b>. tanh squeezes large values toward π/2, so far-out observations look alike to the circuit.`],
+    fair: ({ S }) => {
+      if (!tuned || tuned.dataset !== S.model.dataset) tuned = { dataset: S.model.dataset, by: L.tuning(points(S.model)) };
+      const q = tuned.by.quantum, best = q.reduce((a, b) => (b.loss < a.loss ? b : a));
+      return [`Which C does the quantum representation keep on this dataset, and which rows decide it?`,
+        `C = <b>${best.C}</b>, validation log loss ${best.loss.toFixed(3)} (${q.map((t) => `${t.C}: ${t.loss.toFixed(3)}`).join(', ')}). The 48 validation rows decide; the test rows never see the choice.`];
+    },
+    results: ({ S, done }) => {
+      if (!done()) return ['Run it: by how much does the quantum feature map beat or trail the quadratic map?', 'Run it first; the answer is worked out from the run.'];
+      const by = Object.fromEntries(S.run.outputs.results.map((r) => [r.representation, r])), d = by.quantum.test_log_loss - by.quadratic.test_log_loss;
+      return [`By how much does the quantum feature map beat or trail the classical quadratic map on test log loss?`,
+        `${by.quantum.test_log_loss.toFixed(3)} − ${by.quadratic.test_log_loss.toFixed(3)} = <b>${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(3)}</b>: the quantum features ${d > 0.02 ? 'trail' : d < -0.02 ? 'beat' : 'match'} the classical comparator here.`];
+    },
+    judge: ({ S, done }) => {
+      const o = done() ? S.run.outputs : null, acc = o ? o.results.find((r) => r.representation === 'quantum').test_accuracy : null;
+      return [`There are 48 test rows. How much accuracy does one row more or less on the right side change?`,
+        `1 / 48 = <b>2.1</b> percentage points${acc != null ? `: the quantum classifier’s ${Math.round(100 * acc)}% could be ${Math.round(100 * acc - 2.1)}% or ${Math.round(100 * acc + 2.1)}% with one row` : ''}. Small differences between representations can reverse on another split.`];
+    },
   },
   shows: {
     // 1. The vocabulary, and the data's split
@@ -268,7 +295,6 @@ function precision($, S, done) {
 }
 
 // Fig. 3: choosing C, each representation's validation log loss at each C (on the dataset shown, exact features)
-let tuned = null;
 function tuningFigure({ $, S }) {
   const s = $('tune');
   if (!s.clientWidth) return;

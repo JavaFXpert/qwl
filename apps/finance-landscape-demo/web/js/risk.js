@@ -121,6 +121,39 @@ run({
         : `${4 * shots} shots over four circuits on three qubits, every use of A or its inverse, compiling, and the classical likelihood; on hardware, the queue too.`,
       'One run; noise the likelihood ignores; a dependence model that is not calibrated; nothing about portfolios of many loans.'];
   },
+  checks: {
+    loans: ({ S }) => {
+      const m = S.model;
+      return [`What does loan 1 alone lose on average in a year?`,
+        `${m.pd}% × $${m.lgd1} = <b>${money(m.pd / 100 * m.lgd1)}</b>; loan 2, ${money(m.pd / 100 * m.lgd2)}. The expected loss is their sum, whatever the dependence.`];
+    },
+    dependence: ({ S }) => {
+      const m = S.model;
+      return [`At ρ = 1, shared fate, what is the chance both loans default in the same year?`,
+        `(1 − 1) × p² + 1 × p = <b>${m.pd}%</b>: each year is shared, so they default together exactly as often as each defaults. At ρ = 0 it is ${percent((m.pd / 100) ** 2)}.`];
+    },
+    circuit: ({ S }) => {
+      const m = S.model, j = M.joint(m), hot = OUTCOMES.filter((_, k) => j.losses[k] > m.threshold);
+      return [m.measure === 'tail' ? `For which of the four outcomes is the ancilla set to read 1?` : `In which outcome does the ancilla read 1 most often?`,
+        m.measure === 'tail' ? (hot.length ? `Only where the loss exceeds $${m.threshold}: <b>${hot.join(', ')}</b>. Its chance of reading 1 is then the chance of a severe loss.` : `None: no outcome loses more than $${m.threshold}, so the chance is 0.`)
+          : `“Both”: each outcome reads 1 with its loss over $${m.lgd1 + m.lgd2}, so both defaulting reads 1 every time; the average is the expected loss over $${m.lgd1 + m.lgd2}.`];
+    },
+    amplify: ({ cur }) => {
+      const P = cur().prepared, th = Math.asin(Math.sqrt(P.a_exact));
+      return [`A alone reads 1 with chance ${percent(P.a_exact)}. After 4 steps, what share of shots read 1?`,
+        `sin²(9θ) with θ = ${th.toFixed(4)}: <b>${percent(Math.sin(9 * th) ** 2, 1)}</b>. ${P.a_exact < 0.15 ? 'A rare event becomes a common one, which few shots can read.' : 'Amplification turns, and can turn past the top.'}`];
+    },
+    estimate: ({ S, cur }) => {
+      const P = cur().prepared, shots = 4 * ((S.run && S.run.value) || S.value);
+      return [`Ordinary sampling reads A alone ${shots.toLocaleString()} times. How many 1s should it expect?`,
+        `${percent(P.a_exact)} × ${shots.toLocaleString()} ≈ <b>${Math.round(P.a_exact * shots)}</b>. ${P.a_exact * shots < 20 ? 'So few that one more or fewer moves the estimate a lot: why rare events need many samples.' : 'Enough for a steady estimate.'}`];
+    },
+    judge: ({ S, cur }) => {
+      const P = cur().prepared, shots = 4 * ((S.run && S.run.value) || S.value), half = 1.96 * Math.sqrt(P.a_exact * (1 - P.a_exact) / shots);
+      return [`How wide is ordinary sampling’s 95% interval on the ancilla’s chance here, and how many shots would halve it?`,
+        `±${percent(half)} at ${shots.toLocaleString()} shots; halving it takes <b>${(4 * shots).toLocaleString()}</b>, four times as many.`];
+    },
+  },
   shows: {
     // 1. The loans, one at a time, and the expected loss
     loans({ $, S }) {

@@ -300,3 +300,48 @@ def test_the_notebooks_hand_calculations_are_calculators_on_the_page(serve):
     assert "88.20%" in found["riskStart"] and "8.20%" in found["riskStart"] and "add to 100.00%" in found["riskStart"]
     assert "81.00%" in found["risk0"] and "loan 1 defaults: 10.00%" in found["risk0"]          # the notebook's table at ρ = 0
     assert "(0.8 − 1)² = 0.0400" in found["learn1"] and "(0.8 − 0)² = 0.6400" in found["learn0"]
+
+
+# ------------------------------------------------------------------------- a check on every part, worked out from the page
+CHECKS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  for (const page of ['decide', 'price', 'risk', 'learn']) {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html'); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    await pg.click('#simulate');
+    await pg.waitForFunction(() => /Every strength|All four methods/.test(document.getElementById('step-out').textContent)
+      || /Test log loss/.test(document.getElementById('hint').textContent), null, { timeout: 30000 });
+    out[page] = {};
+    for (const part of await pg.$$eval('.subtabs [data-part]', (t) => t.map((x) => x.dataset.part))) {
+      await pg.click(`.subtabs [data-part="${part}"]`); await pg.waitForTimeout(150);
+      const c = `#check-${part}`;
+      const hidden = await pg.$eval(c, (e) => !e.querySelector('details').open && !e.querySelector('details .note').checkVisibility());
+      await pg.click(`${c} summary`); await pg.waitForTimeout(100);
+      out[page][part] = { hidden, q: await pg.$eval(`${c} > p:nth-of-type(2)`, (p) => p.textContent), a: await pg.$eval(`${c} details .note`, (p) => p.textContent) };
+    }
+    await pg.close();
+  }
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_every_algorithm_part_has_a_check_worked_out_from_the_page_its_answer_hidden(serve):
+    found = node(CHECKS, serve().replace("price.html", ""))
+    parts = {"decide": 5, "price": 6, "risk": 6, "learn": 5}
+    for page, n in parts.items():
+        assert len(found[page]) == n and all(c["hidden"] and c["q"] and c["a"] for c in found[page].values()), page
+    d, p, r, lr = found["decide"], found["price"], found["risk"], found["learn"]
+    assert "0010" in d["ledger"]["q"] and "C ends at −$20" in d["ledger"]["a"]          # T3 alone, the notebook's lesson
+    assert "64 batches" in d["batches"]["a"] and "384 checks" in d["batches"]["a"]
+    assert d["penalty"]["a"].startswith("No. 1111 scores lowest") and "At most 16" in d["propose"]["a"]
+    assert "$5.00" in p["contract"]["a"] and "0.400" in p["price"]["a"] and "0.1875" in p["circuit"]["a"]
+    assert "4,608" in p["estimate"]["a"]                                    # the recorded run's uses of A and its inverse
+    assert "4,096" in p["judge"]["a"] or "16,384" in p["judge"]["a"]
+    assert "$4.00" in r["loans"]["a"] and "10%" in r["dependence"]["a"] and "both" in r["circuit"]["a"]
+    assert "0.6931" not in lr["observe"]["a"] and "C = " in lr["fair"]["a"] and "2.1" in lr["judge"]["a"]
+    assert "quadratic" in lr["results"]["q"] and lr["results"]["a"].startswith("0.429 − 0.362")

@@ -154,6 +154,13 @@ The pages carry the course notebook's teaching the way the portfolio-selection p
   weight, the payoffs, their average, the ancilla's probability, the discount). Risk: the four outcomes from a PD and a
   ρ, each formula evaluated, with the check that each loan still defaults at its PD. Learn: a prediction p and a
   label y, scored by squared error and log loss.
+* **A check on every Algorithm part, worked out from the page.** After the notebook's own, each of the 22 parts asks a
+  question whose answer, hidden until asked for, is computed from the model on the page: does the trade that settles
+  only in company settle alone, and who ends short; how many batches two more trades make; whether the weakest
+  penalty's favourite settles; what the option pays halfway, the weight with no growth, a doubled bound, the chance
+  after 3 steps, the uses of A, the shots that halve an interval; loan 1's expected loss, both defaulting at ρ = 1,
+  the outcomes the ancilla reads 1 for, the 1s to expect; a constant's log loss, the circuit's angle, the C chosen,
+  the quantum map against the quadratic one, and what one test row is worth. Change the model and the answers follow.
 
 ## The Decide page
 
@@ -306,7 +313,7 @@ http://127.0.0.1:8765/.
   server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the tuning figure's losses are the recorded fits' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (100 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (101 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the

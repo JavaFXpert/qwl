@@ -242,6 +242,38 @@ run({
       `Training on all ${L.N} batches at five strengths, compiling five circuits, ${5 * shots} shots, and the ledger check of every batch proposed; on hardware, the queue too.`,
       'One run on one ledger, with the shots’ spread; it says nothing about ledgers too large to list, where a search would matter.'];
   },
+  checks: {
+    ledger: ({ S }) => {
+      const L = ledgerOf(S.model), all = Array.from({ length: L.N }, (_, k) => k);
+      const inCompany = S.model.trades.map((_, t) => t).filter((t) => !L.feasible[1 << t] && all.some((k) => L.feasible[k] && (k >> t) & 1));
+      const company = inCompany.length ? inCompany.reduce((a, c) => (T.short(L, 1 << c).length > T.short(L, 1 << a).length ? c : a)) : undefined;
+      const k = company !== undefined ? 1 << company : L.N - 1, b = T.batch(L, k);
+      return [`Without tapping it: does batch ${b.bits} (${company !== undefined ? `${trade(company)} alone` : 'every trade'}) settle? If not, which balances end below zero?`,
+        b.feasible ? `Yes: every account ends at zero or more.` : `No. ${b.short.map(([a, r]) => `${NAMES[a]} ends at ${r === 'cash' ? money(b.closing[a][0]) : `${units(b.closing[a][1])} shares`}`).join('; ')}.${company !== undefined ? ` ${trade(company)} needs other trades beside it to supply what it sends.` : ''} Switch the trades above to check.`];
+    },
+    batches: ({ S }) => {
+      const n = S.model.trades.length, A = S.model.accounts.length;
+      return [`Two more trades: how many batches would there be, and how many balance checks to try them all?`,
+        `2<sup>${n + 2}</sup> = <b>${2 ** (n + 2)}</b> batches, each with ${A} accounts × 2 balances: <b>${(2 ** (n + 2) * A * 2).toLocaleString()}</b> checks. Each trade added doubles both.`];
+    },
+    penalty: ({ S }) => {
+      const L = ledgerOf(S.model), sc = T.scores(L, 0.25), best = T.best(L, Array.from({ length: L.N }, (_, k) => k));
+      let k = 0; for (let j = 1; j < L.N; j++) if (sc[j] < sc[k]) k = j;
+      return [`At the weakest strength, 0.25, is the lowest-scoring batch the best one that settles?`,
+        k === best ? `Yes: ${T.bits(k, L.n)} scores lowest and is the best that settles, even with a weak penalty.`
+          : `No. ${T.bits(k, L.n)} scores lowest, worth ${L.priority[k]} points, but it ${L.feasible[k] ? 'is not the best that settles' : 'does not settle'}; the best is ${T.bits(best, L.n)} (${L.priority[best]}). A weak penalty lets priority win over the ledger.`];
+    },
+    propose: ({ S, done }) => {
+      const L = ledgerOf(S.model), shots = (S.run && S.run.value) || S.value, o = done() ? S.run.outputs : null;
+      return [`With ${shots} shots at each of the five strengths, how many different batches can the archive hold at most?`,
+        `At most ${Math.min(5 * shots, L.N)}: ${5 * shots} samples, but only ${L.N} batches exist${o ? `. This run’s archive holds ${o.batches.proposed}: the circuit repeats the batches it favours` : ''}.`];
+    },
+    judge: ({ S }) => {
+      const L = ledgerOf(S.model), shots = 5 * ((S.run && S.run.value) || S.value), p = 1 - (1 - 1 / L.N) ** shots;
+      return [`If ${shots} batches were guessed at random, what is the chance the best one is among them?`,
+        `1 − (1 − 1/${L.N})<sup>${shots}</sup> = <b>${pct(p)}</b>. ${p > 0.9 ? 'Guessing almost surely finds it too, so finding it here proves little.' : 'Guessing would often miss it, so finding it says more.'}`];
+    },
+  },
   shows: {
     // 1. The trades, and one batch traced account by account
     ledger(ctx) {
