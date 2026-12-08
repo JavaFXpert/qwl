@@ -58,6 +58,16 @@ The page never names the workload language or where its service runs (a test che
 Quantum are named. It claims no quantum advantage: with 256 holdings, random guessing finds the exact best too, and
 the page says so.
 
+## Teaching
+
+The page carries notebook 3's teaching the way the portfolio-selection and finance-landscape pages carry theirs
+(HANDOFF.md, "How a page asks 'Check your understanding'" and what follows it), each kind with its own browser test
+(`server/tests/test_teaching.py`):
+
+* **Every control says what it does:** a tooltip on each control (the case, Simulate, the replay, the machine, the
+  circuit chooser, the seeds, the shots), and on each of the editor's buttons, whose rows already say what each rule
+  means.
+
 ## With its server
 
 The server holds a planner key of the service, in its own environment; the page never sees it.
@@ -138,7 +148,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (62 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (63 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with

@@ -396,7 +396,7 @@ import * as M from './model.js';
     const worst = { 0.9: '10%', 0.95: '5%', 0.99: '1%' }[rules.confidence];
     const broken = Object.entries(r.broken).map(([rule, v]) => RULE_SAYS[rule](v, k));
     const by = proposers(i);
-    $('pick').innerHTML = `<button class="btn icon" data-act="close" aria-label="Close">×</button>` +
+    $('pick').innerHTML = `<button class="btn icon" data-act="close" aria-label="Close" title="Close">×</button>` +
       `<p><b class="mono">${M.holding(k)}</b>: <b>${holdingWords(k)}</b>. <span class="muted">Switches ${pairs} (one-unit, two-unit, STDY first); Qiskit prints <span class="mono">${M.qiskitLabel(i)}</span>.</span></p>` +
       `<p>Net profit ${money(r.net_profit)} a year${r.fees ? ` (after ${money(r.fees)} of fees)` : ''}, risk ${money(sd(r))}; its worst ${worst} of years lose ${money(r.cvar)} on average (${rules.risk_model === 'scenario' ? 'stress scenarios' : 'Gaussian'}).</p>` +
       `<p>${broken.length ? `<b>Not allowed</b>: ${broken.join('; ')}.` : '<b>Allowed</b> by every rule of the case.'}${done() ? ` ${by.length ? `Proposed by ${by.join(', ')}.` : 'No method proposed it.'}` : ''}</p>`;
@@ -427,8 +427,9 @@ import * as M from './model.js';
   ];
   function editor() {
     const d = S.draft, rows = M.every(MENU, d), allowed = rows.filter((r) => r.feasible).length;
-    const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, t]) => `<button class="btn" data-set="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${d[key] === v}">${t}</button>`).join('')}</div>`;
-    const stepper = (e) => `<div class="ed-row${e.needs && !d[e.needs] ? ' off' : ''}"><span><b>${e.label}</b><small>${e.small}</small></span><div class="stepper"><button class="btn icon" data-step="${e.key}" data-by="-1" aria-label="Less" ${e.needs && !d[e.needs] ? 'disabled' : ''}>−</button><span>${e.show(d[e.key])}</span><button class="btn icon" data-step="${e.key}" data-by="1" aria-label="More" ${e.needs && !d[e.needs] ? 'disabled' : ''}>+</button></div></div>`;
+    const SAYS = { rebalance: 'Where the holding starts', risk_model: 'How the worst years are worked out', confidence: 'The share of years CVaR averages', limit_risk: 'Whether CVaR is a limit or only reported' };
+    const seg = (key, options) => `<div class="seg" role="group">${options.map(([v, t]) => `<button class="btn" data-set="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${d[key] === v}" title="${SAYS[key]}: ${t}">${t}</button>`).join('')}</div>`;
+    const stepper = (e) => `<div class="ed-row${e.needs && !d[e.needs] ? ' off' : ''}"><span><b>${e.label}</b><small>${e.small}</small></span><div class="stepper"><button class="btn icon" data-step="${e.key}" data-by="-1" aria-label="Less" title="Lower: ${e.label.toLowerCase()}" ${e.needs && !d[e.needs] ? 'disabled' : ''}>−</button><span>${e.show(d[e.key])}</span><button class="btn icon" data-step="${e.key}" data-by="1" aria-label="More" title="Raise: ${e.label.toLowerCase()}" ${e.needs && !d[e.needs] ? 'disabled' : ''}>+</button></div></div>`;
     $('editor').innerHTML =
       `<div class="ed-row"><span><b>Start from</b><small>the funding: the circuit’s score changes with it</small></span>${seg('rebalance', [[false, '$400 cash'], [true, 'one of each + $25']])}</div>` +
       stepper(ED[2]) + stepper(ED[3]) + stepper(ED[0]) + stepper(ED[1]) +
@@ -763,7 +764,7 @@ import * as M from './model.js';
   // each selector from the exact references. A dash is no allowed holding found, not a gap of zero.
   function comparison() {
     const r = results(), rows = cur().rows;
-    $('seed').innerHTML = M.SEEDS.map((s) => `<button class="btn small" data-seed="${s}" aria-pressed="${s === S.seed}">${s}</button>`).join('');
+    $('seed').innerHTML = M.SEEDS.map((s) => `<button class="btn small" data-seed="${s}" aria-pressed="${s === S.seed}" title="Show the classical methods’ run at seed ${s}">${s}</button>`).join('');
     if (!r) {
       const ex = { score: M.select(rows), profit: M.select(rows, 'net_profit', true) };
       $('exact').innerHTML = exactCells(ex.score.map((x) => ({ holding: M.holding(x.counts), score: x.score, net_profit: x.net_profit })),
@@ -833,7 +834,7 @@ import * as M from './model.js';
       ['Circuits', '6 × 8 qubits · 1 layer · 28 couplings'],
       ...next,
     ].map(([k, val]) => `<div><span class="label">${k}</span><b>${val}</b></div>`).join('') +
-      `<div><label class="label" for="shots">Shots: 6 × ${shots} = ${6 * shots}</label><select id="shots"${S.run && S.run.phase !== 'done' ? ' disabled' : ''}>${SHOTS.map((n) => `<option value="${n}"${n === S.shots ? ' selected' : ''}>${n} a circuit</option>`).join('')}</select></div>`;
+      `<div><label class="label" for="shots">Shots: 6 × ${shots} = ${6 * shots}</label><select id="shots" title="Shots for each of the six circuits: more shots, a fuller sample and a longer job"${S.run && S.run.phase !== 'done' ? ' disabled' : ''}>${SHOTS.map((n) => `<option value="${n}"${n === S.shots ? ' selected' : ''}>${n} a circuit</option>`).join('')}</select></div>`;
 
     const trainDone = r && r.phase !== 'queued', jobDone = r && r.phase === 'done';
     const boxes = CIRCUITS.map(() => `<i class="${jobDone ? 'done' : r && r.phase === 'running' ? 'now' : ''}"></i>`).join('');
