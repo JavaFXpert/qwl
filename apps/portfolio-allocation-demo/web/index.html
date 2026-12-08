@@ -103,6 +103,11 @@
       <p>The score balances net profit against variance with a <b>return weight</b> <i>w</i>, as in unit 2, on scales fixed by the assets (M, the most profit any counts could make; V, a bound on the variance):</p>
       <p class="math wrap">score = w·(1 − net profit/M) + (1 − w)·variance/V</p>
       <p>Nothing in QAOA’s usual mixer keeps the budget, so the circuit lowers the score plus a <b>penalty</b> <span class="math">λ·(units − 4)²</span>. A penalty larger than the score’s range makes every lowest score meet the budget; it does not stop a sample from breaking it. The other rules never enter the circuit.</p>
+      <div class="model-box"><p class="label">The model, in symbols</p>
+        <p class="math">k = a₀ + 2a₁ for each asset (a₀ the one-unit switch, a₁ the two-unit one); units = Σ k</p>
+        <p class="math">STDY’s own variance: 19 k² = 19(a₀ + 2a₁)² = 19a₀ + 76a₁ + 76a₀a₁</p>
+        <p class="math">score + λ·(units − 4)² = xᵀQx + c, with M = $57 and V = 2952</p>
+        <p class="note">A switch is 0 or 1, so it equals its own square; a count k can be 2 or 3, so k² is not k. The pair term 76a₀a₁ is one asset’s two lots moving together; other assets add cross terms (STDY’s one-unit switch and GROW’s two-unit one add 2 × 1 × 2 × 26 = 104a₀b₁). x is the eight switches, A0 A1 B0 B1 C0 C1 D0 D1; Fig. 2 is Q for the circuit chosen, and c is the same for every holding.</p></div>
       <div class="figline"><span class="label">Fig. 2 — The QUBO matrix, two switches an asset</span><span class="label">lower is better</span></div>
       <div class="fig heat-fig"><svg id="qmap" role="img" aria-label="The score's coefficients for this circuit"></svg></div>
       <p id="score-note"></p>
