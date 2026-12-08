@@ -5,6 +5,30 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation demo: its page
+
+* `apps/portfolio-allocation-demo/web` is the demo of unit 3 of the course notebooks ("Portfolio Allocation and
+  Rebalancing", its section 3.7). Fig. 1 draws all 256 holdings by risk and expected net profit (specks break the
+  budget, rings break another rule of the case, filled dots are allowed), with the Gaussian risk limit as a line;
+  each method's proposals land in turn (QAOA at each penalty, Local 80, Local grid 237, Uniform 3072, the classical
+  ones at a chosen seed), then the exact references. Tap any dot for that holding: its counts, switches and Qiskit
+  bitstring, its net profit, risk and CVaR, the rules it breaks and the methods that proposed it.
+* The notebook's eight cases are the presets. Edit mode (Cancel, Done) changes the case's rules: the funding and the
+  fees change the circuit's score and need a new run; a cap or the risk limit is only checked after the run, and
+  Done grades the same proposals again with no new run, as the notebook's capstone does.
+* Six parts after the notebook: how much of each asset (two switches an asset, 31 of 256 on the budget), the score
+  and its budget penalty (the QUBO matrix of a chosen circuit, and the penalty's bound), the circuit (eight qubits,
+  28 couplings, one layer), the training landscape over (γ, β) and the likeliest holdings, every rule and one
+  holding's year under both risk models, and the comparison: the exact references, a board of the five methods,
+  how fast random coverage falls with more assets, and a qualified conclusion. The Backend tab has the shots per
+  circuit (256 to 1024) and a chart of each circuit's samples on the budget, before and after noise, against chance.
+* `js/model.js` is the workload's module line for line, in the same order of operations: the page trains, compares
+  and grades as the module does, the local searches' and random guessing's results digit for digit (their random
+  numbers are the module's). `web/data/recorded.json` holds a run of each case on the ideal simulator
+  (`tools/record.py`). Code is copied from the portfolio-selection demo, not shared.
+* No server yet: the page replays the recorded runs, and computes a changed case in the browser. 15 new tests; the
+  README states 574 tests.
+
 ### The service runs the portfolio-allocation example, and has a template for it
 
 * The image registers `portfolio-allocation` (`examples/20-portfolio-allocation.qwl.yaml` with its module).
