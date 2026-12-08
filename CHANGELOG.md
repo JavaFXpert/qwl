@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page: tap any portfolio
+
+* Any dot in Fig. 1 can be tapped. A card under the figure says what it is: its row of switches (one per asset, 1
+  buys a lot) and holdings, its expected profit and risk, its loss in its worst years against the rule, and whether
+  it passes. If another portfolio beats it on both profit and risk, the card names the nearest such portfolio on the
+  front, which is ringed in Fig. 1, and the corner of everything that would beat it is shaded; otherwise the card says
+  it is on the front (the course notebook's sections 2.1, 2.4 and 2.5). Fig. 6 follows the tapped portfolio.
+
 ### The portfolio-selection page draws the risk rule: the chosen portfolio's worst years
 
 * The Choice part has the course notebook's picture of CVaR (its section 2.6), for the chosen portfolio: its loss in a
