@@ -5,6 +5,30 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A new example: quantum features in a fair comparison
+
+* `examples/18-quantum-features.qwl.yaml` and `examples/lib/quantum_features.py` follow the course notebook "Where
+  Quantum Computing Fits in Finance", section 1.5: a fixed two-qubit circuit turns each observation's two scaled
+  features into five expectation values (IZ, ZI, IX, XI, ZZ), and a classical logistic regression predicts its label
+  from them. The same classifier and tuning budget (C of 0.1, 1 or 10, chosen on validation rows) also get the original
+  features and a classical quadratic map, and a constant probability is the do-nothing baseline. Every scaler is
+  fitted on training rows; the test rows are used once. The quantum computer only estimates the expectation values:
+  one estimator job, the circuit bound at all 240 observations from a computed table. No label reaches it.
+* On the ideal simulator it gives the notebook's numbers exactly: test log loss 0.361 original, 0.362 quadratic,
+  0.429 quantum, 0.693 constant. The logistic regression is fitted by Newton's method (scikit-learn is not in the
+  service's image); a test holds it to scikit-learn's optimum.
+* Datasets: `moons` (the notebook's, with its split), `circles` and `xor`, in `examples/lib/feature_data.json`, made
+  once by `tools/make_feature_data.py` with scikit-learn. On circles and xor the quadratic map does as well as the
+  quantum features: the notebook's point that the classical comparator has to be beaten, not just the raw features.
+* The outputs are summaries: each representation's chosen C and scores and its model's coefficients (to draw its
+  boundary), the measured features' distance from the exact ones, and the log loss the exact features would have
+  given. Expectations from `tools/calibrate_quantum_features.py`: `features_close` (feature error at most 0.2; noisy
+  0.068 at most, a device answering at random 0.418 at least) and `features_informative` (quantum test log loss at
+  most 0.6; noisy 0.437 at most, at random 0.650 at least). The noisy features there are measured by sampling each
+  observation's compiled circuit on two machines' noise models: QWL's own device simulation of an `estimate` task runs
+  out of memory on the 156-qubit fake machines, as it does for `03-estimate` and `14-expectations` (not fixed here).
+* Inputs: `dataset` (moons, circles or xor) and `precision`. 15 new tests; the README states 484 tests.
+
 ### The finance-landscape demo: its Risk page
 
 * `apps/finance-landscape-demo/web/risk.html` is the unit's two loans (section 1.4): $100 each, the same chance of
