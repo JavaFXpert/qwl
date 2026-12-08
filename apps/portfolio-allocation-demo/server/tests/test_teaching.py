@@ -77,3 +77,28 @@ def test_the_score_part_names_the_model_with_the_notebooks_expansion(serve):
     assert f"{own}(a₀ + 2a₁)² = {own}a₀ + {4 * own}a₁ + {4 * own}a₀a₁" in box          # 19, 76, 76
     assert f"2 × 1 × 2 × {cross} = {4 * cross}a₀b₁" in box                              # 104
     assert f"M = ${found['model']['mScale']} and V = {found['model']['vScale']}" in box   # $57 and 2952
+
+
+def test_a_tapped_holding_says_how_it_compares(serve):
+    """The card says whether an allowed holding beats the tapped one on both net profit and risk, and by how much;
+    Fig. 1 rings that holding and shades the corner of everything that would beat it. A holding on the allowed front
+    says so."""
+    found = look(serve(), """
+      await ran();
+      const dots = await p.$$eval('#plane circle', (cs) => cs.filter((c) => c.getAttribute('fill') === 'var(--ink)' && +c.getAttribute('r') >= 3)
+        .map((c) => { const b = c.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }));
+      out.dots = dots.length;
+      for (const [x, y] of dots) {
+        await p.mouse.click(x, y); await p.waitForTimeout(80);
+        const said = (await p.isVisible('#pick')) ? await text('#pick') : '';
+        if (said.includes('Beaten on both') && !out.beaten) {
+          out.beaten = said; out.ring = await p.$$eval('#plane [data-beater]', (c) => c.length); out.corner = await p.$$eval('#plane [data-corner]', (c) => c.length);
+        }
+        if (said.includes('On the allowed front') && !out.front) out.front = said;
+        if (out.beaten && out.front) break;
+        if (await p.isVisible('#pick')) await p.click('#pick [data-act="close"]');
+      }
+    """)
+    assert found["dots"] > 5
+    assert ("more net profit" in found["beaten"] or "less risk" in found["beaten"]) and "$0 more" not in found["beaten"] and found["ring"] == 1 and found["corner"] == 1
+    assert "no allowed holding beats it on both net profit and risk" in found["front"]

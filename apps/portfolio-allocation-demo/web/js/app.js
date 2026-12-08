@@ -330,6 +330,13 @@ import * as M from './model.js';
     if (done() && S.frame >= LAST) out += references(rows, X, Y);
     if (S.pick !== null) {
       const r = rows[S.pick], x = X(sd(r)), y = Y(r.net_profit);
+      plane = { X, Y };
+      const b = beater(rows, S.pick);
+      if (b !== null) {                                 // up and to the left of it: more net profit, less risk
+        const bx = X(sd(rows[b])), by = Y(rows[b].net_profit);
+        out += `<rect data-corner="1" x="${X(0)}" y="${PAD.t}" width="${Math.max(0, x - X(0))}" height="${Math.max(0, y - PAD.t)}" fill="var(--accent)" opacity="0.06"/>`;
+        out += `<circle data-beater="${b}" cx="${bx}" cy="${by}" r="9" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="3 2"/>`;
+      }
       out += `<circle cx="${x}" cy="${y}" r="9" fill="none" stroke="var(--ink)" stroke-width="2.5"/>` +
         `<text x="${x + 12}" y="${y + 14}" font-size="11" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">${M.holding(M.counts(S.pick))}</text>`;
     }
@@ -390,6 +397,27 @@ import * as M from './model.js';
     if (!r) return [];
     return METHODS.filter((name) => methodRuns(name).some((m) => m.archive.includes(h)));
   }
+  const EPS = 1e-9;
+  function dominators(rows, i) {
+    const r = rows[i];
+    return rows.map((x, j) => j).filter((j) => j !== i && rows[j].feasible && rows[j].net_profit >= r.net_profit - EPS && sd(rows[j]) <= sd(r) + EPS
+      && (rows[j].net_profit > r.net_profit + EPS || sd(rows[j]) < sd(r) - EPS));
+  }
+  function beater(rows, i) {
+    const d = dominators(rows, i).filter((j) => dominators(rows, j).length === 0);       // on the allowed front
+    if (!d.length || !plane) return null;
+    const at = (j) => [plane.X(sd(rows[j])), plane.Y(rows[j].net_profit)], [x, y] = at(i);
+    return d.reduce((a, j) => (Math.hypot(at(j)[0] - x, at(j)[1] - y) < Math.hypot(at(a)[0] - x, at(a)[1] - y) ? j : a));
+  }
+  function compareWords(rows, i) {
+    const b = beater(rows, i), r = rows[i];
+    if (b !== null) {
+      const dp = rows[b].net_profit - r.net_profit, dr = sd(r) - sd(rows[b]);
+      const how = [dp > EPS ? `${money(dp)} more net profit` : 'the same net profit', dr > EPS ? `${money(dr)} less risk` : 'the same risk'].join(' and ');
+      return `Beaten on both by <b>${M.holding(rows[b].counts)}</b> (ringed in Fig. 1), which is allowed: ${how}. Anything in the shaded corner would beat it too.`;
+    }
+    return r.feasible ? 'On the allowed front: no allowed holding beats it on both net profit and risk.' : 'No allowed holding beats it on both net profit and risk, but it is not allowed itself.';
+  }
   function card() {
     const { rows, rules } = cur(), i = S.pick, r = rows[i], k = r.counts;
     const pairs = k.map((c) => `${c & 1}${(c >> 1) & 1}`).join(' · ');
@@ -399,7 +427,8 @@ import * as M from './model.js';
     $('pick').innerHTML = `<button class="btn icon" data-act="close" aria-label="Close" title="Close">×</button>` +
       `<p><b class="mono">${M.holding(k)}</b>: <b>${holdingWords(k)}</b>. <span class="muted">Switches ${pairs} (one-unit, two-unit, STDY first); Qiskit prints <span class="mono">${M.qiskitLabel(i)}</span>.</span></p>` +
       `<p>Net profit ${money(r.net_profit)} a year${r.fees ? ` (after ${money(r.fees)} of fees)` : ''}, risk ${money(sd(r))}; its worst ${worst} of years lose ${money(r.cvar)} on average (${rules.risk_model === 'scenario' ? 'stress scenarios' : 'Gaussian'}).</p>` +
-      `<p>${broken.length ? `<b>Not allowed</b>: ${broken.join('; ')}.` : '<b>Allowed</b> by every rule of the case.'}${done() ? ` ${by.length ? `Proposed by ${by.join(', ')}.` : 'No method proposed it.'}` : ''}</p>`;
+      `<p>${broken.length ? `<b>Not allowed</b>: ${broken.join('; ')}.` : '<b>Allowed</b> by every rule of the case.'}${done() ? ` ${by.length ? `Proposed by ${by.join(', ')}.` : 'No method proposed it.'}` : ''}</p>` +
+      `<p>${compareWords(rows, i)}</p>`;
     $('pick').hidden = false; $('hint').hidden = true;
   }
   function closePick() { $('pick').hidden = true; $('hint').hidden = false; }
