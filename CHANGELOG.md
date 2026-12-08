@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service runs the quantum-features example, and has a template for it
+
+* The image registers `quantum-features` (`examples/18-quantum-features.qwl.yaml` with its module and its data,
+  `feature_data.json`). `POST /workloads/quantum-features/simulations` simulates it for the dataset a request names;
+  a dataset it does not have ends the simulation as failed, with the workload's reason.
+* `service/workloads/quantum-features.template.yaml` is its approval template: `dataset` moons, circles or xor,
+  `precision` 0.05 or 0.1, any machine the account can use, 600 s a run, 1800 s and 6 runs a UTC day, until
+  2027-01-07. A run is one estimator job; the first approved run measures what it costs.
+* Nothing is approved by this change. A person approves the template at a terminal on the service, as for the others.
+
 ### A new example: quantum features in a fair comparison
 
 * `examples/18-quantum-features.qwl.yaml` and `examples/lib/quantum_features.py` follow the course notebook "Where

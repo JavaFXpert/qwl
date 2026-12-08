@@ -1,0 +1,22 @@
+# An approval template for the quantum-features workload, so that a web app can run it on IBM hardware without a
+# person approving each call. A person approves it once, in a shell on the service's instance:
+#   qwl template plan /app/workloads/quantum-features.template.yaml       (read what it covers; approves nothing)
+#   qwl template approve /app/workloads/quantum-features.template.yaml    (at a terminal: type the code it shows)
+# Then POST /workloads/quantum-features/runs with {"template": CODE, "backend": "ibm_kingston", "inputs": {...}},
+# naming any machine the account can use (GET /backends lists them, least busy first).
+# Any change to this file, the workload, its module or its data gives a new code, to be approved again.
+qwl_template: "1"
+name: quantum-features-service
+description: Quantum expectation values as features for one of three datasets of 240 observations, in a fair
+  comparison with classical features, on any machine the account can use, within a daily budget.
+workload: quantum-features.qwl.yaml
+inputs:
+  dataset: {one_of: [moons, circles, xor]}   # reaches only the circuit's parameter values and the classical fit
+  precision: {one_of: [0.05, 0.1]}           # per expectation value: about 400 or 100 shots per measurement basis
+backends: any                # any machine the account can use; each run names the one it uses
+budget:
+  per_run_seconds: 600       # QPU seconds as IBM charges them. A run is one estimator job: the circuit at 240
+                             # observations, in two measurement bases; the first approved run measures what it costs.
+  per_day_seconds: 1800      # the UTC day, as for the other templates
+  per_day_runs: 6
+expires: "2027-01-07"        # 30 days from 2026-12-08; at most 90 days ahead
