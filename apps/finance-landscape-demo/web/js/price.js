@@ -8,6 +8,14 @@ const valid = (o) => !!o && ['down', 'up', 'rate', 'strike'].every((k) => typeof
   (() => { try { M.checkOption(o); return true; } catch { return false; } })();
 
 run({
+  fits: { task: 'estimation', steps: [
+    'What is a call option on this asset worth today?',
+    'Two scenarios with their pricing weights, money growing at a set rate, the contract’s payoff in each',
+    'A price today, in dollars',
+    'Amplitude estimation of the average payoff (the quantum step), scaled back to dollars and discounted',
+    'Against the exact sum, classical Monte Carlo and ordinary sampling, with the work each needs counted',
+    'A price under this model, not a forecast of the asset',
+  ] },
   page: 'price', firstPreset: 'k100', firstPart: 'contract',
   parts: ['contract', 'price', 'circuit', 'amplify', 'estimate', 'judge'],
   inputs: (o) => M.option(o),

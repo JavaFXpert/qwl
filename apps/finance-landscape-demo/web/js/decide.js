@@ -73,6 +73,14 @@ function syncCell(m, $) {
 }
 
 run({
+  fits: { task: 'optimization', steps: [
+    'Which of the trades agreed today can settle now?',
+    'The accounts’ cash and shares, the trades and their priorities; every trade in a batch settles at once',
+    'A batch that keeps every account at zero or more, of the highest total priority',
+    'QAOA samples candidate batches (the quantum step); its angles are trained classically',
+    'Every batch proposed is checked against the ledger; the exact answer, from every batch, grades the search',
+    'Which trades settle, and which wait: priority points are not dollars',
+  ] },
   page: 'decide', firstPreset: 'nb', firstPart: 'ledger',
   parts: ['ledger', 'batches', 'penalty', 'propose', 'judge'],
   setting: { key: 'shots', choices: [16, 32, 64, 128], fallback: 32, label: (v) => `Shots: ${v} a strength`,

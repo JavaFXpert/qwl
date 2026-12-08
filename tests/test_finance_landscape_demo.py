@@ -455,3 +455,19 @@ def test_each_page_carries_the_notebooks_checks_with_their_answers_hidden(page):
         assert question in shown and "Show the explanation" in hidden and "</details>" in hidden
     if page == "learn.html":                                   # the answer is in the check, not in the text before it
         assert "0.64" not in html.split('<div class="check">')[0]
+
+
+# "Where this fits" (the notebook's section 1.1): each page names its kind of task and gives the workflow's six steps
+TASKS = {"decide": "optimization", "price": "estimation", "risk": "estimation", "learn": "learning"}
+
+
+@pytest.mark.parametrize("page", sorted(TASKS))
+def test_each_page_says_where_it_fits(page):
+    script = (WEB / "js" / f"{page}.js").read_text()
+    found = re.search(r"fits: \{ task: '(\w+)', steps: \[\n(.*?)\n  \] \}", script, re.S)
+    assert found and found.group(1) == TASKS[page]
+    steps = re.findall(r"^    '(.+)',$", found.group(2), re.M)
+    assert len(steps) == 6 and any("(the quantum step)" in s for s in steps)
+    shared = (WEB / "js" / "fits.js").read_text()
+    assert f"['{page}', '{page.title()}']" in shared                    # the task table links the page
+    assert "which step would the quantum computer perform, and how would we know whether it helped?" in shared

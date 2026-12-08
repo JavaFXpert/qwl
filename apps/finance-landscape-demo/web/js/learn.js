@@ -22,6 +22,14 @@ function featuresAt(name, scaler, x1, x2) {
 }
 
 run({
+  fits: { task: 'learning', steps: [
+    'Will a request to trade fill? (Here, a synthetic stand-in with two features.)',
+    'Observations with features and a label, split once into training, validation and test rows',
+    'A probability for each new observation, scored on rows the model never saw',
+    'A fixed circuit turns each observation into five expectation values (the quantum step); a classical classifier learns',
+    'The same classifier and tuning for the original and quadratic features and a constant; the test rows used once',
+    'A better score is not a speedup, nor a trading profit',
+  ] },
   page: 'learn', firstPreset: 'moons', firstPart: 'observe', editable: false,
   parts: ['observe', 'features', 'fair', 'results', 'judge'],
   setting: { key: 'precision', choices: [0.05, 0.1], fallback: 0.05, label: (v) => `Precision: ±${v} a value`,

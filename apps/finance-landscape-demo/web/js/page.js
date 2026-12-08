@@ -20,8 +20,12 @@
 //   shows: { part: fn(ctx) }                   the page's parts
 //   backendRows(ctx), lanes(ctx), noise(ctx)   the Backend tab's own rows, its execution lanes, its last figure
 //   words: { idle, editing, sampling, hardware, plan, computed }
+//   fits: { task, steps }                     "Where this fits": the page's kind of task, and its six workflow steps
+import { mountFits } from './fits.js';
+
 export function run(spec) {
   const PAGE = spec.page;
+  if (spec.fits) mountFits(spec.fits, PAGE);
   const $ = (id) => document.getElementById(id);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const store = {                       // the look, the presenter and the machine are the app's; the rest the page's
@@ -359,7 +363,7 @@ export function run(spec) {
   $('open-edit').addEventListener('click', openEdit);
   $('cancel-edit').addEventListener('click', () => closeEdit(false));
   $('done-edit').addEventListener('click', () => closeEdit(true));
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.editing && !$('signin').open) closeEdit(false); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.editing && !$('signin').open && !($('fits') && $('fits').open)) closeEdit(false); });
   $('preset').addEventListener('change', (ev) => { if (ev.target.value !== 'custom') { remember(); loadPreset(ev.target.value); } });
   $('simulate').addEventListener('click', () => start('simulator'));
   $('hardware').addEventListener('click', () => start('hardware'));
