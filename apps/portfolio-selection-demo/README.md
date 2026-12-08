@@ -52,8 +52,8 @@ with no new run.
   and β. Run the circuit to the start, the cost layer or the mixer and watch the four probabilities and amplitudes:
   the cost layer turns phases but leaves every probability at 25%; the mixer moves probability toward low scores.
   Each portfolio is written A first, with Qiskit's bitstring (qubit 0 on the right) beside it.
-* **Check**, on each Algorithm part: a question after the course notebook's "Check your understanding", with an answer
-  you reveal, worked out from the menu on the page (a pair's variance; what a weight changes; what a phase alone
+* **Check**, at the end of each Algorithm part: a question after the course notebook's "Check your understanding",
+  beside what it asks about, with an answer you reveal, worked out from the menu on the page (a pair's variance; what a weight changes; what a phase alone
   does; why shots spread around the average; quantum shots against market uncertainty; what a stricter rule does).
 * **Backend:** what ran and where, the shots per preference (16 to 128), one job of nine circuits, and the noise chart:
   for each preference the trained circuit's average score before noise, the band the shots alone allow, the run's own

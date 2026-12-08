@@ -89,18 +89,20 @@ def test_the_score_part_draws_each_weights_line_of_equal_score(serve):
 
 
 def test_each_part_asks_a_question_and_answers_it_from_the_menu(serve):
-    """Each Algorithm part's Check asks a question; its answer stays hidden until asked for, and is worked out from
-    the menu on the page."""
+    """Each Algorithm part ends with a check: a question whose answer stays hidden until asked for, and is worked out
+    from the menu on the page. It sits in the part, beside what it asks about, as on the finance-landscape pages."""
     found = look(serve(), """
       for (const part of ['model', 'score', 'circuit', 'training', 'archive', 'choice']) {
-        await p.click(`.subtabs button[data-part="${part}"]`); await p.click(`#part-${part} .check`);
-        const before = await p.isVisible('#check-a');
-        await p.click('#check-show');
-        out[part] = { q: await text('#check-q'), before, a: await text('#check-a') };
-        await p.click('#check-close');
+        await p.click(`.subtabs button[data-part="${part}"]`);
+        const c = `#check-${part}`;
+        const before = await p.isVisible(`${c} details .note`);
+        await p.click(`${c} summary`);
+        out[part] = { q: await text(`${c} > p:nth-of-type(2)`), before, a: await text(`${c} details .note`),
+                      think: await text(`${c} > p:nth-of-type(3)`), dialog: await p.$$eval('dialog#check', (d) => d.length) };
       }
     """)
-    assert all(not f["before"] and f["q"].endswith("?") and f["a"] for f in found.values())
+    assert all(not f["before"] and f["q"].endswith("?") and f["a"] for f in found.values())     # hidden until asked
+    assert all(f["think"] == "Think it through first, then look." and f["dialog"] == 0 for f in found.values())   # inline
     assert "1,024 portfolios still comes up one time in 1,024" in found["circuit"]["a"]
     assert "twice their covariance" in found["model"]["a"]
     assert re.search(r"\$[\d.]+ at 5%, .* at 1%", found["choice"]["a"])

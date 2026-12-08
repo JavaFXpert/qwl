@@ -759,6 +759,7 @@ import * as M from './model.js';
     if (part === 'training' && !$('algorithm').hidden) landscape();
     if (visible('archive')) drawArchive();
     if (part === 'choice') answer();
+    fillCheck();
     backend();
   }
 
@@ -1041,21 +1042,18 @@ import * as M from './model.js';
       };
     },
   };
-  let checking = null;
-  function openCheck(name) {
-    checking = name;
-    const { q } = CHECKS[name]();
-    $('check-q').textContent = q;
-    $('check-a').hidden = true; $('check-a').innerHTML = '';
-    $('check-show').hidden = false;
-    $('check').showModal();
+  // The check at the end of the part shown: its question, and its answer behind a toggle, worked out from the menu.
+  // Redrawn only when it changes, so an answer that is open stays open.
+  function fillCheck() {
+    const el = $(`check-${part}`);
+    if (!el || !CHECKS[part] || !S.menu || S.menu.length < 2) return;      // the menu may not have loaded yet
+    const { q, a } = CHECKS[part]();
+    const html = `<p class="label">Check · worked out from this page</p><p>${q}</p><p class="note">Think it through first, then look.</p><details class="about"><summary>Show the answer</summary><p class="note">${a}</p></details>`;
+    if (el.dataset.html === html) return;
+    const open = !!(el.querySelector('details') || {}).open;
+    el.innerHTML = html; el.dataset.html = html;
+    if (open) el.querySelector('details').open = true;
   }
-  $('check-show').addEventListener('click', () => {
-    $('check-a').innerHTML = `<p>${CHECKS[checking]().a}</p>`;
-    $('check-a').hidden = false; $('check-show').hidden = true;
-  });
-  $('check-close').addEventListener('click', () => $('check').close());
-  document.querySelectorAll('.part .check').forEach((b) => b.addEventListener('click', () => openCheck(b.dataset.check)));
 
   // ------------------------------------------------------------------------------------------ the two-asset sandbox
   // The course notebook's two assets at w = 0.5. Index k: bit 0 is asset A, bit 1 asset B (Z = +1 on a 0).
