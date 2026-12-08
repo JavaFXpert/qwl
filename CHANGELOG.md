@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: the self-check and the glossary
+
+* The "Where this fits" dialog has two more tabs with the course notebook's closing material (section 1.8). Self-check:
+  its four questions, "one use case in three sentences" and "try one number" (a strike of $120, about $4.76, to check
+  on the Price page), each with its explanation behind a toggle and a link to the page it revisits. Glossary: the
+  course glossary's terms that these pages use (15 of them; those only Units 2 and 3 use, such as CVaR, are left out).
+* A test checks the self-check, and that every glossary term is one the pages use. The README states 530 tests.
+
 ### The finance-landscape demo: each page audits its run
 
 * Each page's Judge part ends with "Audit this run", the course notebook's section 1.7: its seven evidence questions

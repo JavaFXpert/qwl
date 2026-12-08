@@ -486,3 +486,17 @@ def test_each_page_audits_its_run_with_the_evidence_questions(page):
         assert f"'{question}'" in shared
     assert f"  {TASKS[page]}: '" in shared                              # the unit's distinction for the page's task
     assert "What work disappears if only the quantum device’s execution is timed?" in shared       # Check 1.7
+
+
+# The unit's closing material (the notebook's section 1.8), in the same dialog: its self-check, and a glossary of
+# the course's terms that these pages use
+def test_the_self_check_and_the_glossary_are_the_notebooks_and_the_pages_use_every_term():
+    shared = (WEB / "js" / "fits.js").read_text()
+    quiz = re.search(r"const SELF_CHECK = \[\n(.*?)\n\];", shared, re.S).group(1)
+    assert quiz.count("\n  ['") + 1 == 6 and "about <b>$4.76</b>" in quiz          # 4 questions, 3 sentences, 1 number
+    terms = re.findall(r"^  \['([^']+)', '", re.search(r"const GLOSSARY = \[\n(.*?)\n\];", shared, re.S).group(1), re.M)
+    assert len(terms) == 15
+    pages = " ".join((WEB / f"{p}.html").read_text() + (WEB / "js" / f"{p}.js").read_text()
+                     for p in ("decide", "price", "risk", "learn")).lower() + (WEB / "js" / "estimation.js").read_text().lower()
+    for term in terms:                                         # each term's head word, as the pages use it
+        assert term.split()[0].lower() in pages, term
