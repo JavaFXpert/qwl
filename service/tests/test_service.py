@@ -759,6 +759,26 @@ def test_a_ledger_is_settled_by_the_trades_a_request_names(make):
     assert refused["status"] == "failed" and "the buyer and the seller are different accounts" in refused["error"]
 
 
+def test_a_case_is_compared_under_the_rules_a_request_names(make):
+    shutil.copy(ROOT / "examples" / "20-portfolio-allocation.qwl.yaml", make.workloads / "portfolio-allocation.qwl.yaml")
+    (make.workloads / "lib").mkdir()
+    for name in ("__init__.py", "portfolio_allocation.py"):
+        shutil.copy(ROOT / "examples" / "lib" / name, make.workloads / "lib" / name)
+    client, _ = make()
+    high_fees = {"rebalance": True, "fee_rate": 0.1, "fixed_fee": 5, "sector_cap": 2, "limit_risk": True,
+                 "cvar_limit": 10, "shots": 256}
+    with client:
+        r = client.post("/workloads/portfolio-allocation/simulations", json={"inputs": high_fees})
+        found = finished(client, r.json()["run_id"])
+        bad = client.post("/workloads/portfolio-allocation/simulations", json={"inputs": {"fee_rate": 0.01}})
+        refused = finished(client, bad.json()["run_id"])
+    assert found["status"] == "completed", found
+    out = found["outputs"]
+    assert out["exact"]["feasible"] == 1 and [h["holding"] for h in out["exact"]["profit_best"]] == ["1111"]
+    assert out["strengths"]["sufficient"] == 3 and found["seed"] == 23                   # the notebook's High fees
+    assert refused["status"] == "failed" and "fees are charged only when rebalancing" in refused["error"]
+
+
 def test_a_simulation_the_workload_refuses_ends_as_failed_with_its_reasons(make):
     client, _ = make()
     with client:

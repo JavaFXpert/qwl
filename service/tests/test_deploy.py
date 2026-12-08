@@ -63,13 +63,14 @@ def test_every_workload_baked_in_is_registered_under_its_own_name():
     baked = {destination.rsplit("/", 1)[-1]: sources for sources, destination in copied()
              if destination.endswith(".qwl.yaml")}
     assert set(baked) == {"maxcut-vqe.qwl.yaml", "portfolio-selection.qwl.yaml", "amplitude-estimation.qwl.yaml",
-                          "quantum-features.qwl.yaml", "trade-settlement.qwl.yaml"}
+                          "quantum-features.qwl.yaml", "trade-settlement.qwl.yaml", "portfolio-allocation.qwl.yaml"}
     for name, (source,) in baked.items():
         assert yaml.safe_load((ROOT / source).read_text())["name"] == name[:-len(".qwl.yaml")]
     lib = [sources for sources, destination in copied() if destination == "/app/workloads/lib/"]
     assert lib == [["examples/lib/__init__.py", "examples/lib/maxcut.py", "examples/lib/portfolio_selection.py",
                     "examples/lib/amplitude_estimation.py", "examples/lib/quantum_features.py",
-                    "examples/lib/feature_data.json", "examples/lib/trade_settlement.py"]]
+                    "examples/lib/feature_data.json", "examples/lib/trade_settlement.py",
+                    "examples/lib/portfolio_allocation.py"]]
 
 
 def test_the_entrypoint_drops_root_before_starting_the_service():
@@ -174,4 +175,25 @@ def test_the_trade_settlement_template_covers_what_its_owner_agreed_to(tmp_path,
                      "trades": ("run", "any"), "shots": ("run", {"type": "integer", "min": 16, "max": 128})}
     assert len(found["saved"]) == 6 and found["backends"] == "any" and found["jobs"] == 1
     assert found["budget"] == {"per_run_seconds": 300, "per_day_seconds": 1800, "per_day_runs": 6}
+    assert found["expires"] == "2027-01-07"
+
+
+def test_the_portfolio_allocation_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
+    """The portfolio-allocation template plans: one circuit of eight qubits for every case, the case's rules within
+    the demo's bounds (the menu, the switches and the scenarios checked by the workload), 256 to 1024 shots per
+    circuit, any machine, 600 s a run and the other templates' day. Planning approves nothing."""
+    found = planned(tmp_path, monkeypatch, "portfolio-allocation.template.yaml")
+    assert found["valid"], found["errors"]
+    rules = {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]}
+    assert rules == {
+        "menu": ("run", "any"), "sector_cap": ("run", {"type": "integer", "min": 0, "max": 6}),
+        "held_cap": ("run", {"type": "integer", "min": 0, "max": 4}), "rebalance": ("run", "any"),
+        "fee_rate": ("run", {"type": "number", "min": 0, "max": 0.2}),
+        "fixed_fee": ("run", {"type": "number", "min": 0, "max": 10}),
+        "risk_model": ("run", {"one_of": ["gaussian", "scenario"]}),
+        "confidence": ("run", {"one_of": [0.9, 0.95, 0.99]}), "limit_risk": ("run", "any"),
+        "cvar_limit": ("run", {"type": "number", "min": 0, "max": 100}), "scenarios": ("run", "any"),
+        "shots": ("run", {"type": "integer", "min": 256, "max": 1024})}
+    assert len(found["saved"]) == 1 and found["backends"] == "any" and found["jobs"] == 1
+    assert found["budget"] == {"per_run_seconds": 600, "per_day_seconds": 1800, "per_day_runs": 6}
     assert found["expires"] == "2027-01-07"

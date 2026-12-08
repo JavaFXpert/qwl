@@ -1,0 +1,33 @@
+# An approval template for the portfolio-allocation workload, so that a web app can run it on IBM hardware without a
+# person approving each call. A person approves it once, in a shell on the service's instance:
+#   qwl template plan /app/workloads/portfolio-allocation.template.yaml       (read what it covers; approves nothing)
+#   qwl template approve /app/workloads/portfolio-allocation.template.yaml    (at a terminal: type the code it shows)
+# Then POST /workloads/portfolio-allocation/runs with {"template": CODE, "backend": "ibm_kingston", "inputs": {...}},
+# naming any machine the account can use (GET /backends lists them, least busy first).
+# Any change to this file, the workload or its module gives a new code, to be approved again.
+qwl_template: "1"
+name: portfolio-allocation-service
+description: Holdings of four assets under the budget and the rules of a case a web app sends, compared with
+  classical searches and random guessing, on any machine the account can use, within a daily budget.
+workload: portfolio-allocation.qwl.yaml
+inputs:                      # the circuit is one, for every case: everything below reaches only the classical
+                             # training, the circuit's parameter values, or the checks after the job
+  menu: any                  # the four assets: the workload checks them (four rows, profits at least 0)
+  sector_cap: {type: integer, min: 0, max: 6}
+  held_cap: {type: integer, min: 0, max: 4}
+  rebalance: any             # true or false
+  fee_rate: {type: number, min: 0, max: 0.2}
+  fixed_fee: {type: number, min: 0, max: 10}
+  risk_model: {one_of: [gaussian, scenario]}
+  confidence: {one_of: [0.9, 0.95, 0.99]}
+  limit_risk: any            # true or false
+  cvar_limit: {type: number, min: 0, max: 100}
+  scenarios: any             # 1 to 8 rows whose probabilities add up to 1
+  shots: {type: integer, min: 256, max: 1024}   # per circuit: one job of 6 circuits, at most 6144 shots in all
+backends: any                # any machine the account can use; each run names the one it uses
+budget:
+  per_run_seconds: 600       # QPU seconds as IBM charges them. A run is one sampler job of a few thousand shots on
+                             # eight qubits, expected to take seconds; the first approved run measures it.
+  per_day_seconds: 1800      # the UTC day, as for the other templates
+  per_day_runs: 6
+expires: "2027-01-07"        # 30 days from 2026-12-08; at most 90 days ahead
