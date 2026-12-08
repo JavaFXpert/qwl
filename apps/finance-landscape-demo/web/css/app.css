@@ -284,9 +284,8 @@ dialog.sandbox { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh 
 .sb-fig svg text { font-family: var(--mono); }
 .sb-open { align-self: flex-start; margin: 4px 0 8px; text-decoration: none; }
 /* The card for what was tapped in Fig. 1 */
-.card { position: absolute; top: 8px; right: 8px; z-index: 4; width: min(300px, calc(100% - 16px)); background: var(--paper); border: 1.5px solid var(--ink); border-radius: var(--radius); padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+.card { position: relative; font-size: 12px; line-height: 1.4; padding: 6px 10px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); }
 .card[hidden] { display: none; }
-.card.left { right: auto; left: 8px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
 .card-close { border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: var(--ink); padding: 0 2px; }
 .card-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; }

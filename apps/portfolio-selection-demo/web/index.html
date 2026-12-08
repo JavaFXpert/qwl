@@ -28,7 +28,7 @@
 <main class="work">
 
 <section class="pane pane-plane" aria-labelledby="p-h">
-  <div class="figline planeline"><span class="label" id="p-h">Fig. 1 — Portfolios</span><span class="label grow" id="p-meta"></span><button class="btn" id="open-edit">✎ Edit menu</button></div>
+  <div class="figline planeline"><span class="label" id="p-h">Fig. 1 — Portfolios</span><span class="label grow" id="p-meta"></span><button class="btn" id="open-edit" title="Change the menu; Cancel puts it back, Done keeps it">✎ Edit menu</button></div>
   <div class="fig plane-fig" id="plane-fig">
     <svg id="plane" role="img" aria-label="Every portfolio of the menu, by risk and expected profit"></svg>
     <div class="editbar" id="editbar" hidden><span>Editing the menu</span></div>
@@ -46,39 +46,39 @@
     </div>
     <span class="label">of years lose at most</span>
     <div class="stepper" role="group" aria-label="CVaR limit">
-      <button class="btn icon limit-less" aria-label="Lower limit">−</button>
+      <button class="btn icon limit-less" aria-label="Lower limit" title="Allow less loss in the worst years: a stricter rule">−</button>
       <span class="limit-out"></span>
-      <button class="btn icon limit-more" aria-label="Higher limit">+</button>
+      <button class="btn icon limit-more" aria-label="Higher limit" title="Allow more loss in the worst years: a looser rule">+</button>
     </div>
   </div>
 
   <div class="scrub" id="scrub">
-    <button class="btn icon" id="play" aria-label="Play"></button>
-    <input type="range" id="step" min="0" max="9" value="0" aria-label="Preference">
+    <button class="btn icon" id="play" aria-label="Play" title="Replay the run preference by preference, or pause it"></button>
+    <input type="range" id="step" min="0" max="9" value="0" aria-label="Preference" title="Drag to replay the run up to a preference">
     <output id="step-out" for="step"></output>
   </div>
 
   <div class="tools" id="tools-view">
     <label class="sel"><span class="label">Preset</span>
-      <select id="preset"></select>
+      <select id="preset" title="Pick a recorded menu of assets to show"></select>
     </label>
     <span class="grow"></span>
-    <button class="btn primary" id="simulate">Simulate</button>
+    <button class="btn primary" id="simulate" title="Run this menu on Qiskit’s simulator, then replay it preference by preference">Simulate</button>
     <label class="sel machine" id="machine-pick" hidden><span class="label">Machine</span>
-      <select id="machine" aria-label="IBM Quantum machine"></select>
+      <select id="machine" aria-label="IBM Quantum machine" title="The IBM Quantum machine to run on; least busy first"></select>
     </label>
-    <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>
+    <button class="btn hw" id="hardware" hidden title="Run this menu on the chosen IBM Quantum machine: one job, within today’s budget">Run on IBM Quantum</button>
   </div>
   <div class="tools" id="tools-edit" hidden>
     <div class="stepper" role="group" aria-label="Number of assets">
-      <button class="btn icon" id="fewer" aria-label="Fewer assets">−</button>
+      <button class="btn icon" id="fewer" aria-label="Fewer assets" title="Remove the last asset">−</button>
       <span id="count"></span>
-      <button class="btn icon" id="more" aria-label="More assets">+</button>
+      <button class="btn icon" id="more" aria-label="More assets" title="Add an asset">+</button>
     </div>
-    <button class="btn ghost" id="undo">Undo</button>
+    <button class="btn ghost" id="undo" title="Undo the last change">Undo</button>
     <span class="grow"></span>
-    <button class="btn" id="cancel-edit">Cancel</button>
-    <button class="btn primary" id="done-edit">Done</button>
+    <button class="btn" id="cancel-edit" title="Leave edit mode and put the menu back">Cancel</button>
+    <button class="btn primary" id="done-edit" title="Keep the changes">Done</button>
   </div>
 </section>
 
@@ -98,9 +98,9 @@
       <button role="tab" data-part="choice" aria-selected="false"><span class="n">6</span>Choice</button>
     </div>
     <div class="wpick" id="wpick" hidden>
-      <button class="btn icon" id="w-prev" aria-label="Previous preference">‹</button>
+      <button class="btn icon" id="w-prev" title="The previous preference" aria-label="Previous preference">‹</button>
       <span id="w-label"></span>
-      <button class="btn icon" id="w-next" aria-label="Next preference">›</button>
+      <button class="btn icon" id="w-next" title="The next preference" aria-label="Next preference">›</button>
     </div>
 
     <article class="part" id="part-model" data-part="model">
@@ -135,7 +135,7 @@
       <p>QAOA starts from every portfolio at once, then runs two layers, twice. The <b>cost layer</b> tags each portfolio with a phase from its score; the <b>mixer</b> lets those phases interfere, so low scores grow likely. Writing each choice as <span class="math">(1 − Z)/2</span> turns Q into a field on each qubit and a coupling on each pair (an Ising operator): those are the RZ and RZZ angles.</p>
       <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: Hadamards, two cost and mixer layers, and measurement"></svg></div>
       <p class="note" id="circuit-note"></p>
-      <button class="btn ghost try" id="sandbox-open">Try one layer on two assets ›</button>
+      <button class="btn ghost try" id="sandbox-open" title="Step one QAOA layer by hand on the notebook’s two assets">Try one layer on two assets ›</button>
       <div class="check computed" id="check-circuit"></div>
       <button class="btn ghost next" data-go="training">Next: the training ›</button>
     </article>
@@ -170,9 +170,9 @@
         </div>
         <span class="label">of years lose at most</span>
         <div class="stepper" role="group" aria-label="CVaR limit">
-          <button class="btn icon limit-less" aria-label="Lower limit">−</button>
+          <button class="btn icon limit-less" aria-label="Lower limit" title="Allow less loss in the worst years: a stricter rule">−</button>
           <span class="limit-out"></span>
-          <button class="btn icon limit-more" aria-label="Higher limit">+</button>
+          <button class="btn icon limit-more" aria-label="Higher limit" title="Allow more loss in the worst years: a looser rule">+</button>
         </div>
       </div>
       <div class="figline"><span class="label" id="tail-title">Fig. 6 — The chosen portfolio’s year, modelled</span></div>
@@ -211,7 +211,7 @@
 <footer class="foot">
   <span class="label">Built with Qiskit · fictional assets · runs on IBM Quantum hardware when the presenter starts one</span>
   <label class="sel"><span class="label">Look</span>
-    <select id="look">
+    <select id="look" title="Change how the page looks; nothing else changes">
       <option value="drafting">Drafting sheet</option>
       <option value="instrument">Bench instrument</option>
       <option value="datasheet">Technical datasheet</option>
@@ -226,16 +226,16 @@
     <h2 id="sandbox-h">One layer, two assets</h2>
     <p>The course notebook’s two assets: A earns 3 a year with variance 3, B earns 2 with variance 5, and they move against each other (covariance −1). At <i>w</i> = 0.5 the four portfolios score 0.50 (none), 0.55 (B), 0.35 (A) and 0.30 (both). As an Ising operator the score is 0.425 + 0.10 (Z<sub>A</sub> − 0.25 Z<sub>A</sub>Z<sub>B</sub>): B’s own field happens to be 0.</p>
     <div class="seg" id="sb-stage" role="group" aria-label="How far the circuit has run">
-      <button class="btn" data-stage="start" aria-pressed="false">Start</button><button class="btn" data-stage="cost" aria-pressed="false">+ cost layer</button><button class="btn" data-stage="mix" aria-pressed="true">+ mixer</button>
+      <button class="btn" data-stage="start" aria-pressed="false" title="Run the circuit up to here">Start</button><button class="btn" data-stage="cost" aria-pressed="false" title="Run the circuit up to here">+ cost layer</button><button class="btn" data-stage="mix" aria-pressed="true" title="Run the circuit up to here">+ mixer</button>
     </div>
-    <label class="sb-slider" for="sb-gamma"><span>γ</span><input type="range" id="sb-gamma" min="0" max="3.14" step="0.01" value="0.40"><output id="sb-gamma-v"></output></label>
-    <label class="sb-slider" for="sb-beta"><span>β</span><input type="range" id="sb-beta" min="-1.57" max="1.57" step="0.01" value="-0.40"><output id="sb-beta-v"></output></label>
+    <label class="sb-slider" for="sb-gamma"><span>γ</span><input type="range" id="sb-gamma" title="How far the cost layer turns each phase" min="0" max="3.14" step="0.01" value="0.40"><output id="sb-gamma-v"></output></label>
+    <label class="sb-slider" for="sb-beta"><span>β</span><input type="range" id="sb-beta" title="How far the mixer turns each qubit" min="-1.57" max="1.57" step="0.01" value="-0.40"><output id="sb-beta-v"></output></label>
     <p class="note" id="sb-gates"></p>
     <div class="sb-fig"><svg id="sb-bars" viewBox="0 0 480 250" role="img" aria-label="The four portfolios: their probabilities and phases"></svg></div>
     <p id="sb-avg"></p>
     <p id="sb-says"></p>
     <p class="note">Qiskit writes a bitstring with qubit 0 on the right, so asset A’s bit comes last in its counts: Qiskit’s 01 is A alone. This page writes A first.</p>
-    <div class="row"><button class="btn" id="sb-best">Best angles</button><button class="btn primary" id="sb-close">Close</button></div>
+    <div class="row"><button class="btn" id="sb-best" title="Set the angles that do best">Best angles</button><button class="btn primary" id="sb-close">Close</button></div>
   </div>
 </dialog>
 

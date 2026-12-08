@@ -640,6 +640,12 @@ is on the page (so they stay right when the model changes), are labelled "Check 
 answer behind "Show the answer". An answer that is open stays open while the part redraws. The finance-landscape and
 portfolio-selection pages do this; a browser test checks each page's.
 
+The rest of a page's teaching follows those two pages too. A card for what is tapped in the main figure sits below
+the figure, in place of the hint, so it covers nothing it speaks of, and the figure marks what was tapped. What a
+setting means is drawn on the main figure while the part that teaches it is open, not all the time. Every control a
+visitor uses has a tooltip saying what it does. A sandbox of the quantum step opens from its part as a dialog, with
+stages, sliders, each state's probability and amplitude, and Qiskit's bit order beside the page's.
+
 Checking a page: serve `web/` (`python3 -m http.server`) and drive it with Node's Playwright (installed in the
 session) at laptop and phone sizes, reading page errors and looking at screenshots. Check the modules parse with
 `node --check` on `.mjs` copies: a slip in a large edit once showed only as a page error. Set a figure's text

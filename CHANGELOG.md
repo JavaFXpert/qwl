@@ -5,6 +5,18 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The demos teach alike: cards, settings drawn, tooltips
+
+* The finance-landscape pages' card for what is tapped in Fig. 1 now sits below the figure, in place of the hint, as
+  the portfolio-selection page's does, instead of over a corner of the figure, where it could cover what it spoke of.
+  Price and Risk ring the method tapped.
+* Price's and Risk's band (how far ordinary sampling's interval reaches at the shots chosen) is drawn while the
+  Estimate part is open, as the portfolio-selection page draws its line of equal score while its Score part is open.
+  The engine now redraws Fig. 1 when the part changes, and tells a page which part is open.
+* Every control on the portfolio-selection page has a tooltip, as on the finance-landscape pages: the presets,
+  Simulate, the machine, the replay, the rule, edit mode, the preferences and the sandbox. Its server has 62 tests.
+* HANDOFF.md records these as how every demo teaches. Browser tests check each.
+
 ### Checks: one way on every page
 
 * Every check on the finance-landscape pages (the notebook's own, the ones worked out from the page, Check 1.1 and

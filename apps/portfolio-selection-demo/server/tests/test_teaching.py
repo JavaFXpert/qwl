@@ -163,3 +163,20 @@ def test_the_two_asset_sandbox_shows_what_each_layer_does(serve):
     assert found["best"]["avg"].startswith(f"Average score {min(grid):.3f}") and abs(min(grid) - 0.3316) < 1e-3
     assert found["best"]["labels"] == ["00 · none", "Qiskit 00", "01 · B", "Qiskit 10", "10 · A", "Qiskit 01",
                                        "11 · A + B", "Qiskit 11"]
+
+
+def test_every_control_says_what_it_does(serve):
+    """As on the finance-landscape pages: each control a visitor uses, in the tools, the rule, the replay, the editor,
+    the Score part and the sandbox, has a tooltip saying what it does."""
+    found = look(serve(), """
+      const untitled = (sel) => p.$$eval(sel, (els) => els.filter((e) => !e.title).map((e) => e.id || e.outerHTML.slice(0, 60)));
+      out.tools = await untitled('#tools-view button, #tools-view select, #scrub button, #scrub input, #rule button, #open-edit, #look');
+      await p.click('#open-edit'); await p.waitForTimeout(200);
+      out.edit = await untitled('#tools-edit button');
+      await p.click('#cancel-edit');
+      await p.click('.subtabs button[data-part="score"]'); out.score = await untitled('#w-prev, #w-next');
+      await p.click('.subtabs button[data-part="circuit"]'); await p.click('#sandbox-open'); await p.waitForTimeout(200);
+      out.sandbox = await untitled('#sandbox [data-stage], #sandbox input, #sb-best');
+      out.open = await p.$eval('#sandbox-open', (b) => b.title);
+    """)
+    assert found["tools"] == [] and found["edit"] == [] and found["score"] == [] and found["sandbox"] == []

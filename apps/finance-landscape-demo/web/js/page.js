@@ -289,7 +289,7 @@ export function run(spec) {
     `<text x="${x}" y="${y}" font-size="11" font-weight="${weight}" text-anchor="${anchor}" fill="${colour}" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">${text}</text>`;
   const unit = () => (spec.unit ? spec.unit(S.model) : null);
   const ctx = { $, S, cur, done, LAST, money, whole, fmt, pct, tag, ticks, say, unit, box: () => box, hint: (m, ms) => hint(m, ms),
-    refresh: () => { draw(); panelsLive(); }, store };
+    refresh: () => { draw(); panelsLive(); }, store, part: () => part };
 
   // ------------------------------------------------------------------------------------------ Fig. 1
   const svg = $('plane');
@@ -447,7 +447,7 @@ export function run(spec) {
     part = spec.parts.includes(name) ? name : spec.firstPart;
     document.querySelectorAll('.subtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.part === part)));
     document.querySelectorAll('.part').forEach((a) => { a.hidden = a.dataset.part !== part; });
-    store.set('part', part); panelsLive();
+    store.set('part', part); draw(); panelsLive();       // Fig. 1 may draw what the open part teaches
   }
   document.querySelectorAll('.subtabs button').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.part)));
   document.querySelectorAll('.part .next').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.go)));

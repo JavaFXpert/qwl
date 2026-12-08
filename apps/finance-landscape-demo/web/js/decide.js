@@ -483,10 +483,7 @@ function batchCard(k) {
     ['beaten by', b.feasible ? (better.length ? `${better.length} settling batch${better.length > 1 ? 'es' : ''} of higher priority; the best is ${T.bits(best, L.n)} (${L.priority[best]})` : 'nothing: it is the best that settles')
       : `any settling batch is worth more than an overdraft; the best is ${T.bits(best, L.n)} (${L.priority[best]})`],
     ...(o ? [['proposed', proposed ? `at strength${proposed.strengths.length > 1 ? 's' : ''} ${proposed.strengths.map((w) => T.STRENGTHS[w]).join(', ')}` : 'not by this run']] : []),
-  ], 'The Ledger part traces it account by account.', (() => {
-    const tile = document.querySelector(`[data-batch="${k}"] rect`), fig = document.getElementById('plane').getBoundingClientRect();
-    return tile && tile.getBoundingClientRect().x - fig.x > fig.width / 2 ? 'left' : 'right';
-  })());
+  ], 'Dotted in Fig. 1; the Ledger part traces it account by account.');
 }
 
 // Fig. 3: Q at the chosen strength, a cell per pair of trades, the diagonal the trades' own terms

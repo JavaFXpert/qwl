@@ -268,7 +268,7 @@ document.getElementById('plane').addEventListener('click', (ev) => {
   }
   chosen = showCard(`obs:${best}`, `Observation ${best + 1} of ${pts.length}`, rows,
     done() ? (set === 2 ? 'A test row: it counts in the test scores, and influenced no choice.' : 'Not a test row: it shaped the fit or the choice of C, so it does not count in the test scores.')
-      : 'Run it to see what each classifier predicts here.', drawn.X(a) > drawn.w / 2 ? 'left' : 'right') ? best : null;
+      : 'Run it to see what each classifier predicts here.') ? best : null;
   engine.refresh();
 });
 
