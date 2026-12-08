@@ -1,5 +1,6 @@
 import * as T from './settlement.js';
 import { run } from './page.js';
+import { showCard } from './card.js';
 
 // The Decide page: the course notebook's settlement (its section 1.2). Its model is the ledger: { accounts, trades },
 // accounts [cash, shares] and trades [buyer, seller, cash, shares, priority] with accounts numbered from 0. QAOA
@@ -350,6 +351,26 @@ run({
   },
 });
 
+// A card for a tapped batch: its trades, whether it settles, what beats it, and who proposed it
+function batchCard(k) {
+  const { S, done } = engine, L = ledgerOf(S.model), b = T.batch(L, k), o = done() ? S.run.outputs : null;
+  const trades = b.bits.split('').map((v, i) => (v === '1' ? trade(i) : null)).filter(Boolean);
+  const better = Array.from({ length: L.N }, (_, j) => j).filter((j) => L.feasible[j] && L.priority[j] > L.priority[k]);
+  const best = T.best(L, Array.from({ length: L.N }, (_, j) => j));
+  const proposed = o ? o.archive.find((a) => a.bits === b.bits) : null;
+  showCard(`batch:${k}`, `Batch ${b.bits}`, [
+    ['trades', trades.length ? trades.join(', ') : 'none'],
+    ['priority', `${b.priority} points`],
+    ['settles?', b.feasible ? 'yes: every account ends at zero or more' : `no: ${b.short.map(([a, r]) => `${NAMES[a]} ends short of ${r}`).join(', ')}`],
+    ['beaten by', b.feasible ? (better.length ? `${better.length} settling batch${better.length > 1 ? 'es' : ''} of higher priority; the best is ${T.bits(best, L.n)} (${L.priority[best]})` : 'nothing: it is the best that settles')
+      : `any settling batch is worth more than an overdraft; the best is ${T.bits(best, L.n)} (${L.priority[best]})`],
+    ...(o ? [['proposed', proposed ? `at strength${proposed.strengths.length > 1 ? 's' : ''} ${proposed.strengths.map((w) => T.STRENGTHS[w]).join(', ')}` : 'not by this run']] : []),
+  ], 'The Ledger part traces it account by account.', (() => {
+    const tile = document.querySelector(`[data-batch="${k}"] rect`), fig = document.getElementById('plane').getBoundingClientRect();
+    return tile && tile.getBoundingClientRect().x - fig.x > fig.width / 2 ? 'left' : 'right';
+  })());
+}
+
 // Fig. 3: Q at the chosen strength, a cell per pair of trades, the diagonal the trades' own terms
 function drawQ($, L) {
   document.querySelectorAll('#q-strength [data-q]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.q === qStrength)));
@@ -387,6 +408,6 @@ document.getElementById('plane').addEventListener('click', (ev) => {
     if (engine) { engine.refresh(); syncCell(engine.S.model, engine.$); }
   } else if (tile) {
     picked = +tile.dataset.batch;
-    if (engine) engine.refresh();
+    if (engine) { engine.refresh(); batchCard(picked); }
   }
 });
