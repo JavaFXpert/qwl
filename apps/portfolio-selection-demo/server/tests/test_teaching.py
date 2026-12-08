@@ -1,0 +1,60 @@
+"""The page's teaching features in a browser (Chromium, through Node's Playwright), served by the demo server with
+no service: the page replays the notebook's ten assets, recorded. Skipped where Node or Playwright is not installed."""
+
+import json
+import pathlib
+import re
+import subprocess
+
+import pytest
+
+from test_page import node_playwright, serve  # noqa: F401  (serve is a fixture)
+
+SCRIPT = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url, steps] = [process.argv[1], process.argv[2]];
+  const b = await chromium.launch(), errors = [], out = {};
+  const p = await b.newPage({ viewport: { width: 1366, height: 820 }, reducedMotion: 'reduce' });
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  await p.goto(url); await p.waitForFunction(() => document.getElementById('preset').options.length > 1);
+  await p.waitForFunction(() => { const s = document.getElementById('step'); return s.value === s.max; });
+  const text = async (sel) => (await p.textContent(sel)).replace(/\s+/g, ' ').trim();
+  await new (async () => {}).constructor('p', 'out', 'text', steps)(p, out, text);
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+pytestmark = pytest.mark.skipif(not node_playwright(), reason="needs Node.js and its Playwright")
+
+
+def look(url, steps) -> dict:
+    """Open the page at the end of its replay, run ``steps`` (the body of an async function of the page ``p``, a
+    dict ``out`` to fill and ``text(selector)``), and return ``out``; the page must raise no error."""
+    done = subprocess.run(["node", "-e", SCRIPT, url, steps], capture_output=True, text=True, timeout=120,
+                          cwd=pathlib.Path(__file__).parent)
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout)
+    assert found.pop("errors") == []
+    return found
+
+
+def test_a_tapped_portfolio_says_what_it_is_and_what_beats_it(serve):
+    """Tapping a dot in Fig. 1 opens a card on that portfolio, and Fig. 6 follows it; closing the card goes back."""
+    found = look(serve(), """
+      await p.click('.subtabs button[data-part="choice"]');                         // where Fig. 6 is
+      const box = await (await p.$('#plane')).boundingBox();
+      await p.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.5);      // the middle of the cloud
+      out.card = await text('#pick'); out.hint = await p.isVisible('#hint'); out.tail = await text('#tail-title');
+      out.rings = await p.$$eval('#plane text', (t) => t.map((x) => x.textContent).filter((s) => s === 'tapped' || s === 'beats it'));
+      await p.click('#pick [data-act=close]');
+      out.closed = { card: await p.isVisible('#pick'), hint: await p.isVisible('#hint'), tail: await text('#tail-title') };
+    """)
+    assert re.search(r"\b[01]{10}\b", found["card"]) and "1 buys a lot" in found["card"]
+    assert re.search(r"Profit \$[\d.]+ a year, risk \$[\d.]+; its worst 5% of years lose .*: (passes|fails) the rule",
+                     found["card"])
+    assert "Beaten on both by" in found["card"] and sorted(found["rings"]) == ["beats it", "tapped"]
+    assert not found["hint"] and "tapped portfolio" in found["tail"]
+    assert found["closed"] == {"card": False, "hint": True, "tail": found["closed"]["tail"]}
+    assert "chosen portfolio" in found["closed"]["tail"]

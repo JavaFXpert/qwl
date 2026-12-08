@@ -46,6 +46,7 @@ import * as M from './model.js';
     run: null,                 // { kind, source, outputs, phase, view, token, machine, key }
     frame: -1, playing: false, timer: 0,
     weight: 4,                 // the preference the Algorithm tab shows
+    pick: null,                // the portfolio tapped in Fig. 1 (an index), shown in its card and in Fig. 6
     owner: store.get('owner') === '1',
     hwRuns: 1, hwSeconds: 12,  // prototype: today's use of the template's budget
     budget: null, failure: null,
@@ -80,12 +81,12 @@ import * as M from './model.js';
 
   function snapshot() { return { names: S.names.slice(), menu: S.menu.map((r) => r.slice()), preset: S.preset }; }
   function remember() { S.undo.push(snapshot()); if (S.undo.length > 40) S.undo.shift(); }
-  function edited() { S.preset = null; clearRun(); syncTools(); draw(); panels(); }
+  function edited() { S.preset = null; S.pick = null; closePick(); clearRun(); syncTools(); draw(); panels(); }
 
   function loadPreset(key) {
     const p = RECORDED.find((r) => r.key === key);
     S.names = p.names.slice(); S.menu = p.menu.map((r) => r.slice()); S.preset = key;
-    S.sel = -1; closePop(); clearRun(); syncTools(); draw(); panels();
+    S.sel = -1; S.pick = null; closePop(); closePick(); clearRun(); syncTools(); draw(); panels();
   }
   function matchRecorded() {
     const mine = JSON.stringify(S.menu);
@@ -324,6 +325,7 @@ import * as M from './model.js';
     if (S.frame >= LAST) for (const i of exactFront()) out += `<circle cx="${X(Math.sqrt(m.variance[i]))}" cy="${Y(m.profit[i])}" r="6" fill="none" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 2"/>`;
     out += frontLine(show.map((a) => a.k), m, X, Y);
     for (const a of show) out += `<circle class="dot" cx="${X(Math.sqrt(m.variance[a.k])).toFixed(1)}" cy="${Y(m.profit[a.k]).toFixed(1)}" r="4.5" style="fill:${tint(a.first)}" stroke="var(--sheet)" stroke-width="1"/>`;
+    if (S.pick !== null) out += pickMarks(m, X, Y, xmax, ymax);
     if (S.frame >= LAST) {
       const { chosen, exact } = choice();
       const mark = (i, label, strong) => {
@@ -335,10 +337,75 @@ import * as M from './model.js';
       if (chosen !== null) out += mark(chosen, `chosen ${money(m.profit[chosen])}`, true);
     }
     svg.innerHTML = out;
+    plane = { X, Y };
+    if (S.pick !== null) card();
     svg.setAttribute('aria-label', describe());
     $('p-meta').textContent = `${S.menu.length} assets · ${m.profit.length.toLocaleString()} portfolios`;
     hintText();
   }
+
+  // ------------------------------------------------------------------------------------------ a tapped portfolio
+  // Any dot can be tapped: its card says what the portfolio is (a row of switches), what it gives and risks, and
+  // whether another portfolio beats it on both profit and risk (the notebook's dominance). Fig. 6 follows it.
+  let plane = null;
+  function nearest(at) {
+    if (!plane) return null;
+    const m = cur().m;
+    let found = null, best = 14;                      // within 14 px of the tap
+    for (let k = 0; k < m.profit.length; k++) {
+      const d = Math.hypot(plane.X(Math.sqrt(m.variance[k])) - at[0], plane.Y(m.profit[k]) - at[1]);
+      if (d < best) { best = d; found = k; }
+    }
+    return found;
+  }
+  function dominators(m, k) {                         // the portfolios with at least its profit and at most its risk
+    const out = [];
+    for (let j = 0; j < m.profit.length; j++) {
+      if (j !== k && m.profit[j] >= m.profit[k] - 1e-9 && m.variance[j] <= m.variance[k] + 1e-9 &&
+        (m.profit[j] > m.profit[k] + 1e-9 || m.variance[j] < m.variance[k] - 1e-9)) out.push(j);
+    }
+    return out;
+  }
+  function beater(m, k) {                             // the nearest of them on the front, to point at
+    const front = exactFront(), d = dominators(m, k).filter((j) => front.has(j));
+    if (!d.length || !plane) return null;
+    const at = (j) => [plane.X(Math.sqrt(m.variance[j])), plane.Y(m.profit[j])];
+    const [x, y] = at(k);
+    return d.reduce((a, j) => (Math.hypot(at(j)[0] - x, at(j)[1] - y) < Math.hypot(at(a)[0] - x, at(a)[1] - y) ? j : a));
+  }
+  function pickMarks(m, X, Y, xmax, ymax) {
+    const k = S.pick, x = X(Math.sqrt(m.variance[k])), y = Y(m.profit[k]);
+    let out = '';
+    const b = beater(m, k);
+    if (b !== null) {                                 // everything up and to the left of it would beat it
+      out += `<rect x="${X(0)}" y="${Y(ymax)}" width="${x - X(0)}" height="${y - Y(ymax)}" fill="var(--accent)" opacity="0.06"/>`;
+      const bx = X(Math.sqrt(m.variance[b])), by = Y(m.profit[b]);
+      out += `<line x1="${x}" y1="${y}" x2="${bx}" y2="${by}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+      out += `<circle cx="${bx}" cy="${by}" r="9" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+      out += `<text x="${bx - 12}" y="${by - 10}" font-size="11" font-weight="600" text-anchor="end" fill="var(--ink)" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">beats it</text>`;
+    }
+    return out + `<circle cx="${x}" cy="${y}" r="9" fill="none" stroke="var(--ink)" stroke-width="2.5"/>` +
+      `<text x="${x + 12}" y="${y + 14}" font-size="11" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">tapped</text>`;
+  }
+  function card() {
+    const m = cur().m, k = S.pick, bits = M.bits(k, S.menu.length), c = M.cvar(m, k, S.conf);
+    const worst = { 0.9: '10%', 0.95: '5%', 0.99: '1%' }[S.conf], passes = c <= S.limit + 1e-10;
+    const b = beater(m, k), proposed = archive().some((a) => a.k === k);
+    const chosen = done() && choice().chosen === k;
+    const beat = b === null ? 'On the front: no portfolio beats it on both profit and risk.'
+      : `Beaten on both by <b>${holdings(b)}</b> (ringed in Fig. 1): ${money(m.profit[b] - m.profit[k])} more profit, ${money(Math.sqrt(m.variance[k]) - Math.sqrt(m.variance[b]))} less risk. Anything in the shaded corner would beat it.`;
+    // below the figure, in place of the hint, so it covers none of the portfolios it speaks of
+    $('pick').innerHTML = `<button class="btn icon" data-act="close" aria-label="Close">×</button>` +
+      `<p><b class="mono">${bits}</b> <span class="muted">(one switch per asset, in order; 1 buys a lot)</span>: <b>${holdings(k)}</b>.` +
+      `${chosen ? ' The choice.' : proposed ? ' Proposed by the search.' : ''}</p>` +
+      `<p>Profit ${money(m.profit[k])} a year, risk ${money(Math.sqrt(m.variance[k]))}; its worst ${worst} of years lose ${money(c)} on average: <b>${passes ? 'passes' : 'fails'}</b> the rule.</p>` +
+      `<p>${beat}</p>`;
+    $('pick').hidden = false; $('hint').hidden = true;
+  }
+  function closePick() { $('pick').hidden = true; $('hint').hidden = false; }
+  $('pick').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-act="close"]')) { S.pick = null; closePick(); draw(); panelsLive(); }
+  });
 
   function describe() {
     if (!done() || S.frame < 0) return `Every portfolio of ${S.menu.length} assets, by risk and expected profit`;
@@ -415,7 +482,13 @@ import * as M from './model.js';
     const p = press; press = null;
     if (!p) return;
     if (p.moved) { edited(); return; }
-    if (!S.editing) { hint('Press “Edit menu” to change the assets.'); return; }
+    if (!S.editing) {                                 // a tap on a portfolio opens its card; a tap elsewhere closes it
+      const k = nearest(point(ev));
+      S.pick = k === null || k === S.pick ? null : k;
+      if (S.pick === null) closePick();
+      draw(); panelsLive();
+      return;
+    }
     if (p.asset >= 0) { S.sel = S.sel === p.asset ? -1 : p.asset; drawEditor(); if (S.sel >= 0) openPop(S.sel); else closePop(); return; }
     if (S.sel >= 0) { S.sel = -1; closePop(); drawEditor(); return; }
     const [e, r] = editorAxes().inv(point(ev));
@@ -458,7 +531,8 @@ import * as M from './model.js';
   }
   function closePop() { pop.hidden = true; }
   pop.addEventListener('click', (ev) => {
-    const b = ev.target.closest('button'); if (!b || S.sel < 0) return;
+    const b = ev.target.closest('button');
+    if (!b || S.sel < 0) return;
     const r = S.menu[S.sel], act = b.dataset.act;
     if (act === 'rm') { removeAsset(S.sel); return; }
     remember();
@@ -521,14 +595,14 @@ import * as M from './model.js';
   $('more').addEventListener('click', () => addAsset());
   $('undo').addEventListener('click', () => {
     const u = S.undo.pop(); if (!u) return;
-    Object.assign(S, u); S.sel = -1; closePop(); clearRun(); syncTools(); draw(); panels();
+    Object.assign(S, u); S.sel = -1; S.pick = null; closePop(); closePick(); clearRun(); syncTools(); draw(); panels();
   });
   // Edit mode keeps the last run until the menu actually changes: leaving it unchanged goes back to that result.
   // Done keeps the changes; Cancel puts the menu, its last result and Undo back as they were before editing.
   function openEdit() {
     if (S.run && S.run.phase !== 'done') return;
     S.before = { ...snapshot(), run: S.run, frame: S.frame, undo: S.undo.length };
-    S.editing = true; S.playing = false; clearTimeout(S.timer);
+    S.editing = true; S.playing = false; S.pick = null; closePick(); clearTimeout(S.timer);
     syncTools(); draw();
   }
   function closeEdit(keep) {
@@ -563,9 +637,9 @@ import * as M from './model.js';
     $('hint').textContent = S.editing
       ? (S.sel >= 0 ? `The lines show what ${S.names[S.sel]} moves with: thick for much shared risk, dashed where one offsets the other. Drag it to change how it moves with the economy and rates.`
         : 'Each disc is an asset: across, how its profit moves with the economy; up, with interest rates. Assets out the same way from the centre rise and fall together, the farther out the more; opposite ways, one offsets the other; near the centre, little is shared. Disc size: its own risk. Inside: its expected profit a year. Tap one to change it, drag to move it, tap space to add one.')
-      : !S.run ? 'Press Simulate to have QAOA propose portfolios, or “Edit menu” to change the assets.'
+      : !S.run ? 'Press Simulate to have QAOA propose portfolios, or “Edit menu” to change the assets. Tap any dot to see that portfolio.'
         : S.run.phase !== 'done' ? (S.run.kind === 'hardware' ? 'Training on a classical computer, then one job on the quantum computer…' : 'Training, then sampling…')
-          : `${describe()}. The rule is a line: what is below it fails; change the rule to choose again.`;
+          : `${describe()}. The rule is a line: what is below it fails; change the rule to choose again. Tap any dot to see that portfolio.`;
   }
   function hint(msg, ms = 3200) { S.hintMsg = msg; $('hint').textContent = msg; clearTimeout(hint.t); hint.t = setTimeout(() => { S.hintMsg = null; hintText(); }, ms); }
 
@@ -791,7 +865,7 @@ import * as M from './model.js';
       cell('Best possible', exact === null ? 'none passes' : money(m.profit[exact]), `of all ${(2 ** n).toLocaleString()} portfolios, by this rule`),
       cell('Missed', chosen === null || exact === null ? '—' : money(m.profit[exact] - m.profit[chosen]), 'profit the search left behind'),
     ].join('');
-    lossTail(chosen);
+    lossTail(S.pick !== null ? S.pick : chosen, S.pick !== null);
     if (!done()) { $('baseline').textContent = ''; return; }
     const shots = W.length * S.run.shots, key = `${S.conf}|${S.limit}|${shots}`;
     if (!c.guess.has(key)) c.guess.set(key, M.guessing(m, shots, S.conf, S.limit, 1000));
@@ -803,12 +877,13 @@ import * as M from './model.js';
   // The notebook's picture of the risk rule (its section 2.6), for the chosen portfolio: under the Gaussian model its
   // loss in a year is a bell curve centred on minus its expected profit. The worst years are shaded; VaR is where
   // they begin, CVaR their average. It passes when CVaR is at or left of the limit.
-  function lossTail(chosen) {
+  function lossTail(chosen, picked = false) {
     const s = $('tail');
+    $('tail-title').textContent = `Fig. 6 — The ${picked ? 'tapped' : 'chosen'} portfolio’s year, modelled`;
     if (!s.clientWidth) return;
     const w = s.clientWidth, h = s.clientHeight, pad = { l: 8, r: 8, t: 28, b: 22 }, m = cur().m;
     const say = (text) => { s.innerHTML = `<text x="${w / 2}" y="${h / 2}" font-size="12" text-anchor="middle" fill="var(--muted)">${text}</text>`; $('tail-key').textContent = ''; };
-    if (!done()) { say('Run it to see the chosen portfolio’s worst years'); return; }
+    if (!done() && !picked) { say('Run it, or tap a portfolio in Fig. 1, to see its worst years'); return; }
     if (chosen === null) { say('No proposed portfolio passes this rule'); return; }
     const mean = -m.profit[chosen], sd = Math.sqrt(m.variance[chosen]);
     if (sd < 1e-9) { say(`No risk: it gains ${money(-mean)} every year`); return; }
