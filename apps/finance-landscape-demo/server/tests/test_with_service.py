@@ -26,12 +26,13 @@ KEY = "qwl_stand-in-key-of-the-demo"
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
-    """The service with the amplitude-estimation workload registered, on a free local port -> its URL."""
+    """The service with the amplitude-estimation and quantum-features workloads registered, on a free local port -> its URL."""
     workloads = tmp_path / "workloads"
     workloads.mkdir()
     shutil.copy(ROOT / "examples" / "17-amplitude-estimation.qwl.yaml", workloads / "amplitude-estimation.qwl.yaml")
+    shutil.copy(ROOT / "examples" / "18-quantum-features.qwl.yaml", workloads / "quantum-features.qwl.yaml")
     (workloads / "lib").mkdir()
-    for name in ("__init__.py", "amplitude_estimation.py"):
+    for name in ("__init__.py", "amplitude_estimation.py", "quantum_features.py", "feature_data.json"):
         shutil.copy(ROOT / "examples" / "lib" / name, workloads / "lib" / name)
     for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):     # the demo talks to this machine
         monkeypatch.delenv(name, raising=False)
@@ -87,3 +88,22 @@ def test_loans_are_estimated_by_the_service_and_followed_to_their_answer(service
     assert view["status"] == "completed", view
     out = view["outputs"]
     assert out["exact"] == pytest.approx(0.082) and abs(out["error"]) < 0.02 and view["expectations_passed"] is True
+
+
+def test_a_dataset_is_compared_by_the_service_and_followed_to_its_answer(service):
+    demo = TestClient(create_app(Config(service_url=service, service_key=KEY, secure_cookies=False)))
+    r = demo.post("/api/learn/simulations", json={"model": {"dataset": "moons"}, "precision": 0.1})
+    assert r.status_code == 202, r.text
+    deadline = time.monotonic() + 240
+    while True:
+        view = demo.get(f"/api/runs/{r.json()['run']}").json()
+        if view["status"] not in ("queued", "running") or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    assert view["status"] == "completed", view
+    out = view["outputs"]
+    assert set(out) == {"results", "quantum_log_loss", "constant_log_loss", "exact_quantum_log_loss", "feature_error",
+                        "sizes"}
+    assert out["quantum_log_loss"] == pytest.approx(0.429, abs=0.002) and out["feature_error"] < 1e-9   # the notebook's
+    assert [x["representation"] for x in out["results"]] == ["original", "quadratic", "quantum", "constant"]
+    assert view["expectations_passed"] is True and view["backend"] == "ideal"

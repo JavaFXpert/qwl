@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 
 WEB = pathlib.Path(__file__).resolve().parents[2] / "web"
 # The approval templates hardware runs go under, one per workload, and the setting each code is given in.
-TEMPLATES = {"amplitude-estimation": "FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE"}
+TEMPLATES = {"amplitude-estimation": "FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE",
+             "quantum-features": "FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE"}
 
 
 @dataclass

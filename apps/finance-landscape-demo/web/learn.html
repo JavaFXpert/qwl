@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en" data-look="drafting">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum features, in a fair comparison</title>
+<meta name="claude:search" content="An interactive demo of quantum features in machine learning: a fixed two-qubit circuit turns each observation into five expectation values, and a classical logistic regression predicts its label from them, compared fairly with the original features, a classical quadratic map and a constant baseline, with training, validation and test rows kept apart. Built with Qiskit, on a simulator or IBM Quantum hardware. From the course unit Where Quantum Computing Fits in Finance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="css/looks.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="plane">
+<div class="sheet">
+<header class="top">
+  <div class="title">
+    <p class="label">Where quantum computing fits in finance</p>
+    <h1>Quantum features, in a fair comparison</h1>
+    <nav class="pages" aria-label="Examples"><a href="price.html">Price</a><a href="risk.html">Risk</a><a href="learn.html" aria-current="page">Learn</a></nav>
+  </div>
+  <div class="side-top">
+    <details class="proto" id="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each dataset; on the simulator the features are exact. A precision with no recording is run in your browser, as the simulator runs it. “Run on IBM Quantum” replays the same numbers at a hardware job’s pace.</p></details>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+<main class="work">
+<section class="pane pane-plane" aria-labelledby="p-h">
+  <div class="figline planeline"><span class="label" id="p-h">Fig. 1 — The observations, and what each classifier predicts</span><span class="label grow" id="p-meta"></span><div class="seg" id="rep" role="group" aria-label="Which classifier is shaded"><button class="btn" data-rep="original">Original</button><button class="btn" data-rep="quadratic">Quadratic</button><button class="btn" data-rep="quantum">Quantum</button></div><button class="btn" id="open-edit" hidden>✎ Edit</button></div>
+  <div class="fig plane-fig" id="plane-fig">
+    <svg id="plane" role="img" aria-label="The observations, and where the chosen classifier predicts each label"></svg>
+    <div class="editbar" id="editbar" hidden><span>Editing</span></div>
+  </div>
+  <p class="hint" id="hint"></p>
+  <div class="scrub" id="scrub">
+    <button class="btn icon" id="play" aria-label="Play"></button>
+    <input type="range" id="step" min="0" max="4" value="0" aria-label="Amplification steps so far">
+    <output id="step-out" for="step"></output>
+  </div>
+  <div class="tools" id="tools-view">
+    <label class="sel"><span class="label">Dataset</span>
+      <select id="preset"></select>
+    </label>
+    <span class="grow"></span>
+    <button class="btn primary" id="simulate">Simulate</button>
+    <label class="sel machine" id="machine-pick" hidden><span class="label">Machine</span>
+      <select id="machine" aria-label="IBM Quantum machine"></select>
+    </label>
+    <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>
+  </div>
+  <div class="tools edit-tools" id="tools-edit" hidden>
+    <button class="btn ghost" id="undo">Undo</button>
+    <span class="grow"></span>
+    <button class="btn" id="cancel-edit">Cancel</button>
+    <button class="btn primary" id="done-edit">Done</button>
+  </div>
+</section>
+<section class="pane pane-side">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-algorithm" aria-selected="true" aria-controls="algorithm">Algorithm</button>
+    <button role="tab" id="tab-backend" aria-selected="false" aria-controls="backend">Backend</button>
+  </div>
+  <div class="panel" id="algorithm" role="tabpanel" aria-labelledby="tab-algorithm">
+    <div class="subtabs" role="tablist" aria-label="The comparison, step by step">
+      <button role="tab" data-part="observe" aria-selected="true"><span class="n">1</span>Observe</button>
+      <button role="tab" data-part="features" aria-selected="false"><span class="n">2</span>Features</button>
+      <button role="tab" data-part="fair" aria-selected="false"><span class="n">3</span>Fair test</button>
+      <button role="tab" data-part="results" aria-selected="false"><span class="n">4</span>Results</button>
+      <button role="tab" data-part="judge" aria-selected="false"><span class="n">5</span>Judge</button>
+    </div>
+    <article class="part" id="part-observe" data-part="observe">
+      <h2><span class="n">1</span> Features, a label, a prediction</h2>
+      <p>An <b>observation</b> is one recorded example. Its <b>features</b> are what is known when the prediction is made; its <b>label</b> is the outcome learned afterwards. Picture a request to trade a bond: its quoted spread and its size are features, and whether it <b>fills</b> (is executed) is the label, 1 or 0.</p>
+      <p>A <b>classifier</b> turns features into a predicted probability for the label. If it says 0.8 and the request fills (y = 1), its squared error is (0.8 − 1)² = <b>0.04</b>; had it not filled, (0.8 − 0)² = <b>0.64</b>: a confident prediction costs most when it is wrong. A feature recorded after the outcome would be <b>data leakage</b>: a model that looks better than it can ever be.</p>
+      <p>The observations here are synthetic: two features, a label, and no financial meaning. They are chosen because the boundary between the labels is curved.</p>
+      <div class="rows obs-rows" id="obs-rows"></div>
+      <button class="btn ghost next" data-go="features">Next: new features ›</button>
+    </article>
+    <article class="part" id="part-features" data-part="features" hidden>
+      <h2><span class="n">2</span> Another representation</h2>
+      <p>A logistic regression draws only a straight boundary in the space of its features. Give it new features computed from the old, a <b>feature map</b>, and a straight line there can be a curve here: x₁², x₁x₂ and x₂² are a classical one. Here a fixed two-qubit circuit is a quantum one: each observation’s two scaled features set its angles, and five <b>expectation values</b> of its state, each between −1 and 1, become the new features. No angle is trained, and no label reaches the circuit; a classical classifier does all the learning.</p>
+      <div class="figline"><span class="label">Fig. 2 — The feature circuit</span><span class="label">two qubits</span></div>
+      <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The feature circuit: RY on each qubit, a CNOT, RZ, and RY"></svg></div>
+      <div class="rows feat-rows" id="feat-rows"></div>
+      <p class="note" id="feat-note"></p>
+      <button class="btn ghost next" data-go="fair">Next: a fair test ›</button>
+    </article>
+    <article class="part" id="part-fair" data-part="fair" hidden>
+      <h2><span class="n">3</span> A fair test</h2>
+      <p>A quantum feature map that helps is only interesting if it helps <i>more than a classical one given the same chance</i>. So four ways of predicting get the same data, the same classifier and the same tuning budget (C of 0.1, 1 or 10):</p>
+      <div class="rows fair-rows" id="fair-rows"></div>
+      <p>The observations are split once, and each set has one job. Every scaler is fitted on the training rows alone, C is chosen on validation rows, and the test rows are used once, after every choice is made:</p>
+      <div class="rows split-rows" id="split-rows"></div>
+      <p class="note">Scaling all the rows at once, or trying new settings after looking at test scores, would let the test rows shape the model, and its score would no longer measure unseen data. Scores are <b>log loss</b>: lower is better, and always predicting 50% scores 0.693.</p>
+      <button class="btn ghost next" data-go="results">Next: the results ›</button>
+    </article>
+    <article class="part" id="part-results" data-part="results" hidden>
+      <h2><span class="n">4</span> The results</h2>
+      <div class="rows result-rows" id="result-rows"></div>
+      <p id="result-note"></p>
+      <p class="note">A feature map cannot add information that is not in its inputs: it can only reshape it so a restricted classifier can use it, and nothing guarantees that a particular circuit reshapes it helpfully for a particular dataset.</p>
+      <button class="btn ghost next" data-go="judge">Next: what it shows ›</button>
+    </article>
+    <article class="part" id="part-judge" data-part="judge" hidden>
+      <h2><span class="n">5</span> What this shows, and what it doesn’t</h2>
+      <p><b>What it shows.</b> How to test quantum features fairly: the same classifier and tuning budget, a classical nonlinear comparator, a do-nothing baseline, and a test set that never influences a choice.</p>
+      <p><b>What it doesn’t.</b> Which representation is better in general: 48 test rows are few, and a small difference could reverse on another split. A two-qubit circuit is easy to simulate classically, so even a win would not show a benefit that needs quantum hardware. And a better prediction score is not a trading profit.</p>
+      <p class="note">Market observations arrive in time order: a fair test trains on earlier periods and tests on later ones. A random split like this one is fine for independent synthetic data, but would let the future leak into training on market data.</p>
+      <p class="note" id="judge-note"></p>
+      <details class="about"><summary>Research behind it</summary>
+        <p class="note">Miyabe and colleagues (arXiv:2312.00260) combine several quantum kernels, weighted classically, on financial classification tasks such as payment fraud, in simulation and on hardware, scored by ROC-AUC. Ciceri and colleagues (arXiv:2509.17715) feed quantum-generated features into classical models that predict whether bond trade requests fill, evaluated over successive time windows. Neither’s reported score measures calibration, profit or end-to-end speed, and this synthetic exercise reproduces neither.</p>
+      </details>
+      <button class="btn ghost next" data-go="observe">Back to the start ›</button>
+    </article>
+  </div>
+
+  <div class="panel" id="backend" role="tabpanel" aria-labelledby="tab-backend" hidden>
+    <div class="spec" id="target"></div>
+    <div class="figline"><span class="label" id="lane-h">Fig. 5 — Execution</span></div>
+    <div class="lanes" id="lanes"></div>
+    <p class="note" id="lane-note"></p>
+    <div class="figline"><span class="label">Fig. 6 — Measured features against exact ones</span><span class="label" id="noise-key"></span></div>
+    <div class="fig noise-fig"><svg id="noise" role="img" aria-label="Each representation's test log loss, with the quantum features measured and exact"></svg></div>
+    <p class="note" id="noise-note"></p>
+    <div id="budget"></div>
+  </div>
+</section>
+
+</main>
+
+<nav class="phone-tabs" aria-label="Views">
+  <button data-view="plane" aria-current="page">Data</button>
+  <button data-view="algorithm">Algorithm</button>
+  <button data-view="backend">Backend</button>
+</nav>
+
+<footer class="foot">
+  <span class="label">Built with Qiskit · synthetic data · runs on IBM Quantum hardware when the presenter starts one</span>
+  <label class="sel"><span class="label">Look</span>
+    <select id="look">
+      <option value="drafting">Drafting sheet</option>
+      <option value="instrument">Bench instrument</option>
+      <option value="datasheet">Technical datasheet</option>
+    </select>
+  </label>
+</footer>
+
+</div>
+
+<dialog id="signin">
+  <form method="dialog" id="signin-form">
+    <h2>Presenter sign-in</h2>
+    <p>Signed in, you can also measure the features on IBM Quantum hardware, within today’s budget.</p>
+    <label for="pass">Passphrase</label>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <p class="note" id="signin-note">Prototype: any passphrase signs you in.</p>
+    <p class="note err" id="signin-err" role="alert" hidden></p>
+    <div class="row"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Sign in</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="js/learn.js"></script>
+</body>
+</html>

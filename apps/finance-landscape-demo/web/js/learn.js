@@ -1,0 +1,195 @@
+import * as L from './learning.js';
+import { run } from './page.js';
+
+// The Learn page: the course notebook's quantum features (its section 1.5), compared fairly with the original
+// features, a classical quadratic map and a constant baseline. Its model is a dataset: { dataset }; its setting is
+// the estimator's precision. The observations come with the recordings.
+const RECORDED = await fetch('data/learn.json').then((r) => r.json());
+const DATASETS = Object.fromEntries(RECORDED.map((p) => [p.model.dataset, p]));
+const NAMES = { original: 'original features', quadratic: 'quadratic map', quantum: 'quantum features', constant: 'constant probability' };
+const ROLE = { original: 'The raw inputs: can the classifier manage without help?', quadratic: 'A classical nonlinear map: x₁, x₂, x₁², x₁x₂, x₂²',
+  quantum: 'The quantum map: five expectation values', constant: 'Always the training rows’ share of label 1: knowing nothing' };
+const points = (m) => DATASETS[m.dataset].points;
+const fmt3 = (v) => v.toFixed(3);
+let rep = (() => { try { return localStorage.getItem('finance-landscape-demo.learn.rep') || 'quantum'; } catch { return 'quantum'; } })();
+let shading = null;                                  // the last grid of predictions drawn, and what it was drawn for
+let engine = null;                                   // the page engine's context, kept from its last call
+
+// what a classifier of one representation predicts at a point, from the run's model
+function featuresAt(name, scaler, x1, x2) {
+  const s = [(x1 - scaler.mean[0]) / scaler.scale[0], (x2 - scaler.mean[1]) / scaler.scale[1]];
+  return name === 'original' ? s : name === 'quadratic' ? L.quadratic(s) : L.exactFeatures(L.anglesOf(s));
+}
+
+run({
+  page: 'learn', firstPreset: 'moons', firstPart: 'observe', editable: false,
+  parts: ['observe', 'features', 'fair', 'results', 'judge'],
+  setting: { key: 'precision', choices: [0.05, 0.1], fallback: 0.05, label: (v) => `Precision: ±${v} a value`,
+    option: (v) => `${v} (about ${Math.round(1 / v / v)} shots a basis)` },
+  frames: 0,
+  inputs: (m) => {
+    if (!DATASETS[m.dataset]) throw new Error('The dataset is moons, circles or xor.');
+    return { dataset: m.dataset };
+  },
+  compute: (inputs) => L.computeRun(DATASETS[inputs.dataset].points),
+  complete: (o) => Array.isArray(o.results),
+  valid: (m) => !!m && typeof m.dataset === 'string' && !!DATASETS[m.dataset],
+  meta: (m) => `${DATASETS[m.dataset].name} · 240 observations`,
+  editMeta: () => '', drawEditor: () => ({ html: '', label: '' }), change: (m) => m, syncKnobs: () => {},
+  scrubText: () => '',
+  doneHint: ({ S }) => {
+    const r = Object.fromEntries(S.run.outputs.results.map((x) => [x.representation, x]));
+    return `Test log loss: original ${fmt3(r.original.test_log_loss)}, quadratic ${fmt3(r.quadratic.test_log_loss)}, quantum ${fmt3(r.quantum.test_log_loss)}; a constant scores ${fmt3(r.constant.test_log_loss)}. Shaded: where the ${NAMES[rep]} predict label 1 (blue) or 0. Rings: the test rows, used once.`;
+  },
+  words: {
+    idle: 'Press Simulate to fit the classifiers, or pick another dataset. Rings are the test rows; squares, validation.',
+    editing: '',
+    sampling: 'Estimating each observation’s features, then fitting…',
+    hardware: 'One job on the quantum computer: the circuit at all 240 observations, five expectation values each…',
+    plan: 'The features are scaled on a classical computer; one job estimates five expectation values at each observation; a classical fit compares the classifiers.',
+    computed: 'This precision has no recorded run, so the page ran it here as the simulator does, with exact features: the precision applies on hardware.',
+  },
+
+  // Fig. 1: every observation, by its two features; after a run, where the chosen classifier predicts each label
+  figure(ctx) {
+    engine = ctx;
+    const { S, done, box, tag } = ctx, { w, h } = box(), pts = points(S.model), pad = { l: 12, r: 12, t: 12, b: 12 };
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.min(...xs) - 0.4, x1 = Math.max(...xs) + 0.4, y0 = Math.min(...ys) - 0.4, y1 = Math.max(...ys) + 0.4;
+    const X = (v) => pad.l + ((v - x0) / (x1 - x0)) * (w - pad.l - pad.r), Y = (v) => h - pad.b - ((v - y0) / (y1 - y0)) * (h - pad.t - pad.b);
+    let out = '';
+    if (done()) {
+      const model = S.run.outputs.results.find((r) => r.representation === rep), key = JSON.stringify([S.run.key, rep, w, h, S.run.source]);
+      if (!shading || shading.key !== key) {
+        const scaler = L.prepare(pts).scaler, cols = 64, rows = 40, cells = [];
+        for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+          const cx = x0 + ((i + 0.5) / cols) * (x1 - x0), cy = y0 + ((j + 0.5) / rows) * (y1 - y0);
+          cells.push([i, j, L.predict(model, featuresAt(rep, scaler, cx, cy))]);
+        }
+        shading = { key, cells, cols, rows };
+      }
+      const cw = (w - pad.l - pad.r) / shading.cols, ch = (h - pad.t - pad.b) / shading.rows;
+      for (const [i, j, p] of shading.cells) {
+        out += `<rect x="${(pad.l + i * cw).toFixed(1)}" y="${(h - pad.b - (j + 1) * ch).toFixed(1)}" width="${(cw + 0.6).toFixed(1)}" height="${(ch + 0.6).toFixed(1)}" fill="${p >= 0.5 ? 'var(--accent)' : 'var(--ink)'}" opacity="${(0.04 + 0.32 * Math.abs(p - 0.5) * 2).toFixed(3)}"/>`;
+      }
+    }
+    for (const [a, b, label, set] of pts) {
+      const x = X(a), y = Y(b), colour = label ? 'var(--accent)' : 'var(--ink)';
+      out += set === 2 ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="var(--sheet)" stroke="${colour}" stroke-width="2"/>`
+        : set === 1 ? `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="${colour}" stroke="var(--sheet)"/>`
+          : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${colour}" stroke="var(--sheet)"/>`;
+    }
+    if (!done()) out += tag(w / 2, pad.t + 14, S.run ? 'Running…' : 'Press Simulate to fit the classifiers', 'middle', 'var(--muted)', 500);
+    else {
+      const r = S.run.outputs.results.find((x) => x.representation === rep);
+      out += tag(pad.l + 6, pad.t + 14, `${rep}: log loss ${fmt3(r.test_log_loss)} · ${Math.round(100 * r.test_accuracy)}% right`, 'start');
+    }
+    const label = done() ? `The ${DATASETS[S.model.dataset].name}, shaded where the ${NAMES[rep]} predict each label` : `The ${DATASETS[S.model.dataset].name}: 240 observations of two features and a label`;
+    return { html: out, label };
+  },
+
+  shows: {
+    // 1. The vocabulary, and the data's split
+    observe({ $, S }) {
+      const pts = points(S.model), sets = ['training', 'validation', 'test'];
+      $('obs-rows').innerHTML = ['<span class="head">set</span><span class="head num">rows</span><span class="head num">label 1</span><span class="head">drawn as</span>']
+        .concat(sets.map((name, k) => {
+          const rows = pts.filter((p) => p[3] === k);
+          return `<span>${name}</span><span class="num">${rows.length}</span><span class="num">${rows.filter((p) => p[2] === 1).length}</span><span>${['dots', 'squares', 'rings'][k]}</span>`;
+        })).join('');
+    },
+    // 2. The circuit, and one observation's features
+    features({ $, S }) {
+      const pts = points(S.model), prepared = L.prepare(pts), i = pts.findIndex((p) => p[3] === 0);
+      const [a, b, ab] = prepared.angles[i], f = L.exactFeatures(prepared.angles[i]);
+      $('feat-rows').innerHTML = ['<span class="head">one training observation</span><span class="head num">value</span>']
+        .concat([['features x₁, x₂', `${pts[i][0].toFixed(2)}, ${pts[i][1].toFixed(2)}`], ['scaled on training rows', prepared.scaled[i].map((v) => v.toFixed(2)).join(', ')],
+          ['angles a, b = (π/2) tanh', `${a.toFixed(3)}, ${b.toFixed(3)}`]]
+          .concat(L.OBSERVABLES.map((o, k) => [`⟨${o.toUpperCase()}⟩`, f[k].toFixed(4)]))
+          .map(([k, v]) => `<span>${k}</span><span class="num">${v}</span>`)).join('');
+      $('feat-note').textContent = 'These are exact. On hardware each is estimated from shots, to the precision the Backend tab sets, with the machine’s noise on top. The labels never enter the circuit.';
+      const s = $('circuit');
+      if (!s.clientWidth) return;
+      const w = s.clientWidth, y0 = 24, y1 = 66, x0 = 40, span = (w - x0 - 40) / 5, at = (k) => x0 + span * (k + 0.5);
+      let out = `<text x="0" y="${y0 + 3}" font-size="10" fill="var(--muted)">q0</text><text x="0" y="${y1 + 3}" font-size="10" fill="var(--muted)">q1</text>`;
+      out += `<line x1="${x0 - 6}" x2="${w - 8}" y1="${y0}" y2="${y0}" stroke="var(--ink)"/><line x1="${x0 - 6}" x2="${w - 8}" y1="${y1}" y2="${y1}" stroke="var(--ink)"/>`;
+      const gate = (x, y, label, sub) => `<rect x="${x - 26}" y="${y - 12}" width="52" height="24" fill="var(--sheet)" stroke="var(--ink)"/><text x="${x}" y="${y + 1}" font-size="10" text-anchor="middle" fill="var(--ink)">${label}</text><text x="${x}" y="${y + 10}" font-size="8" text-anchor="middle" fill="var(--muted)">${sub}</text>`;
+      out += gate(at(0), y0, 'RY', 'a') + gate(at(1), y1, 'RY', 'b');
+      out += `<line x1="${at(2)}" x2="${at(2)}" y1="${y0}" y2="${y1 + 8}" stroke="var(--ink)"/><circle cx="${at(2)}" cy="${y0}" r="3.5" fill="var(--ink)"/><circle cx="${at(2)}" cy="${y1}" r="8" fill="var(--sheet)" stroke="var(--ink)"/><line x1="${at(2) - 8}" x2="${at(2) + 8}" y1="${y1}" y2="${y1}" stroke="var(--ink)"/><line x1="${at(2)}" x2="${at(2)}" y1="${y1 - 8}" y2="${y1 + 8}" stroke="var(--ink)"/>`;
+      out += gate(at(3), y1, 'RZ', 'a·b') + gate(at(4), y0, 'RY', 'b/2');
+      out += `<text x="${w - 8}" y="${y1 + 28}" font-size="9" text-anchor="end" fill="var(--muted)">then ⟨IZ⟩ ⟨ZI⟩ ⟨IX⟩ ⟨XI⟩ ⟨ZZ⟩</text>`;
+      s.innerHTML = out;
+    },
+    // 3. The comparison and the split
+    fair({ $ }) {
+      $('fair-rows').innerHTML = ['<span class="head">representation</span><span class="head num">features</span><span class="head">its role</span>']
+        .concat([['original', 2], ['quadratic', 5], ['quantum', 5], ['constant', 0]].map(([n, d]) => `<span>${n}</span><span class="num">${d || '—'}</span><span>${ROLE[n]}</span>`)).join('');
+      $('split-rows').innerHTML = ['<span class="head">set</span><span class="head num">rows</span><span class="head">its one job</span>']
+        .concat([['training', 144, 'fits every scaler and each classifier for each C; gives the constant its rate'], ['validation', 48, 'chooses C, for each representation'],
+          ['test', 48, 'scores the chosen models, once']].map(([n, k, job]) => `<span>${n}</span><span class="num">${k}</span><span>${job}</span>`)).join('');
+    },
+    // 4. The run's scores
+    results({ $, S, done }) {
+      if (!done()) { $('result-rows').innerHTML = ''; $('result-note').textContent = 'Run it to compare.'; return; }
+      const o = S.run.outputs;
+      $('result-rows').innerHTML = ['<span class="head">representation</span><span class="head num">C</span><span class="head num">validation</span><span class="head num">test log loss</span><span class="head num">accuracy</span>']
+        .concat(o.results.map((r) => `<span>${r.representation}</span><span class="num">${r.C ?? '—'}</span><span class="num">${r.validation_log_loss != null ? fmt3(r.validation_log_loss) : '—'}</span><span class="num"><b>${fmt3(r.test_log_loss)}</b></span><span class="num">${Math.round(100 * r.test_accuracy)}%</span>`)).join('');
+      const by = Object.fromEntries(o.results.map((r) => [r.representation, r])), q = by.quantum.test_log_loss, c = by.quadratic.test_log_loss;
+      const best = ['original', 'quadratic', 'quantum'].reduce((a, b) => (by[b].test_log_loss < by[a].test_log_loss ? b : a));
+      $('result-note').innerHTML = `Lowest test log loss: the <b>${NAMES[best]}</b>. ` +
+        (Math.abs(q - c) < 0.02 ? 'The quantum and quadratic features do about as well as each other: the classical comparator matches the quantum one.'
+          : q < c ? `The quantum features beat the quadratic map here (${fmt3(q)} against ${fmt3(c)}), on 48 test rows.`
+            : `The quantum features do worse than the quadratic map here (${fmt3(q)} against ${fmt3(c)}).`) +
+        (o.feature_error > 1e-9 ? ` The measured features were ${o.feature_error.toFixed(3)} from the exact ones on average; exact, they would have scored ${fmt3(o.exact_quantum_log_loss)}.` : '');
+    },
+    // 5. What this run showed
+    judge({ $, S, done }) {
+      const o = done() ? S.run.outputs : null;
+      $('judge-note').innerHTML = !o ? 'Run it, and this says what the run showed.'
+        : S.run.kind === 'hardware' && S.run.source === 'live'
+          ? `On hardware the features were estimated from shots with noise: ${o.feature_error.toFixed(3)} from the exact ones on average, a test log loss of ${fmt3(o.quantum_log_loss)} against ${fmt3(o.exact_quantum_log_loss)} exact. The circuit is easy to simulate, so this shows how hardware features behave, not a benefit that needs a quantum computer.`
+          : 'On the simulator the features are exact. On hardware each is estimated from shots, with noise on top, and the Backend tab compares the two.';
+    },
+  },
+
+  // The Backend tab: one estimator job over every observation, and the scores with measured and exact features
+  backendRows: (ctx, hw) => [['Execution', hw ? 'Classical scaling, one Estimator job, a classical fit' : 'Classical scaling, then estimating, then a classical fit'],
+    ['Circuits', '1 × 2 qubits · at 240 observations · 5 observables']],
+  lanes: (ctx, { hw, machine, prepDone, jobDone, running }) => ({
+    title: hw ? `Fig. 5 — One job on ${machine}: the circuit at every observation` : 'Fig. 5 — Execution: the circuit at every observation',
+    html: `<div class="lane"><span>scale</span><div class="track"><i class="sample${prepDone ? ' done' : ''}"></i></div><span class="num">classical</span></div>` +
+      `<div class="lane"><span>estimate</span><div class="track">${Array.from({ length: 24 }, () => `<i class="${jobDone ? 'done' : running ? 'now' : ''}"></i>`).join('')}</div><span class="num">${hw ? (jobDone ? '1/1 job' : '0/1 job') : '240 points'}</span></div>` +
+      `<div class="lane"><span>compare</span><div class="track"><i class="sample${jobDone ? ' done' : ''}"></i></div><span class="num">classical</span></div>`,
+  }),
+  noise({ $, S, done, say }) {
+    const s = $('noise');
+    if (!s.clientWidth) return;
+    const o = done() ? S.run.outputs : null;
+    if (!o) { say(s, 'Run it to compare'); $('noise-key').textContent = ''; $('noise-note').textContent = ''; return; }
+    const by = Object.fromEntries(o.results.map((r) => [r.representation, r.test_log_loss]));
+    const bars = [['original', by.original], ['quadratic', by.quadratic], ['quantum, measured', by.quantum], ['quantum, exact', o.exact_quantum_log_loss], ['constant', by.constant]];
+    const w = s.clientWidth, h = s.clientHeight, pad = { l: 104, r: 44, t: 6, b: 6 }, top = Math.max(0.8, ...bars.map(([, v]) => v));
+    const rowH = (h - pad.t - pad.b) / bars.length, X = (v) => pad.l + (v / top) * (w - pad.l - pad.r);
+    let out = '';
+    bars.forEach(([name, v], i) => {
+      const y = pad.t + i * rowH, bh = Math.min(16, rowH * 0.6);
+      out += `<text x="${pad.l - 6}" y="${y + rowH / 2 + 3}" font-size="10" text-anchor="end" fill="var(--muted)">${name}</text>`;
+      out += `<rect x="${pad.l}" y="${y + (rowH - bh) / 2}" width="${Math.max(1, X(v) - pad.l)}" height="${bh}" fill="${name.startsWith('quantum') ? 'var(--accent)' : 'var(--ink)'}" opacity="${name === 'quantum, exact' ? 0.45 : 1}"/>`;
+      out += `<text x="${X(v) + 4}" y="${y + rowH / 2 + 3}" font-size="10" fill="var(--ink)">${v.toFixed(3)}</text>`;
+    });
+    s.innerHTML = out;
+    $('noise-key').textContent = 'test log loss · lower is better';
+    $('noise-note').textContent = S.run.kind === 'hardware' && S.run.source === 'live'
+      ? `The measured features were ${o.feature_error.toFixed(3)} from the exact ones on average: shots and the machine’s noise. The pale bar is what exact features would have scored.`
+      : 'On the simulator the measured features are the exact ones, so the two quantum bars agree. On hardware, shots and noise move the measured one.';
+  },
+});
+
+// The representation the figure shades
+function syncRep() { document.querySelectorAll('#rep [data-rep]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rep === rep))); }
+document.querySelectorAll('#rep [data-rep]').forEach((b) => b.addEventListener('click', () => {
+  rep = b.dataset.rep; shading = null;
+  try { localStorage.setItem('finance-landscape-demo.learn.rep', rep); } catch { /* private mode */ }
+  syncRep(); if (engine) engine.refresh();
+}));
+syncRep();
