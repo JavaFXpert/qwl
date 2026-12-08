@@ -88,6 +88,37 @@ services:
       - key: PORTFOLIO_SELECTION_DEMO_BEHIND_PROXY    # a visitor's address is the last one in X-Forwarded-For
         value: "1"
 
+  # The portfolio-allocation demo's page and its server (apps/portfolio-allocation-demo; see its README): unit 3 of the
+  # course notebooks. Like the other demos it needs no Qiskit, and runs cases through qwl-service with a planner key of
+  # its own. Set in Render's dashboard, never here: PORTFOLIO_ALLOCATION_DEMO_SERVICE_KEY (the key itself; its
+  # NAME=SHA256 entry, portfolio-allocation-demo=..., goes in qwl-service's QWL_SERVICE_PLANNER_KEYS),
+  # PORTFOLIO_ALLOCATION_DEMO_PRESENTER (python -m portfolio_allocation_demo passphrase) and
+  # PORTFOLIO_ALLOCATION_DEMO_TEMPLATE (the code of the portfolio-allocation template approved on qwl-service). Without
+  # the key the page replays recorded runs; without the passphrase or the template it offers no hardware runs.
+  - type: web
+    name: portfolio-allocation-demo
+    runtime: python
+    plan: starter             # no Qiskit here: a small instance; it does not sleep between visits
+    region: virginia
+    buildCommand: pip install -r apps/portfolio-allocation-demo/server/requirements.txt
+    startCommand: cd apps/portfolio-allocation-demo/server && python -m portfolio_allocation_demo
+    healthCheckPath: /api/live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: PORTFOLIO_ALLOCATION_DEMO_SERVICE_URL
+        value: https://qwl-service.onrender.com
+      - key: PORTFOLIO_ALLOCATION_DEMO_SERVICE_KEY
+        sync: false
+      - key: PORTFOLIO_ALLOCATION_DEMO_PRESENTER
+        sync: false
+      - key: PORTFOLIO_ALLOCATION_DEMO_TEMPLATE
+        sync: false
+      - key: PORTFOLIO_ALLOCATION_DEMO_SECRET          # signs the presenter's cookie and the pages' run tokens
+        generateValue: true
+      - key: PORTFOLIO_ALLOCATION_DEMO_BEHIND_PROXY    # a visitor's address is the last one in X-Forwarded-For
+        value: "1"
+
   # The finance-landscape demo's pages and their server (apps/finance-landscape-demo; see its README): unit 1 of the
   # course notebooks, a page per example. Like the other demos it needs no Qiskit, and runs models through qwl-service
   # with a planner key of its own. Set in Render's dashboard, never here: FINANCE_LANDSCAPE_DEMO_SERVICE_KEY (the key

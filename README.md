@@ -237,8 +237,10 @@ status.
 * [apps/portfolio-allocation-demo/](apps/portfolio-allocation-demo/README.md) — a web page for unit 3 of the course
   notebooks: four fictional assets held in units of $100 under business rules, fees and a risk limit. QAOA, two local
   searches and random guessing propose holdings, each graded against the exact best of all 256; change a rule that is
-  checked after the run and the same proposals are graded again. The page replays recorded runs and computes a
-  changed case in the browser.
+  checked after the run and the same proposals are graded again. Its server runs cases through the service: anyone
+  simulates, and a presenter signed in with a passphrase runs on IBM hardware under the approved template. Without
+  the server, the page replays recorded runs and computes a changed case in the browser. Its server has tests of its
+  own (`cd apps/portfolio-allocation-demo/server && pytest`).
 * [apps/finance-landscape-demo/](apps/finance-landscape-demo/README.md) — web pages for unit 1 of the course
   notebooks, one per example: Decide (which trades settle together: QAOA proposes batches, the ledger check
   chooses), Price (an option) and Risk (the chance of a severe loss on two loans whose
