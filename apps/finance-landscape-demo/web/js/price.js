@@ -1,11 +1,60 @@
 import * as M from './model.js';
 import { run } from './estimation.js';
+import { openSandbox } from './sandbox.js';
 
 // The Price page: the course notebook's option (its section 1.3), priced four ways, with amplitude estimation's
 // counts replayed power by power. Its model is the option: { down, up, rate, strike }.
 const LIMITS = { down: [40, 195], up: [45, 200], strike: [50, 200], rate: [0, 0.1] };
 const valid = (o) => !!o && ['down', 'up', 'rate', 'strike'].every((k) => typeof o[k] === 'number') &&
   (() => { try { M.checkOption(o); return true; } catch { return false; } })();
+
+// The sandbox: one amplification step on the notebook's option, piece by piece. Two qubits: the scenario (qubit 0:
+// down 0, up 1) and the ancilla (qubit 1). Index k = scenario + 2 × ancilla; every amplitude stays real. A loads the
+// weights (0.5 each) and sets the ancilla by payoff / bound ($0 and $30 over $40). One step is Q = A S₀ A⁻¹ S_χ:
+// S_χ flips the sign of the states whose ancilla reads 1; S₀ flips every sign but |00⟩'s.
+const SB_P = [0.5, 0.5], SB_PAY = [0, 30], SB_BOUND = 40;
+function sbA(v, inverse) {
+  const ry = (t) => [[Math.cos(t / 2), -Math.sin(t / 2)], [Math.sin(t / 2), Math.cos(t / 2)]];
+  const load = ry(2 * Math.asin(Math.sqrt(SB_P[1]))), anc = SB_PAY.map((x) => ry(2 * Math.asin(Math.sqrt(x / SB_BOUND))));
+  const apply = (m, x0, x1) => [m[0][0] * x0 + m[0][1] * x1, m[1][0] * x0 + m[1][1] * x1];
+  const T = (m) => [[m[0][0], m[1][0]], [m[0][1], m[1][1]]];
+  let out = v.slice();
+  const loadStep = (w, m) => { const lo = apply(m, w[0], w[1]), hi = apply(m, w[2], w[3]); return [lo[0], lo[1], hi[0], hi[1]]; };
+  const ancStep = (w, ms) => { const s0 = apply(ms[0], w[0], w[2]), s1 = apply(ms[1], w[1], w[3]); return [s0[0], s1[0], s0[1], s1[1]]; };
+  if (!inverse) { out = loadStep(out, load); out = ancStep(out, anc); } else { out = ancStep(out, anc.map(T)); out = loadStep(out, T(load)); }
+  return out;
+}
+const flipGood = (v) => v.map((x, k) => (k >= 2 ? -x : x));
+const flipZero = (v) => v.map((x, k) => (k === 0 ? x : -x));
+const step = (v) => sbA(flipZero(sbA(flipGood(v), true)));
+function sbState(before, stage) {
+  let v = sbA([1, 0, 0, 0]);
+  for (let i = 0; i < before; i++) v = step(v);
+  if (stage !== 'a') v = flipGood(v);
+  if (stage === 'inv' || stage === 'zero' || stage === 'again') v = sbA(v, true);
+  if (stage === 'zero' || stage === 'again') v = flipZero(v);
+  if (stage === 'again') v = sbA(v);
+  return { amps: v.map((re) => ({ re, im: 0 })) };
+}
+const SB_THETA = Math.asin(Math.sqrt((SB_P[0] * SB_PAY[0] + SB_P[1] * SB_PAY[1]) / SB_BOUND));
+const SANDBOX = {
+  id: 'sandbox', title: 'One step of amplification, by hand',
+  intro: 'The notebook’s option: two scenarios of weight 0.5, paying $0 and $30, over a bound of $40. A leaves the ancilla reading 1 with a = 0.375 = sin²θ. One step flips the sign of the 1s, undoes A, flips every sign but |00⟩’s, and does A again. Step through it, after as many whole steps as you choose.',
+  stages: [{ key: 'a', label: 'A' }, { key: 'flip', label: '+ flip 1s' }, { key: 'inv', label: '+ A⁻¹' }, { key: 'zero', label: '+ flip all but 00' }, { key: 'again', label: '+ A' }], stage: 'again',
+  sliders: [{ key: 'before', label: 'k', min: 0, max: 3, step: 1, value: 0, fmt: (v) => `${v} step${v === 1 ? '' : 's'} first`, title: 'Whole steps taken before this one' }],
+  state: (v, stage) => sbState(v.before, stage),
+  columns: () => [0, 1, 2, 3].map((k) => ({ index: k, top: `${k & 1 ? 'up' : 'down'} · ${k >> 1}`, sub: `Qiskit ${k >> 1}${k & 1}`, sub2: `ancilla ${k >> 1}`, accent: k >= 2 })),
+  says: (v, stage, st) => {
+    const one = st.amps[2].re ** 2 + st.amps[3].re ** 2, k = v.before + (stage === 'again' ? 1 : 0);
+    return `The ancilla reads 1 with probability <b>${one.toFixed(3)}</b>${stage === 'a' || stage === 'again' ? `: sin²((2·${k} + 1)θ) = ${(Math.sin((2 * k + 1) * SB_THETA) ** 2).toFixed(3)}, as amplification predicts` : ''}.<br>`
+      + ({ a: 'A alone: each scenario with its weight, the ancilla set by its payoff.', flip: 'The 1s change sign: nothing measurable changes yet, as with a phase.',
+        inv: 'Undoing A leaves most of the amplitude near |00⟩, but not all: the flipped part has moved it.', zero: 'Every sign but |00⟩’s flips: a reflection about the start.',
+        again: 'A again: the probability of reading 1 has turned by 2θ. Amplitudes can be negative: a dial pointing left.' })[stage];
+  },
+  note: 'This page writes the scenario first, then the ancilla. Qiskit writes qubit 0 (the scenario) on the right, so its bitstring is ancilla then scenario: Qiskit’s 10 is “down, ancilla 1”.',
+};
+document.getElementById('sandbox-open').addEventListener('click', () => openSandbox(SANDBOX));
+if (location.hash === '#sandbox') setTimeout(() => openSandbox(SANDBOX), 0);
 
 let tryStrike = null;                 // the strike Fig. 2 is drawn at: the model's until the slider moves it
 const pick = (i) => [i.scenario_qubits, i.probabilities, i.payoffs, i.bound, i.discount];

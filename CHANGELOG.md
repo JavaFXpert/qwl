@@ -5,6 +5,17 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: sandboxes of the quantum step
+
+* The eighth kind of teaching, which completes the portfolio-selection page's set on all four pages. A sandbox opens
+  from a part: Decide's one QAOA layer on the notebook's four trades (γ, β, best angles, the share on batches that
+  settle); Price's one step of amplification on the notebook's option, piece by piece, whose chance of reading 1
+  lands on sin²((2k + 1)θ) after each whole step; Learn's feature circuit gate by gate on one observation, ending on
+  the exact features. Risk links to Price's (`price.html#sandbox`). Each shows every basis state's probability and
+  amplitude, in the page's bit order with Qiskit's beside it; on a phone Decide's 16 states take two rows.
+* `js/sandbox.js` holds the dialog, copied from the portfolio-selection page's two-asset sandbox and made general.
+  A browser test steps all three. The server has 102 tests.
+
 ### The finance-landscape demo: a check on every Algorithm part
 
 * The seventh kind of teaching. Each of the 22 Algorithm parts ends with "Check · worked out from this page": a

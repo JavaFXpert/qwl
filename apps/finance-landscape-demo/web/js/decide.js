@@ -1,6 +1,7 @@
 import * as T from './settlement.js';
 import { run } from './page.js';
 import { showCard } from './card.js';
+import { openSandbox } from './sandbox.js';
 
 // The Decide page: the course notebook's settlement (its section 1.2). Its model is the ledger: { accounts, trades },
 // accounts [cash, shares] and trades [buyer, seller, cash, shares, priority] with accounts numbered from 0. QAOA
@@ -416,6 +417,57 @@ document.getElementById('trade-switch').addEventListener('click', (ev) => {
   picked = current(engine) ^ (1 << +b.dataset.t);
   engine.refresh();
 });
+
+// The sandbox: one QAOA layer on the notebook's four trades, at strength 1. Index k holds the bits of k, trade i on
+// bit i. The cost layer turns each batch's phase by γ × its score / κ (κ the Ising operator's largest term; the
+// score's constant is a global phase); the mixer is exp(−iβX) on every qubit.
+const NB = T.ledger([[40, 0], [10, 1], [0, 1]], [[0, 1, 40, 1, 8], [1, 2, 30, 1, 7], [2, 0, 20, 1, 6], [0, 2, 70, 1, 20]]);
+const NB_SCORE = T.scores(NB, 1), NB_KAPPA = T.ising(NB, 1).kappa, NB_BEST = T.best(NB, Array.from({ length: 16 }, (_, k) => k));
+function layer(gamma, beta, stage) {
+  const amps = Array.from({ length: 16 }, () => ({ re: 0.25, im: 0 }));
+  if (stage === 'start') return { amps };
+  amps.forEach((a, k) => { const t = -gamma * NB_SCORE[k] / NB_KAPPA; a.re = 0.25 * Math.cos(t); a.im = 0.25 * Math.sin(t); });
+  if (stage === 'cost') return { amps };
+  const c = Math.cos(beta), s = Math.sin(beta);
+  for (let q = 0; q < 4; q++) for (let k = 0; k < 16; k++) {
+    if (k & (1 << q)) continue;
+    const j = k | (1 << q), a = amps[k], b = amps[j], r0 = a.re, i0 = a.im, r1 = b.re, i1 = b.im;
+    a.re = c * r0 + s * i1; a.im = c * i0 - s * r1; b.re = c * r1 + s * i0; b.im = c * i1 - s * r0;
+  }
+  return { amps };
+}
+const average = (st) => st.amps.reduce((t, a, k) => t + (a.re * a.re + a.im * a.im) * NB_SCORE[k], 0);
+let bestAngles = null;
+const SANDBOX = {
+  id: 'sandbox', title: 'One layer, the notebook’s four trades',
+  intro: `The notebook’s ledger at strength 1: 16 batches, each with its score; the lowest is 1110, the best batch that settles. Start every batch equally likely, then turn each one’s phase by its score (the cost layer, γ), then let the phases interfere (the mixer, β).`,
+  stages: [{ key: 'start', label: 'Start' }, { key: 'cost', label: '+ cost layer' }, { key: 'mix', label: '+ mixer' }], stage: 'mix',
+  sliders: [{ key: 'gamma', label: 'γ', min: 0, max: 3.14, step: 0.01, value: 0.6, title: 'How far the cost layer turns each phase' },
+    { key: 'beta', label: 'β', min: -1.57, max: 1.57, step: 0.01, value: -0.4, title: 'How far the mixer turns each qubit' }],
+  state: (v, stage) => layer(v.gamma, v.beta, stage),
+  columns: () => Array.from({ length: 16 }, (_, k) => ({ index: k, top: T.bits(k, 4), sub: `Q ${T.bits(k, 4).split('').reverse().join('')}`, sub2: NB.feasible[k] ? 'settles' : '', accent: k === NB_BEST })),
+  says: (v, stage, st) => {
+    const avg = average(st), uniform = NB_SCORE.reduce((a, b) => a + b, 0) / 16, settle = st.amps.reduce((t, a, k) => t + (NB.feasible[k] ? a.re * a.re + a.im * a.im : 0), 0);
+    const likeliest = st.amps.reduce((b, a, k) => (a.re * a.re + a.im * a.im > st.amps[b].re ** 2 + st.amps[b].im ** 2 + 1e-9 ? k : b), 0);
+    const line = `Average score <b>${avg.toFixed(3)}</b> · a random batch averages ${uniform.toFixed(3)} · the lowest, 1110, scores ${NB_SCORE[NB_BEST].toFixed(3)} · <b>${pct(settle)}</b> of the probability is on batches that settle (25% at the start).`;
+    return `${line}<br>${stage === 'start' ? 'Every batch equally likely: 1/16 each, all with the same phase.'
+      : stage === 'cost' ? 'Each phase has turned by its score, yet every probability is still 1/16: a phase alone changes nothing you can measure.'
+        : avg < uniform - 1e-3 ? `The mixer makes the phases interfere: probability has moved toward low scores, and ${T.bits(likeliest, 4)} is now likeliest. One layer cannot put it all on 1110; the workload uses two.`
+          : 'At these angles the interference has not moved probability toward low scores. Try others, or the best ones.'}`;
+  },
+  best: () => {
+    if (!bestAngles) {
+      bestAngles = { avg: Infinity };
+      for (let g = 0; g <= 314; g += 2) for (let b = -157; b <= 157; b += 2) {
+        const avg = average(layer(g / 100, b / 100, 'mix'));
+        if (avg < bestAngles.avg - 1e-12) bestAngles = { avg, gamma: g / 100, beta: b / 100 };
+      }
+    }
+    return { gamma: bestAngles.gamma, beta: bestAngles.beta };
+  },
+  note: 'This page writes a batch trade 1 first. Qiskit writes qubit 0 on the right, so its bitstring (Q) is the batch read backwards: the page’s 1110 is Qiskit’s 0111.',
+};
+document.getElementById('sandbox-open').addEventListener('click', () => openSandbox(SANDBOX));
 
 // A card for a tapped batch: its trades, whether it settles, what beats it, and who proposed it
 function batchCard(k) {

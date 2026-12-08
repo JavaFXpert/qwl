@@ -345,3 +345,63 @@ def test_every_algorithm_part_has_a_check_worked_out_from_the_page_its_answer_hi
     assert "$4.00" in r["loans"]["a"] and "10%" in r["dependence"]["a"] and "both" in r["circuit"]["a"]
     assert "0.6931" not in lr["observe"]["a"] and "C = " in lr["fair"]["a"] and "2.1" in lr["judge"]["a"]
     assert "quadratic" in lr["results"]["q"] and lr["results"]["a"].startswith("0.429 − 0.362")
+
+
+# ------------------------------------------------------------------------- a sandbox of the quantum step
+SANDBOX = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  const open = async (page, part, hash = '') => {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html' + hash); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    if (part) { await pg.click(`.subtabs [data-part="${part}"]`); await pg.waitForTimeout(200); await pg.click('#sandbox-open'); }
+    await pg.waitForTimeout(300);
+    return pg;
+  };
+  const bars = (pg) => pg.$$eval('#sandbox [data-basis] rect', (r) => r.map((x) => +x.getAttribute('height')));
+  const says = (pg) => pg.textContent('#sandbox .sb-says');
+  const slide = (pg, key, v) => pg.$eval(`[data-slider="${key}"]`, (r, v) => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+  let pg = await open('decide', 'propose');
+  await pg.click('[data-stage="start"]'); out.dStart = await bars(pg);
+  await pg.click('[data-stage="cost"]'); out.dCost = await bars(pg);
+  await pg.click('[data-best]'); out.dBest = await says(pg);
+  out.dLabels = await pg.$eval('#sandbox [data-basis="7"]', (g) => g.textContent);              // 1110
+  await pg.close();
+  pg = await open('price', null, '#sandbox');
+  out.pOpen = await pg.evaluate(() => document.getElementById('sandbox').open);
+  out.p = [];
+  for (const k of ['0', '1', '2', '3']) { await slide(pg, 'before', k); await pg.click('[data-stage="again"]'); out.p.push(await says(pg)); }
+  await slide(pg, 'before', '0'); await pg.click('[data-stage="flip"]'); out.pFlip = await says(pg);
+  await pg.close();
+  pg = await open('risk', null); out.riskLink = await pg.getAttribute('#sandbox-link', 'href'); await pg.close();
+  pg = await open('learn', 'features');
+  await slide(pg, 'x1', '0.8'); await slide(pg, 'x2', '-0.5'); await pg.click('[data-stage="ry0b"]');
+  out.lSays = await says(pg);
+  out.lExact = await pg.evaluate(async () => {
+    const L = await import('./js/learning.js'), a = (Math.PI / 2) * Math.tanh(0.8), b = (Math.PI / 2) * Math.tanh(-0.5);
+    return L.exactFeatures([a, b, a * b]).map((x) => x.toFixed(3));
+  });
+  const rounded = async () => (await bars(pg)).map((v) => v.toFixed(6));
+  await pg.click('[data-stage="rz"]'); const afterRz = await rounded(); await pg.click('[data-stage="cx"]'); out.lRzMovesNothing = JSON.stringify(afterRz) === JSON.stringify(await rounded());
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_a_sandbox_steps_the_quantum_step_through_its_layers_on_the_smallest_example(serve):
+    import math
+
+    found = node(SANDBOX, serve().replace("price.html", ""))
+    start, cost = [round(v, 6) for v in found["dStart"]], [round(v, 6) for v in found["dCost"]]
+    assert len(set(start)) == 1 and start == cost                           # 1/16 each; a phase alone moves nothing
+    assert "0.093" in found["dBest"] and "settle" in found["dBest"] and "Q 0111" in found["dLabels"]   # Qiskit's order
+    theta = math.asin(math.sqrt(0.375))
+    for k, said in enumerate(found["p"]):                                    # after k + 1 steps: sin²((2k + 3)θ)
+        assert f"{math.sin((2 * k + 3) * theta) ** 2:.3f}" in said, (k, said)
+    assert found["pOpen"] and "0.375" in found["pFlip"]                      # flipping signs leaves the probability
+    assert found["riskLink"] == "price.html#sandbox"
+    assert all(v in found["lSays"] for v in found["lExact"])                 # the last gate gives the exact features
+    assert found["lRzMovesNothing"]                                          # RZ turns phases only

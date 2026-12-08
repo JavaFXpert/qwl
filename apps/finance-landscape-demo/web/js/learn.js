@@ -1,6 +1,7 @@
 import * as L from './learning.js';
 import { run } from './page.js';
 import { showCard } from './card.js';
+import { openSandbox } from './sandbox.js';
 
 // The Learn page: the course notebook's quantum features (its section 1.5), compared fairly with the original
 // features, a classical quadratic map and a constant baseline. Its model is a dataset: { dataset }; its setting is
@@ -328,6 +329,53 @@ function errorCalc({ $ }) {
     + `<span class="label">for scale</span><span>always saying 0.5 scores 0.25 and 0.693; a confident wrong answer costs most</span>`;
 }
 ['c-p', 'c-y'].forEach((id) => document.getElementById(id).addEventListener('input', () => { if (engine) engine.refresh(); }));
+
+// The sandbox: the feature circuit on one observation, gate by gate, as learning.js's exactFeatures runs it.
+// Index k = qubit 0 + 2 × qubit 1.
+function gates(x1, x2, stage) {
+  const a = (Math.PI / 2) * Math.tanh(x1), b = (Math.PI / 2) * Math.tanh(x2), order = ['start', 'ry0', 'ry1', 'cx', 'rz', 'ry0b'];
+  let re = [1, 0, 0, 0], im = [0, 0, 0, 0];
+  const ry = (q, t) => {
+    const c = Math.cos(t / 2), s = Math.sin(t / 2), bit = 1 << q, r2 = re.slice(), i2 = im.slice();
+    for (let k = 0; k < 4; k++) if (!(k & bit)) {
+      r2[k] = c * re[k] - s * re[k | bit]; i2[k] = c * im[k] - s * im[k | bit];
+      r2[k | bit] = s * re[k] + c * re[k | bit]; i2[k | bit] = s * im[k] + c * im[k | bit];
+    }
+    re = r2; im = i2;
+  };
+  const upto = order.indexOf(stage);
+  if (upto >= 1) ry(0, a);
+  if (upto >= 2) ry(1, b);
+  if (upto >= 3) { [re[1], re[3]] = [re[3], re[1]]; [im[1], im[3]] = [im[3], im[1]]; }
+  if (upto >= 4) for (let k = 0; k < 4; k++) {
+    const t = (k & 2 ? 1 : -1) * a * b / 2, c = Math.cos(t), s = Math.sin(t), r = re[k], i = im[k];
+    re[k] = r * c - i * s; im[k] = r * s + i * c;
+  }
+  if (upto >= 5) ry(0, b / 2);
+  return { a, b, re, im, amps: re.map((r, k) => ({ re: r, im: im[k] })) };
+}
+function expectations({ re, im }) {
+  const p = re.map((r, k) => r * r + im[k] * im[k]), cross = (j, k) => 2 * (re[j] * re[k] + im[j] * im[k]);
+  return [p[0] - p[1] + p[2] - p[3], p[0] + p[1] - p[2] - p[3], cross(0, 1) + cross(2, 3), cross(0, 2) + cross(1, 3), p[0] - p[1] - p[2] + p[3]];
+}
+const SANDBOX = {
+  id: 'sandbox', title: 'The feature circuit, gate by gate',
+  intro: 'One observation’s two scaled features, x̃₁ and x̃₂, set the angles a = (π/2) tanh x̃₁ and b = (π/2) tanh x̃₂. Step through the gates and watch the four amplitudes; at the end, five expectation values of the state are the observation’s quantum features.',
+  stages: [{ key: 'start', label: '|00⟩' }, { key: 'ry0', label: '+ RY(a)₀' }, { key: 'ry1', label: '+ RY(b)₁' }, { key: 'cx', label: '+ CX' }, { key: 'rz', label: '+ RZ(ab)₁' }, { key: 'ry0b', label: '+ RY(b/2)₀' }], stage: 'ry0b',
+  sliders: [{ key: 'x1', label: 'x̃₁', min: -3, max: 3, step: 0.05, value: 0.8, title: 'The first feature, scaled on training rows' },
+    { key: 'x2', label: 'x̃₂', min: -3, max: 3, step: 0.05, value: -0.5, title: 'The second feature, scaled on training rows' }],
+  state: (v, stage) => gates(v.x1, v.x2, stage),
+  columns: () => [0, 1, 2, 3].map((k) => ({ index: k, top: `${k & 1}${k >> 1}`, sub: `Qiskit ${k >> 1}${k & 1}`, accent: false })),
+  says: (v, stage, st) => {
+    const f = expectations(st), names = ['⟨IZ⟩', '⟨ZI⟩', '⟨IX⟩', '⟨XI⟩', '⟨ZZ⟩'];
+    return `a = ${st.a.toFixed(3)}, b = ${st.b.toFixed(3)}. ${stage === 'ry0b' ? 'The features' : 'The five values so far'}: ${f.map((x, i) => `${names[i]} <b>${x.toFixed(3)}</b>`).join(' · ')}.<br>`
+      + ({ start: 'Both qubits start at 0.', ry0: 'RY(a) tips qubit 0 by the first feature.', ry1: 'RY(b) tips qubit 1 by the second.',
+        cx: 'The CNOT entangles them: qubit 1 flips where qubit 0 is 1.', rz: 'RZ(a·b) turns phases by the product of the features: no probability moves.',
+        ry0b: 'A last RY mixes the phases into what can be measured. No label ever enters the circuit.' })[stage];
+  },
+  note: 'This page writes qubit 0 first. Qiskit writes qubit 0 on the right, so its bitstring is the page’s read backwards, and its Pauli labels too: ⟨IZ⟩ measures qubit 0.',
+};
+document.getElementById('sandbox-open').addEventListener('click', () => openSandbox(SANDBOX));
 
 // The representation the figure shades
 function syncRep() { document.querySelectorAll('#rep [data-rep]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rep === rep))); }
