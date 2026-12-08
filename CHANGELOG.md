@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio pages: the course's review and its glossary
+
+* The portfolio-allocation page's header opens "Review and glossary": notebook 3's closing "Review across the
+  course" (four questions, each answer behind a toggle) and the course glossary's terms that page uses. The
+  portfolio-selection page's header opens its own Glossary. Both come from one shared file and look like the
+  finance-landscape pages' "Where this fits". A browser test on each page checks it. The allocation server has 70
+  tests and the selection server 63.
+
 ### The portfolio-allocation page: a sandbox on STDY's two switches
 
 * From the Circuit part, a dialog steps one layer of the circuit on the notebook's smallest example, STDY's one-unit

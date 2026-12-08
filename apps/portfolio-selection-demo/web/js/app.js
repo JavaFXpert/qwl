@@ -1,4 +1,5 @@
 import * as M from './model.js';
+import { mountReview } from './review.js';
 
 {
   const $ = (id) => document.getElementById(id);
@@ -1124,6 +1125,13 @@ import * as M from './model.js';
           : 'The mixer makes the phases interfere, but at these angles probability has not moved toward low scores. Try other angles, or the best ones.';
   }
   $('sandbox-open').addEventListener('click', () => { $('sandbox').showModal(); sandbox(); });
+  // The course glossary's terms this page uses (the notebook's closing review lives on the allocation page)
+  mountReview({
+    label: 'Glossary',
+    terms: ['Optimization', 'Expected value', 'Variance and standard deviation', 'Covariance', 'CVaR (conditional value at risk)',
+      'VaR (value at risk)', 'Return weight (w)', 'QUBO', 'Ising operator', 'Dominance and Pareto front', 'QAOA', 'Cost layer and mixer',
+      'Shot', 'Archive', 'Exact reference', 'Random (uniform) baseline'],
+  });
   $('sb-close').addEventListener('click', () => $('sandbox').close());
   $('sb-gamma').addEventListener('input', sandbox);
   $('sb-beta').addEventListener('input', sandbox);

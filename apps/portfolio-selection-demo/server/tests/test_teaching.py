@@ -41,17 +41,6 @@ def look(url, steps) -> dict:
     return found
 
 
-def look(url, steps) -> dict:
-    """Open the page at the end of its replay, run ``steps`` (the body of an async function of the page ``p``, a
-    dict ``out`` to fill and ``text(selector)``), and return ``out``; the page must raise no error."""
-    done = subprocess.run(["node", "-e", SCRIPT, url, steps], capture_output=True, text=True, timeout=120,
-                          cwd=pathlib.Path(__file__).parent)
-    assert done.returncode == 0, done.stderr
-    found = json.loads(done.stdout)
-    assert found.pop("errors") == []
-    return found
-
-
 def test_a_tapped_portfolio_says_what_it_is_and_what_beats_it(serve):
     """Tapping a dot in Fig. 1 opens a card on that portfolio, and Fig. 6 follows it; closing the card goes back."""
     found = look(serve(), """
@@ -180,3 +169,21 @@ def test_every_control_says_what_it_does(serve):
       out.open = await p.$eval('#sandbox-open', (b) => b.title);
     """)
     assert found["tools"] == [] and found["edit"] == [] and found["score"] == [] and found["sandbox"] == []
+
+
+def test_the_glossary_gives_the_courses_terms_this_page_uses(serve):
+    """The header's Glossary opens a dialog of the course glossary's terms that this page uses, in the notebooks'
+    words, and closes again."""
+    found = look(serve(), """
+      out.title = await p.$eval('#open-review', (b) => b.title);
+      await p.click('#open-review'); out.open = await p.$eval('#review', (d) => d.open);
+      out.tabs = await p.$$eval('#review [role="tab"]', (els) => els.length);
+      out.terms = await p.$$eval('#review dt', (els) => els.map((e) => e.textContent));
+      out.ising = await text('#review dl');
+      await p.click('#close-review'); out.closed = await p.$eval('#review', (d) => !d.open);
+    """)
+    assert found["title"] and found["open"] and found["closed"]
+    assert found["tabs"] == 0                                                    # the glossary alone, no tabs
+    assert len(found["terms"]) == 16 and "Ising operator" in found["terms"] and "VaR (value at risk)" in found["terms"]
+    assert "Penalty (λ)" not in found["terms"]                                   # this page has no penalty
+    assert "Pauli Z signs (+1 for bit 0, −1 for bit 1)" in found["ising"]
