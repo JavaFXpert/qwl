@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio pages: "Audit this run"
+
+* The allocation page's Compare part and the selection page's Choice part end with "Audit this run", from the same
+  file as the finance-landscape pages': the course's seven evidence questions answered for the case (or menu), the
+  rule and the run on show, the distinction to keep for optimization, and Check 1.7. A changed rule is answered at
+  once. A browser test on each page. The allocation server has 71 tests and the selection server 64. HANDOFF.md's
+  allocation section now lists the page's teaching as done.
+
 ### The portfolio pages: the course's review and its glossary
 
 * The portfolio-allocation page's header opens "Review and glossary": notebook 3's closing "Review across the

@@ -170,12 +170,13 @@ def test_each_part_carries_the_notebooks_checks_and_one_worked_out_from_the_page
       out.parts = {};
       for (const part of ['holdings', 'score', 'circuit', 'training', 'rules', 'comparison']) {
         await p.click(`.subtabs [data-part="${part}"]`); await p.waitForTimeout(120);
-        out.parts[part] = await p.$$eval(`#part-${part} .check`, (cs) => cs.map((c) => ({ label: c.querySelector('.label').textContent,
+        out.parts[part] = await p.$$eval(`#part-${part} .check`, (cs) => cs.filter((c) => !c.closest('#audit')).map((c) => ({ label: c.querySelector('.label').textContent,
           think: !!c.querySelector(':scope > .think'), hidden: !c.querySelector('details').open, inDialog: !!c.closest('dialog') })));
         await p.click(`#check-${part} summary`);
         (out.answers = out.answers || {})[part] = await text(`#check-${part} details .note`);
       }
     """)
+    # notebook 3's own (the Compare part's audit adds the course's Check 1.7, tested with the audit)
     own = {"holdings": 3, "score": 4, "circuit": 0, "training": 0, "rules": 7, "comparison": 2}
     for part, listed in found["parts"].items():
         assert sum(c["label"].startswith("Check your understanding") for c in listed) == own[part], part
@@ -235,3 +236,27 @@ def test_the_review_across_the_course_and_the_glossary(serve):
     assert "exactly $400 in final holdings" in found["review"]
     assert "Is that evidence of a quantum benefit?" in found["review"]
     assert len(found["terms"]) == 16 and "Penalty (λ)" in found["terms"] and "Feasible" in found["terms"]
+
+
+def test_the_compare_part_audits_the_run_on_show(serve):
+    """The Compare part ends with "Audit this run": the course's seven evidence questions answered for the case and
+    the run on show, the distinction for optimization, and Check 1.7 behind a toggle. A tighter cap is answered at
+    once, from the same proposals."""
+    found = look(serve(), """
+      await p.selectOption('#preset', 'sector'); await ran();
+      await p.click('.subtabs [data-part="comparison"]');
+      out.heads = await p.$$eval('#audit .head', (els) => els.map((e) => e.textContent));
+      out.audit = await text('#audit');
+      out.shut = await p.$eval('#audit details', (d) => !d.open);
+      await p.click('.subtabs [data-part="rules"]'); await p.click('#cap-less');
+      await p.click('.subtabs [data-part="comparison"]'); out.tighter = await text('#audit');
+    """)
+    assert found["heads"] == ["Problem and data", "Assumptions", "Execution", "Comparator", "Metric",
+                              "Total computation", "Remaining uncertainty"]
+    a = found["audit"]
+    assert "256 holdings, 20 of them allowed under Sector cap" in a and "STDY + GROW at most 2" in a
+    assert "Ideal simulation on Qiskit’s simulator, recorded: no noise." in a
+    assert "Every method reached both exact references." in a and "6144 shots" in a
+    assert "For optimization: Separate the quality and feasibility of a candidate" in a
+    assert "What work disappears if only the quantum device’s execution is timed?" in a and found["shut"]
+    assert "11 of them allowed" in found["tighter"] and "STDY + GROW at most 1" in found["tighter"]

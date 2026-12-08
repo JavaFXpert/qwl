@@ -1,5 +1,6 @@
 import * as M from './model.js';
 import { mountReview } from './review.js';
+import { fillAudit } from './audit.js';
 
 {
   const $ = (id) => document.getElementById(id);
@@ -940,12 +941,31 @@ import { mountReview } from './review.js';
       cell('Missed', chosen === null || exact === null ? '—' : money(m.profit[exact] - m.profit[chosen]), 'profit the search left behind'),
     ].join('');
     lossTail(S.pick !== null ? S.pick : chosen, S.pick !== null);
+    audit(chosen, exact);
     if (!done()) { $('baseline').textContent = ''; return; }
     const shots = W.length * S.run.shots, key = `${S.conf}|${S.limit}|${shots}`;
     if (!c.guess.has(key)) c.guess.set(key, M.guessing(m, shots, S.conf, S.limit, 1000));
     const g = c.guess.get(key).map((v) => (v === null ? -1 : v)).sort((a, b) => a - b), med = g[Math.floor(g.length / 2)];
     const hit = exact === null ? 0 : g.filter((v) => v >= m.profit[exact] - 1e-9).length / g.length;
     $('baseline').textContent = `The bar to clear: ${shots} portfolios picked at random instead of proposed. Their best that passes is typically ${med < 0 ? 'none at all' : money(med)}, and the best possible ${(100 * hit).toFixed(0)}% of the time.`;
+  }
+
+  // "Audit this run" (the course's section 1.7): the seven evidence questions, answered for the menu and the run on show
+  function audit(chosen, exact) {
+    const m = cur().m, n = S.menu.length, N = 2 ** n, worst = { 0.9: '10%', 0.95: '5%', 0.99: '1%' }[S.conf];
+    const shots = W.length * ((S.run && S.run.shots) || S.shots);
+    let metric = 'The chosen portfolio’s expected profit against the best possible under the rule, and how much of the exact front the proposals hold.';
+    if (done()) {
+      const front = exactFront(), held = archive().filter((a) => front.has(a.k)).length;
+      metric = `${chosen === null ? 'No proposal passes the rule' : `Chosen: ${money(m.profit[chosen])} a year`}, against the best possible ${exact === null ? '(none passes)' : money(m.profit[exact])}${chosen !== null && exact !== null ? `: ${Math.abs(m.profit[exact] - m.profit[chosen]) < 1e-9 ? 'nothing missed' : `${money(m.profit[exact] - m.profit[chosen])} missed`}` : ''}. The proposals hold ${held} of the exact front’s ${front.size} portfolios.`;
+    }
+    fillAudit($('audit'), { task: 'optimization', S, done, answers: [
+      `${n} fictional assets, one lot of each, bought or not: ${N.toLocaleString()} portfolios. Small enough to check every one.`,
+      `Expected profits and a covariance from two shared factors; a Gaussian model of a year, its worst ${worst} averaged for CVaR, with a limit of ${money(S.limit)}. The ${W.length} return weights are fixed, not tuned; the most profitable proposal that passes is chosen.`,
+      `The best portfolio under the rule and the exact front, from checking all ${N.toLocaleString()}; and ${shots} portfolios picked at random.`,
+      metric,
+      `Training the circuit at each of the ${W.length} weights by exact simulation on a classical computer, ${shots} shots, and the classical CVaR check of every portfolio proposed${S.run && S.run.kind === 'hardware' ? ', and the queue' : ''}.`,
+      'One run on one menu, with the shots’ spread. The profits and risks are assumptions, not forecasts; and a menu small enough to list says nothing about menus where a search would matter.'] });
   }
 
   // The notebook's picture of the risk rule (its section 2.6), for the chosen portfolio: under the Gaussian model its

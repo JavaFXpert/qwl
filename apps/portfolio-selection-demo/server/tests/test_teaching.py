@@ -187,3 +187,24 @@ def test_the_glossary_gives_the_courses_terms_this_page_uses(serve):
     assert len(found["terms"]) == 16 and "Ising operator" in found["terms"] and "VaR (value at risk)" in found["terms"]
     assert "Penalty (λ)" not in found["terms"]                                   # this page has no penalty
     assert "Pauli Z signs (+1 for bit 0, −1 for bit 1)" in found["ising"]
+
+
+def test_the_choice_part_audits_the_run_on_show(serve):
+    """The Choice part ends with "Audit this run": the course's seven evidence questions answered for the menu, the
+    rule and the run on show, the distinction for optimization, and Check 1.7 behind a toggle. A stricter rule is
+    answered at once."""
+    found = look(serve(), """
+      await p.click('.subtabs button[data-part="choice"]');
+      out.heads = await p.$$eval('#audit .head', (els) => els.map((e) => e.textContent));
+      out.audit = await text('#audit');
+      out.shut = await p.$eval('#audit details', (d) => !d.open);
+      out.limit = await text('.limit-out');
+      await p.click('.limit-less'); out.stricter = await text('#audit'); out.limit2 = await text('.limit-out');
+    """)
+    assert found["heads"] == ["Problem and data", "Assumptions", "Execution", "Comparator", "Metric",
+                              "Total computation", "Remaining uncertainty"]
+    a = found["audit"]
+    assert "portfolios. Small enough to check every one." in a and "recorded: no noise." in a
+    assert f"with a limit of {found['limit']}" in a and "Chosen: $" in a and "of the exact front’s" in a
+    assert "For optimization: Separate the quality and feasibility of a candidate" in a and found["shut"]
+    assert found["limit2"] != found["limit"] and f"with a limit of {found['limit2']}" in found["stricter"]

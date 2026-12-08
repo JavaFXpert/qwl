@@ -598,9 +598,15 @@ entry in `QWL_SERVICE_PLANNER_KEYS`), the passphrase's hash, one simulation thro
 `portfolio-allocation.template.yaml` in the qwl-service shell and put its code in `PORTFOLIO_ALLOCATION_DEMO_TEMPLATE`.
 
 **Still to check:** what a hardware run costs against the 600 s the template reserves; whether Render passes each
-visitor's address (as for the other demos). Teaching content still to add, one item at a time: a "Check your
-understanding" on each part, the pair calculator on the score's matrix (the 76·a₀a₁ and 104 terms), the sector cap's
-front (8 points against 6), the capstone's before-and-after panel.
+visitor's address (as for the other demos).
+
+**Its teaching** (done, nine items, each with a browser test in `server/tests/test_teaching.py`; the README's
+"Teaching" lists them): tooltips on every control; the model in symbols in the Score part; a tapped holding's card
+saying how it compares; the equal-score line and the allowed front drawn while their parts are open; the capstone
+panel and the pair calculator on the QUBO matrix; notebook 3's 16 checks plus one worked out on every part; a
+sandbox on STDY's two switches; "Review and glossary" in the header; "Audit this run" in the Compare part. The
+last two come from files shared with the other pages: `review.js` (identical on the two portfolio pages; the
+selection page shows only its glossary) and `audit.js` (identical on all three apps).
 
 ## Building a demo from a course notebook
 
