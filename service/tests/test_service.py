@@ -690,6 +690,33 @@ def test_portfolios_are_chosen_from_the_menu_a_request_gives(make):
     assert refused["status"] == "failed" and "a profit is at least 0" in refused["error"]
 
 
+def with_estimation(make):
+    """Register the amplitude-estimation example as the image does."""
+    shutil.copy(ROOT / "examples" / "17-amplitude-estimation.qwl.yaml", make.workloads / "amplitude-estimation.qwl.yaml")
+    (make.workloads / "lib").mkdir()
+    for name in ("__init__.py", "amplitude_estimation.py"):
+        shutil.copy(ROOT / "examples" / "lib" / name, make.workloads / "lib" / name)
+
+
+def test_an_average_is_estimated_for_the_model_a_request_gives(make):
+    with_estimation(make)
+    client, _ = make()
+    loans = [0.882, 0.018, 0.018, 0.082]              # the course notebook's two loans at rho = 0.8
+    with client:
+        r = client.post("/workloads/amplitude-estimation/simulations",
+                        json={"inputs": {"scenario_qubits": 2, "probabilities": loans, "payoffs": [0, 0, 0, 1],
+                                         "bound": 1, "discount": 1}})
+        found = finished(client, r.json()["run_id"])
+        bad = client.post("/workloads/amplitude-estimation/simulations", json={"inputs": {"payoffs": [0, 50]}})
+        refused = finished(client, bad.json()["run_id"])
+    assert found["status"] == "completed", found
+    out = found["outputs"]
+    assert out["exact"] == pytest.approx(0.082) and abs(out["estimate"] - 0.082) < 0.02
+    assert [t["power"] for t in out["trace"]] == [0, 1, 2, 4] and out["ordinary"]["shots"] == 1024
+    assert found["expectations_passed"] is True and found["seed"] == 73          # the workload's own seed
+    assert refused["status"] == "failed" and "the bound has to cover every payoff" in refused["error"]
+
+
 def test_a_simulation_the_workload_refuses_ends_as_failed_with_its_reasons(make):
     client, _ = make()
     with client:

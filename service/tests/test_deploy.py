@@ -62,11 +62,12 @@ def test_the_deployed_service_needs_keys_and_keeps_secrets_out_of_the_repository
 def test_every_workload_baked_in_is_registered_under_its_own_name():
     baked = {destination.rsplit("/", 1)[-1]: sources for sources, destination in copied()
              if destination.endswith(".qwl.yaml")}
-    assert set(baked) == {"maxcut-vqe.qwl.yaml", "portfolio-selection.qwl.yaml"}
+    assert set(baked) == {"maxcut-vqe.qwl.yaml", "portfolio-selection.qwl.yaml", "amplitude-estimation.qwl.yaml"}
     for name, (source,) in baked.items():
         assert yaml.safe_load((ROOT / source).read_text())["name"] == name[:-len(".qwl.yaml")]
     lib = [sources for sources, destination in copied() if destination == "/app/workloads/lib/"]
-    assert lib == [["examples/lib/__init__.py", "examples/lib/maxcut.py", "examples/lib/portfolio_selection.py"]]
+    assert lib == [["examples/lib/__init__.py", "examples/lib/maxcut.py", "examples/lib/portfolio_selection.py",
+                    "examples/lib/amplitude_estimation.py"]]
 
 
 def test_the_entrypoint_drops_root_before_starting_the_service():
@@ -128,3 +129,21 @@ def test_the_portfolio_template_covers_what_its_owner_agreed_to(tmp_path, monkey
     assert len(found["saved"]) == 7 and found["backends"] == "any" and found["jobs"] == 1
     assert found["budget"] == {"per_run_seconds": 600, "per_day_seconds": 1800, "per_day_runs": 6}
     assert found["expires"] == "2027-01-06"
+
+
+def test_the_amplitude_estimation_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
+    """The amplitude-estimation template plans: one or two scenario qubits (each its own four circuits, all eight
+    built), any probabilities and payoffs (they reach only the circuits' parameter values and the classical estimate),
+    a bound of 0.01 to 10000, a discount of 1 to 1.5, 64 to 1024 shots per circuit, any machine, 300 s a run and the
+    other templates' day. A run is one job. Planning approves nothing."""
+    found = planned(tmp_path, monkeypatch, "amplitude-estimation.template.yaml")
+    assert found["valid"], found["errors"]
+    rules = {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]}
+    assert rules == {"scenario_qubits": ("structural", {"one_of": [1, 2]}),
+                     "probabilities": ("run", "any"), "payoffs": ("run", "any"),
+                     "bound": ("run", {"type": "number", "min": 0.01, "max": 10000}),
+                     "discount": ("run", {"type": "number", "min": 1, "max": 1.5}),
+                     "shots": ("run", {"type": "integer", "min": 64, "max": 1024})}
+    assert len(found["saved"]) == 2 and found["backends"] == "any" and found["jobs"] == 1   # one set per shape
+    assert found["budget"] == {"per_run_seconds": 300, "per_day_seconds": 1800, "per_day_runs": 6}
+    assert found["expires"] == "2027-01-07"

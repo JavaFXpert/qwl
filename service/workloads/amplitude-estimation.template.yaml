@@ -1,0 +1,27 @@
+# An approval template for the amplitude-estimation workload, so that a web app can run it on IBM hardware without a
+# person approving each call. A person approves it once, in a shell on the service's instance:
+#   qwl template plan /app/workloads/amplitude-estimation.template.yaml       (read what it covers; approves nothing)
+#   qwl template approve /app/workloads/amplitude-estimation.template.yaml    (at a terminal: type the code it shows)
+# Then POST /workloads/amplitude-estimation/runs with {"template": CODE, "backend": "ibm_kingston", "inputs": {...}},
+# naming any machine the account can use (GET /backends lists them, least busy first).
+# Any change to this file, the workload or its module gives a new code, to be approved again.
+qwl_template: "1"
+name: amplitude-estimation-service
+description: An average payoff by amplitude estimation (an option's price, a severe-loss probability) for a model a
+  web app sends, of two or four scenarios, on any machine the account can use, within a daily budget.
+workload: amplitude-estimation.qwl.yaml
+inputs:
+  scenario_qubits: {one_of: [1, 2]}              # the circuits' shape: both families of four circuits (8 in all) are
+                                                 # built and checked when the template is approved
+  probabilities: any                             # these reach only the circuits' parameter values and the classical
+  payoffs: any                                   # estimate, never a circuit; the workload checks them at each run
+  bound: {type: number, min: 0.01, max: 10000}   # the payoffs' scale
+  discount: {type: number, min: 1, max: 1.5}     # a period's discount, 1 to 1.5 (a rate of 0 to 50%)
+  shots: {type: integer, min: 64, max: 1024}     # per circuit: one job of 7 circuit points, 7168 shots at most
+backends: any                # any machine the account can use; each run names the one it uses
+budget:
+  per_run_seconds: 300       # QPU seconds as IBM charges them. A run is one sampler job of at most a few thousand
+                             # shots on 2 or 3 qubits, expected to take seconds; the first approved run measures it.
+  per_day_seconds: 1800      # the UTC day, as for the other demos' templates
+  per_day_runs: 6
+expires: "2027-01-07"        # 30 days from 2026-12-08; at most 90 days ahead
