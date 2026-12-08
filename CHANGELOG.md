@@ -5,6 +5,13 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation page: every control says what it does
+
+* The first of the allocation page's teaching items, as the other two demos carry them: every control has a tooltip,
+  the editor's buttons included (the case, Simulate, the replay, the machine, the circuit chooser, the comparison's
+  seeds, the shots). Its figures already named their axes, and its editor already said what each rule means.
+* `server/tests/test_teaching.py` holds the page's teaching tests, starting with this one. The server has 63 tests.
+
 ### The demos teach alike: cards, settings drawn, tooltips
 
 * The finance-landscape pages' card for what is tapped in Fig. 1 now sits below the figure, in place of the hint, as
