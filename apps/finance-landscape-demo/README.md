@@ -23,7 +23,8 @@ The fourth is a fair comparison of features for a classifier:
 
 A row of links under the title moves between the pages. Each page carries its section's checks from the notebook
 ("Check your understanding": 1.2 on Decide; the payoff check and 1.3 on Price; 1.4 on Risk; the leakage check and
-1.5 on Learn), a question with its explanation behind a toggle, in the part that teaches it. "Where this fits", in
+1.5 on Learn), a question, "Think it through first, then look", and its explanation behind a toggle, in the part
+that teaches it (HANDOFF.md says how every demo shows its checks). "Where this fits", in
 each page's header, opens the notebook's section 1.1 for that page: the three kinds of task (this page's marked) and
 the quantum step proposed for each, the course's two questions (which step would the quantum computer perform, and how
 would we know whether it helped?), the six-step workflow with the page's own steps, and Check 1.1. Two more tabs there
@@ -324,7 +325,7 @@ http://127.0.0.1:8765/.
   server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the tuning figure's losses are the recorded fits' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (102 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (103 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the

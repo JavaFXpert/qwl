@@ -5,6 +5,15 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Checks: one way on every page
+
+* Every check on the finance-landscape pages (the notebook's own, the ones worked out from the page, Check 1.1 and
+  the self-check in "Where this fits", Check 1.7 in each audit) now says "Think it through first, then look" before
+  its hidden answer, as the portfolio-selection page's do.
+* HANDOFF.md records how a demo shows its checks: in the part, never in a dialog; a label, the question, the line
+  above and the answer behind a toggle; the notebook's own checks in its words, a page's own worked out from the
+  page. A browser test checks the line on the four pages; the finance-landscape server has 103 tests.
+
 ### The portfolio-selection page: its checks sit in the parts
 
 * Each Algorithm part's check was a button in the part's heading that opened a dialog. It is now a block at the end

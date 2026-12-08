@@ -296,6 +296,7 @@ dialog.sandbox { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh 
 .check { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
 .check > p { margin: 0 0 4px; }
 .check > .label { color: var(--accent); }
+.check > .think { color: var(--muted); font-size: 12px; }
 .check.computed { border-left-style: dashed; }
 .about summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .about p { margin-top: 6px; }

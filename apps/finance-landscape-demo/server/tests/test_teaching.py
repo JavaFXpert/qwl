@@ -405,3 +405,40 @@ def test_a_sandbox_steps_the_quantum_step_through_its_layers_on_the_smallest_exa
     assert found["riskLink"] == "price.html#sandbox"
     assert all(v in found["lSays"] for v in found["lExact"])                 # the last gate gives the exact features
     assert found["lRzMovesNothing"]                                          # RZ turns phases only
+
+
+# ------------------------------------------------------------------------- every check asks the reader to think first
+THINK = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  for (const page of ['decide', 'price', 'risk', 'learn']) {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html'); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    for (const part of await pg.$$eval('.subtabs [data-part]', (t) => t.map((x) => x.dataset.part))) {
+      await pg.click(`.subtabs [data-part="${part}"]`); await pg.waitForTimeout(100);       // the drawn checks appear
+    }
+    out[page] = await pg.$$eval('.check', (cs) => cs.map((c) => ({
+      label: c.querySelector('.label').textContent, think: !!c.querySelector(':scope > .think'),
+      before: c.querySelector(':scope > .think') && c.querySelector(':scope > .think').nextElementSibling.tagName,
+      dialog: !!c.closest('dialog') })));
+    await pg.close();
+  }
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_every_check_asks_the_reader_to_think_first_and_sits_in_the_page(serve):
+    """HANDOFF.md's convention: a label, the question, "Think it through first, then look", then the answer behind a
+    toggle; checks sit in the parts, not in a dialog of their own (the self-check tab of "Where this fits" is one)."""
+    found = node(THINK, serve().replace("price.html", ""))
+    for page in ("decide", "price", "risk", "learn"):
+        checks = found[page]
+        assert all(c["think"] and c["before"] == "DETAILS" for c in checks), page
+        worked = [c for c in checks if c["label"] == "Check · worked out from this page"]
+        assert len(worked) == {"decide": 5, "price": 6, "risk": 6, "learn": 5}[page]      # one on every part
+        assert not any(c["dialog"] for c in worked)                       # in the parts, not in a dialog
+        assert sum(1 for c in checks if c["label"].startswith("Check your understanding")) >= 3   # the notebook's
