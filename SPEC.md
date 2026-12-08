@@ -232,7 +232,12 @@ simulator restricted to the gate set of current IBM processors
 `simulator: {aer: {method: matrix_product_state}}` passes arguments to
 `AerSimulator`. Options, twirling, mitigation, the Executor, noise learning (on
 a fake backend) and the dry-run flow all work here. `simulator: ideal` names the
-default explicitly.
+default explicitly. In local testing mode the IBM Estimator measures every qubit
+of the machine, so on a fake backend of more than 20 qubits (a 156-qubit one,
+say) an `estimate` runs with the same estimator and options on the backend's
+noise model with Aer's matrix-product-state method, which keeps idle qubits
+cheap; a smaller fake backend is simulated as it is. Such an estimate takes
+seconds a point, not milliseconds.
 
 **`backend: <name>`: an IBM backend.** The script connects with
 `IBMQuantumComputeService` (section 5.5), or through QRMI when the runtime is a

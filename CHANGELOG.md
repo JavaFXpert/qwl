@@ -5,6 +5,23 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### An estimate runs on a large fake machine
+
+* `qwl run W --simulator FakeKingston` (or any fake machine of 156 qubits) failed for every workload with an
+  `estimate` task, `03-estimate` and `14-expectations` among them: Aer ran out of memory ("a circuit requires more
+  memory than max_memory_mb"). qiskit-ibm-runtime's Estimator (0.52, built on the Executor) measures and twirls every
+  qubit of the machine in local testing mode, and Aer's default method held all 156 in one statevector; a sampler on
+  the same machine measures only the qubits a circuit uses, and was not affected.
+* A device simulator now runs an estimate on a fake machine of more than 20 qubits with the same Estimator and the
+  same options, on that machine's noise model with Aer's matrix-product-state method (`_wide` in the generated
+  script). A smaller fake machine, such as `FakeManilaV2`, is simulated exactly as before, and so is `simulator: aer`.
+  The estimator's own options still apply: on FakeKingston its default readout mitigation lifts a Bell pair's ⟨ZZ⟩
+  from about 0.91 to about 1.
+* It is slow: seconds a point. On FakeKingston `14-expectations` takes about 50 s, `03-estimate` (with zero-noise
+  extrapolation) and `18-quantum-features` (240 points) about 5 minutes; the last gives a feature error of 0.062 and a
+  log loss of 0.439, as `tools/calibrate_quantum_features.py` found by sampling. A regression test runs
+  `14-expectations` on FakeKingston; SPEC 5.1 says so. The README states 485 tests.
+
 ### The service runs the quantum-features example, and has a template for it
 
 * The image registers `quantum-features` (`examples/18-quantum-features.qwl.yaml` with its module and its data,

@@ -10,9 +10,11 @@ own comparison (lib/quantum_features.fit). For comparison, a device that answers
 are shot noise around 0: its feature error and log loss are computed many times over, with as many shots.
 
 The noisy features are measured here by sampling, as an estimator does underneath (without its readout mitigation):
-each observation's compiled circuit, in the Z basis and the X basis, 1 / precision² shots each. QWL's own device
-simulation of an estimate task does not run on these 156-qubit fake machines (the simulator runs out of memory, for
-the repository's other estimate examples too), so the workload itself is run here on the ideal simulator only.
+each observation's compiled circuit, in the Z basis and the X basis, 1 / precision² shots each. That takes seconds;
+QWL's own device simulation of the workload on these 156-qubit fake machines takes about five minutes a run (its
+estimator runs with matrix product states there), so the workload itself is run here on the ideal simulator only. On
+FakeKingston at precision 0.1 the two agree: feature error 0.062 and log loss 0.439 from the workload, 0.068 and 0.418
+from this tool.
 Contacts nothing: run it with the IBM variables unset (env -u QISKIT_IBM_TOKEN -u QISKIT_IBM_INSTANCE).
 """
 
