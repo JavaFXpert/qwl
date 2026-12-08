@@ -20,6 +20,7 @@
 //   shows: { part: fn(ctx) }                   the page's parts
 //   backendRows(ctx), lanes(ctx), noise(ctx)   the Backend tab's own rows, its execution lanes, its last figure
 //   words: { idle, editing, sampling, hardware, plan, computed }
+//   checks: { part: (ctx) -> [question, answer] }   a check on each part, worked out from the page; answer hidden
 //   audit(ctx) -> [six answers]              "Audit this run" in the Judge part: the evidence questions but execution
 //   fits: { task, steps }                     "Where this fits": the page's kind of task, and its six workflow steps
 import { mountFits } from './fits.js';
@@ -462,7 +463,27 @@ export function run(spec) {
     const own = spec.shows[part];
     if (own) own(ctx);
     if (part === 'judge' && spec.audit && spec.fits) fillAudit($('audit'), { task: spec.fits.task, answers: spec.audit(ctx), S, done });
+    fillCheck();
     backend();
+  }
+
+  // A check on the part shown, worked out from the model on the page, its answer hidden until asked for. Redrawn only
+  // when it changes, so a replay does not close an answer that is open.
+  function fillCheck() {
+    const make = spec.checks && spec.checks[part];
+    if (!make) return;
+    let el = $(`check-${part}`);
+    if (!el) {
+      const host = $(`part-${part}`);
+      el = document.createElement('div'); el.id = `check-${part}`; el.className = 'check computed';
+      host.insertBefore(el, host.querySelector('.next'));
+    }
+    const [question, answer] = make(ctx);
+    const html = `<p class="label">Check · worked out from this page</p><p>${question}</p><details class="about"><summary>Show the answer</summary><p class="note">${answer}</p></details>`;
+    if (el.dataset.html === html) return;
+    const open = !!(el.querySelector('details') || {}).open;
+    el.innerHTML = html; el.dataset.html = html;
+    if (open) el.querySelector('details').open = true;
   }
 
   // ------------------------------------------------------------------------------------------ the backend tab

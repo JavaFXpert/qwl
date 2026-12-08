@@ -282,6 +282,7 @@ dialog.fits[open] { display: flex; flex-direction: column; }
 .check { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
 .check > p { margin: 0 0 4px; }
 .check > .label { color: var(--accent); }
+.check.computed { border-left-style: dashed; }
 .about summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .about p { margin-top: 6px; }
 #target select { height: 32px; margin-top: 2px; font-size: 14px; width: 100%; }

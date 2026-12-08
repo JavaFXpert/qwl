@@ -112,6 +112,40 @@ run({
         : `${4 * shots} shots over four circuits, every use of A or its inverse, compiling, and the classical likelihood; on hardware, the queue too.`,
       'One run, with the shots’ spread; noise the likelihood ignores; nothing about models of many scenarios, where an advantage would have to show.'];
   },
+  checks: {
+    contract: ({ S, money }) => {
+      const o = S.model, at = Math.round((o.down + o.up) / 2);
+      return [`If the asset ends at $${at}, halfway between the scenarios, what does the option pay?`,
+        `max(${at} − ${o.strike}, 0) = <b>${money(Math.max(at - o.strike, 0))}</b>. ${at > o.strike ? 'It pays what the price ends above the strike.' : 'Nothing: the price ends at or below the strike, and the holder need not buy.'}`];
+    },
+    price: ({ S, fmt }) => {
+      const o = S.model, p = (100 - o.down) / (o.up - o.down);
+      return [`If money did not grow at all (a rate of 0%), what weight would the up scenario get?`,
+        p > 0 && p < 1 ? `(100 − ${o.down}) / (${o.up} − ${o.down}) = <b>${fmt(p, 3)}</b>, against ${fmt((100 * (1 + o.rate) - o.down) / (o.up - o.down), 3)} now: the weights must price the asset at $100 with no growth.`
+          : 'No weight works: with no growth, the asset would always beat money in the bank (free money).'];
+    },
+    circuit: ({ cur, fmt, money }) => {
+      const P = cur().prepared;
+      return [`If the bound were doubled to ${P.bound * 2}, what would the ancilla read 1 with, and would the price change?`,
+        `${fmt(P.a_exact, 4)} / 2 = <b>${fmt(P.a_exact / 2, 4)}</b>, and the price is still ${money(P.exact)}: the bound only scales the probability, and is scaled back after. A smaller probability is harder to estimate to the same dollars.`];
+    },
+    amplify: ({ cur, fmt }) => {
+      const P = cur().prepared, th = Math.asin(Math.sqrt(P.a_exact));
+      return [`The workload stops at 4 steps. After 3 steps, what chance would the ancilla have of reading 1?`,
+        `sin²(7θ) with θ = ${fmt(th, 4)}: <b>${fmt(Math.sin(7 * th) ** 2, 3)}</b>, against ${fmt(Math.sin(5 * th) ** 2, 3)} after 2 and ${fmt(Math.sin(9 * th) ** 2, 3)} after 4: more steps need not mean more 1s.`];
+    },
+    estimate: ({ S }) => {
+      const shots = (S.run && S.run.value) || S.value, uses = shots * M.POWERS.reduce((t, k) => t + 2 * k + 1, 0);
+      return [`At ${shots} shots a circuit, how many times do the amplified circuits use A or its inverse?`,
+        `${shots} × (1 + 3 + 5 + 9) = <b>${uses.toLocaleString()}</b>: k steps use A 2k + 1 times. Ordinary sampling uses A ${(4 * shots).toLocaleString()} times; count the uses, not just the shots.`];
+    },
+    judge: ({ S, cur, money }) => {
+      const P = cur().prepared, shots = 4 * ((S.run && S.run.value) || S.value);
+      const half = 1.96 * Math.sqrt(P.a_exact * (1 - P.a_exact) / shots) * P.bound / P.discount;
+      return [`Ordinary sampling’s 95% interval at ${shots.toLocaleString()} shots reaches ±${money(half)}. How many shots would halve it?`,
+        `<b>${(4 * shots).toLocaleString()}</b>, four times as many: its error shrinks like 1/√N. Amplitude estimation’s promise is to shrink faster than that, at a cost in deeper circuits.`];
+    },
+  },
   shows: {
     // 1. The payoff, a hockey stick, with the two scenarios on it
     contract(ctx) {
