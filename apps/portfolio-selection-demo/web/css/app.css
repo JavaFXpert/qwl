@@ -187,6 +187,9 @@ dialog .err { color: var(--cut); }
 .model-cov .heat-fig { flex: none; height: 200px; }
 #target select { height: 32px; margin-top: 2px; font-size: 14px; width: 100%; }
 .menu-rows .bar { height: 8px; }
+.menu-rows [data-asset] { cursor: pointer; }
+.menu-rows .on { color: var(--accent); font-weight: 600; }
+.pair-note { flex: none; font-size: 13px; line-height: 1.4; min-height: 2.8em; }
 .dist .rows { gap: 3px 10px; font-size: 12px; }
 .dist .bar { height: 8px; }
 #backend { gap: 10px; }

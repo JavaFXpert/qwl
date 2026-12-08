@@ -92,3 +92,19 @@ def test_each_part_asks_a_question_and_answers_it_from_the_menu(serve):
     assert "1,024 portfolios still comes up one time in 1,024" in found["circuit"]["a"]
     assert "twice their covariance" in found["model"]["a"]
     assert re.search(r"\$[\d.]+ at 5%, .* at 1%", found["choice"]["a"])
+
+
+def test_two_assets_tapped_in_the_model_part_are_worked_out_as_a_pair(serve):
+    """Tapping two assets in the Model part's table works out their pair's variance and risk, and outlines the
+    pair's cells in Fig. 2; another preset clears the pair."""
+    found = look(serve(), """
+      await p.click('.subtabs button[data-part="model"]');
+      await p.click('#menu-rows [data-asset="1"]'); await p.click('#menu-rows [data-asset="4"]');     // GROW, HEDG
+      out.note = await text('#pair-note');
+      out.cells = await p.$$eval('#cov rect', (r) => r.filter((x) => x.getAttribute('fill') === 'none').length);
+      await p.selectOption('#preset', { index: 1 });
+      out.after = await text('#pair-note');
+    """)
+    assert found["note"].startswith("GROW + HEDG: variance 93 + 26 + 2 × (−30) = 59, so risk $7.68 for $10 of profit")
+    assert "Less risk than one of them alone" in found["note"]
+    assert found["cells"] == 2 and found["after"] == "Tap two assets to see what holding both does to the risk."

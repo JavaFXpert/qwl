@@ -33,6 +33,9 @@ with no new run.
   With the Score part open, Fig. 1 also draws the chosen preference's **line of equal score** through its lowest-score
   portfolio (◆): every portfolio lies on or below it. The front portfolios some weight's line touches are hollow
   diamonds; the rest sit in dents no line reaches, so a weighted score never picks them, though sampling can.
+* **Pair calculator**, in the Model part: tap two assets in the table and a line works out the pair's variance,
+  each asset's own plus twice their covariance, and its risk against each asset alone; the pair's cells are outlined
+  in Fig. 2.
 * **Edit menu** (with Cancel and Done): each asset is a disc on the plane of the two shared factors: across, how its
   profit rises or falls with the economy; up, with interest rates (the axes say so at both ends). Assets out the same
   way from the centre rise and fall together; opposite ways, one offsets the other. Its size is its own risk, and the
@@ -131,8 +134,8 @@ static server will do: `cd apps/portfolio-selection-demo/web && python3 -m http.
 * `tests/test_portfolio_selection_demo.py` (the repository's suite): the presets are the recorder's, every recording
   agrees with the workload's mathematics, `model.js` trains and chooses exactly as the workload's module does, the
   page names neither the workload language nor the host, and its looks are the MaxCut demo's.
-* `cd apps/portfolio-selection-demo/server && pytest` (59 tests): what the server passes on and keeps back, the menus
+* `cd apps/portfolio-selection-demo/server && pytest` (60 tests): what the server passes on and keeps back, the menus
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation through the
   real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in, the choice of
-  machine, a visitor's simulation; a tapped portfolio, the line of equal score, each part’s check), where Node's Playwright is installed. Nothing reaches IBM or the deployed service.
+  machine, a visitor's simulation; a tapped portfolio, the line of equal score, each part’s check, the pair calculator), where Node's Playwright is installed. Nothing reaches IBM or the deployed service.
