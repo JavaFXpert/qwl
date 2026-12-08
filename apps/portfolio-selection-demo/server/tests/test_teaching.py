@@ -6,6 +6,7 @@ import pathlib
 import re
 import subprocess
 
+import numpy as np
 import pytest
 
 from test_page import node_playwright, serve  # noqa: F401  (serve is a fixture)
@@ -27,6 +28,17 @@ const { chromium } = require('playwright');
 """
 
 pytestmark = pytest.mark.skipif(not node_playwright(), reason="needs Node.js and its Playwright")
+
+
+def look(url, steps) -> dict:
+    """Open the page at the end of its replay, run ``steps`` (the body of an async function of the page ``p``, a
+    dict ``out`` to fill and ``text(selector)``), and return ``out``; the page must raise no error."""
+    done = subprocess.run(["node", "-e", SCRIPT, url, steps], capture_output=True, text=True, timeout=120,
+                          cwd=pathlib.Path(__file__).parent)
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout)
+    assert found.pop("errors") == []
+    return found
 
 
 def look(url, steps) -> dict:
@@ -108,3 +120,44 @@ def test_two_assets_tapped_in_the_model_part_are_worked_out_as_a_pair(serve):
     assert found["note"].startswith("GROW + HEDG: variance 93 + 26 + 2 × (−30) = 59, so risk $7.68 for $10 of profit")
     assert "Less risk than one of them alone" in found["note"]
     assert found["cells"] == 2 and found["after"] == "Tap two assets to see what holding both does to the risk."
+
+
+def _two_assets(gamma, beta, stage):
+    """The sandbox's circuit, by matrices: the course notebook's two assets at w = 0.5, index bit 0 for A."""
+    score = np.array([0.50, 0.35, 0.55, 0.30])
+    psi = np.full(4, 0.5, complex)
+    if stage != "start":
+        psi = psi * np.exp(-1j * gamma * (score - 0.425) / 0.10)            # exp(-i gamma H / kappa)
+    if stage == "mix":
+        rx = np.array([[np.cos(beta), -1j * np.sin(beta)], [-1j * np.sin(beta), np.cos(beta)]])
+        psi = np.kron(rx, rx) @ psi
+    p = np.abs(psi) ** 2
+    return p, p @ score
+
+
+def test_the_two_asset_sandbox_shows_what_each_layer_does(serve):
+    """The Circuit part's sandbox: after the cost layer alone every probability is 25%; the mixer moves probability
+    toward low scores, as the matrices say; the best angles are one layer's lowest average; A's bit is written
+    first, and last in Qiskit's order."""
+    found = look(serve(), """
+      const read = async () => ({ avg: await text('#sb-avg'), gamma: Number(await p.inputValue('#sb-gamma')),
+        beta: Number(await p.inputValue('#sb-beta')),
+        bars: await p.$$eval('#sb-bars text', (t) => t.map((x) => x.textContent).filter((s) => s.endsWith('%'))),
+        labels: await p.$$eval('#sb-bars text', (t) => t.map((x) => x.textContent).filter((s) => / · |^Qiskit/.test(s))) });
+      await p.click('.subtabs button[data-part="circuit"]'); await p.click('#sandbox-open');
+      out.mix = await read();
+      await p.click('#sb-stage [data-stage=cost]'); await p.fill('#sb-gamma', '1.2');
+      out.cost = await read(); out.says = await text('#sb-says');
+      await p.click('#sb-best'); out.best = await read();
+    """)
+    assert found["cost"]["bars"] == ["25.0%"] * 4 and "still 25%" in found["says"]
+    assert found["cost"]["avg"].startswith("Average score 0.425")
+    for stage in ("mix", "best"):
+        got = found[stage]
+        p, avg = _two_assets(got["gamma"], got["beta"], "mix")
+        assert got["bars"] == [f"{100 * p[k]:.1f}%" for k in (0, 2, 1, 3)]        # logical order: 00, 01, 10, 11
+        assert got["avg"].startswith(f"Average score {avg:.3f}")
+    grid = [_two_assets(g, b, "mix")[1] for g in np.arange(0, 3.145, 0.01) for b in np.arange(-1.57, 1.575, 0.01)]
+    assert found["best"]["avg"].startswith(f"Average score {min(grid):.3f}") and abs(min(grid) - 0.3316) < 1e-3
+    assert found["best"]["labels"] == ["00 · none", "Qiskit 00", "01 · B", "Qiskit 10", "10 · A", "Qiskit 01",
+                                       "11 · A + B", "Qiskit 11"]
