@@ -16,6 +16,8 @@ run({
     'Against the exact sum, classical Monte Carlo and ordinary sampling, with the work each needs counted',
     'A price under this model, not a forecast of the asset',
   ] },
+  presetTitle: 'Pick an option: the notebook’s call, or another strike',
+  settingTitle: 'Shots for each of the four circuits: more shots, a narrower estimate',
   page: 'price', firstPreset: 'k100', firstPart: 'contract',
   parts: ['contract', 'price', 'circuit', 'amplify', 'estimate', 'judge'],
   inputs: (o) => M.option(o),
@@ -29,7 +31,7 @@ run({
   editMeta: (o) => `rate ${Math.round(o.rate * 100)}% · weights from no free money`,
   words: {
     idle: 'Press Simulate to price the option four ways, or “Edit model” to change it.',
-    editing: 'The weights follow from the prices and the rate: they are the ones that price the asset itself at $100 today. Change the strike, the prices or the rate; the option pays what the price ends above the strike.',
+    editing: 'Strike: the price the option lets you buy at. Up and Down: the asset’s price on the date in each scenario (it is $100 today). Rate: how much money grows by the date. The weights follow from the prices and the rate: they are the ones that price the asset itself at $100 today. The option pays what the price ends above the strike.',
     sampling: 'Sampling the four circuits…',
     exact: 'each payoff times its weight, discounted: possible only with few scenarios',
     draws: 'random scenarios',

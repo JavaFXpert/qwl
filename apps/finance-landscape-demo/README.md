@@ -116,6 +116,17 @@ the Learn page's circuit is easy to simulate, and with a few trades random guess
   colleagues' work on noisy hardware.
 * **Backend:** as the Price page's, with four circuits on three qubits.
 
+## Teaching, as on the portfolio-selection page
+
+The pages carry the course notebook's teaching the way the portfolio-selection page does (its pull requests 134 to
+141), each kind with its own browser test (`server/tests/test_teaching.py`):
+
+* **Every figure, axis and control says what it means.** Each control has a tooltip saying what it does (the
+  presets, Simulate, the replay, the shots or precision, the machine, edit mode, the Look menu); each editor's hint
+  says what each of its numbers means; the axes say what they measure (Learn's two features, low to high; Fig. 4's
+  chance of reading 1; Decide's share of samples that settle against strength), and Decide's batches say they run
+  highest priority first.
+
 ## The Decide page
 
 * **Fig. 1:** every batch as a tile, highest priority first: its trades (1 in, 0 out), its priority, whether it settles
@@ -267,7 +278,7 @@ http://127.0.0.1:8765/.
   server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (94 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (95 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the

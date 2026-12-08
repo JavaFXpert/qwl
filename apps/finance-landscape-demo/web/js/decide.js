@@ -81,6 +81,8 @@ run({
     'Every batch proposed is checked against the ledger; the exact answer, from every batch, grades the search',
     'Which trades settle, and which wait: priority points are not dollars',
   ] },
+  presetTitle: 'Pick a ledger: the notebook’s, or a variation on it',
+  settingTitle: 'Shots at each strength of the penalty: more samples, a fuller archive',
   page: 'decide', firstPreset: 'nb', firstPart: 'ledger',
   parts: ['ledger', 'batches', 'penalty', 'propose', 'judge'],
   setting: { key: 'shots', choices: [16, 32, 64, 128], fallback: 32, label: (v) => `Shots: ${v} a strength`,
@@ -104,7 +106,7 @@ run({
   },
   words: {
     idle: 'Each tile is a batch: its trades in order (1 in, 0 out) and its priority. Solid tiles settle; faint ones leave an account short. Press Simulate, or tap a tile to trace it.',
-    editing: 'Tap a number in the ledger, then change it with − and +. A buyer or seller steps through the accounts.',
+    editing: 'Tap a number in the ledger, then change it with − and +. In each trade the buyer pays the cash and receives the shares from the seller; a buyer or seller steps through the accounts. Priority is points, not dollars. + Trade and + Account add one; − removes the trade or the last account.',
     sampling: 'Training the circuit’s angles, then sampling it at five strengths…',
     hardware: 'One job on the quantum computer: the circuit at five strengths of the penalty…',
     plan: 'The circuit’s angles are trained on a classical computer; one job samples it at five strengths; a classical check of every batch proposed chooses.',
@@ -135,8 +137,10 @@ run({
       out += '</g>';
     });
     const settles = L.feasible.reduce((a, b) => a + b, 0);
-    out += tag(pad.l + 2, 16, !o ? `${N} batches · ${settles} settle · ★ the best` : all ? `${o.batches.proposed} of ${N} proposed · ★ the best · outlined: the choice`
-      : `Strength ${T.STRENGTHS[Math.max(0, S.frame)]}: proposed so far, shaded`, 'start');
+    const narrow = w < 560;                    // a phone: the same, in fewer words
+    out += tag(pad.l + 2, 16, !o ? `${N} batches, highest priority first · ${settles} settle · ★ the best`
+      : all ? (narrow ? `${o.batches.proposed}/${N} proposed · highest priority first · ★ best` : `${o.batches.proposed} of ${N} proposed, shaded · highest priority first · ★ the best · outlined: the choice`)
+        : (narrow ? `Strength ${T.STRENGTHS[Math.max(0, S.frame)]} · highest priority first` : `Strength ${T.STRENGTHS[Math.max(0, S.frame)]}: proposed so far, shaded · highest priority first`), 'start');
     return { html: out, label: `${N} batches of ${L.n} trades, highest priority first: ${settles} settle${o ? `; ${o.batches.proposed} were proposed` : ''}` };
   },
 
@@ -335,6 +339,7 @@ run({
       out += `<text x="${x}" y="${h - 6}" font-size="10" text-anchor="middle" fill="var(--muted)">${p.strength}</text>`;
     });
     out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(o.feasible_by_chance)}" y2="${Y(o.feasible_by_chance)}" stroke="var(--ink)" stroke-dasharray="4 3"/>`;
+    out += `<text x="${pad.l + 4}" y="${pad.t + 8}" font-size="9" fill="var(--muted)">share of samples that settle</text><text x="${w - pad.r}" y="${h - 6}" font-size="9" text-anchor="end" fill="var(--muted)">strength →</text>`;
     s.innerHTML = out;
     $('noise-key').textContent = 'pale: trained circuit · solid: sampled · dashed: chance';
     $('noise-note').textContent = S.run.kind === 'hardware' && S.run.source === 'live'

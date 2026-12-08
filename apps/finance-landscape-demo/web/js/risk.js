@@ -40,6 +40,8 @@ run({
     'Against the exact sum, classical Monte Carlo and ordinary sampling',
     'Dependence moves the tail while the expected loss stays put; the answer is only as good as the dependence model',
   ] },
+  presetTitle: 'Pick the loans: their dependence, or what to estimate',
+  settingTitle: 'Shots for each of the four circuits: more shots, a narrower estimate',
   page: 'risk', firstPreset: 'rho8', firstPart: 'loans',
   parts: ['loans', 'dependence', 'circuit', 'amplify', 'estimate', 'judge'],
   inputs: (m) => M.loans(m),
@@ -53,7 +55,7 @@ run({
   editMeta: (m) => `default ${m.pd}% each · dependence ${m.rho}`,
   words: {
     idle: 'Press Simulate to estimate it four ways, or “Edit loans” to change them.',
-    editing: 'Solid bars: the four outcomes at this dependence; dashed: with none. More dependence moves probability to “neither” and “both”, while each loan’s own chance of default stays the same. In the accent: the outcomes counted as severe.',
+    editing: 'Default: each loan’s chance of defaulting in a year. LGD: the share of a loan’s $100 lost if it defaults. ρ: how often the loans share a fate (0, never; 1, always). Severe: the loss above which a year counts as severe; the switch picks its chance or the expected loss. Solid bars: the four outcomes at this dependence; dashed: with none. More dependence moves probability to “neither” and “both”, while each loan’s own chance of default stays the same. In the accent: the outcomes counted as severe.',
     sampling: 'Sampling the four circuits…',
     exact: 'each outcome’s probability times what it counts, summed: possible only with few outcomes',
     draws: 'random years',
