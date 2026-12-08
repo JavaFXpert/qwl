@@ -185,3 +185,27 @@ def test_each_part_carries_the_notebooks_checks_and_one_worked_out_from_the_page
     answers = found["answers"]
     assert "meets the $400 budget" in answers["holdings"] and "28" in answers["circuit"] and "1681" in answers["training"]
     assert "of 31" in answers["rules"] and "99.999" in answers["comparison"] and "Together" in answers["score"]
+
+
+def test_a_sandbox_steps_one_layer_on_stdys_two_switches(serve):
+    """The notebook's smallest example: STDY's two switches, k = a₀ + 2a₁ units. The cost layer alone leaves every
+    state at a quarter; the mixer moves probability toward the lowest score (three units, under a sufficient
+    penalty); each state is written a₀a₁ with Qiskit's reversed label beside it."""
+    found = look(serve(), """
+      await p.click('.subtabs [data-part="circuit"]'); await p.click('#sandbox-open'); await p.waitForTimeout(200);
+      const bars = async () => (await p.$$eval('#sandbox [data-basis] rect', (r) => r.map((x) => +x.getAttribute('height')))).map((v) => v.toFixed(6));
+      await p.click('#sandbox [data-stage="start"]'); out.start = await bars();
+      await p.click('#sandbox [data-stage="cost"]'); out.cost = await bars();
+      await p.click('#sandbox [data-best]'); await p.waitForTimeout(100); out.best = await text('#sandbox .sb-says');
+      out.one = await p.$eval('#sandbox [data-basis="1"]', (g) => g.textContent);
+      const set = (k, v) => p.$eval(`#sandbox [data-slider="${k}"]`, (r, v) => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+      await set('w', '0'); await set('lam', '2'); out.w0 = await text('#sandbox .sb-says');
+      await set('lam', '0'); out.none = await text('#sandbox .sb-says');
+      await set('lam', '0.01'); out.weak = await text('#sandbox .sb-says');
+    """)
+    assert len(set(found["start"])) == 1 and found["start"] == found["cost"]       # a phase alone moves nothing
+    assert "Lowest score: k = 3" in found["best"] and "the most one asset can hold" in found["best"]
+    assert "a₀a₁ 10" in found["one"] and "Qiskit 01" in found["one"]                # one unit, reversed by Qiskit
+    assert "Lowest score: k = 3" in found["w0"]                                  # at w = 0 the penalty pulls to three
+    assert "Lowest score: k = 0" in found["none"]                                # with no penalty, variance wants none
+    assert "Lowest score: k = 2" in found["weak"]                                # even the weak 0.01 pulls to two

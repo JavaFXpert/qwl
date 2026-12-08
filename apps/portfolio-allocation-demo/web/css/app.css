@@ -286,3 +286,18 @@ dialog .err { color: var(--cut); }
 .check.computed { border-left-style: dashed; }
 .check.computed:empty { display: none; }
 .check .about p { margin-top: 6px; }
+
+/* The sandbox (as on the other pages) */
+dialog.sandbox { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; }
+.sandbox-body { display: flex; flex-direction: column; gap: 10px; }
+.sandbox-body p { font-size: 14px; line-height: 1.45; margin: 0; }
+.sb-stage { flex-wrap: wrap; }
+.sb-stage .btn { min-height: 32px; padding: 0 8px; font-size: 11px; }
+.sb-stage .btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.sb-slider { display: flex; align-items: center; gap: 10px; font-family: var(--mono); }
+.sb-slider span { min-width: 1.6em; font-size: 16px; }
+.sb-slider input { flex: 1; accent-color: var(--accent); height: 32px; }
+.sb-slider output { min-width: 9ch; text-align: right; font-size: 13px; }
+.sb-fig svg { width: 100%; height: auto; display: block; }
+.sb-fig svg text { font-family: var(--mono); }
+.sb-open { align-self: flex-start; margin: 4px 0 8px; text-decoration: none; }

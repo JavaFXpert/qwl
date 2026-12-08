@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation page: a sandbox on STDY's two switches
+
+* From the Circuit part, a dialog steps one layer of the circuit on the notebook's smallest example, STDY's one-unit
+  and two-unit switches: stages, sliders for γ, β, w and λ, probability bars and amplitude dials for k = 0 to 3, and
+  Qiskit's bit order beside the page's, as the finance-landscape page's sandbox does. It names the lowest-scoring k
+  and shows the penalty's pull (λ = 0 at w = 0 wants none; 2 wants three). A browser test checks it. The server has
+  69 tests.
+
 ### The portfolio-allocation page: the notebook's checks, and one worked out on every part
 
 * Notebook 3's 16 "Check your understanding" questions, in its words, each in the part that teaches its idea, and on

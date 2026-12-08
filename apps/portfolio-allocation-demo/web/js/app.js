@@ -1,4 +1,5 @@
 import * as M from './model.js';
+import { openSandbox } from './sandbox.js';
 
 {
   const $ = (id) => document.getElementById(id);
@@ -935,6 +936,60 @@ import * as M from './model.js';
     el.innerHTML = html; el.dataset.html = html;
     if (open) el.querySelector('details').open = true;
   }
+
+  // The sandbox: one QAOA layer on the notebook's smallest example, STDY's two switches (its 3.2 and 3.3): the
+  // one-unit switch a₀ is qubit 0, the two-unit switch a₁ qubit 1, so state k holds k = a₀ + 2a₁ units. Its score at
+  // weight w is the page's, w(1 − 5k/M) + (1 − w)·19k²/V, plus the budget penalty λ(k − 4)²: one asset cannot reach four
+  // units, so the penalty pulls it toward three, the most it can hold. At w = 0 the score is variance alone and favours
+  // none; the penalty's pull shows there. The cost layer turns each state's phase by γ
+  // times its score over the scores' span (a global phase aside); the mixer is exp(−iβX) on both qubits.
+  const STDY = { mu: MODEL.mu[0], var: MODEL.sigma[0][0] };
+  const stdyScore = (k, w, lam) => w * (1 - STDY.mu * k / M_SCALE) + (1 - w) * STDY.var * k * k / V_SCALE + lam * (k - 4) ** 2;
+  function stdyLayer(gamma, beta, w, lam, stage) {
+    const s = [0, 1, 2, 3].map((k) => stdyScore(k, w, lam)), lo = Math.min(...s), span = Math.max(...s) - lo || 1;
+    const amps = [0, 1, 2, 3].map(() => ({ re: 0.5, im: 0 }));
+    if (stage !== 'start') amps.forEach((a, k) => { const t = -gamma * (s[k] - lo) / span; a.re = 0.5 * Math.cos(t); a.im = 0.5 * Math.sin(t); });
+    if (stage === 'mix') {
+      const c = Math.cos(beta), sn = Math.sin(beta);
+      for (const bit of [1, 2]) for (let k = 0; k < 4; k++) {
+        if (k & bit) continue;
+        const a = amps[k], b = amps[k | bit], r0 = a.re, i0 = a.im, r1 = b.re, i1 = b.im;
+        a.re = c * r0 + sn * i1; a.im = c * i0 - sn * r1; b.re = c * r1 + sn * i0; b.im = c * i1 - sn * r0;
+      }
+    }
+    return { amps, s };
+  }
+  const SANDBOX = {
+    id: 'sandbox', title: 'One layer, STDY’s two switches',
+    intro: `The notebook’s smallest example: STDY’s one-unit switch a₀ and two-unit switch a₁, so a state holds k = a₀ + 2a₁ units, 0 to 3. Each k scores w(1 − 5k/57) + (1 − w)·19k²/2952, plus the budget penalty λ(k − 4)². One asset cannot reach four units, so the penalty pulls toward three. At w = 0 the score is variance alone and, with no penalty, wants none: there the penalty’s pull shows. Start every state equally likely, turn each phase by its score (γ), then let the phases interfere (β).`,
+    stages: [{ key: 'start', label: 'Start' }, { key: 'cost', label: '+ cost layer' }, { key: 'mix', label: '+ mixer' }], stage: 'mix',
+    sliders: [{ key: 'gamma', label: 'γ', min: 0, max: 3.14, step: 0.01, value: 1.2, title: 'How far the cost layer turns each phase' },
+      { key: 'beta', label: 'β', min: -1.57, max: 1.57, step: 0.01, value: -0.5, title: 'How far the mixer turns each qubit' },
+      { key: 'w', label: 'w', min: 0, max: 1, step: 0.05, value: 0, title: 'The return weight: 0 cares only about variance, 1 only about profit' },
+      { key: 'lam', label: 'λ', min: 0, max: 3, step: 0.01, value: 2, title: 'The budget penalty’s strength: none at 0, the workload’s weak 0.01, its sufficient 2' }],
+    state: (v, stage) => stdyLayer(v.gamma, v.beta, v.w, v.lam, stage),
+    columns: (st) => {
+      const low = st.s.indexOf(Math.min(...st.s));
+      return [0, 1, 2, 3].map((k) => ({ index: k, top: `k = ${k}`, sub: `a₀a₁ ${k & 1}${k >> 1}`, sub2: `Qiskit ${k >> 1}${k & 1}`, accent: k === low }));
+    },
+    says: (v, stage, st) => {
+      const pr = st.amps.map((a) => a.re * a.re + a.im * a.im), avg = pr.reduce((t, x, k) => t + x * k, 0), low = st.s.indexOf(Math.min(...st.s));
+      return `Lowest score: <b>k = ${low}</b> at w = ${v.w.toFixed(2)}, λ = ${v.lam.toFixed(2)}${low === 3 ? ', the most one asset can hold' : low === 0 ? ': none, the variance wins' : ''}. Average units sampled <b>${avg.toFixed(2)}</b> (1.5 at the start); k = ${low} is likely ${(100 * pr[low]).toFixed(0)}% of the time.<br>`
+        + ({ start: 'Every state equally likely: a quarter each, all with the same phase.', cost: 'Each phase has turned by its score, yet every probability is still a quarter: a phase alone changes nothing you can measure.',
+          mix: pr[low] > 0.26 ? 'The mixer makes the phases interfere: probability moves toward the lowest score. At w = 0, set λ to 0 and the lowest becomes none: only the penalty wanted units. Even the weak 0.01 pulls to two, because the variance term is small.' : 'At these angles the interference has not favoured the lowest score. Try others, or the best ones.' })[stage];
+    },
+    best: () => {
+      const el = (k) => document.querySelector(`#sandbox [data-slider="${k}"]`), lam = +el('lam').value, w = +el('w').value;
+      let best = { p: -1 };
+      for (let g = 0; g <= 314; g += 2) for (let b = -157; b <= 157; b += 2) {
+        const st = stdyLayer(g / 100, b / 100, w, lam, 'mix'), low = st.s.indexOf(Math.min(...st.s)), pr = st.amps[low].re ** 2 + st.amps[low].im ** 2;
+        if (pr > best.p + 1e-12) best = { p: pr, gamma: g / 100, beta: b / 100 };
+      }
+      return { gamma: best.gamma, beta: best.beta };
+    },
+    note: 'The notebook’s logical order puts each pair’s lower-value bit first: a₀ then a₁. Qiskit prints a label from the highest qubit down, so its label is the pair reversed: the page’s a₀a₁ = 10 (one unit) is Qiskit’s 01. Reverse before decoding.',
+  };
+  $('sandbox-open').addEventListener('click', () => openSandbox(SANDBOX));
 
   function rulesPart() {
     const { rows, rules } = cur(), budget = rows.filter((_, i) => ON_BUDGET[i]);
