@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: the notebook's checks
+
+* Each page carries its section's "Check your understanding" from the course notebook, in the part that teaches it:
+  a question, with its explanation behind a toggle. Decide: 1.2 (now laid out the same way). Price: the payoff,
+  probability and price check at a strike of $110, and 1.3. Risk: 1.4. Learn: the prediction-error and leakage
+  check (whose answer, 0.64, the Observe part no longer gives away) and 1.5.
+* A test checks that each page carries its checks, with the answers hidden. The README states 521 tests.
+
 ### The finance-landscape demo: its Decide page
 
 * `apps/finance-landscape-demo/web/decide.html`: the course notebook's settlement (unit 1, section 1.2). Fig. 1 shows

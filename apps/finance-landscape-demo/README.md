@@ -21,7 +21,9 @@ The fourth is a fair comparison of features for a classifier:
   values become an observation's features, and a logistic regression on them is compared with one on the original
   features, one on a quadratic map, and a constant, on the same rows, with the test rows used once.
 
-A row of links under the title moves between the pages.
+A row of links under the title moves between the pages. Each page carries its section's checks from the notebook
+("Check your understanding": 1.2 on Decide; the payoff check and 1.3 on Price; 1.4 on Risk; the leakage check and
+1.5 on Learn), a question with its explanation behind a toggle, in the part that teaches it.
 
 * `web/` holds the pages: plain JavaScript modules, SVG and CSS, with no build step. `server/` is their server.
   `index.html` sends a visitor to the Decide page, the unit's first example.
@@ -249,7 +251,8 @@ http://127.0.0.1:8765/.
   recordings are the workload's fit of the exact features, `learning.js` makes the whole comparison as the workload's
   module does (from exact features and from noisy ones), the Decide recordings agree with the workload's check of
   their archives, `settlement.js` scores, trains and chooses as the workload's module does, the recorder and the
-  server turn a ledger into the same inputs, the pages name neither the workload language nor the host,
+  server turn a ledger into the same inputs, each page carries its checks with the answers hidden, the pages name
+  neither the workload language nor the host,
   and their looks are the MaxCut demo's.
 * `cd apps/finance-landscape-demo/server && pytest` (94 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found

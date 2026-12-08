@@ -196,6 +196,10 @@ dialog .err { color: var(--cut); }
 .scen-rows .head, .amp-rows .head, .joint-rows .head, .loan-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
 .steps div, .methods div { padding: 6px 10px; }
 .spec small { display: block; font-size: 12px; line-height: 1.3; color: var(--muted); margin-top: 2px; }
+/* The course notebook's checks: a question, and its explanation behind a toggle */
+.check { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
+.check > p { margin: 0 0 4px; }
+.check > .label { color: var(--accent); }
 .about summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .about p { margin-top: 6px; }
 #target select { height: 32px; margin-top: 2px; font-size: 14px; width: 100%; }
