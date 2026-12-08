@@ -28,6 +28,21 @@ import { fillAudit } from './audit.js';
 export function run(spec) {
   const PAGE = spec.page;
   if (spec.fits) mountFits(spec.fits, PAGE);
+  // What each shared control does, in plain words (a tooltip; the hint under Fig. 1 says the rest)
+  const TITLES = {
+    preset: spec.presetTitle || 'Pick a recorded example to show',
+    simulate: 'Run this model on Qiskit’s simulator, then replay it step by step',
+    hardware: 'Run this model on the chosen IBM Quantum machine: one job, within today’s budget',
+    machine: 'The IBM Quantum machine to run on; least busy first',
+    play: 'Replay the run step by step, or pause it',
+    step: 'Drag to replay the run up to a step',
+    'open-edit': 'Change the model; Cancel puts it back, Done keeps it',
+    undo: 'Undo the last change', 'cancel-edit': 'Leave edit mode and put the model back', 'done-edit': 'Keep the changes',
+    look: 'Change how the page looks; nothing else changes',
+    'open-fits': 'Where this example fits in finance, a self-check and a glossary',
+    setting: spec.settingTitle || 'What each run uses: more costs more and spreads less',
+  };
+  setTimeout(() => Object.entries(TITLES).forEach(([id, t]) => { const el = document.getElementById(id); if (el && !el.title) el.title = t; }), 0);
   const $ = (id) => document.getElementById(id);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const store = {                       // the look, the presenter and the machine are the app's; the rest the page's
@@ -464,7 +479,7 @@ export function run(spec) {
     const value = r ? r.value : S.value;
     $('target').innerHTML = [['Backend', name], ['Status', phase], ...extra, ...spec.backendRows(ctx, hw), ...next]
       .map(([k, val]) => `<div><span class="label">${k}</span><b>${val}</b></div>`).join('') +
-      `<div><label class="label" for="setting">${SET.label(value)}</label><select id="setting"${S.run && S.run.phase !== 'done' ? ' disabled' : ''}>${SET.choices.map((x) => `<option value="${x}"${x === S.value ? ' selected' : ''}>${SET.option(x)}</option>`).join('')}</select></div>`;
+      `<div><label class="label" for="setting">${SET.label(value)}</label><select id="setting" title="${TITLES.setting}"${S.run && S.run.phase !== 'done' ? ' disabled' : ''}>${SET.choices.map((x) => `<option value="${x}"${x === S.value ? ' selected' : ''}>${SET.option(x)}</option>`).join('')}</select></div>`;
     const lanes = spec.lanes(ctx, { hw, machine, value, prepDone: !!(r && r.phase !== 'queued'), jobDone: !!(r && r.phase === 'done'), running: !!(r && r.phase === 'running') });
     $('lane-h').textContent = lanes.title;
     $('lanes').innerHTML = lanes.html;

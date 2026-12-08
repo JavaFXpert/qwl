@@ -30,6 +30,8 @@ run({
     'The same classifier and tuning for the original and quadratic features and a constant; the test rows used once',
     'A better score is not a speedup, nor a trading profit',
   ] },
+  presetTitle: 'Pick a dataset: the notebook’s moons, circles or a checkerboard',
+  settingTitle: 'How precisely each feature is estimated on hardware; on the simulator the features are exact',
   page: 'learn', firstPreset: 'moons', firstPart: 'observe', editable: false,
   parts: ['observe', 'features', 'fair', 'results', 'judge'],
   setting: { key: 'precision', choices: [0.05, 0.1], fallback: 0.05, label: (v) => `Precision: ±${v} a value`,
@@ -87,6 +89,9 @@ run({
         : set === 1 ? `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="${colour}" stroke="var(--sheet)"/>`
           : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${colour}" stroke="var(--sheet)"/>`;
     }
+    // the axes: the two features, low to high
+    out += `<text x="${pad.l + 4}" y="${h - pad.b - 4}" font-size="10" fill="var(--muted)">x₁ low</text><text x="${w - pad.r - 4}" y="${h - pad.b - 4}" font-size="10" text-anchor="end" fill="var(--muted)">feature x₁ high →</text>`;
+    out += `<text x="${pad.l + 4}" y="${pad.t + 30}" font-size="10" fill="var(--muted)">↑ feature x₂ high</text>`;
     if (!done()) out += tag(w / 2, pad.t + 14, S.run ? 'Running…' : 'Press Simulate to fit the classifiers', 'middle', 'var(--muted)', 500);
     else {
       const r = S.run.outputs.results.find((x) => x.representation === rep);

@@ -5,6 +5,17 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: every figure and control says what it means
+
+* The first of eight kinds of teaching the portfolio-selection page carries, here for all four pages. Each shared
+  control has a tooltip saying what it does, the preset menu and the shots or precision menu in the page's own words.
+  Each editor's hint now says what each of its numbers means (Risk's Default, LGD, ρ and Severe; Price's Strike, Up
+  and Down, Rate; Decide's buyer, seller and priority). Learn's Fig. 1 has axes (the two features, low to high),
+  Fig. 4 on Price and Risk says its curve is the chance the ancilla reads 1, Decide's Fig. 6 labels its axes, and
+  Decide's Fig. 1 says its batches run highest priority first (shorter on a phone).
+* `server/tests/test_teaching.py` holds the teaching's browser tests; its first checks all four pages' controls,
+  axes and editors. The server has 95 tests.
+
 ### The finance-landscape demo: kernels, and sequence models in the self-check
 
 * The Learn page's "Another representation" part has an optional note, "Kernels, in the research", from the course

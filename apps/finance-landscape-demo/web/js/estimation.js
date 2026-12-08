@@ -115,6 +115,7 @@ function wave(ctx, words) {
   for (const v of [0, 0.5, 1]) out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${pad.l - 4}" y="${Y(v) + 3}" font-size="9" text-anchor="end" fill="var(--muted)">${v}</text>`;
   for (let k = 0; k <= 4; k++) out += `<text x="${X(k)}" y="${h - 8}" font-size="9" text-anchor="middle" fill="var(--muted)">${k}</text>`;
   out += `<text x="${w - pad.r}" y="${h - 8}" font-size="9" text-anchor="end" fill="var(--muted)">steps k</text>`;
+  out += `<text x="${pad.l + 4}" y="${pad.t + 8}" font-size="9" fill="var(--muted)">chance the ancilla reads 1</text>`;
   const pts = Array.from({ length: 177 }, (_, i) => { const k = (i / 176) * kmax; return `${X(k).toFixed(1)},${Y(at(k)).toFixed(1)}`; }).join(' ');
   out += `<polyline points="${pts}" fill="none" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
   vals.forEach((v, k) => { out += `<circle cx="${X(k)}" cy="${Y(v)}" r="4" fill="var(--ink)"/>`; });
