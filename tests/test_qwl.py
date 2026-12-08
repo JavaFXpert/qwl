@@ -1435,6 +1435,21 @@ def test_device_estimates_apply_the_options(tmp_path):
 
 
 @device
+def test_device_estimates_run_on_a_large_fake_machine(tmp_path):
+    """Found building the quantum-features example: an estimate on a 156-qubit fake machine ran out of simulator memory
+    (`03-estimate` and `14-expectations` too). qiskit-ibm-runtime's Estimator (0.52, built on the Executor) simulates
+    every qubit of the machine in local testing mode (a sampler did not), and Aer held them all in one statevector. On
+    a machine wider than 20 qubits the same estimator, with its options, now runs on the machine's noise model with
+    Aer's matrix-product-state method; a small machine is simulated as before."""
+    out = run_local("14-expectations.qwl.yaml", tmp_path, simulator="FakeKingston")
+    script = (tmp_path / "build" / "workload.py").read_text()
+    assert "Estimator(mode=_wide(mode), options=_seeded(" in script and "matrix_product_state" in script
+    assert 0.8 < out["zz"] < 1.15 and 0.8 < out["xx"] < 1.15       # a Bell pair, the machine's noise, mitigated
+    again = run_local("14-expectations.qwl.yaml", tmp_path / "again", simulator="FakeKingston")
+    assert (again["zz"], again["xx"]) == (out["zz"], out["xx"])                  # the run's seed reaches the simulator
+
+
+@device
 def test_run_dynamical_decoupling_on_a_fake_backend(tmp_path):
     dd = workload(tmp_path, "tasks: {energy: {options: {dynamical_decoupling: {enable: true, sequence_type: XpXm}}}}\n",
                   "dd.yaml")

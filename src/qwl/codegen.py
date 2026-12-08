@@ -178,7 +178,11 @@ class Gen:
             self.imports.add("from qiskit.primitives import StatevectorEstimator")
             return f"StatevectorEstimator(seed=_sim_seed({t['name']!r}, _loop))"
         self.use_primitive("Estimator")
-        return self._primitive("Estimator", t)
+        made = self._primitive("Estimator", t)
+        if self.local:                      # a device simulator: a large machine is simulated with matrix product states
+            self.helpers.add("wide")
+            made = made.replace("Estimator(mode=mode", "Estimator(mode=_wide(mode)", 1)
+        return made
 
     def _rzz(self, t, primitive):
         """With fractional gates, fold parameterised rzz angles into the range the hardware accepts."""
@@ -797,6 +801,22 @@ def _samplex_args(samplex, args):
             out.setdefault(n, value)
     return out
 ''',
+        "wide": '''
+WIDE = 20   # a device simulator with more qubits than this is too wide for one statevector
+
+
+@functools.cache
+def _wide(mode):
+    """Where an estimate runs on a device simulator. qiskit-ibm-runtime's Estimator measures and twirls every qubit of
+    the machine in local testing mode, and Aer's default method holds them all in one statevector: fine for a small
+    fake machine, out of memory for a 156-qubit one. For a machine wider than WIDE, the same machine's noise model on
+    Aer's matrix-product-state method, which keeps the idle qubits cheap. The estimator and its options are the same."""
+    from qiskit_aer import AerSimulator
+    backend = _backend()
+    if isinstance(backend, AerSimulator) or (getattr(backend, "num_qubits", 0) or 0) <= WIDE:
+        return mode
+    return AerSimulator.from_backend(backend, method="matrix_product_state")
+''',
         "bare": '''
 @functools.cache
 def _bare(name):
@@ -1229,7 +1249,7 @@ def _settled(loop, value, tolerance):
             body += ["def _stage(stage, task):", "    _log(f'{task}: {stage}')", "", ""]
         body += ["# --- target " + "-" * 66] + target + ["", ""] + mode + ["", ""]
         body += ["# --- circuits and observables " + "-" * 48] + mapping
-        order = ("qasm", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "usage",
+        order = ("qasm", "wide", "bare", "bind", "counts", "item_counts", "obs", "by_name", "samplex", "journal", "usage",
                  "limit", "qrmi_job", "files", "minimize", "loop")
         helper_src = "".join(self.HELPERS[h] for h in order if h in self.helpers)
         if helper_src:
