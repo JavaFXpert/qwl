@@ -55,6 +55,9 @@ with no new run.
 * **Every control has a tooltip** saying what it does, as on the finance-landscape pages.
 * **Glossary**, from the header: the course glossary's terms that this page uses (16 of its 21), in the notebooks'
   words, as the finance-landscape pages give theirs.
+* **Audit this run**, at the end of the Choice part: the course's seven evidence questions answered for the menu,
+  the rule and the run on show, the distinction to keep for optimization, and the course's Check 1.7, as on the
+  finance-landscape pages. A stricter rule is answered at once.
 * **Check**, at the end of each Algorithm part: a question after the course notebook's "Check your understanding",
   beside what it asks about, with an answer you reveal, worked out from the menu on the page (a pair's variance; what a weight changes; what a phase alone
   does; why shots spread around the average; quantum shots against market uncertainty; what a stricter rule does).
@@ -141,7 +144,7 @@ static server will do: `cd apps/portfolio-selection-demo/web && python3 -m http.
 * `tests/test_portfolio_selection_demo.py` (the repository's suite): the presets are the recorder's, every recording
   agrees with the workload's mathematics, `model.js` trains and chooses exactly as the workload's module does, the
   page names neither the workload language nor the host, and its looks are the MaxCut demo's.
-* `cd apps/portfolio-selection-demo/server && pytest` (63 tests): what the server passes on and keeps back, the menus
+* `cd apps/portfolio-selection-demo/server && pytest` (64 tests): what the server passes on and keeps back, the menus
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation through the
   real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in, the choice of

@@ -265,3 +265,8 @@ dialog.fits[open] { display: flex; flex-direction: column; }
   .glossary { grid-template-columns: 1fr; gap: 2px; }
   .glossary dd { margin-bottom: 8px; }
 }
+/* Audit this run: the evidence questions, answered (as on the finance-landscape pages) */
+.audit { margin: 10px 0; }
+.audit-rows { grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; font-size: 13px; align-items: start; }
+.audit-rows span:nth-child(2n) { font-family: var(--font); white-space: normal; }
+.audit-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); padding-top: 2px; }

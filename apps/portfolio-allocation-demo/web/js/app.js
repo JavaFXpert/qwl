@@ -1,6 +1,7 @@
 import * as M from './model.js';
 import { openSandbox } from './sandbox.js';
 import { mountReview } from './review.js';
+import { fillAudit } from './audit.js';
 
 {
   const $ = (id) => document.getElementById(id);
@@ -1051,7 +1052,7 @@ import { mountReview } from './review.js';
       $('exact').innerHTML = exactCells(ex.score.map((x) => ({ holding: M.holding(x.counts), score: x.score, net_profit: x.net_profit })),
         ex.profit.map((x) => ({ holding: M.holding(x.counts), net_profit: x.net_profit, cvar: x.cvar })), rows);
       $('board').innerHTML = '<p class="note">Run it to compare the methods.</p>'; $('board-note').textContent = '';
-      scaleRows(); $('conclusion').textContent = ''; return;
+      scaleRows(); $('conclusion').textContent = ''; audit(null); return;
     }
     $('exact').innerHTML = exactCells(r.exact.score_best, r.exact.profit_best, rows);
     const gap = (v, money_) => (v === null || v === undefined ? '—' : Math.abs(v) < 1e-9 ? '0' : `<span class="miss">${money_ ? money(v) : fmt(v, 4)}</span>`);
@@ -1072,6 +1073,28 @@ import { mountReview } from './review.js';
     const sufficient = methodRuns('QAOA sufficient')[0], uni = methodRuns('Uniform 3072');
     const all = r.methods.every((m) => m.score_gap === 0 && m.profit_gap === 0);
     $('conclusion').innerHTML = `Under <b>${S.preset ? S.name : 'your own case'}</b>, QAOA at the sufficient penalty ${sufficient.found ? `found an allowed holding, with a score gap of ${fmt(sufficient.score_gap ?? 0, 4)} and a profit gap of ${money(sufficient.profit_gap ?? 0)}` : 'found no allowed holding'}. ${all ? 'Every method reached both exact references.' : 'Not every method reached both exact references.'} Random draws visited ${Math.min(...uni.map((m) => m.distinct))} or more of the 256 holdings, so on a problem this small reaching the best shows no quantum advantage, nor anything about future returns.`;
+    audit(r);
+  }
+  // "Audit this run" (the course's section 1.7): the seven evidence questions, answered for the case and the run on show
+  function audit(r) {
+    const c = S.case, rows = cur().rows, allowed = rows.filter((x) => x.feasible).length;
+    const worst = { 0.9: '10%', 0.95: '5%', 0.99: '1%' }[c.confidence], shots = (S.run && S.run.shots) || S.shots;
+    const rules = [`exactly $400 invested${c.rebalance ? `, from one unit of each and $25 cash, with fees of ${fmt(100 * c.fee_rate, 1)}% and ${money(c.fixed_fee)} a trade` : ', from cash, with no fees'}`,
+      c.sector_cap < 6 ? `STDY + GROW at most ${c.sector_cap}` : '', c.held_cap < 4 ? `at most ${c.held_cap} assets held` : '',
+      c.limit_risk ? `CVaR at most ${money(c.cvar_limit)}` : ''].filter(Boolean).join('; ');
+    let metric = 'For each method, whether it found an allowed holding, and its gaps to the exact lowest score and the most net profit.';
+    let work = `Training each QAOA circuit by exact simulation on a classical computer, ${6 * shots} shots in all, two local searches, 3072 random draws, and the classical check of every holding proposed; on hardware, the queue too.`;
+    if (r) {
+      const q = methodRuns('QAOA sufficient'), all = r.methods.every((m) => m.score_gap === 0 && m.profit_gap === 0);
+      metric = `QAOA at the sufficient penalty ${q[0].found ? `found an allowed holding: score gap ${fmt(q[0].score_gap ?? 0, 4)}, profit gap ${money(q[0].profit_gap ?? 0)}` : 'found no allowed holding'}. ${all ? 'Every method reached both exact references.' : 'Not every method reached both exact references.'}`;
+      work = `${q[0].work.simulations.toLocaleString()} exact simulations of its circuits to train each QAOA pool (on a classical computer), ${6 * S.run.shots} shots, ${methodRuns('Local grid 237')[0].work.evaluations} evaluations for Local grid 237 and 80 for Local 80, 3072 random draws, and the classical check of every holding proposed${S.run.kind === 'hardware' ? ', and the queue' : ''}.`;
+    }
+    fillAudit($('audit'), { task: 'optimization', S, done, answers: [
+      `Four fictional assets, 0 to 3 units of $100 each: 256 holdings, ${allowed} of them allowed under ${S.preset ? S.name : 'your own case'}. Small enough to check every holding.`,
+      `A ${c.risk_model === 'scenario' ? 'stress-scenario' : 'Gaussian'} model of a year, its worst ${worst} averaged for CVaR; the rules: ${rules}. The return weights (0, 0.5, 1) and the two penalty strengths are fixed, not tuned.`,
+      'The exact references, from checking all 256 holdings: the lowest score at w = 0.5 and the most net profit allowed. Against them, two local searches and 3072 random draws, each at seeds 11, 29 and 47.',
+      metric, work,
+      'One run of one case: QAOA once a penalty, the classical methods at three seeds. The model’s means and risks are assumptions, not forecasts; and with only 256 holdings, random draws cover nearly all of them, so it says nothing about larger cases (Fig. 6).'] });
   }
   function exactCells(score, profit, rows) {
     const cell = (label, value, hint) => `<div><span class="label">${label}</span><b>${value}</b><small>${hint}</small></div>`;

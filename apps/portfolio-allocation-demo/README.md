@@ -102,6 +102,10 @@ The page carries notebook 3's teaching the way the portfolio-selection and finan
 * **Review and glossary**, from the header: notebook 3's closing "Review across the course", its four questions in
   its words with the answer behind a toggle, and a Glossary tab of the course glossary's terms that this page uses
   (16 of its 21), as the finance-landscape pages give theirs.
+* **Audit this run**, at the end of the Compare part: the course's seven evidence questions (problem and data,
+  assumptions, execution, comparator, metric, total computation, remaining uncertainty) answered for the case and the
+  run on show, the distinction to keep for optimization, and the course's Check 1.7, as on the finance-landscape
+  pages. Change a rule and it answers for the new rule, from the same proposals.
 
 ## With its server
 
@@ -183,7 +187,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (70 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (71 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with
