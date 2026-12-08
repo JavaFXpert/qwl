@@ -5,6 +5,15 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page: a check on each part
+
+* Each Algorithm part has a Check button: a question after the course notebook's "Check your understanding", and an
+  answer revealed on request, worked out from the menu on the page so it stays right when the menu changes. Model: a
+  pair's variance against one asset's (diversification, and why covariance counts twice). Score: what moving the
+  weight changes. Circuit: what a phase alone does. Training: why shots spread around the average score. Archive:
+  how often a portfolio is proposed is not its chance of profit. Choice: why a stricter rule cannot raise the best
+  profit.
+
 ### The portfolio-selection page draws what a weight asks for
 
 * With the Score part open, Fig. 1 draws the chosen preference's line of equal score (in this plane, a parabola)

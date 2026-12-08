@@ -45,6 +45,9 @@ with no new run.
   the chosen portfolio's year as the model spreads it (a bell curve with its worst years shaded, VaR where they begin,
   CVaR their average, against the limit), each figure of the choice with what it means, graded against every portfolio
   and against random guessing with the same number of shots.
+* **Check**, on each Algorithm part: a question after the course notebook's "Check your understanding", with an answer
+  you reveal, worked out from the menu on the page (a pair's variance; what a weight changes; what a phase alone
+  does; why shots spread around the average; quantum shots against market uncertainty; what a stricter rule does).
 * **Backend:** what ran and where, the shots per preference (16 to 128), one job of nine circuits, and the noise chart:
   for each preference the trained circuit's average score before noise, the band the shots alone allow, the run's own
   sampled average and best sample, and a random portfolio's average.
@@ -128,8 +131,8 @@ static server will do: `cd apps/portfolio-selection-demo/web && python3 -m http.
 * `tests/test_portfolio_selection_demo.py` (the repository's suite): the presets are the recorder's, every recording
   agrees with the workload's mathematics, `model.js` trains and chooses exactly as the workload's module does, the
   page names neither the workload language nor the host, and its looks are the MaxCut demo's.
-* `cd apps/portfolio-selection-demo/server && pytest` (58 tests): what the server passes on and keeps back, the menus
+* `cd apps/portfolio-selection-demo/server && pytest` (59 tests): what the server passes on and keeps back, the menus
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation through the
   real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in, the choice of
-  machine, a visitor's simulation; a tapped portfolio, the line of equal score), where Node's Playwright is installed. Nothing reaches IBM or the deployed service.
+  machine, a visitor's simulation; a tapped portfolio, the line of equal score, each part’s check), where Node's Playwright is installed. Nothing reaches IBM or the deployed service.
