@@ -76,6 +76,11 @@
 
       <p>The observations here are synthetic: two features, a label, and no financial meaning. They are chosen because the boundary between the labels is curved.</p>
       <div class="rows obs-rows" id="obs-rows"></div>
+      <div class="calc" id="err-calc">
+        <p class="label">Calculator: score one prediction</p>
+        <div class="calc-in"><label>p<input type="number" id="c-p" step="0.05" min="0.01" max="0.99" value="0.8"></label><label>label y<select id="c-y"><option value="1">1 (filled)</option><option value="0">0 (not)</option></select></label></div>
+        <div class="calc-out" id="c-err"></div>
+      </div>
       <button class="btn ghost next" data-go="features">Next: new features ›</button>
     </article>
     <article class="part" id="part-features" data-part="features" hidden>
@@ -100,6 +105,9 @@
       <div class="rows fair-rows" id="fair-rows"></div>
       <p>The observations are split once, and each set has one job. Every scaler is fitted on the training rows alone, C is chosen on validation rows, and the test rows are used once, after every choice is made:</p>
       <div class="rows split-rows" id="split-rows"></div>
+      <div class="figline"><span class="label">Fig. 3 — Choosing C on validation rows</span><span class="label">validation log loss · lower is better</span></div>
+      <div class="fig tune-fig"><svg id="tune" role="img" aria-label="Each representation's validation log loss at C of 0.1, 1 and 10, with the C each chooses"></svg></div>
+      <p class="note" id="tune-note"></p>
       <p class="note">Scaling all the rows at once, or trying new settings after looking at test scores, would let the test rows shape the model, and its score would no longer measure unseen data. Scores are <b>log loss</b>: lower is better, and always predicting 50% scores 0.693.</p>
       <button class="btn ghost next" data-go="results">Next: the results ›</button>
     </article>

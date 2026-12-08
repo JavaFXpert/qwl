@@ -117,7 +117,9 @@ run({
   },
   shows: {
     // 1. The vocabulary, and the data's split
-    observe({ $, S }) {
+    observe(ctx) {
+      errorCalc(ctx);
+      const { $, S } = ctx;
       const pts = points(S.model), sets = ['training', 'validation', 'test'];
       $('obs-rows').innerHTML = ['<span class="head">set</span><span class="head num">rows</span><span class="head num">label 1</span><span class="head">drawn as</span>']
         .concat(sets.map((name, k) => {
@@ -148,7 +150,9 @@ run({
       s.innerHTML = out;
     },
     // 3. The comparison and the split
-    fair({ $ }) {
+    fair(ctx) {
+      tuningFigure(ctx);
+      const { $ } = ctx;
       $('fair-rows').innerHTML = ['<span class="head">representation</span><span class="head num">features</span><span class="head">its role</span>']
         .concat([['original', 2], ['quadratic', 5], ['quantum', 5], ['constant', 0]].map(([n, d]) => `<span>${n}</span><span class="num">${d || '—'}</span><span>${ROLE[n]}</span>`)).join('');
       $('split-rows').innerHTML = ['<span class="head">set</span><span class="head num">rows</span><span class="head">its one job</span>']
@@ -262,6 +266,42 @@ function precision($, S, done) {
   s.innerHTML = out;
   $('prec-note').textContent = `Each feature is an expectation value between −1 and 1. On hardware the estimator measures it to about ±${value}: about ${Math.round(1 / value / value)} shots a basis, more for a finer precision. ${o && S.run.kind === 'hardware' && S.run.source === 'live' ? 'This run’s features sat this far from the exact ones on average, noise included.' : 'On the simulator the features are exact, whatever the precision; on hardware, shots and noise both add error.'}`;
 }
+
+// Fig. 3: choosing C, each representation's validation log loss at each C (on the dataset shown, exact features)
+let tuned = null;
+function tuningFigure({ $, S }) {
+  const s = $('tune');
+  if (!s.clientWidth) return;
+  if (!tuned || tuned.dataset !== S.model.dataset) tuned = { dataset: S.model.dataset, by: L.tuning(points(S.model)) };
+  const w = s.clientWidth, h = s.clientHeight, pad = { l: 40, r: 12, t: 12, b: 32 };
+  const all = Object.values(tuned.by).flat().map((t) => t.loss), top = Math.max(...all) * 1.08, low = Math.min(...all) * 0.9;
+  const groups = Object.keys(tuned.by), gw = (w - pad.l - pad.r) / groups.length;
+  const Y = (v) => pad.t + (1 - (v - low) / (top - low)) * (h - pad.t - pad.b);
+  let out = '';
+  [low, (low + top) / 2, top].forEach((v) => { out += `<text x="${pad.l - 4}" y="${Y(v) + 3}" font-size="9" text-anchor="end" fill="var(--muted)">${v.toFixed(2)}</text>`; });
+  groups.forEach((name, g) => {
+    const tried = tuned.by[name], best = tried.reduce((a, b) => (b.loss < a.loss ? b : a)), x0 = pad.l + g * gw;
+    const xs = tried.map((_, i) => x0 + gw * (0.25 + 0.25 * i));
+    out += `<polyline points="${tried.map((t, i) => `${xs[i]},${Y(t.loss)}`).join(' ')}" fill="none" stroke="var(--muted)"/>`;
+    tried.forEach((t, i) => {
+      const chosen = t === best;
+      out += `<circle cx="${xs[i]}" cy="${Y(t.loss)}" r="${chosen ? 6 : 4}" fill="${chosen ? 'var(--accent)' : 'var(--sheet)'}" stroke="${name === rep ? 'var(--accent)' : 'var(--ink)'}" stroke-width="1.5"/>`;
+      out += `<text x="${xs[i]}" y="${h - 18}" font-size="9" text-anchor="middle" fill="var(--muted)">C ${t.C}</text>`;
+    });
+    out += `<text x="${x0 + gw / 2}" y="${h - 3}" font-size="10" text-anchor="middle" fill="${name === rep ? 'var(--accent)' : 'var(--ink)'}">${name}</text>`;
+  });
+  s.innerHTML = out;
+  $('tune-note').textContent = `Filled: the C each representation keeps, the one with the lowest validation log loss. C = 0.1 holds the weights close to zero; C = 10 lets them follow the training rows. The test rows play no part, and on the simulator these losses are the run’s own.`;
+}
+// The calculator: one prediction's squared error and log loss
+function errorCalc({ $ }) {
+  const p = Math.min(0.99, Math.max(0.01, +$('c-p').value || 0.5)), y = +$('c-y').value;
+  const sq = (p - y) ** 2, ll = -(y ? Math.log(p) : Math.log(1 - p));
+  $('c-err').innerHTML = `<span class="label">squared error</span><span>(${p} − ${y})² = <b>${sq.toFixed(4)}</b></span>`
+    + `<span class="label">log loss</span><span>−ln(${y ? p : `1 − ${p}`}) = <b>${ll.toFixed(4)}</b></span>`
+    + `<span class="label">for scale</span><span>always saying 0.5 scores 0.25 and 0.693; a confident wrong answer costs most</span>`;
+}
+['c-p', 'c-y'].forEach((id) => document.getElementById(id).addEventListener('input', () => { if (engine) engine.refresh(); }));
 
 // The representation the figure shades
 function syncRep() { document.querySelectorAll('#rep [data-rep]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rep === rep))); }

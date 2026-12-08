@@ -31,6 +31,28 @@ function jointChart(m, w, h, { tag }, top0 = 26) {
   return out;
 }
 
+let tryRho = null;                    // the dependence Fig. 2 is drawn at: the model's until the slider moves it
+let engine = null, mixFor = null;
+document.getElementById('try-rho').addEventListener('input', (ev) => { tryRho = +ev.target.value; if (engine) engine.refresh(); });
+['c-pd', 'c-rho'].forEach((id) => document.getElementById(id).addEventListener('input', () => { if (engine) engine.refresh(); }));
+
+// The calculator: the notebook's mixture, each joint outcome's probability worked out from PD and ρ
+function mixture({ $, S }) {
+  const key = JSON.stringify(S.model);
+  if (mixFor !== key) { mixFor = key; $('c-pd').value = S.model.pd; $('c-rho').value = S.model.rho; }
+  const pd = +$('c-pd').value, r = +$('c-rho').value;
+  if (!(pd >= 1 && pd <= 30 && r >= 0 && r <= 1)) { $('c-mix').innerHTML = '<p class="note">PD is 1% to 30%, and ρ 0 to 1.</p>'; return; }
+  const p = pd / 100, q = 1 - p, f = (v) => v.toFixed(4);
+  const rows = [
+    ['neither', `(1 − ${r}) × ${f(q)}² + ${r} × ${f(q)}`, (1 - r) * q * q + r * q],
+    ['loan 1 only', `(1 − ${r}) × ${f(p)} × ${f(q)}`, (1 - r) * p * q],
+    ['loan 2 only', `(1 − ${r}) × ${f(p)} × ${f(q)}`, (1 - r) * p * q],
+    ['both', `(1 − ${r}) × ${f(p)}² + ${r} × ${f(p)}`, (1 - r) * p * p + r * p],
+  ];
+  $('c-mix').innerHTML = rows.map(([k, how, v]) => `<span class="label">${k}</span><span>${how} = <b>${(100 * v).toFixed(2)}%</b></span>`).join('')
+    + `<span class="label">check</span><span>loan 1 defaults: ${(100 * (rows[1][2] + rows[3][2])).toFixed(2)}% (its PD, whatever ρ); the four add to ${(100 * rows.reduce((t, x) => t + x[2], 0)).toFixed(2)}%</span>`;
+}
+
 run({
   fits: { task: 'estimation', steps: [
     'How likely are the two loans to lose more than the threshold together?',
@@ -111,7 +133,12 @@ run({
 
     // 2. The four joint outcomes, independent and at this dependence
     dependence(ctx) {
-      const { $, S } = ctx, m = S.model, now = M.joint(m), none = M.joint({ ...m, rho: 0 });
+      engine = ctx;
+      if (tryRho === null) tryRho = ctx.S.model.rho;
+      ctx.$('try-rho').value = String(tryRho);
+      ctx.$('try-rho-out').textContent = `${tryRho.toFixed(1)}${Math.abs(tryRho - ctx.S.model.rho) < 1e-9 ? ' (the model’s)' : ''}`;
+      mixture(ctx);
+      const { $, S } = ctx, m = { ...S.model, rho: tryRho }, now = M.joint(m), none = M.joint({ ...m, rho: 0 });
       const tail = (j) => j.probabilities.reduce((t, p, k) => t + (j.losses[k] > m.threshold ? p : 0), 0);
       const el = (j) => j.probabilities.reduce((t, p, k) => t + p * j.losses[k], 0);
       $('joint-rows').innerHTML = [`<span class="head">outcome</span><span class="head num">loss</span><span class="head num"><span class="greek">ρ</span> = 0</span><span class="head num"><span class="greek">ρ</span> = ${m.rho}</span>`]

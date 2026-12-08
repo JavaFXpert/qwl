@@ -5,6 +5,19 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: live key pictures, and calculators
+
+* The fifth and sixth kinds of teaching. Each page's key picture moves with a control: Decide's closing balances
+  against zero (a new Fig. 3) follow the batch traced; Price's "Try a strike" ($90 to $120) moves the payoff and the
+  price ($4.76 at $120, as the notebook works out); Risk's "Try a dependence" moves the four outcomes, the tail from
+  1% to 10% at a constant $10 expected loss; Learn's new Fig. 3 shows each representation's validation log loss at
+  each C, the one it keeps filled. The sliders leave the model as it is. Decide's matrix is now Fig. 4.
+* Each page's hand calculation is a calculator: Decide's trade switches and net ledger, Price's price from any down,
+  up, rate and strike, Risk's mixture from a PD and a ρ, Learn's squared error and log loss of one prediction.
+* `learning.js` keeps each fit's validation log loss at each C (`tuning()`); its outputs are unchanged, and a test
+  holds the figure to the recorded fits' choices. Two browser tests; the server has 100 tests, and the README states
+  575.
+
 ### The finance-landscape demo: what each setting means, drawn
 
 * The fourth kind of teaching. Decide's Fig. 1 marks, as the replay reaches each strength, that strength's

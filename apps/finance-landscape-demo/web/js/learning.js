@@ -114,7 +114,13 @@ function fitModel(features, y, sets) {
   });
   const best = found.reduce((a, b) => (b.loss < a.loss || (b.loss === a.loss && b.C < a.C) ? b : a));
   const model = { C: best.C, validation_log_loss: best.loss, scaler: { mean, scale }, weights: best.weights, intercept: best.intercept };
-  return { model, probabilities: features.map((f) => predict(model, f)) };
+  return { model, probabilities: features.map((f) => predict(model, f)), tried: found.map(({ C, loss }) => ({ C, loss })) };
+}
+// The tuning: each representation's validation log loss at each C, as the workload's fit tries them (exact features)
+export function tuning(points) {
+  const { scaled, angles } = prepare(points), y = points.map((r) => r[2]), sets = points.map((r) => r[3]);
+  const features = { original: scaled, quadratic: scaled.map(quadratic), quantum: angles.map(exactFeatures) };
+  return Object.fromEntries(REPRESENTATIONS.map((name) => [name, fitModel(features[name], y, sets).tried]));
 }
 function scores(y, p) {
   return { test_log_loss: logLoss(y, p), test_brier: p.reduce((t, q, i) => t + (q - y[i]) ** 2, 0) / y.length,
