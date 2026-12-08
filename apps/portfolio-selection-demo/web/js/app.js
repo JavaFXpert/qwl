@@ -53,6 +53,7 @@ import * as M from './model.js';
     machine: store.get('machine') || LEAST_BUSY, machines: null, machinesAt: 0,
   };
   const STEP_MS = 420, HW_QUEUE_MS = 2600;
+  let part = 'model';                 // the Algorithm part on show: Fig. 1 draws the weight's line while it is Score
 
   // ------------------------------------------------------------------------------------------ the model, cached
   let MC = null;
@@ -63,6 +64,20 @@ import * as M from './model.js';
   }
   function trained(wi) { const c = cur(); if (!c.trained[wi]) c.trained[wi] = M.trainWeight(c.m, W[wi]); return c.trained[wi]; }
   function exactFront() { const c = cur(); if (!c.front) c.front = new Set(M.exactFront(c.m)); return c.front; }
+  function lowest(w) {                   // the portfolio of lowest score at a weight (ties: less variance)
+    const m = cur().m, s = M.scores(m, w);
+    let win = 0;
+    for (let k = 0; k < s.length; k++) if (s[k] < s[win] - 1e-12 || (Math.abs(s[k] - s[win]) <= 1e-12 && m.variance[k] < m.variance[win])) win = k;
+    return { win, score: s[win] };
+  }
+  function supported() {                 // the portfolios that are the lowest score at some weight (on the front)
+    const c = cur();
+    if (!c.supported) {
+      c.supported = new Set();
+      for (let i = 0; i <= 400; i++) c.supported.add(lowest(i / 400).win);
+    }
+    return c.supported;
+  }
   // the slopes the run used at a weight, or the ones training gives here
   function slopesAt(wi) {
     const pw = S.run && S.run.outputs && S.run.outputs.per_weight;
@@ -325,6 +340,7 @@ import * as M from './model.js';
     if (S.frame >= LAST) for (const i of exactFront()) out += `<circle cx="${X(Math.sqrt(m.variance[i]))}" cy="${Y(m.profit[i])}" r="6" fill="none" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 2"/>`;
     out += frontLine(show.map((a) => a.k), m, X, Y);
     for (const a of show) out += `<circle class="dot" cx="${X(Math.sqrt(m.variance[a.k])).toFixed(1)}" cy="${Y(m.profit[a.k]).toFixed(1)}" r="4.5" style="fill:${tint(a.first)}" stroke="var(--sheet)" stroke-width="1"/>`;
+    if (part === 'score') out += equalScore(m, X, Y, xmax, ymax);
     if (S.pick !== null) out += pickMarks(m, X, Y, xmax, ymax);
     if (S.frame >= LAST) {
       const { chosen, exact } = choice();
@@ -342,6 +358,35 @@ import * as M from './model.js';
     svg.setAttribute('aria-label', describe());
     $('p-meta').textContent = `${S.menu.length} assets · ${m.profit.length.toLocaleString()} portfolios`;
     hintText();
+  }
+
+  // ------------------------------------------------------------------------------------------ a weight, as a line
+  // With the Score part open, Fig. 1 shows what one weight asks for: its line of equal score, through the portfolio of
+  // lowest score. Every portfolio lies on or below it, so the line touches the front there. In this plane (risk across)
+  // the line is a parabola: profit = M (1 - s/w) + M (1 - w) sd^2 / (w V). Front portfolios that no weight's line can
+  // touch are unsupported: a weighted score never picks them, though sampling can propose them. The supported ones,
+  // which some weight's line does touch, are hollow diamonds.
+  function equalScore(m, X, Y, xmax, ymax) {
+    const w = W[S.weight], { win, score } = lowest(w);
+    let out = '<g clip-path="url(#plot)">';
+    if (w > 1e-9) {
+      const pts = Array.from({ length: 81 }, (_, i) => {
+        const sd = (i / 80) * xmax;
+        return [sd, m.total * (1 - score / w) + (m.total * (1 - w) * sd * sd) / (w * m.absSum)];
+      });
+      out += `<polyline points="${pts.map(([sd, pr]) => `${X(sd).toFixed(1)},${Y(pr).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/>`;
+    } else {
+      out += `<line x1="${X(0)}" x2="${X(0)}" y1="${Y(0)}" y2="${Y(ymax)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="1 4" stroke-linecap="round"/>`;
+    }
+    out += '</g>';
+    for (const k of supported()) {          // the only front portfolios a weighted score can pick
+      const x = X(Math.sqrt(m.variance[k])), y = Y(m.profit[k]);
+      out += `<path d="M${x} ${y - 7}L${x + 7} ${y}L${x} ${y + 7}L${x - 7} ${y}Z" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
+    }
+    const x = X(Math.sqrt(m.variance[win])), y = Y(m.profit[win]);
+    out += `<path d="M${x} ${y - 8}L${x + 8} ${y}L${x} ${y + 8}L${x - 8} ${y}Z" fill="var(--ink)"/>`;
+    out += `<text x="${x + 11}" y="${y + 16}" font-size="11" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">lowest score, w = ${w.toFixed(3)}</text>`;
+    return out;
   }
 
   // ------------------------------------------------------------------------------------------ a tapped portfolio
@@ -671,7 +716,6 @@ import * as M from './model.js';
 
   // ------------------------------------------------------------------------------------------ tabs and views
   const PARTS = ['model', 'score', 'circuit', 'training', 'archive', 'choice'];
-  let part = 'model';
   function showTab(name, phone = true) {
     for (const t of ['algorithm', 'backend']) {
       $('tab-' + t).setAttribute('aria-selected', String(t === name));
@@ -691,7 +735,7 @@ import * as M from './model.js';
     document.querySelectorAll('.subtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.part === part)));
     document.querySelectorAll('.part').forEach((a) => { a.hidden = a.dataset.part !== part; });
     $('wpick').hidden = !['score', 'circuit', 'training', 'archive'].includes(part);
-    store.set('part', part); panelsLive();
+    store.set('part', part); panelsLive(); draw();          // Fig. 1 shows the weight's line while Score is open
   }
   document.querySelectorAll('.subtabs button').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.part)));
   document.querySelectorAll('.part .next').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.go)));
@@ -699,8 +743,8 @@ import * as M from './model.js';
   $('tab-backend').addEventListener('click', () => showTab('backend'));
   document.querySelectorAll('.phone-tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
   $('look').addEventListener('change', (ev) => { document.documentElement.dataset.look = ev.target.value; store.set('look', ev.target.value); draw(); panels(); });
-  $('w-prev').addEventListener('click', () => { S.weight = Math.max(0, S.weight - 1); panelsLive(); });
-  $('w-next').addEventListener('click', () => { S.weight = Math.min(LAST - 1, S.weight + 1); panelsLive(); });
+  $('w-prev').addEventListener('click', () => { S.weight = Math.max(0, S.weight - 1); panelsLive(); if (part === 'score') draw(); });
+  $('w-next').addEventListener('click', () => { S.weight = Math.min(LAST - 1, S.weight + 1); panelsLive(); if (part === 'score') draw(); });
 
   // ------------------------------------------------------------------------------------------ the algorithm tab
   const visible = (id) => { const el = $(id); return el && el.offsetParent !== null && el.clientWidth > 0; };
@@ -742,9 +786,10 @@ import * as M from './model.js';
   function qMap() {
     const m = cur().m, w = W[S.weight];
     const q = m.sigma.map((row, i) => row.map((v, j) => ((1 - w) * v) / m.absSum - (i === j ? (w * m.mu[i]) / m.total : 0)));
-    const s = M.scores(m, w);
-    let win = 0; for (let k = 0; k < s.length; k++) if (s[k] < s[win] - 1e-12 || (Math.abs(s[k] - s[win]) <= 1e-12 && m.variance[k] < m.variance[win])) win = k;
-    $('score-note').innerHTML = `Diagonal: each asset’s variance less its profit (<span style="color:var(--accent)">■</span> where profit wins); elsewhere, covariance. Lowest score at <i>w</i> = ${w.toFixed(3)}, by listing every portfolio: <b>${holdings(win)}</b>, ${money(m.profit[win])}.`;
+    const front = exactFront().size, reach = [...supported()].filter((k) => exactFront().has(k)).length;
+    $('score-note').innerHTML = `Q’s diagonal: each asset’s variance less its profit (<span style="color:var(--accent)">■</span> where profit wins); off it, covariance. In Fig. 1, ◆ is the lowest score at <i>w</i> = ${w.toFixed(3)}, on its dotted line of equal score: every portfolio is on or below it. ` +
+      (front > reach ? `Only ${reach} of the ${front} front portfolios (◇) are lowest at some weight; the other ${front - reach} sit in dents no line touches, so a weighted score never picks them, but sampling can propose them.`
+        : 'Here every front portfolio is the lowest score at some weight.');
     heat($('qmap'), q, S.names, `The score's coefficients at w = ${w.toFixed(3)}`);
   }
 
