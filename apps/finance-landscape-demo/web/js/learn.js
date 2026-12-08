@@ -152,7 +152,10 @@ run({
     },
     // 4. The run's scores
     results({ $, S, done }) {
-      if (!done()) { $('result-rows').innerHTML = ''; $('result-note').textContent = 'Run it to compare.'; return; }
+      if (!done()) { $('result-rows').innerHTML = ''; $('weight-rows').innerHTML = ''; $('result-note').textContent = 'Run it to compare.'; return; }
+      const names = { original: 'x̃₁, x̃₂', quadratic: 'x̃₁, x̃₂, x̃₁², x̃₁x̃₂, x̃₂²', quantum: '⟨IZ⟩, ⟨ZI⟩, ⟨IX⟩, ⟨XI⟩, ⟨ZZ⟩' };
+      $('weight-rows').innerHTML = ['<span class="head">representation</span><span class="head num">w₀</span><span class="head">w, on</span>']
+        .concat(S.run.outputs.results.filter((r) => r.weights).map((r) => `<span>${r.representation}</span><span class="num">${r.intercept.toFixed(2)}</span><span>${r.weights.map((v) => v.toFixed(2)).join(', ')} <span class="muted">on ${names[r.representation]}</span></span>`)).join('');
       const o = S.run.outputs;
       $('result-rows').innerHTML = ['<span class="head">representation</span><span class="head num">C</span><span class="head num">validation</span><span class="head num">test log loss</span><span class="head num">accuracy</span>']
         .concat(o.results.map((r) => `<span>${r.representation}</span><span class="num">${r.C ?? '—'}</span><span class="num">${r.validation_log_loss != null ? fmt3(r.validation_log_loss) : '—'}</span><span class="num"><b>${fmt3(r.test_log_loss)}</b></span><span class="num">${Math.round(100 * r.test_accuracy)}%</span>`)).join('');

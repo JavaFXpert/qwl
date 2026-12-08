@@ -98,6 +98,7 @@
       <h2><span class="n">3</span> The loans in a circuit</h2>
       <p>One qubit per loan, reading 1 if it defaults: a rotation loads loan 1, and a rotation that depends on loan 1 loads loan 2, so the two qubits hold the four joint outcomes with their probabilities. A third qubit, the <b>ancilla</b>, is then set to read 1 when the outcome loses more than the threshold (or, for the expected loss, with probability loss / largest loss). It reads 1 with probability <span class="math">a</span>, the quantity estimated.</p>
       <div class="rows amp-rows" id="amp-rows"></div>
+      <div class="model-box" id="model-box"></div>
       <div class="figline"><span class="label">Fig. 3 — The circuit A</span><span class="label">three qubits</span></div>
       <div class="fig circuit-fig risk-circuit"><svg id="circuit" role="img" aria-label="The circuit A: the two loans loaded, and a multiplexed rotation of the ancilla"></svg></div>
       <p class="note" id="circuit-note"></p>

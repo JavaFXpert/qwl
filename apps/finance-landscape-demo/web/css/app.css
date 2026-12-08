@@ -238,6 +238,19 @@ dialog.fits[open] { display: flex; flex-direction: column; }
 .audit-rows { grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; font-size: 13px; align-items: start; }
 .audit-rows span:nth-child(2n) { font-family: var(--font); white-space: normal; }
 .audit-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); padding-top: 2px; }
+/* The model each page's algorithm works on, in symbols */
+.model-box { border: 1px solid var(--hair); border-radius: var(--radius); padding: 8px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
+.model-box p { margin: 0; }
+.model-box .math { font-family: var(--mono); font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.model-box > .label { font-size: 11px; color: var(--muted); }
+.part .qubo-fig { flex: none; min-height: 0; }
+.qubo-fig svg { width: 100%; display: block; }
+#q-strength .btn { min-height: 30px; padding: 0 8px; font-size: 11px; }
+#q-strength .btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.weight-rows { grid-template-columns: max-content max-content minmax(0, 1fr); gap: 3px 14px; font-size: 12px; }
+.weight-rows span:nth-child(3n) { white-space: normal; }
+.weight-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
+.weight-rows .muted { color: var(--muted); }
 /* The course notebook's checks: a question, and its explanation behind a toggle */
 .check { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
 .check > p { margin: 0 0 4px; }

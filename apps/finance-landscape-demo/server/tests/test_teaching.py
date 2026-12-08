@@ -55,3 +55,48 @@ def test_every_figure_axis_and_control_says_what_it_means(serve):
         assert all(w in found[page]["editing"] for w in words), (page, found[page]["editing"])
         assert found[page + ":blank-knobs"] == 0
     assert found["learn"]["editing"] == ""                                  # Learn has no editor
+
+
+# ------------------------------------------------------------------------- the model each algorithm works on
+MODEL = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  const open = async (page, part) => {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html'); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    await pg.click(`.subtabs [data-part="${part}"]`); await pg.waitForTimeout(300);
+    return pg;
+  };
+  let pg = await open('decide', 'penalty');
+  out.decide = {};
+  for (const q of ['0.25', '1']) {
+    await pg.click(`#q-strength [data-q="${q}"]`); await pg.waitForTimeout(200);
+    out.decide[q] = { heading: await pg.textContent('#qubo-h'), note: await pg.textContent('#qubo-note'),
+                      cells: await pg.$$eval('#qubo rect', (r) => r.length), formula: await pg.textContent('#part-penalty .model-box') };
+  }
+  await pg.close();
+  for (const page of ['price', 'risk']) { pg = await open(page, 'circuit'); out[page] = await pg.textContent('#model-box'); await pg.close(); }
+  pg = await open('learn', 'features'); out.learnModel = await pg.textContent('#part-features .model-box');
+  await pg.click('#simulate'); await pg.waitForFunction(() => /Test log loss/.test(document.getElementById('hint').textContent), null, { timeout: 30000 });
+  await pg.click('.subtabs [data-part="results"]'); await pg.waitForTimeout(300);
+  out.weights = await pg.$$eval('#weight-rows span', (s) => s.map((x) => x.textContent));
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_each_page_names_and_shows_the_model_its_algorithm_works_on(serve):
+    found = node(MODEL, serve().replace("price.html", ""))
+    weak, usual = found["decide"]["0.25"], found["decide"]["1"]
+    assert "score(x) = xᵀ Q x + c" in usual["formula"] and weak["cells"] == usual["cells"] == 16     # Q is 4 × 4
+    assert weak["heading"].endswith("strength 0.25") and "lowest score is 1111, which does not settle" in weak["note"]
+    assert "lowest score is 1110, which settles" in usual["note"]                   # the notebook's best, from strength 1
+    assert "a = Σᵢ pᵢ · payoffᵢ / bound = 0.3750 = sin²θ" in found["price"] and "$14.29 exactly" in found["price"]
+    assert "0.0820 = sin²θ" in found["risk"] and "8.20% exactly" in found["risk"]
+    assert "L(θ) = Πₖ" in found["price"] and "sin²((2k + 1)θ)" in found["risk"]
+    assert "φ(x) = (⟨IZ⟩, ⟨ZI⟩, ⟨IX⟩, ⟨XI⟩, ⟨ZZ⟩)" in found["learnModel"] and "p(label 1) = σ(w · z + w₀)" in found["learnModel"]
+    rows = found["weights"][3:]                                             # after the three headings
+    assert [rows[i] for i in (0, 4, 8)] == ["original", "quadratic", "quantum"]   # each fit's intercept and weights

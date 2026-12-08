@@ -14,6 +14,7 @@ const BOUNDS = { cash: [0, 200, 10], shares: [0, 5, 1], tcash: [0, 200, 10], tsh
 
 let engine = null;              // the page engine's context, kept from its last call
 let picked = null;              // the batch the Ledger part traces: its index, or null for the run's choice
+let qStrength = 1;              // the strength Fig. 3 draws Q at
 let sel = { table: 'trade', row: 0, col: 'tcash' };      // the number tapped in edit mode
 let LC = null;                  // the ledger worked out, for the model it was worked out for
 const ledgerOf = (m) => { const key = JSON.stringify(m); if (!LC || LC.key !== key) LC = { key, L: T.ledger(m.accounts, m.trades) }; return LC.L; };
@@ -272,9 +273,10 @@ run({
       if (!L.feasible[every]) lessons.push(`<p><b>More is not always better.</b> Every trade at once (${T.bits(every, n)}) would be worth ${L.priority[every]} points, but leaves ${T.short(L, every).map(([a, r]) => `${NAMES[a]} short of ${r}`).join(' and ')}.</p>`);
       $('lessons').innerHTML = lessons.join('');
     },
-    // 3. The lowest-scoring batch at each strength, and whether it settles
+    // 3. The lowest-scoring batch at each strength, whether it settles, and Q itself
     penalty({ $, S }) {
       const L = ledgerOf(S.model);
+      drawQ($, L);
       $('ladder-rows').innerHTML = ['<span class="head num">strength</span><span class="head">lowest score</span><span class="head num">priority</span><span class="head">settles?</span>']
         .concat(T.STRENGTHS.map((w) => {
           const s = T.scores(L, w);
@@ -347,6 +349,34 @@ run({
       : 'On the simulator the samples follow the trained circuit, up to the shots’ spread. The weakest strength settles least: it favours the most valuable batches, overdrafts and all.';
   },
 });
+
+// Fig. 3: Q at the chosen strength, a cell per pair of trades, the diagonal the trades' own terms
+function drawQ($, L) {
+  document.querySelectorAll('#q-strength [data-q]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.q === qStrength)));
+  $('qubo-h').textContent = `Fig. 3 — Q at strength ${qStrength}`;
+  const { q, offset } = T.qubo(L, qStrength), n = L.n, s = $('qubo');
+  const top = Math.max(...q.flat().map(Math.abs), 1e-9);
+  const lowest = (() => { const sc = T.scores(L, qStrength); let k = 0; for (let j = 1; j < L.N; j++) if (sc[j] < sc[k]) k = j; return k; })();
+  $('qubo-note').innerHTML = `Accent: negative (a trade or pair the score rewards); ink: positive (one it discourages). c = ${offset.toFixed(3)}. At this strength the lowest score is <b>${T.bits(lowest, n)}</b>, which ${L.feasible[lowest] ? 'settles' : 'does not settle'}.`;
+  if (!s.clientWidth) return;
+  const w = s.clientWidth, pad = 26, cell = Math.min(40, (w - pad - 8) / n), size = pad + cell * n + 4;
+  s.parentElement.style.height = `${size}px`;         // the figure's box: its svg fills it
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    out += `<text x="${pad + cell * (i + 0.5)}" y="14" font-size="10" text-anchor="middle" fill="var(--muted)">T${i + 1}</text>`;
+    out += `<text x="${pad - 4}" y="${pad + cell * (i + 0.5) + 3}" font-size="10" text-anchor="end" fill="var(--muted)">T${i + 1}</text>`;
+    for (let j = 0; j < n; j++) {
+      const v = q[i][j], a = Math.min(1, Math.abs(v) / top);
+      out += `<rect x="${pad + cell * j}" y="${pad + cell * i}" width="${cell - 1}" height="${cell - 1}" fill="${v < 0 ? 'var(--accent)' : 'var(--ink)'}" fill-opacity="${(0.08 + 0.7 * a).toFixed(2)}"${i === j ? ' stroke="var(--ink)" stroke-width="1.2"' : ''}/>`;
+      if (cell >= 30) out += `<text x="${pad + cell * (j + 0.5)}" y="${pad + cell * (i + 0.5) + 3}" font-size="9" text-anchor="middle" fill="${a > 0.55 ? 'var(--sheet)' : 'var(--ink)'}">${Math.abs(v) < 0.005 ? '0' : v.toFixed(2)}</text>`;
+    }
+  }
+  s.innerHTML = out;
+}
+document.querySelectorAll('#q-strength [data-q]').forEach((b) => b.addEventListener('click', () => {
+  qStrength = +b.dataset.q;
+  if (engine) engine.refresh();
+}));
 
 // Tapping a tile traces its batch; in edit mode, tapping a number picks it for − and +
 document.getElementById('plane').addEventListener('click', (ev) => {
