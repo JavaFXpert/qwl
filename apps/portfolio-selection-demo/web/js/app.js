@@ -287,7 +287,7 @@ import * as M from './model.js';
   const PAD = { l: 50, r: 16, t: 14, b: 36 };
   const tint = (wi) => `color-mix(in srgb, var(--accent) ${Math.round(25 + 75 * W[wi])}%, var(--muted))`;
   const money = (v) => `${v < -1e-9 ? '−' : ''}$${Math.abs(v - Math.round(v)) < 1e-9 ? Math.abs(Math.round(v)) : Math.abs(v).toFixed(2)}`;
-  const fmt = (v, d = 2) => (Number.isInteger(v) ? String(v) : v.toFixed(d));
+  const fmt = (v, d = 2) => (Number.isInteger(v) ? String(v) : v.toFixed(d)).replace('-', '−');   // a true minus
 
   function axes(xmax, ymax, w = box.w, h = box.h, pad = PAD) {
     const X = (v) => pad.l + (v / xmax) * (w - pad.l - pad.r), Y = (v) => h - pad.b - (v / ymax) * (h - pad.t - pad.b);
@@ -957,6 +957,78 @@ import * as M from './model.js';
       `Their average loss, <b style="color:var(--accent)">CVaR</b>, is ${money(cvar)}: ${cvar <= S.limit + 1e-10 ? 'within' : 'over'} the dashed <b>limit</b> of ${money(S.limit)}${cvar <= S.limit + 1e-10 ? ', so it passes' : ''}. Single bad years can still lose more.`;
     s.setAttribute('aria-label', `Loss in a year: on average ${money(mean)}; the worst ${worst} begin at ${money(varLoss)} and average ${money(cvar)}, against a limit of ${money(S.limit)}`);
   }
+
+  // ------------------------------------------------------------------------------------------ checks
+  // One question per Algorithm part, after the course notebook's "Check your understanding". The answers are worked
+  // out from the menu on the page, so they stay right when the menu changes.
+  const CHECKS = {
+    model() {
+      const m = cur().m, n = S.menu.length, own = m.sigma.map((row, i) => row[i]);
+      const a = own.indexOf(Math.max(...own));
+      const others = Array.from({ length: n }, (_, j) => j).filter((j) => j !== a);
+      const b = others.reduce((x, j) => (m.sigma[a][j] < m.sigma[a][x] ? j : x));
+      const va = own[a], vb = own[b], cv = m.sigma[a][b], sum = va + vb + 2 * cv, A = S.names[a], B = S.names[b];
+      return {
+        q: `Hold one lot of ${A} and one of ${B}. Is the variance of the pair more or less than ${A}’s alone (${fmt(va, 1)})?`,
+        a: `A pair’s variance adds the two variances and twice their covariance: ${fmt(va, 1)} + ${fmt(vb, 1)} + 2 × (${fmt(cv, 1)}) = <b>${fmt(sum, 1)}</b>. ` +
+          (sum < va ? `Less than ${A} alone, though you hold more: ${B} tends to move the other way and offsets it. That is diversification.`
+            : `More than ${A} alone: they move together, so their risks add up more than they cancel.`) +
+          ` (Counting the covariance once would give ${fmt(va + vb + cv, 1)}: the matrix holds it twice, for ${A}–${B} and ${B}–${A}.)`,
+      };
+    },
+    score() {
+      const m = cur().m, lo = lowest(0.25).win, hi = lowest(0.75).win;
+      return {
+        q: 'You move the return weight from 0.25 to 0.75. Does any asset’s expected profit change?',
+        a: `No: every asset keeps its profit and risk. The weight only changes which portfolio the score prefers: at 0.25 the lowest score is <b>${holdings(lo)}</b> (${money(m.profit[lo])}); at 0.75 it is <b>${holdings(hi)}</b> (${money(m.profit[hi])}). A preference, not a forecast.`,
+      };
+    },
+    circuit() {
+      const N = 2 ** S.menu.length;
+      return {
+        q: 'After the start and the first cost layer, every portfolio carries a phase from its score. If you measured then, which portfolio would come up most often?',
+        a: `None more than another: each of the ${N.toLocaleString()} portfolios still comes up one time in ${N.toLocaleString()}. A phase alone changes nothing you can measure. The mixer makes the phases interfere, and that is what moves probability toward low scores, so QAOA needs both layers.`,
+      };
+    },
+    training() {
+      const d = distAt(S.weight), w = W[S.weight];
+      const order = Array.from(d.p.keys()).sort((a, b) => d.p[b] - d.p[a]).slice(0, 8);
+      const scoresSeen = order.map((k) => d.s[k]);
+      return {
+        q: `At w = ${w.toFixed(3)} the trained circuit’s average score is ${d.mean.toFixed(3)}. Must each shot’s portfolio score close to that?`,
+        a: `No. The average mixes good and poorer portfolios: its eight likeliest score from ${Math.min(...scoresSeen).toFixed(3)} to ${Math.max(...scoresSeen).toFixed(3)}, and one shot’s score typically strays by ${d.sd.toFixed(3)}. Training lowers the average; the shots still spread, which is why every portfolio proposed is kept and judged on its own.`,
+      };
+    },
+    archive() {
+      return {
+        q: 'A portfolio turns up in 40% of one preference’s shots. Does that give it a 40% chance of earning its expected profit?',
+        a: 'No. The 40% says how often the circuit proposes it; it says nothing about markets. Its year is just as uncertain however often it is proposed (Fig. 6 shows how its profit spreads). Two kinds of randomness: the shots choose which portfolios to look at, and the model of the markets says what each could earn.',
+      };
+    },
+    choice() {
+      const m = cur().m, all = Array.from(m.profit.keys());
+      const at = (conf) => { const k = M.best(m, all, conf, S.limit); return k === null ? 'none passes' : money(m.profit[k]); };
+      return {
+        q: `Make the rule stricter: the worst 1% of years instead of the worst 5%, the same limit of ${money(S.limit)}. Can the best possible profit go up?`,
+        a: `No. The worst 1% of years are, on average, worse than the worst 5%, so every portfolio’s CVaR rises or stays the same. Fewer portfolios pass, and the best that passes can only fall or stay. With this menu: <b>${at(0.95)}</b> at 5%, <b>${at(0.99)}</b> at 1%. Nothing about the markets changed; the rule asked for more.`,
+      };
+    },
+  };
+  let checking = null;
+  function openCheck(name) {
+    checking = name;
+    const { q } = CHECKS[name]();
+    $('check-q').textContent = q;
+    $('check-a').hidden = true; $('check-a').innerHTML = '';
+    $('check-show').hidden = false;
+    $('check').showModal();
+  }
+  $('check-show').addEventListener('click', () => {
+    $('check-a').innerHTML = `<p>${CHECKS[checking]().a}</p>`;
+    $('check-a').hidden = false; $('check-show').hidden = true;
+  });
+  $('check-close').addEventListener('click', () => $('check').close());
+  document.querySelectorAll('.part .check').forEach((b) => b.addEventListener('click', () => openCheck(b.dataset.check)));
 
   // ------------------------------------------------------------------------------------------ the backend tab
   function backend() {

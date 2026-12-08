@@ -74,3 +74,21 @@ def test_the_score_part_draws_each_weights_line_of_equal_score(serve):
     assert found["model"] == [] and found["first"] == ["lowest score, w = 0.500"]
     assert found["next"] == ["lowest score, w = 0.750"] and found["dotted"] == 1
     assert "Only 13 of the 54 front portfolios" in found["note"]       # the notebook's ten assets
+
+
+def test_each_part_asks_a_question_and_answers_it_from_the_menu(serve):
+    """Each Algorithm part's Check asks a question; its answer stays hidden until asked for, and is worked out from
+    the menu on the page."""
+    found = look(serve(), """
+      for (const part of ['model', 'score', 'circuit', 'training', 'archive', 'choice']) {
+        await p.click(`.subtabs button[data-part="${part}"]`); await p.click(`#part-${part} .check`);
+        const before = await p.isVisible('#check-a');
+        await p.click('#check-show');
+        out[part] = { q: await text('#check-q'), before, a: await text('#check-a') };
+        await p.click('#check-close');
+      }
+    """)
+    assert all(not f["before"] and f["q"].endswith("?") and f["a"] for f in found.values())
+    assert "1,024 portfolios still comes up one time in 1,024" in found["circuit"]["a"]
+    assert "twice their covariance" in found["model"]["a"]
+    assert re.search(r"\$[\d.]+ at 5%, .* at 1%", found["choice"]["a"])
