@@ -5,6 +5,20 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service runs the portfolio-allocation example, and has a template for it
+
+* The image registers `portfolio-allocation` (`examples/20-portfolio-allocation.qwl.yaml` with its module).
+  `POST /workloads/portfolio-allocation/simulations` simulates it for the case a request sends; a case the module
+  refuses ends the simulation as failed, with its reason.
+* `service/workloads/portfolio-allocation.template.yaml` is its approval template: one circuit of eight qubits for every
+  case, built and checked at approval; any `menu`, `rebalance`, `limit_risk` and `scenarios` (the workload checks
+  them), `sector_cap` 0 to 6, `held_cap` 0 to 4, `fee_rate` 0 to 0.2, `fixed_fee` 0 to 10, `risk_model` gaussian or
+  scenario, `confidence` 0.9, 0.95 or 0.99, `cvar_limit` 0 to 100 (all of them reach only the classical training, the
+  circuit's parameter values and the checks after the job), `shots` 256 to 1024 per circuit, any machine, 600 s a run,
+  1800 s and 6 runs a UTC day, until 2027-01-07. A run is one sampler job of six circuits, at most 6144 shots; the
+  first approved run measures what it costs.
+* Nothing is approved by this change. A person approves the template at a terminal on the service, as for the others.
+
 ### A new example: how much of each asset, under rules, fees and a risk limit
 
 * `examples/20-portfolio-allocation.qwl.yaml` and `examples/lib/portfolio_allocation.py` follow the course notebook

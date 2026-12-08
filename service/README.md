@@ -233,6 +233,12 @@ own circuit, all six built and checked at approval), any `accounts` and `trades`
 training, the circuit's parameter values and the ledger check), `shots` 16 to 128 per strength of the penalty, any
 machine, 300 s a run, and 1800 s and 6 runs a UTC day. A run of it is one sampler job of 5 circuits, at most 640
 shots.
+`portfolio-allocation.template.yaml` is the portfolio-allocation one: one circuit of eight qubits for every case;
+any `menu`, `rebalance`, `limit_risk` and `scenarios` (the workload checks them; like every other input they reach
+only the classical training, the circuit's parameter values and the checks after the job), `sector_cap` 0 to 6,
+`held_cap` 0 to 4, `fee_rate` 0 to 0.2, `fixed_fee` 0 to 10, `risk_model` gaussian or scenario, `confidence` 0.9,
+0.95 or 0.99, `cvar_limit` 0 to 100, `shots` 256 to 1024 per circuit, any machine, 600 s a run, and 1800 s and 6 runs
+a UTC day. A run of it is one sampler job of 6 circuits, at most 6144 shots.
 
 The machines are a list, or `backends: any`: any machine the IBM account can use. Either way a run names
 the one it uses in `"backend"`; `least_busy` is refused. For the least busy one, ask `GET /backends` (least
@@ -247,9 +253,9 @@ types the code after reading the template's plan. In a shell on the instance (on
 cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/maxcut-vqe.template.yaml
 ```
 
-The portfolio-selection, amplitude-estimation, quantum-features and trade-settlement templates are approved the same
-way, with `portfolio-selection.template.yaml`, `amplitude-estimation.template.yaml`, `quantum-features.template.yaml`
-and `trade-settlement.template.yaml`. Simulate each one's workload through
+The portfolio-selection, amplitude-estimation, quantum-features, trade-settlement and portfolio-allocation templates
+are approved the same way, with `portfolio-selection.template.yaml`, `amplitude-estimation.template.yaml`,
+`quantum-features.template.yaml`, `trade-settlement.template.yaml` and `portfolio-allocation.template.yaml`. Simulate each one's workload through
 the service first, with no inputs in the request (the plan looks for a simulation of the
 workload as written): the plan then says it passed the workload's expectations. It gives no code if the latest
 such simulation failed them, and says so when there is none.
@@ -362,7 +368,8 @@ the service, and the workloads it may run, baked in under `/app/workloads` (the 
 `maxcut-vqe`, the MaxCut example of `examples/15-maxcut-vqe.qwl.yaml`, `portfolio-selection`, the example of
 `examples/16-portfolio-selection.qwl.yaml`, `amplitude-estimation`, the example of
 `examples/17-amplitude-estimation.qwl.yaml`, `quantum-features`, the example of `examples/18-quantum-features.qwl.yaml`
-with its data, and `trade-settlement`, the example of `examples/19-trade-settlement.qwl.yaml`, each with its module). It keeps
+with its data, `trade-settlement`, the example of `examples/19-trade-settlement.qwl.yaml`, and `portfolio-allocation`,
+the example of `examples/20-portfolio-allocation.qwl.yaml`, each with its module). It keeps
 `QWL_HOME` at `/var/qwl`, listens on `0.0.0.0` at `PORT`, and runs as the unprivileged user `qwl`. It sets
 `QWL_SERVICE_REQUIRE_KEYS=1`, so it starts only with a key. Build it from the root of the repository:
 
@@ -392,7 +399,7 @@ file. To deploy it:
    it, approve it with the approver key, then submit with the planner key and the plan's `approval_code`.
    `GET /runs/{run_id}` follows it.
 5. For hardware runs without a person per call, approve the MaxCut, portfolio-selection, amplitude-estimation,
-   quantum-features or trade-settlement template in the Shell tab, as "Under a template" says. The web app then submits with `"template"` and the planner key.
+   quantum-features, trade-settlement or portfolio-allocation template in the Shell tab, as "Under a template" says. The web app then submits with `"template"` and the planner key.
 
 The blueprint was written without Render's current documentation at hand: check the plan (`standard`,
 2 GB), the region (`virginia`) and the disk's size against Render's own pages before deploying. A
