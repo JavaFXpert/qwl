@@ -180,6 +180,16 @@ dialog .err { color: var(--cut); }
 .fair-rows, .split-rows { grid-template-columns: max-content max-content minmax(0, 1fr); gap: 3px 14px; font-size: 13px; }
 .fair-rows span:nth-child(3n), .split-rows span:nth-child(3n) { font-family: var(--font); white-space: normal; }
 .obs-rows .head, .result-rows .head, .feat-rows .head, .fair-rows .head, .split-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
+/* Decide: the trades, a batch's net ledger, the penalty's ladder, each strength's samples; the editor's knobs */
+.trade-rows { grid-template-columns: max-content max-content max-content max-content; gap: 3px 16px; font-size: 13px; justify-content: start; }
+.net-rows { grid-template-columns: max-content repeat(6, max-content); gap: 3px 12px; font-size: 13px; justify-content: start; }
+.ladder-rows, .propose-rows { grid-template-columns: repeat(4, max-content); gap: 3px 16px; font-size: 13px; justify-content: start; }
+.trade-rows .head, .net-rows .head, .ladder-rows .head, .propose-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
+.rows .short, .rows .short b { color: var(--accent); }
+#lessons p { margin: 0 0 10px; }
+.ledger-knobs { grid-template-columns: max-content max-content; }
+.ledger-knobs .seg .btn { min-width: 0; padding: 0 10px; font-size: 12px; }
+#k-cell-name { min-width: 10ch; }
 #rep .btn { min-height: 36px; padding: 0 10px; font-size: 12px; }
 #rep .btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 .knobs .seg .btn { min-width: 0; padding: 0 10px; font-size: 12px; }
@@ -212,6 +222,10 @@ dialog .err { color: var(--cut); }
   .tools .btn.primary, .tools .btn.hw { flex: 1 1 auto; }
   #cancel-edit, #done-edit { flex: 1 1 40%; }
   .knobs { grid-template-columns: max-content; }
+  .ledger-knobs { grid-template-columns: max-content max-content; gap: 6px 8px; }
+  .ledger-knobs > span { display: none; }
+  .ledger-knobs .stepper { grid-column: 1 / -1; }
+  .ledger-knobs .seg .btn { padding: 0 7px; font-size: 11px; }
   #rep .btn { padding: 0 6px; font-size: 11px; }
   .planeline #p-meta { display: none; }
   .tools .sel .label { display: none; }

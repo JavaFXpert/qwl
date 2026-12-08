@@ -227,7 +227,7 @@ def test_a_visitor_simulates_edited_loans_on_the_risk_page(serve):
     service = Service()
     url = serve(service_url="http://service.test", service_key="qwl_stand-in", transport=httpx.MockTransport(service))
     found = node(RISK, url.replace("price.html", "risk.html"))
-    assert found["opened"] == "rho8" and found["preset"] == "custom" and found["pages"] == ["Price", "Risk", "Learn"]
+    assert found["opened"] == "rho8" and found["preset"] == "custom" and found["pages"] == ["Decide", "Price", "Risk", "Learn"]
     (posted,) = [a[2] for a in service.asked if a[1] == "/workloads/amplitude-estimation/simulations"]
     assert posted == {"inputs": {"scenario_qubits": 2, "probabilities": [0.819, 0.081, 0.081, 0.019],
                                  "payoffs": [0, 40, 60, 100], "bound": 100, "discount": 1, "shots": 256}}
@@ -281,3 +281,58 @@ def test_a_visitor_compares_the_features_of_a_dataset_on_the_learn_page(serve):
     (posted,) = [a[2] for a in service.asked if a[1] == "/workloads/quantum-features/simulations"]
     assert posted == {"inputs": {"dataset": "circles", "precision": 0.1}}
     assert "quantum 0.050" in found["hint"] and "Qiskit simulator" in found["target"] and found["edit"] is False
+
+
+DECIDE = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url] = process.argv.slice(1);
+  const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1366, height: 800 } }); const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.goto(url); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+  const opened = await pg.inputValue('#preset');
+  await pg.click('#open-edit');
+  await pg.click('[data-cell="account:0:cash"]');
+  for (let i = 0; i < 3; i++) await pg.click('[data-knob="cell"][data-by="1"]');
+  await pg.click('[data-cell="trade:3:priority"]');
+  await pg.click('[data-knob="cell"][data-by="-1"]');
+  await pg.click('#done-edit');
+  await pg.click('#tab-backend');
+  await pg.selectOption('#setting', '64');
+  await pg.click('#simulate');
+  await pg.waitForFunction(() => /Every strength, checked/.test(document.getElementById('step-out').textContent), null, { timeout: 30000 });
+  const out = { opened, preset: await pg.inputValue('#preset'), hint: (await pg.textContent('#hint')).trim(),
+                target: (await pg.textContent('#target')).replace(/\s+/g, ' '), errors };
+  console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_a_visitor_settles_an_edited_ledger_on_the_decide_page(serve):
+    """The Decide page posts its ledger and the shots; the server sends them on as the workload's inputs, and the
+    page shows the outputs it is given."""
+    import json as _json
+    import pathlib as _pathlib
+
+    from test_demo_server import Service
+
+    service = Service()
+    recorded = _json.loads((_pathlib.Path(__file__).resolve().parents[2] / "web" / "data" / "decide.json").read_text())
+    a70 = next(p for p in recorded if p["key"] == "a70")["ideal"]                  # A with $70: 0011 is the best
+    real = service.answer_as_usual
+
+    def settle(request):
+        answer = real(request)
+        if request.url.path.endswith("/simulations"):
+            for run in service.runs.values():
+                run["outputs"] = {k: v for k, v in a70.items() if k != "seconds"}
+        return answer
+
+    service.handler = settle
+    url = serve(service_url="http://service.test", service_key="qwl_stand-in", transport=httpx.MockTransport(service))
+    found = node(DECIDE, url.replace("price.html", "decide.html"))
+    assert found["opened"] == "nb" and found["preset"] == "custom" and found["errors"] == []
+    (posted,) = [a[2] for a in service.asked if a[1] == "/workloads/trade-settlement/simulations"]
+    trades = [[0, 1, 40, 1, 8], [1, 2, 30, 1, 7], [2, 0, 20, 1, 6], [0, 2, 70, 1, 19]]
+    assert posted == {"inputs": {"trade_count": 4, "accounts": [[70, 0], [10, 1], [0, 1]], "trades": trades, "shots": 64}}
+    assert found["hint"].startswith("Chosen: 0011") and "5 × 4 qubits" in found["target"]

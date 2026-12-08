@@ -170,7 +170,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (510 tests) runs every local path on simulators: all examples
+The test suite (517 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -234,13 +234,14 @@ status.
   template. Without the server, the page replays recorded runs and computes a changed menu in the browser. Its server
   has tests of its own (`cd apps/portfolio-selection-demo/server && pytest`).
 * [apps/finance-landscape-demo/](apps/finance-landscape-demo/README.md) — web pages for unit 1 of the course
-  notebooks, one per example. So far, Price (an option) and Risk (the chance of a severe loss on two loans whose
+  notebooks, one per example: Decide (which trades settle together: QAOA proposes batches, the ledger check
+  chooses), Price (an option) and Risk (the chance of a severe loss on two loans whose
   defaults depend on each other), each estimated exactly, by Monte Carlo, by ordinary sampling and by amplitude
   estimation, with each amplified circuit's counts narrowing the answer; and Learn, a fair comparison of a
   classifier on quantum features with the original features, a quadratic map and a constant. Its server runs the pages' models
   through the service: anyone simulates, and a presenter signed in with a passphrase runs on IBM hardware under the
   approved template of the page's workload. Without the server, the page replays recorded runs and computes a changed
-  option in the browser. Its server has tests of its own (`cd apps/finance-landscape-demo/server && pytest`).
+  model in the browser. Its server has tests of its own (`cd apps/finance-landscape-demo/server && pytest`).
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```

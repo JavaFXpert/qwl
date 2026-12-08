@@ -93,8 +93,9 @@ services:
   # with a planner key of its own. Set in Render's dashboard, never here: FINANCE_LANDSCAPE_DEMO_SERVICE_KEY (the key
   # itself; its NAME=SHA256 entry, finance-landscape-demo=..., goes in qwl-service's QWL_SERVICE_PLANNER_KEYS),
   # FINANCE_LANDSCAPE_DEMO_PRESENTER (python -m finance_landscape_demo passphrase) and
-  # FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE and FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE (the codes of the
-  # amplitude-estimation and quantum-features templates approved on qwl-service).
+  # FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE, FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE and
+  # FINANCE_LANDSCAPE_DEMO_SETTLEMENT_TEMPLATE (the codes of the amplitude-estimation, quantum-features and
+  # trade-settlement templates approved on qwl-service).
   # Without the key the pages replay recorded runs; without the passphrase or a template they offer no hardware runs.
   - type: web
     name: finance-landscape-demo
@@ -116,6 +117,8 @@ services:
       - key: FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE
         sync: false
       - key: FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE
+        sync: false
+      - key: FINANCE_LANDSCAPE_DEMO_SETTLEMENT_TEMPLATE
         sync: false
       - key: FINANCE_LANDSCAPE_DEMO_SECRET          # signs the presenter's cookie and the pages' run tokens
         generateValue: true

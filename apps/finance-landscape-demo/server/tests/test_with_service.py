@@ -26,13 +26,15 @@ KEY = "qwl_stand-in-key-of-the-demo"
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
-    """The service with the amplitude-estimation and quantum-features workloads registered, on a free local port -> its URL."""
+    """The service with the amplitude-estimation, quantum-features and trade-settlement workloads registered, on a free local port -> its URL."""
     workloads = tmp_path / "workloads"
     workloads.mkdir()
     shutil.copy(ROOT / "examples" / "17-amplitude-estimation.qwl.yaml", workloads / "amplitude-estimation.qwl.yaml")
     shutil.copy(ROOT / "examples" / "18-quantum-features.qwl.yaml", workloads / "quantum-features.qwl.yaml")
+    shutil.copy(ROOT / "examples" / "19-trade-settlement.qwl.yaml", workloads / "trade-settlement.qwl.yaml")
     (workloads / "lib").mkdir()
-    for name in ("__init__.py", "amplitude_estimation.py", "quantum_features.py", "feature_data.json"):
+    for name in ("__init__.py", "amplitude_estimation.py", "quantum_features.py", "feature_data.json",
+                 "trade_settlement.py"):
         shutil.copy(ROOT / "examples" / "lib" / name, workloads / "lib" / name)
     for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):     # the demo talks to this machine
         monkeypatch.delenv(name, raising=False)
@@ -107,3 +109,22 @@ def test_a_dataset_is_compared_by_the_service_and_followed_to_its_answer(service
     assert out["quantum_log_loss"] == pytest.approx(0.429, abs=0.002) and out["feature_error"] < 1e-9   # the notebook's
     assert [x["representation"] for x in out["results"]] == ["original", "quadratic", "quantum", "constant"]
     assert view["expectations_passed"] is True and view["backend"] == "ideal"
+
+
+def test_a_ledger_is_settled_by_the_service_and_followed_to_its_answer(service):
+    demo = TestClient(create_app(Config(service_url=service, service_key=KEY, secure_cookies=False)))
+    ledger = {"accounts": [[70, 0], [10, 1], [0, 1]],                              # A starts with $70: T4 can settle
+              "trades": [[0, 1, 40, 1, 8], [1, 2, 30, 1, 7], [2, 0, 20, 1, 6], [0, 2, 70, 1, 20]]}
+    r = demo.post("/api/decide/simulations", json={"model": ledger, "shots": 64})
+    assert r.status_code == 202, r.text
+    deadline = time.monotonic() + 240
+    while True:
+        view = demo.get(f"/api/runs/{r.json()['run']}").json()
+        if view["status"] not in ("queued", "running") or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    assert view["status"] == "completed", view
+    out = view["outputs"]
+    assert out["exact_best"]["bits"] == "0011" and out["exact_best"]["priority"] == 26    # T3 and T4
+    assert out["choice"] == out["exact_best"] and out["batches"] == {"all": 16, "feasible": 6, "proposed": out["batches"]["proposed"]}
+    assert len(out["per_strength"]) == 5 and view["expectations_passed"] is True and view["backend"] == "ideal"

@@ -159,9 +159,63 @@ def learn_inputs(body: LearnRequest) -> tuple[dict, dict]:
     return {"dataset": model["dataset"], "precision": body.precision}, model
 
 
+# ---------------------------------------------------------------------------------------------- Decide
+# The course notebook's settlement (unit 1, section 1.2): accounts holding cash and shares, and trades between them,
+# each [buyer, seller, cash, shares, priority] with accounts numbered from 0. The page's bounds; the workload checks
+# the same rules again.
+LEDGER_BOUNDS = {"accounts": (2, 4), "trades": (3, 8), "cash": (0, 200), "shares": (0, 5), "trade_cash": (0, 200),
+                 "trade_shares": (0, 3), "priority": (1, 20)}
+SETTLE_SHOTS = (16, 32, 64, 128)              # per strength of the penalty: the template allows 16 to 128
+
+
+class Ledger(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    accounts: list[list[StrictInt]]
+    trades: list[list[StrictInt]]
+
+
+class DecideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: Ledger
+    shots: StrictInt = 32
+
+
+def within(v, name) -> bool:
+    lo, hi = LEDGER_BOUNDS[name]
+    return lo <= v <= hi
+
+
+def decide_inputs(body: DecideRequest) -> tuple[dict, dict]:
+    """2 to 4 accounts of $0 to $200 and 0 to 5 shares; 3 to 8 trades between two different accounts, each of $0 to
+    $200 and 0 to 3 shares (not both 0) with a priority of 1 to 20; 16, 32, 64 or 128 shots per strength."""
+    ledger = body.model.model_dump()
+    accounts, trades = ledger["accounts"], ledger["trades"]
+    rule = ("2 to 4 accounts of $0 to $200 and 0 to 5 shares, and 3 to 8 trades: [buyer, seller, cash, shares, "
+            "priority], between two different accounts, $0 to $200 and 0 to 3 shares (not both 0), priority 1 to 20")
+    ok = within(len(accounts), "accounts") and within(len(trades), "trades")
+    ok = ok and all(len(a) == 2 and within(a[0], "cash") and within(a[1], "shares") for a in accounts)
+    ok = ok and all(len(t) == 5 and 0 <= t[0] < len(accounts) and 0 <= t[1] < len(accounts) and t[0] != t[1]
+                    and within(t[2], "trade_cash") and within(t[3], "trade_shares") and t[2] + t[3] > 0
+                    and within(t[4], "priority") for t in trades)
+    if not ok:
+        raise HTTPException(422, rule)
+    if body.shots not in SETTLE_SHOTS:
+        raise HTTPException(422, f"shots per strength are one of {', '.join(map(str, SETTLE_SHOTS))}")
+    return {**ledger_inputs(ledger), "shots": body.shots}, ledger
+
+
+def ledger_inputs(ledger: dict) -> dict:
+    """The workload's inputs for a ledger (the page's settlement.js and the recorder's decide_inputs())."""
+    return {"trade_count": len(ledger["trades"]), "accounts": ledger["accounts"], "trades": ledger["trades"]}
+
+
 ESTIMATES = ("estimate", "exact", "error", "amplitude", "trace", "ordinary", "monte_carlo", "work")
 COMPARISON = ("results", "quantum_log_loss", "constant_log_loss", "exact_quantum_log_loss", "feature_error", "sizes")
+SETTLEMENT = ("choice", "exact_best", "found_best", "gap", "archive", "per_strength", "feasible_share",
+              "feasible_by_chance", "beats_guessing", "batches")
 PAGES = {page.name: page for page in [
+    Page(name="decide", workload="trade-settlement", qubits=8, request=DecideRequest, inputs=decide_inputs,
+         belongs=lambda inputs: isinstance(inputs, dict), outputs=SETTLEMENT),
     Page(name="price", workload="amplitude-estimation", qubits=2, request=PriceRequest, inputs=price_inputs,
          belongs=lambda inputs: isinstance(inputs, dict) and inputs.get("scenario_qubits", 1) == 1, outputs=ESTIMATES),
     Page(name="risk", workload="amplitude-estimation", qubits=3, request=RiskRequest, inputs=risk_inputs,
