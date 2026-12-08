@@ -179,3 +179,24 @@ def test_the_notebooks_option_is_priced_at_100_over_7():
     assert sum(p * x for p, x in zip(i["probabilities"], i["payoffs"])) / i["discount"] == pytest.approx(100 / 7)
     assert (i["probabilities"][0] * 80 + i["probabilities"][1] * 130) / i["discount"] == pytest.approx(100)
     assert math.isclose(PRICE[0]["ideal"]["exact"], 100 / 7)
+
+
+def test_the_server_works_out_the_options_inputs_as_the_page_and_the_recorder_do(monkeypatch):
+    """The page sends its option; the server (pages.py) turns it into the workload's inputs. The recorder's inputs(),
+    which model.js is held to above, and the server's option_inputs() agree on every option the page can make."""
+    import sys
+
+    pytest.importorskip("fastapi")
+    spec = importlib.util.spec_from_file_location("finance_pages", DEMO / "server" / "finance_landscape_demo" / "pages.py")
+    pages = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "finance_pages", pages)          # its dataclass looks itself up there
+    spec.loader.exec_module(pages)
+    record = recorder()
+    for down in range(40, 200, 15):
+        for up in range(down + 5, 205, 20):
+            for rate in (0, 0.03, 0.05, 0.1):
+                if not down < 100 * (1 + rate) < up:
+                    continue
+                for strike in range(50, 205, 25):
+                    option = {"down": down, "up": up, "rate": rate, "strike": strike}
+                    assert pages.option_inputs(option) == record.inputs(option), option

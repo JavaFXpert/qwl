@@ -168,7 +168,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (461 tests) runs every local path on simulators: all examples
+The test suite (462 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -233,8 +233,10 @@ status.
   has tests of its own (`cd apps/portfolio-selection-demo/server && pytest`).
 * [apps/finance-landscape-demo/](apps/finance-landscape-demo/README.md) — web pages for unit 1 of the course
   notebooks, one per example. So far, Price: an option priced exactly, by Monte Carlo, by ordinary sampling and by
-  amplitude estimation, with each amplified circuit's counts narrowing the price. Without a server, the page replays
-  recorded runs and computes a changed option in the browser.
+  amplitude estimation, with each amplified circuit's counts narrowing the price. Its server runs the pages' models
+  through the service: anyone simulates, and a presenter signed in with a passphrase runs on IBM hardware under the
+  approved template of the page's workload. Without the server, the page replays recorded runs and computes a changed
+  option in the browser. Its server has tests of its own (`cd apps/finance-landscape-demo/server && pytest`).
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```

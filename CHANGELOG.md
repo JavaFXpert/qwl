@@ -5,6 +5,26 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo's server
+
+* `apps/finance-landscape-demo/server` serves the demo's pages and runs their models through the service, as the
+  portfolio-selection demo's server runs menus; it is that server, copied and adapted to several pages, with the same
+  passphrase code (a test checks it). `pages.py` lists the pages: the workload each runs, the qubits a machine needs,
+  its request and its bounds. Each page has its requests under `api/PAGE/`; a run's token names its page.
+* A page sends its own model, not the workload's inputs. The Price page sends its option (down $40 to $195, up $45
+  to $200, strike $50 to $200, rate 0 to 10%, no free money) and the shots (64 to 1024 per circuit); the server works
+  out the risk-neutral weights, payoffs, bound and discount, as the page's `model.js` and the recorder do (a test of
+  the repository holds the three together). Anything else is refused before the service sees it.
+* Anyone may simulate, 20 times per address every 10 minutes. Only the presenter may run on hardware, under the
+  approved template of the page's workload (`FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE` for the Price page), on the
+  machine they choose or the least busy. A hardware run slow to start is found, not lost, and a reloaded page follows
+  it with its option (kept in memory, or a preset's from the recordings after a restart).
+* `render.yaml` has it as the `finance-landscape-demo` service; its key, passphrase and template are set in Render's
+  dashboard. Its README says how. 57 tests of its own; the repository's suite gains one (the server's inputs against
+  the recorder's), and the README states 462 tests.
+* The Price page now sends its option and shots, reads the pages hardware is set up for from the session, and takes a
+  reloaded hardware run's option from the server.
+
 ### The finance-landscape demo: its Price page
 
 * `apps/finance-landscape-demo` starts the demo of unit 1 of the course notebooks (*Where Quantum Computing Fits in
