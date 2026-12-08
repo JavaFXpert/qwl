@@ -1,0 +1,25 @@
+# An approval template for the trade-settlement workload, so that a web app can run it on IBM hardware without a
+# person approving each call. A person approves it once, in a shell on the service's instance:
+#   qwl template plan /app/workloads/trade-settlement.template.yaml       (read what it covers; approves nothing)
+#   qwl template approve /app/workloads/trade-settlement.template.yaml    (at a terminal: type the code it shows)
+# Then POST /workloads/trade-settlement/runs with {"template": CODE, "backend": "ibm_kingston", "inputs": {...}},
+# naming any machine the account can use (GET /backends lists them, least busy first).
+# Any change to this file, the workload or its module gives a new code, to be approved again.
+qwl_template: "1"
+name: trade-settlement-service
+description: Which trades settle together, for a ledger a web app sends, 3 to 8 trades between 2 to 4 accounts, on
+  any machine the account can use, within a daily budget.
+workload: trade-settlement.qwl.yaml
+inputs:
+  trade_count: {type: integer, min: 3, max: 8}   # the number of qubits: each value is its own circuit, all built
+                                                 # and checked when the template is approved (6 of them)
+  accounts: any                                  # the ledger reaches only the classical training, the circuit's
+  trades: any                                    # parameter values and the ledger check, never a circuit
+  shots: {type: integer, min: 16, max: 128}      # per strength: one job of 5 circuits, at most 640 shots in all
+backends: any                # any machine the account can use; each run names the one it uses
+budget:
+  per_run_seconds: 300       # QPU seconds as IBM charges them. A run is one sampler job of a few hundred shots,
+                             # expected to take seconds; the first approved run measures it.
+  per_day_seconds: 1800      # the UTC day, as for the other templates
+  per_day_runs: 6
+expires: "2027-01-07"        # 30 days from 2026-12-08; at most 90 days ahead

@@ -15,14 +15,15 @@ COPY service/pyproject.toml service/requirements.txt ./service/
 COPY service/qwl_service ./service/qwl_service
 RUN pip install -r service/requirements.txt "./qwl[ibm]" ./service && rm -rf /build
 
-# The registered workloads: the service's own, and the MaxCut, portfolio-selection, amplitude-estimation and
-# quantum-features examples, with the modules (and data) they call.
+# The registered workloads: the service's own, and the MaxCut, portfolio-selection, amplitude-estimation,
+# quantum-features and trade-settlement examples, with the modules (and data) they call.
 COPY service/workloads/ /app/workloads/
 COPY examples/15-maxcut-vqe.qwl.yaml /app/workloads/maxcut-vqe.qwl.yaml
 COPY examples/16-portfolio-selection.qwl.yaml /app/workloads/portfolio-selection.qwl.yaml
 COPY examples/17-amplitude-estimation.qwl.yaml /app/workloads/amplitude-estimation.qwl.yaml
 COPY examples/18-quantum-features.qwl.yaml /app/workloads/quantum-features.qwl.yaml
-COPY examples/lib/__init__.py examples/lib/maxcut.py examples/lib/portfolio_selection.py examples/lib/amplitude_estimation.py examples/lib/quantum_features.py examples/lib/feature_data.json /app/workloads/lib/
+COPY examples/19-trade-settlement.qwl.yaml /app/workloads/trade-settlement.qwl.yaml
+COPY examples/lib/__init__.py examples/lib/maxcut.py examples/lib/portfolio_selection.py examples/lib/amplitude_estimation.py examples/lib/quantum_features.py examples/lib/feature_data.json examples/lib/trade_settlement.py /app/workloads/lib/
 COPY service/docker-entrypoint.sh /usr/local/bin/qwl-service-entrypoint
 
 RUN useradd --create-home --shell /usr/sbin/nologin qwl && mkdir -p /var/qwl && chown qwl:qwl /var/qwl \
