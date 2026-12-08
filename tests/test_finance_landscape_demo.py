@@ -493,7 +493,10 @@ def test_each_page_audits_its_run_with_the_evidence_questions(page):
 def test_the_self_check_and_the_glossary_are_the_notebooks_and_the_pages_use_every_term():
     shared = (WEB / "js" / "fits.js").read_text()
     quiz = re.search(r"const SELF_CHECK = \[\n(.*?)\n\];", shared, re.S).group(1)
-    assert quiz.count("\n  ['") + 1 == 6 and "about <b>$4.76</b>" in quiz          # 4 questions, 3 sentences, 1 number
+    labels = re.findall(r"^  \['([^']+)', '", quiz, re.M)
+    assert labels == ["Question 1", "Question 2", "Question 3", "Question 4", "One use case in three sentences",
+                      "Try one number", "Sequences · a Markov chain", "Sequences"]          # and section 1.6's two
+    assert "about <b>$4.76</b>" in quiz and "<b>0.16</b>" in quiz
     terms = re.findall(r"^  \['([^']+)', '", re.search(r"const GLOSSARY = \[\n(.*?)\n\];", shared, re.S).group(1), re.M)
     assert len(terms) == 15
     pages = " ".join((WEB / f"{p}.html").read_text() + (WEB / "js" / f"{p}.js").read_text()
