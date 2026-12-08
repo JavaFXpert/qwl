@@ -119,7 +119,8 @@ the Learn page's circuit is easy to simulate, and with a few trades random guess
 ## Teaching, as on the portfolio-selection page
 
 The pages carry the course notebook's teaching the way the portfolio-selection page does (its pull requests 134 to
-141), each kind with its own browser test (`server/tests/test_teaching.py`):
+141), all eight kinds on all four pages but two: Learn draws its precision in the Backend tab, where it acts, and Risk
+links to Price's sandbox. Each kind has its own browser test (`server/tests/test_teaching.py`):
 
 * **Every figure, axis and control says what it means.** Each control has a tooltip saying what it does (the
   presets, Simulate, the replay, the shots or precision, the machine, edit mode, the Look menu); each editor's hint
@@ -161,6 +162,16 @@ The pages carry the course notebook's teaching the way the portfolio-selection p
   after 3 steps, the uses of A, the shots that halve an interval; loan 1's expected loss, both defaulting at ρ = 1,
   the outcomes the ancilla reads 1 for, the 1s to expect; a constant's log loss, the circuit's angle, the C chosen,
   the quantum map against the quadratic one, and what one test row is worth. Change the model and the answers follow.
+* **A sandbox of the quantum step, on the notebook's smallest example** (`js/sandbox.js`, copied from the
+  portfolio-selection page's two-asset sandbox and made general), each state's probability as a bar and its amplitude
+  as a dial, written in the page's order with Qiskit's bitstring (qubit 0 on the right) beside it. Decide, from the
+  Propose part: one QAOA layer on the notebook's four trades at strength 1, with γ and β, stepped from the start
+  through the cost layer (every probability still 1/16) to the mixer, with the share on batches that settle and the
+  best angles; on a phone its 16 batches take two rows. Price, from the Amplify part: one step of amplification on
+  the notebook's option, piece by piece (A, flip the 1s, A⁻¹, flip all but 00, A), after up to three whole steps; the
+  chance of reading 1 lands on sin²((2k + 1)θ). Risk's Amplify part links to it (`price.html#sandbox` opens it).
+  Learn, from the Features part: the feature circuit gate by gate on one observation, the five expectation values at
+  each gate, the last the exact features.
 
 ## The Decide page
 
@@ -313,7 +324,7 @@ http://127.0.0.1:8765/.
   server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the tuning figure's losses are the recorded fits' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (101 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (102 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the
