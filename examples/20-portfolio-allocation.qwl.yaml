@@ -1,0 +1,121 @@
+# How much of each asset to hold, under business rules, fees and a risk limit: QAOA proposes holdings, classical code
+# checks every rule, and the proposals are compared with two local searches and random guessing, all graded against
+# the exact best of every holding. After the course notebook "Portfolio Allocation and Rebalancing" (unit 3), its
+# section 3.7.
+#
+# Four assets each take 0 to 3 units of $100, and a holding invests exactly $400: two qubits per asset, eight in all.
+# The circuit lowers the notebook's score plus a budget penalty, at three weights and two strengths of the penalty
+# (weak, and strong enough that the lowest score meets the budget); the sector cap, the cash rule and the risk limit
+# are never in it, and are checked classically. The angles are trained classically (exactly: 256 holdings) and the
+# quantum computer only samples: one job, six circuits. The menu's numbers and the fees enter the circuit as
+# parameter values, so the one circuit runs every case.
+#
+#   qwl run 20-portfolio-allocation.qwl.yaml                                     laptop, ideal simulator
+#   qwl run 20-portfolio-allocation.qwl.yaml --set rebalance=true --set fee_rate=0.1 --set fixed_fee=5 \
+#       --set sector_cap=2 --set limit_risk=true                                 the notebook's High fees case
+#   qwl plan 20-portfolio-allocation.qwl.yaml --backend ibm_kingston             IBM QPU: one job
+qwl: "0.3"
+name: portfolio-allocation
+description: Holdings QAOA proposes under a budget, checked against every rule and graded against the exact best, beside
+  two local searches and random guessing.
+
+inputs:
+  menu:
+    type: list
+    description: "One row per asset: [expected profit of one unit, response to the economy, to rates, own risk], in dollars"
+    default:                 # the notebook's four fictional assets
+      - [5.0, 3, 1, 3.0]     # STDY
+      - [8.0, 8, 2, 5.0]     # GROW
+      - [4.0, 1, 3, 2.0]     # UTIL
+      - [2.0, -4, 1, 3.0]    # HEDG: moves against the economy
+  sector_cap: {type: integer, default: 6, description: "Most units of STDY and GROW together (6: no cap)"}
+  held_cap: {type: integer, default: 4, description: "Most assets held (4: no cap)"}
+  rebalance: {type: boolean, default: false, description: "Start from one unit of each and $25 cash, and pay fees"}
+  fee_rate: {type: number, default: 0, description: "Fee on gross traded dollars, when rebalancing (0.01 is 1%)"}
+  fixed_fee: {type: number, default: 0, description: "Fee in dollars for each asset whose count changes"}
+  risk_model: {type: text, default: gaussian, description: "gaussian, or scenario (the stress scenarios)"}
+  confidence: {type: number, default: 0.95, description: CVaR confidence level}
+  limit_risk: {type: boolean, default: false, description: "Apply the CVaR limit; otherwise CVaR is only reported"}
+  cvar_limit: {type: number, default: 10, description: "The largest CVaR allowed, in dollars"}
+  scenarios:
+    type: list
+    description: "Stress scenarios: [probability, one year's profit of a unit of each asset], in dollars"
+    default:
+      - [0.60, 6.0, 11.0, 5.0, 1.0]        # Expansion
+      - [0.25, 3.0, 4.0, 3.0, 2.0]         # Modest growth
+      - [0.10, -7.0, -20.0, -4.0, 6.0]     # Joint selloff
+      - [0.05, -10.0, -25.0, -6.0, -3.0]   # Broad shock
+  shots: {type: integer, default: 1024, description: Shots for each circuit}
+
+target:
+  seed: 23
+
+circuits:
+  qaoa:
+    python: lib.portfolio_allocation:qaoa
+    args: {layers: 1}        # the notebook's depth
+    measure_all: true
+
+tasks:
+  train:                     # classical: (gamma, beta) of each of the six circuits, by a grid and a local search.
+    compute: {python: "lib.portfolio_allocation:train"}      # Only the fees reach the score, but every rule is
+    args:                                                    # checked here, before the quantum task
+      menu: ${inputs.menu}
+      layers: 1
+      sector_cap: ${inputs.sector_cap}
+      held_cap: ${inputs.held_cap}
+      rebalance: ${inputs.rebalance}
+      fee_rate: ${inputs.fee_rate}
+      fixed_fee: ${inputs.fixed_fee}
+      risk_model: ${inputs.risk_model}
+      confidence: ${inputs.confidence}
+      limit_risk: ${inputs.limit_risk}
+      cvar_limit: ${inputs.cvar_limit}
+      scenarios: ${inputs.scenarios}
+
+  propose:                   # quantum: weights 0, 0.5 and 1 at the weak penalty, then at the sufficient one; one job
+    sample: qaoa
+    bind:
+      cost0: ${tasks.train.result.cost0}
+      mix: ${tasks.train.result.mix}
+    shots: ${inputs.shots}
+
+  compare:                   # classical: every rule on every proposal, the rival methods, and the exact references
+    compute: {python: "lib.portfolio_allocation:compare"}
+    args:
+      samples: ${tasks.propose.samples}
+      menu: ${inputs.menu}
+      training: ${tasks.train.result}
+      sector_cap: ${inputs.sector_cap}
+      held_cap: ${inputs.held_cap}
+      rebalance: ${inputs.rebalance}
+      fee_rate: ${inputs.fee_rate}
+      fixed_fee: ${inputs.fixed_fee}
+      risk_model: ${inputs.risk_model}
+      confidence: ${inputs.confidence}
+      limit_risk: ${inputs.limit_risk}
+      cvar_limit: ${inputs.cvar_limit}
+      scenarios: ${inputs.scenarios}
+
+outputs:
+  exact: ${tasks.compare.result.exact}              # by checking every holding: grades each method, guides none
+  methods: ${tasks.compare.result.methods}          # QAOA at each penalty, Local 80, Local grid 237, Uniform 3072
+  per_circuit: ${tasks.compare.result.per_circuit}
+  archive: ${tasks.compare.result.archive}          # every holding QAOA proposed, with the circuits that proposed it
+  strengths: ${tasks.compare.result.strengths}
+  beats_guessing: ${tasks.compare.result.beats_guessing}
+  budget_share: ${tasks.compare.result.budget_share}
+  budget_by_chance: ${tasks.compare.result.budget_by_chance}
+
+expect:                      # thresholds from tools/calibrate_portfolio_allocation.py: the notebook's eight cases and
+                             # four random ones, on the ideal simulator and the noise models of two IBM machines
+  - name: beats_guessing
+    value: ${tasks.compare.result.beats_guessing}
+    at_least: 0.3            # noisy simulations: 0.59 or more; random guessing: 0.03 at most (99th percentile)
+    note: The samples' average score is nearer the lowest possible than a random holding's (0 random, 1 lowest).
+  - name: meets_the_budget
+    value: ${tasks.compare.result.budget_margin}
+    at_least: 0.05           # noisy simulations: 0.13 or more above chance; random guessing: 0.02 at most
+    note: At the sufficient penalty, more samples invest exactly $400 than random bitstrings do (31 in 256).
+# Not expected: that QAOA finds the exact best. With 256 holdings, 3072 random draws visit nearly all of them, and
+# random guessing finds both exact references too: the notebook's point that this comparison shows no advantage.
