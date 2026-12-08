@@ -261,3 +261,9 @@ dialog .err { color: var(--cut); }
 @media (prefers-reduced-motion: reduce) {
   .bar i, .lane .track i { transition: none; }
 }
+
+/* The model, in symbols (as on the finance-landscape pages) */
+.model-box { border: 1px solid var(--hair); border-radius: var(--radius); padding: 8px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
+.model-box p { margin: 0; }
+.model-box .math { font-family: var(--mono); font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.model-box > .label { font-size: 11px; color: var(--muted); }

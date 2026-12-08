@@ -5,6 +5,13 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation page: the model, in symbols
+
+* The Score part names the model as notebook 3 expands it: the encoding k = a₀ + 2a₁, one asset's variance
+  19(a₀ + 2a₁)² = 19a₀ + 76a₁ + 76a₀a₁, the cross term 104 between STDY's and GROW's switches, and the QUBO form with
+  M = $57 and V = 2952, beside the score, its penalty and Fig. 2. A browser test holds the numbers to the page's own
+  model. The server has 64 tests.
+
 ### The portfolio-allocation page: every control says what it does
 
 * The first of the allocation page's teaching items, as the other two demos carry them: every control has a tooltip,

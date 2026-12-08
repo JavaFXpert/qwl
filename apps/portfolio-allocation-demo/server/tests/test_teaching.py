@@ -58,3 +58,22 @@ def test_every_control_says_what_it_does(serve):
     """)
     assert found["tools"] == [] and found["circuits"] == [] and found["seeds"] == [] and found["backend"] == []
     assert found["editor"] == [] and found["sample"] == "How the worst years are worked out: Gaussian"
+
+
+def test_the_score_part_names_the_model_with_the_notebooks_expansion(serve):
+    """The encoding k = a₀ + 2a₁, the notebook's expansion of STDY's variance (19a₀ + 76a₁ + 76a₀a₁), the cross term
+    104 and the QUBO form, with numbers that are the page's own model's."""
+    found = look(serve(), """
+      await p.click('.subtabs [data-part="score"]');
+      out.box = await text('#part-score .model-box');
+      out.model = await p.evaluate(async () => {
+        const M = await import('./js/model.js'), m = M.model(M.MENU), [mScale, vScale] = M.scales(m.mu, m.sigma);
+        return { own: m.sigma[0][0], cross: m.sigma[0][1], mScale, vScale };
+      });
+    """)
+    own, cross = found["model"]["own"], found["model"]["cross"]
+    box = found["box"]
+    assert "k = a₀ + 2a₁" in box and "xᵀQx + c" in box
+    assert f"{own}(a₀ + 2a₁)² = {own}a₀ + {4 * own}a₁ + {4 * own}a₀a₁" in box          # 19, 76, 76
+    assert f"2 × 1 × 2 × {cross} = {4 * cross}a₀b₁" in box                              # 104
+    assert f"M = ${found['model']['mScale']} and V = {found['model']['vScale']}" in box   # $57 and 2952
