@@ -66,13 +66,14 @@ function figure(ctx) {
   out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${base}" y2="${base}" stroke="var(--ink)"/><line x1="${pad.l}" x2="${w - pad.r}" y1="${h - pad.b}" y2="${h - pad.b}" stroke="var(--ink)"/>`;
   out += `<text x="${(pad.l + w - pad.r) / 2}" y="${h - 4}" font-size="10" text-anchor="middle" fill="var(--muted)">${U.axis}</text>`;
   out += `<text x="${pad.l + 2}" y="${pad.t - 10}" font-size="10" fill="var(--muted)">${U.explains}</text>`;
-  // the setting, drawn: how far ordinary sampling's 95% interval reaches from the exact answer at these shots
-  const shots = POINTS_A * ((S.run && S.run.value) || S.value), a = P.a_exact;
+  // the setting, drawn while the Estimate part is open (as the portfolio page draws its line of equal score with its
+  // Score part): how far ordinary sampling's 95% interval reaches from the exact answer at these shots
+  const shots = POINTS_A * ((S.run && S.run.value) || S.value), a = P.a_exact, showBand = ctx.part() === 'estimate';
   const half = 1.96 * Math.sqrt(Math.max(a * (1 - a), 0) / shots) * (P.bound / P.discount);
   const bx0 = X(Math.max(lo, P.exact - half)), bx1 = X(Math.min(hi, P.exact + half));
-  out += `<g data-band="ordinary"><rect x="${bx0}" y="${pad.t}" width="${Math.max(1, bx1 - bx0)}" height="${base - pad.t}" fill="var(--accent)" fill-opacity="0.07"/>`;
-  out += `<line x1="${bx0}" x2="${bx0}" y1="${pad.t}" y2="${base}" stroke="var(--accent)" stroke-opacity="0.5" stroke-dasharray="2 3"/><line x1="${bx1}" x2="${bx1}" y1="${pad.t}" y2="${base}" stroke="var(--accent)" stroke-opacity="0.5" stroke-dasharray="2 3"/>`;
-  out += `<text x="${bx1 + 4 < w - 150 ? bx1 + 4 : bx0 - 4}" y="${base - 6}" font-size="9" text-anchor="${bx1 + 4 < w - 150 ? 'start' : 'end'}" fill="var(--accent)">± ${U.fmt(half)}: ordinary sampling at ${shots.toLocaleString()} shots</text></g>`;
+  if (showBand) out += `<g data-band="ordinary"><rect x="${bx0}" y="${pad.t}" width="${Math.max(1, bx1 - bx0)}" height="${base - pad.t}" fill="var(--accent)" fill-opacity="0.07"/>`;
+  if (showBand) out += `<line x1="${bx0}" x2="${bx0}" y1="${pad.t}" y2="${base}" stroke="var(--accent)" stroke-opacity="0.5" stroke-dasharray="2 3"/><line x1="${bx1}" x2="${bx1}" y1="${pad.t}" y2="${base}" stroke="var(--accent)" stroke-opacity="0.5" stroke-dasharray="2 3"/>`;
+  if (showBand) out += `<text x="${bx1 + 4 < w - 150 ? bx1 + 4 : bx0 - 4}" y="${base - 6}" font-size="9" text-anchor="${bx1 + 4 < w - 150 ? 'start' : 'end'}" fill="var(--accent)">± ${U.fmt(half)}: ordinary sampling at ${shots.toLocaleString()} shots</text></g>`;
   const rows = seen(ctx), estimates = {};
   if (rows.length) {
     if (rows.length > 1) out += `<polyline points="${curve(P, rows.slice(0, -1), X, Y, lo, hi)}" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3"/>`;
@@ -95,12 +96,13 @@ function figure(ctx) {
       const [a, b] = o[key].interval;
       out += `<line x1="${X(a)}" x2="${X(b)}" y1="${y}" y2="${y}" stroke="var(--ink)" stroke-width="2"/><line x1="${X(a)}" x2="${X(a)}" y1="${y - 4}" y2="${y + 4}" stroke="var(--ink)"/><line x1="${X(b)}" x2="${X(b)}" y1="${y - 4}" y2="${y + 4}" stroke="var(--ink)"/>`;
     }
+    if (key === tapped) out += `<circle cx="${X(at)}" cy="${y}" r="10" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
     out += `<circle cx="${X(at)}" cy="${y}" r="4.5" fill="${key === 'amplified' ? 'var(--accent)' : 'var(--ink)'}" stroke="var(--sheet)"/>`;
     const right = key === 'amplified' ? X(at) + 8 : X(o[key].interval[1]) + 6;
     out += `<text x="${right}" y="${y + 4}" font-size="10" fill="var(--ink)" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">${U.fmt(at)}</text>`;
   });
   // the exact value: the answer key, used only to grade
-  out += `<g data-method="exact" style="cursor:pointer"><line x1="${X(P.exact)}" x2="${X(P.exact)}" y1="${pad.t - 2}" y2="${h - pad.b}" stroke="transparent" stroke-width="14"/><line x1="${X(P.exact)}" x2="${X(P.exact)}" y1="${pad.t - 2}" y2="${h - pad.b}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 4"/></g>`;
+  out += `<g data-method="exact" style="cursor:pointer"><line x1="${X(P.exact)}" x2="${X(P.exact)}" y1="${pad.t - 2}" y2="${h - pad.b}" stroke="transparent" stroke-width="14"/><line x1="${X(P.exact)}" x2="${X(P.exact)}" y1="${pad.t - 2}" y2="${h - pad.b}" stroke="${tapped === 'exact' ? 'var(--accent)' : 'var(--ink)'}" stroke-width="${tapped === 'exact' ? 2.5 : 1.5}" stroke-dasharray="6 4"/></g>`;
   out += tag(X(P.exact) + (X(P.exact) > w * 0.7 ? -6 : 6), pad.t + 8, `exact ${U.fmt(P.exact)}`, X(P.exact) > w * 0.7 ? 'end' : 'start');
   return { html: out, label: describe(ctx) };
 }
@@ -138,7 +140,7 @@ function wave(ctx, words) {
 }
 
 // A card for a method tapped in Fig. 1: its estimate, its error against the exact answer, its interval and its work
-let lastCtx = null;
+let lastCtx = null, tapped = null;            // the method whose card is open: ringed in Fig. 1
 function methodCard(key) {
   const ctx = lastCtx;
   if (!ctx) return;
@@ -163,8 +165,10 @@ function methodCard(key) {
       ['work', `${o.monte_carlo.draws.toLocaleString()} random draws on a classical computer`]] : [['estimate', 'once the run is shown whole']],
       o ? `Classical: random scenarios drawn from the model and averaged; no circuit. ${place('monte_carlo')}` : ''],
   };
-  showCard(key, ...cards[key]());
+  tapped = showCard(key, ...cards[key]()) ? key : null;
+  ctx.refresh();
 }
+document.addEventListener('card-closed', () => { if (tapped !== null) { tapped = null; if (lastCtx) lastCtx.refresh(); } });
 document.getElementById('plane').addEventListener('click', (ev) => {
   const g = ev.target.closest('[data-method]');
   if (g) methodCard(g.dataset.method);

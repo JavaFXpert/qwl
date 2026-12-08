@@ -128,6 +128,9 @@ const { chromium } = require('playwright');
   for (const page of ['price', 'risk']) {
     pg = await ran(page);
     await pg.click('[data-method="monte_carlo"] rect'); out[page] = await card(pg);
+    out[page + 'Place'] = await pg.evaluate(() => ({ inFigure: !!document.querySelector('#plane-fig #card'), hint: document.getElementById('hint').hidden,
+      afterHint: document.getElementById('hint').nextElementSibling.id }));
+    out[page + 'Ring'] = await pg.$$eval('#plane circle[r="10"]', (c) => c.length);
     await pg.click('[data-method="monte_carlo"] rect'); out[page + 'Again'] = await card(pg);     // the same tap closes it
     await pg.$eval('[data-method="exact"] line', (l) => l.dispatchEvent(new MouseEvent('click', { bubbles: true })));  // a line: no width to aim at
     out[page + 'Exact'] = await card(pg);
@@ -154,6 +157,8 @@ def test_tapping_an_item_in_fig_1_opens_a_card_saying_what_it_is_and_how_it_comp
         assert found[page].startswith("Monte Carlo") and "random draws on a classical computer" in found[page]
         assert "95%" in found[page] and "estimates so far." in found[page]
         assert found[page + "Again"] is None and "The exact answer" in found[page + "Exact"]
+        assert found[page + "Place"] == {"inFigure": False, "hint": True, "afterHint": "card"}   # below Fig. 1, for the hint
+        assert found[page + "Ring"] == 1                                    # the method tapped, ringed
     assert "x₁ = 1.23, x₂ = −0.75" in found["learn"] and "test: scored once" in found["learn"]
     assert "originalp = " in found["learn"] and found["ring"] == 1                 # textContent: no space between cells
     assert found["learnClosed"] is None and found["ringAfter"] == 0        # closing the card unmarks the point
@@ -172,6 +177,8 @@ const { chromium } = require('playwright');
     return pg;
   };
   let pg = await open('price');
+  out.bandElsewhere = await pg.$$eval('[data-band]', (g) => g.length);               // the Contract part is open
+  await pg.click('.subtabs [data-part="estimate"]'); await pg.waitForTimeout(200);
   await pg.click('#tab-backend');
   for (const shots of ['64', '1024']) {
     await pg.selectOption('#setting', shots); await pg.waitForTimeout(200);
@@ -200,6 +207,7 @@ def test_what_each_setting_means_is_drawn(serve):
     found = node(SETTINGS, serve().replace("price.html", ""))
     few, many = found["price64"], found["price1024"]
     assert few["text"] == "± $2.26: ordinary sampling at 256 shots" and many["text"].endswith("at 4,096 shots")
+    assert found["bandElsewhere"] == 0                                      # drawn only while the Estimate part is open
     assert many["width"] < few["width"]                                     # more shots, a narrower band (±$2.26 to ±$0.56)
     # the lowest score at each strength, as the replay reaches it: 1111, then 0011, then the notebook's 1110
     assert found["decide"] == {"0.25": [15], "0.5": [12], "1": [7]} and found["decideEnd"] == 0

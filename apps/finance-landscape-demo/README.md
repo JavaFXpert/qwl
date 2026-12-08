@@ -134,7 +134,7 @@ links to Price's sandbox. Each kind has its own browser test (`server/tests/test
   steps, and the likelihood the estimate maximises. Learn: the feature map (the angles, the circuit's state and its
   five expectation values) and the classifier, p = σ(w · z + w₀); after a run, each representation's fitted weights.
 * **Tap an item in Fig. 1 for a card** saying what it is and how it compares (`js/card.js`; × or Escape closes it,
-  and it sits away from what was tapped). Decide: a batch, its trades and priority, whether it settles or who ends
+  and it sits below Fig. 1 in place of the hint, so it covers nothing it speaks of, as on the portfolio-selection page). Decide: a batch, its trades and priority, whether it settles or who ends
   short, how many settling batches beat it and the best, and which strengths proposed it. Price and Risk: a method's
   estimate, its error, its 95% interval and the work it took, and where it ranks among the estimates so far; or the
   exact answer, the key that grades them. Learn: the observation nearest the tap, its features, label and set, and
@@ -142,7 +142,8 @@ links to Price's sandbox. Each kind has its own browser test (`server/tests/test
 * **What a setting means is drawn.** Decide: as the replay reaches each strength of the penalty, ◆ marks that
   strength's lowest-scoring batch, the one its circuit favours (1111 at 0.25, 0011 at 0.5, the notebook's 1110 from
   1). Price and Risk: a band around the exact answer shows how far ordinary sampling's 95% interval reaches at the
-  shots chosen, before any run; more shots, a narrower band. Learn: its precision does nothing on the simulator, so
+  shots chosen, drawn while the Estimate part is open (as the portfolio-selection page draws its line of equal score
+  with its Score part), before any run; more shots, a narrower band. Learn: its precision does nothing on the simulator, so
   it is drawn where it acts, in the Backend tab (Fig. 7): the precision set for each feature, against the run's own
   feature error.
 * **The notebook's key picture moves with a control.** Decide: Fig. 3 in the Ledger part, each account's closing cash
