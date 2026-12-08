@@ -88,6 +88,12 @@ The page carries notebook 3's teaching the way the portfolio-selection and finan
   entries), and the penalty's, λ·uᵢuⱼ; on the diagonal the profit's, the variance's and the penalty's λ(u² − 8u).
   With fees, the rest is shown as the fees' part. Fig. 4 already works out a tapped holding's year, fees and cash
   included.
+* **The notebook's checks, and one worked out from the page, on every part:** notebook 3's 16 "Check your
+  understanding" questions in its words, each in the part that teaches its idea (Holdings: 3.1, 3.2 and decoding;
+  Score: 3.3, holding size, one pair in the QUBO, the penalty's scale; Rules: 3.4 to 3.6, the fixed fee, re-evaluate
+  or retrain, the risk model, and the capstone's 3.9; Compare: 3.7 and 3.8), and on each of the six parts a check
+  worked out from the case on the page. Each gives the question, "Think it through first, then look", and the answer
+  behind a toggle, as HANDOFF.md asks of every demo.
 
 ## With its server
 
@@ -169,7 +175,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (67 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (68 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with

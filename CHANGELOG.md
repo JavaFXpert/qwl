@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation page: the notebook's checks, and one worked out on every part
+
+* Notebook 3's 16 "Check your understanding" questions, in its words, each in the part that teaches its idea, and on
+  each of the six parts a check worked out from the case on the page (decode the most profitable allowed holding,
+  STDY's pair entry of Q for the chosen circuit, the 28 couplings, the 1681 exact averages, what the rules leave of
+  the 31, guessing's chance of the exact best). Each follows HANDOFF.md's convention. A browser test checks every
+  part. The server has 68 tests.
+
 ### The portfolio-allocation page: the capstone, and a pair calculator
 
 * The notebook's capstone (3.9) is a panel in the Rules part: predict first, then lower or raise the cap on STDY and

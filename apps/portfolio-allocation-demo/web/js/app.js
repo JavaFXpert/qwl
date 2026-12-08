@@ -705,6 +705,7 @@ import * as M from './model.js';
     if (part === 'training' && !$('algorithm').hidden) landscape();
     if (part === 'rules' && !$('algorithm').hidden) { rulesPart(); frontNote(); capstone(); }
     if (part === 'comparison' && !$('algorithm').hidden) comparison();
+    fillCheck();
     backend();
   }
 
@@ -888,6 +889,52 @@ import * as M from './model.js';
   }
   $('cap-less').addEventListener('click', () => setCap(S.case.sector_cap - 1));
   $('cap-more').addEventListener('click', () => setCap(S.case.sector_cap + 1));
+
+  // A check on each part, worked out from the case on the page (HANDOFF.md: in the part, the question, "think it
+  // through first", the answer behind a toggle). Redrawn only when it changes, so an open answer stays open.
+  const WORKED = {
+    holdings: () => {
+      const { rows } = cur(); let k = -1;
+      rows.forEach((r, i) => { if (r.feasible && (k < 0 || r.net_profit > rows[k].net_profit + 1e-9)) k = i; });
+      if (k < 0) return null;
+      const c = rows[k].counts, pairs = c.map((n) => `(${n & 1},${(n >> 1) & 1})`).join(' ');
+      return [`Decode the switch pairs ${pairs}, STDY first, each one-unit then two-unit. What holding is it, and does it meet the budget?`,
+        `Counts (${c.join(',')}): ${holdingWords(c)}, ${money(M.UNIT * c.reduce((a, b) => a + b, 0))} in all, so it <b>${c.reduce((a, b) => a + b, 0) === 4 ? 'meets' : 'breaks'}</b> the $400 budget. It is this case’s most profitable allowed holding. Qiskit prints it <span class="mono">${M.qiskitLabel(k)}</span>: reverse before decoding.`];
+    },
+    score: () => {
+      const c = trainedAll().circuits[S.circuit], w = c.weight, lam = c.strength, s19 = MODEL.sigma[0][0];
+      const v = (1 - w) * 2 * s19 / V_SCALE;
+      return [`For the circuit chosen (w = ${fmt(w, 1)}, λ = ${fmt(lam, 2)}), what is the entry of Q for STDY’s two switches, and where do its parts come from?`,
+        `The variance’s part: (1 − ${fmt(w, 1)}) × 1 × 2 × ${s19} / ${V_SCALE} = ${fmt(v, 5)}, half of the ${4 * s19}a₀a₁ term over V. The penalty’s: ${fmt(lam, 2)} × 1 × 2 = ${fmt(2 * lam, 2)}. Together <b>${fmt(v + 2 * lam, 4)}</b>${lam >= 1 ? ': the penalty dominates' : ''}. Tap that cell of Fig. 2 to check.`];
+    },
+    circuit: () => [`How many two-qubit RZZ gates does one layer need, and why does the budget penalty demand every one?`,
+      `<b>${(M.QUBITS * (M.QUBITS - 1)) / 2}</b>, one for each pair of the ${M.QUBITS} switches. The penalty λ·(units − 4)² squares a sum of every switch, so every pair of switches gets a coupling, whatever the assets’ covariances.`],
+    training: () => [`How many average scores does the grid work out for one circuit before its local search, and why can they be exact here?`,
+      `${M.GRID} × ${M.GRID} = <b>${M.GRID * M.GRID}</b>, each the circuit’s average over all ${M.HOLDINGS} holdings, worked out exactly from its state. With 8 qubits that is cheap; with many assets it is not, which is why training is a cost to count.`],
+    rules: () => {
+      const { rows } = cur(), on = rows.filter((_, i) => ON_BUDGET[i]), n = on.filter((r) => r.feasible).length;
+      const by = Object.fromEntries(M.RULES.filter((x) => x !== 'budget').map((x) => [x, on.filter((r) => x in r.broken).length]));
+      const most = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
+      return [`Of the 31 holdings on the budget, how many does this case allow, and which rule removes the most?`,
+        `<b>${n}</b> of 31.${most && most[1] ? ` The ${({ sector: 'sector cap', held: 'cap on assets held', cash: 'cash after fees', risk: 'risk limit' })[most[0]]} removes the most: ${most[1]}.` : ' No rule beyond the budget removes any.'} Each rule is checked on the decoded holding after the run; none is in the circuit but the budget.`];
+    },
+    comparison: () => {
+      const p = 1 - (1 - 1 / M.HOLDINGS) ** M.UNIFORM_DRAWS;
+      return [`Uniform guessing draws ${M.UNIFORM_DRAWS.toLocaleString()} holdings of ${M.HOLDINGS}. What is the chance the exact best is among them?`,
+        `1 − (1 − 1/${M.HOLDINGS})<sup>${M.UNIFORM_DRAWS}</sup> ≈ <b>${(100 * p).toFixed(p > 0.9999 ? 4 : 1)}%</b>: guessing all but surely finds it, so finding it here establishes nothing. The board compares worst gaps over seeds, and the work each method did.`];
+    },
+  };
+  function fillCheck() {
+    const el = $(`check-${part}`), make = WORKED[part];
+    if (!el || !make) return;
+    const got = make();
+    if (!got) { el.innerHTML = ''; el.dataset.html = ''; return; }
+    const html = `<p class="label">Check · worked out from this page</p><p>${got[0]}</p><p class="note think">Think it through first, then look.</p><details class="about"><summary>Show the answer</summary><p class="note">${got[1]}</p></details>`;
+    if (el.dataset.html === html) return;
+    const open = !!(el.querySelector('details') || {}).open;
+    el.innerHTML = html; el.dataset.html = html;
+    if (open) el.querySelector('details').open = true;
+  }
 
   function rulesPart() {
     const { rows, rules } = cur(), budget = rows.filter((_, i) => ON_BUDGET[i]);
