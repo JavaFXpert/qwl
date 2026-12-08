@@ -5,6 +5,19 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service runs the amplitude-estimation example, and has a template for it
+
+* The image registers `amplitude-estimation` (`examples/17-amplitude-estimation.qwl.yaml` with its module), beside
+  `maxcut-vqe` and `portfolio-selection`. `POST /workloads/amplitude-estimation/simulations` simulates it with the
+  model a request gives; a model the workload cannot take ends the simulation as failed, with the workload's reason.
+* `service/workloads/amplitude-estimation.template.yaml` is its approval template: `scenario_qubits` 1 or 2 (each its
+  own four circuits, all built when it is approved), `probabilities` and `payoffs` any value the workload accepts
+  (they reach only the circuits' parameter values and the classical estimate, never a circuit), `bound` 0.01 to
+  10000, `discount` 1 to 1.5, `shots` 64 to 1024 per circuit, any machine the account can use, 300 s a run, 1800 s
+  and 6 runs a UTC day, until 2027-01-07. A run is one job of at most 7168 shots.
+* Nothing is approved by this change. A person approves the template at a terminal on the service, as for the
+  others. The template's code covers the workload, its module and the eight circuits as they are now.
+
 ### A new example: an average payoff by amplitude estimation
 
 * `examples/17-amplitude-estimation.qwl.yaml` and `examples/lib/amplitude_estimation.py` follow the course notebook
