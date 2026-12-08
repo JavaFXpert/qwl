@@ -5,6 +5,13 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation page: a tapped holding says how it compares
+
+* The card for a tapped holding adds what the portfolio-selection page's says: whether an allowed holding beats it
+  on both net profit and risk, and by how much (or that it is on the allowed front). Fig. 1 rings that holding and
+  shades the corner of everything that would beat it. A browser test taps until it finds both kinds. The server has
+  65 tests.
+
 ### The portfolio-allocation page: the model, in symbols
 
 * The Score part names the model as notebook 3 expands it: the encoding k = a₀ + 2a₁, one asset's variance

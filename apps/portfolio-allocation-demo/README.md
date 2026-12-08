@@ -71,6 +71,9 @@ The page carries notebook 3's teaching the way the portfolio-selection and finan
   encoding k = a₀ + 2a₁, the notebook's expansion of one asset's variance, 19(a₀ + 2a₁)² = 19a₀ + 76a₁ + 76a₀a₁,
   the cross term 2 × 1 × 2 × 26 = 104 between STDY's one-unit switch and GROW's two-unit one, and the QUBO form,
   score + λ·(units − 4)² = xᵀQx + c, with M = $57 and V = 2952.
+* **A tapped holding says how it compares:** its card (below Fig. 1, as on the other pages) now says whether an
+  allowed holding beats it on both net profit and risk, and by how much; Fig. 1 rings that holding and shades the
+  corner of everything that would beat it. A holding on the allowed front says so.
 
 ## With its server
 
@@ -152,7 +155,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (64 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (65 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with
