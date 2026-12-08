@@ -1,0 +1,70 @@
+# Quantum features against classical ones, in a fair comparison: after the course notebook "Where Quantum Computing
+# Fits in Finance", section 1.5.
+#
+# Each observation's two features set the angles of a fixed two-qubit circuit; five expectation values of its state
+# become the observation's new features, and a classical logistic regression predicts its label from them. The same
+# classifier, with the same tuning budget, also gets the original features and a classical quadratic map, and a
+# constant probability is the do-nothing baseline. Every scaler is fitted on training rows, C is chosen on validation
+# rows, and the test rows are used once. The quantum computer only estimates the expectation values: one estimator
+# job, the circuit bound at every observation. No label reaches it, and no angle is trained.
+#
+#   qwl run 18-quantum-features.qwl.yaml                                laptop: the notebook's moons, exactly
+#   qwl run 18-quantum-features.qwl.yaml --set dataset=circles
+#   qwl run 18-quantum-features.qwl.yaml --simulator FakeKingston       estimated from shots, with a machine's noise
+#   qwl plan 18-quantum-features.qwl.yaml --backend ibm_kingston        IBM QPU: one job
+qwl: "0.3"
+name: quantum-features
+description: Quantum expectation values as features, against the original and a quadratic map, in a fair comparison.
+
+inputs:
+  dataset: {type: text, default: moons, description: "moons (the notebook's), circles or xor: 240 observations"}
+  precision: {type: number, default: 0.05, description: "The estimator's target precision for each expectation value"}
+
+target:
+  seed: 73                       # the notebook's
+
+circuits:
+  features: {python: "lib.quantum_features:feature_circuit"}
+
+observables:                     # the notebook's five; Qiskit's labels, the rightmost acting on qubit 0
+  iz: {paulis: {IZ: 1.0}}
+  zi: {paulis: {ZI: 1.0}}
+  ix: {paulis: {IX: 1.0}}
+  xi: {paulis: {XI: 1.0}}
+  zz: {paulis: {ZZ: 1.0}}
+
+tasks:
+  prepare:                       # classical: the input scaler, fitted on training rows; each observation's angles
+    compute: {python: "lib.quantum_features:prepare"}
+    args: {dataset_name: "${inputs.dataset}"}
+
+  measure:                       # quantum: one job, the circuit at every observation, five expectation values each
+    estimate: features
+    observables: [iz, zi, ix, xi, zz]
+    bind: ${tasks.prepare.result.angles}
+    precision: ${inputs.precision}
+
+  compare:                       # classical: the three representations and the baseline, scored on the test rows once
+    compute: {python: "lib.quantum_features:fit"}
+    args:
+      values: ${tasks.measure.values}
+      prepared: ${tasks.prepare.result}
+
+outputs:
+  results: ${tasks.compare.result.results}                    # each representation's C, validation and test scores
+  quantum_log_loss: ${tasks.compare.result.quantum_log_loss}
+  constant_log_loss: ${tasks.compare.result.constant_log_loss}
+  exact_quantum_log_loss: ${tasks.compare.result.exact_quantum_log_loss}   # what exact features would have given
+  feature_error: ${tasks.compare.result.feature_error}        # measured against exact, on average
+  sizes: ${tasks.compare.result.sizes}
+
+expect:                          # from tools/calibrate_quantum_features.py: the three datasets at precision 0.05 and 0.1,
+                                 # measured on the noise models of two IBM machines, against a device answering at random
+  - name: features_close
+    value: ${tasks.compare.result.feature_error}
+    at_most: 0.2                 # noisy: 0.068 at most; a device answering at random: 0.418 at least
+    note: The measured expectation values are near the exact ones, on average.
+  - name: features_informative
+    value: ${tasks.compare.result.quantum_log_loss}
+    at_most: 0.6                 # noisy: 0.437 at most; at random: 0.650 at least; a constant probability: 0.693
+    note: The quantum features predict better than a constant probability (0.693 on balanced labels).
