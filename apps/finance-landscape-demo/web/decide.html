@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en" data-look="drafting">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which trades settle together</title>
+<meta name="claude:search" content="An interactive demo of trade settlement as an optimization problem: three accounts and four trades from the course notebook, every batch of trades checked against the ledger, and QAOA proposing batches under a penalty that discourages overdrafts at five strengths, with the ledger check deciding. Edit the accounts and trades; built with Qiskit, on a simulator or on IBM Quantum hardware. From the course unit Where Quantum Computing Fits in Finance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="css/looks.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="plane">
+<div class="sheet">
+<header class="top">
+  <div class="title">
+    <p class="label">Where quantum computing fits in finance</p>
+    <h1>Which trades settle together</h1>
+    <nav class="pages" aria-label="Examples"><a href="decide.html" aria-current="page">Decide</a><a href="price.html">Price</a><a href="risk.html">Risk</a><a href="learn.html">Learn</a></nav>
+  </div>
+  <div class="side-top">
+    <details class="proto" id="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each preset. An edited ledger, or another number of shots, is run in your browser, as the simulator runs it. “Run on IBM Quantum” replays the same numbers at a hardware job’s pace.</p></details>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+<main class="work">
+<section class="pane pane-plane" aria-labelledby="p-h">
+  <div class="figline planeline"><span class="label" id="p-h">Fig. 1 — Every batch, by priority</span><span class="label grow" id="p-meta"></span><button class="btn" id="open-edit">✎ Edit ledger</button></div>
+  <div class="fig plane-fig" id="plane-fig">
+    <svg id="plane" role="img" aria-label="Every batch of trades, highest priority first, and whether it settles"></svg>
+    <div class="editbar" id="editbar" hidden><span>Editing the ledger: tap a number</span></div>
+  </div>
+  <p class="hint" id="hint"></p>
+  <div class="scrub" id="scrub">
+    <button class="btn icon" id="play" aria-label="Play"></button>
+    <input type="range" id="step" min="0" max="5" value="0" aria-label="Strengths of the penalty so far">
+    <output id="step-out" for="step"></output>
+  </div>
+  <div class="tools" id="tools-view">
+    <label class="sel"><span class="label">Ledger</span>
+      <select id="preset"></select>
+    </label>
+    <span class="grow"></span>
+    <button class="btn primary" id="simulate">Simulate</button>
+    <label class="sel machine" id="machine-pick" hidden><span class="label">Machine</span>
+      <select id="machine" aria-label="IBM Quantum machine"></select>
+    </label>
+    <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>
+  </div>
+  <div class="tools edit-tools" id="tools-edit" hidden>
+    <div class="knobs ledger-knobs">
+      <div class="stepper" role="group" aria-label="The number tapped"><span class="label" id="k-cell-name">T1 cash</span><button class="btn icon" data-knob="cell" data-by="-1" aria-label="Lower it">−</button><output id="k-cell"></output><button class="btn icon" data-knob="cell" data-by="1" aria-label="Raise it">+</button></div>
+      <div class="seg" role="group" aria-label="Trades"><button class="btn" data-knob="trades" data-by="-1" id="k-less-trades">− Trade</button><button class="btn" data-knob="trades" data-by="1" id="k-more-trades">+ Trade</button></div>
+      <span></span>
+      <div class="seg" role="group" aria-label="Accounts"><button class="btn" data-knob="accounts" data-by="-1" id="k-less-accounts">− Account</button><button class="btn" data-knob="accounts" data-by="1" id="k-more-accounts">+ Account</button></div>
+    </div>
+    <span class="grow"></span>
+    <button class="btn ghost" id="undo">Undo</button>
+    <button class="btn" id="cancel-edit">Cancel</button>
+    <button class="btn primary" id="done-edit">Done</button>
+  </div>
+</section>
+<section class="pane pane-side">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-algorithm" aria-selected="true" aria-controls="algorithm">Algorithm</button>
+    <button role="tab" id="tab-backend" aria-selected="false" aria-controls="backend">Backend</button>
+  </div>
+  <div class="panel" id="algorithm" role="tabpanel" aria-labelledby="tab-algorithm">
+    <div class="subtabs" role="tablist" aria-label="The decision, step by step">
+      <button role="tab" data-part="ledger" aria-selected="true"><span class="n">1</span>Ledger</button>
+      <button role="tab" data-part="batches" aria-selected="false"><span class="n">2</span>Batches</button>
+      <button role="tab" data-part="penalty" aria-selected="false"><span class="n">3</span>Penalty</button>
+      <button role="tab" data-part="propose" aria-selected="false"><span class="n">4</span>Propose</button>
+      <button role="tab" data-part="judge" aria-selected="false"><span class="n">5</span>Judge</button>
+    </div>
+    <article class="part" id="part-ledger" data-part="ledger">
+      <h2><span class="n">1</span> A ledger, trades and a batch</h2>
+      <p>Agreeing to a trade and completing it are separate steps: until the cash and the asset change hands, a trade is a promise. Completing it is <b>settlement</b>. Here accounts hold cash and shares of one <b>security</b>, and in each trade the <b>buyer</b> pays cash and receives a share from the <b>seller</b>. The <b>priority</b> is an invented score for how much the operations team wants each trade done: points, not dollars.</p>
+      <p>You choose a <b>batch</b>: trades to settle together. <b>Whole trades only</b>: each is in or out. <b>All at once</b>: what an account receives in the batch can cover what it sends. <b>No account ends below zero</b> in cash or shares. The best batch is the one of highest total priority that keeps every account at zero or more.</p>
+      <div class="rows trade-rows" id="trade-rows"></div>
+      <div class="figline"><span class="label" id="net-h">One batch: opening + net change = closing</span><span class="label">tap a batch in Fig. 1</span></div>
+      <div class="rows net-rows" id="net-rows"></div>
+      <p class="note" id="net-note"></p>
+      <button class="btn ghost next" data-go="batches">Next: every batch ›</button>
+    </article>
+    <article class="part" id="part-batches" data-part="batches" hidden>
+      <h2><span class="n">2</span> What checking every batch shows</h2>
+      <div id="lessons"></div>
+      <p><b>Why checking every batch stops working.</b> Each trade is in or out, so n trades make 2<sup>n</sup> batches, each checked against every account. Here that is a moment’s work; at 50 trades it is about 10<sup>15</sup> batches, and settlement systems handle far more. Faster checks and smarter searches can keep up for a while; a search that proposes good batches without listing them all is where a quantum method has been proposed.</p>
+      <details class="about"><summary>All at once, or one at a time?</summary><p class="note">These checks look only at closing balances, which is right for simultaneous net settlement. They do not show that the same trades could settle one at a time in some order: in the notebook’s ledger T3 cannot go first, because C has no cash and A has no share; it works only because T1 and T2 settle alongside it. A sequential rule would check every balance on the way, and the order.</p></details>
+      <button class="btn ghost next" data-go="penalty">Next: a score with a penalty ›</button>
+    </article>
+    <article class="part" id="part-penalty" data-part="penalty" hidden>
+      <h2><span class="n">3</span> A score with a penalty</h2>
+      <p>QAOA lowers a <b>score</b>: a single number for every batch, lower better. The batch’s priority, as a share of all the priorities and negated, rewards more trades. A <b>penalty</b> on each balance that some batch could overdraw makes overdrafts costly: −z + 2z², with z the closing balance divided by the span it can take. It is lowest a little above zero and climbs fast below it. No helper qubits are needed (Montañez-Barrera and colleagues’ <i>unbalanced penalization</i>), but the penalty <b>discourages</b> an overdraft and does not forbid it.</p>
+      <p>How strong should it be? Too weak and the most valuable batches win even when they overdraw; too strong and an empty batch looks best. So the circuit runs at five strengths, and the lowest-scoring batch at each is:</p>
+      <div class="rows ladder-rows" id="ladder-rows"></div>
+      <p class="note">Settlement moves cash and shares between accounts and creates none, so the balances of all accounts always add up to the same totals. A penalty applied to every balance alike would then be the same for every batch; it is applied only where an overdraft is possible.</p>
+      <button class="btn ghost next" data-go="propose">Next: QAOA proposes batches ›</button>
+    </article>
+    <article class="part" id="part-propose" data-part="propose" hidden>
+      <h2><span class="n">4</span> QAOA proposes, the ledger decides</h2>
+      <p>One qubit per trade: measuring them gives a batch, 1 for a trade in and 0 for out. The circuit starts with every batch equally likely, then twice applies a <b>cost layer</b>, which turns each batch’s score into a phase, and a <b>mixer</b>, which lets those phases interfere, so low-scoring batches become likelier. Its angles are trained on a classical computer (exactly, for so few trades); the quantum computer only samples, one circuit per strength, in one job.</p>
+      <div class="figline"><span class="label">Fig. 2 — The circuit</span><span class="label" id="circuit-meta"></span></div>
+      <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="QAOA: Hadamards, then two rounds of a cost layer and a mixer, then measurement"></svg></div>
+      <p>Every batch sampled at any strength goes into one archive. The archive is checked against the ledger classically, and the feasible batch of highest priority is the choice. How often a batch was sampled is not a settlement check, nor proof that it is the best.</p>
+      <div class="rows propose-rows" id="propose-rows"></div>
+      <button class="btn ghost next" data-go="judge">Next: what it shows ›</button>
+    </article>
+    <article class="part" id="part-judge" data-part="judge" hidden>
+      <h2><span class="n">5</span> What this shows, and what it doesn’t</h2>
+      <p id="judge-note"></p>
+      <p><b>What it shows.</b> Where a quantum search would sit in a settlement decision: it proposes candidate batches, and classical code checks each against the ledger and chooses. The exact answer, from checking every batch, only grades the search.</p>
+      <p><b>What it doesn’t.</b> That QAOA helps. With so few batches, guessing at random with the same shots finds the best one too, as the line above says; a fair test compares against random guessing and against classical searches on problems too large to list, and this one is not.</p>
+      <details class="about"><summary>Check your understanding</summary><p><b>Why can individually attractive choices break resource limits?</b></p><p class="note">Because they share the same balances. Priorities simply add up, but every trade draws on the same accounts, so trades that look fine one at a time can together overdraw one. Feasibility is a property of the whole batch, and it works the other way too: a trade that fails alone can settle alongside the trades that supply what it needs.</p></details>
+      <details class="about"><summary>Research behind it</summary><p class="note">Montañez-Barrera, Willsch, Maldonado-Romo and Michielsen (arXiv:2211.13914) introduce the unbalanced penalization used here, for problems with inequality constraints, and tune its strengths per problem class; their runs are in simulation and on a quantum annealer. Braine and colleagues (arXiv:1910.05788) write transaction settlement as a mixed binary optimization for quantum computers and solve small instances. Neither shows an advantage over classical settlement systems, and this four-trade exercise reproduces neither.</p></details>
+      <button class="btn ghost next" data-go="ledger">Back to the start ›</button>
+    </article>
+  </div>
+
+  <div class="panel" id="backend" role="tabpanel" aria-labelledby="tab-backend" hidden>
+    <div class="spec" id="target"></div>
+    <div class="figline"><span class="label" id="lane-h">Fig. 5 — Execution</span></div>
+    <div class="lanes" id="lanes"></div>
+    <p class="note" id="lane-note"></p>
+    <div class="figline"><span class="label">Fig. 6 — How many samples settle, at each strength</span><span class="label" id="noise-key"></span></div>
+    <div class="fig noise-fig"><svg id="noise" role="img" aria-label="At each strength of the penalty, the share of samples that settle, against the trained circuit and against chance"></svg></div>
+    <p class="note" id="noise-note"></p>
+    <div id="budget"></div>
+  </div>
+</section>
+
+</main>
+
+<nav class="phone-tabs" aria-label="Views">
+  <button data-view="plane" aria-current="page">Batches</button>
+  <button data-view="algorithm">Algorithm</button>
+  <button data-view="backend">Backend</button>
+</nav>
+
+<footer class="foot">
+  <span class="label">Built with Qiskit · invented accounts and trades · runs on IBM Quantum hardware when the presenter starts one</span>
+  <label class="sel"><span class="label">Look</span>
+    <select id="look">
+      <option value="drafting">Drafting sheet</option>
+      <option value="instrument">Bench instrument</option>
+      <option value="datasheet">Technical datasheet</option>
+    </select>
+  </label>
+</footer>
+
+</div>
+
+<dialog id="signin">
+  <form method="dialog" id="signin-form">
+    <h2>Presenter sign-in</h2>
+    <p>Signed in, you can also sample the batches on IBM Quantum hardware, within today’s budget.</p>
+    <label for="pass">Passphrase</label>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <p class="note" id="signin-note">Prototype: any passphrase signs you in.</p>
+    <p class="note err" id="signin-err" role="alert" hidden></p>
+    <div class="row"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Sign in</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="js/decide.js"></script>
+</body>
+</html>

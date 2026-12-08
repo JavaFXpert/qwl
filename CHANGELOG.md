@@ -5,6 +5,26 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: its Decide page
+
+* `apps/finance-landscape-demo/web/decide.html`: the course notebook's settlement (unit 1, section 1.2). Fig. 1 shows
+  every batch of trades as a tile, highest priority first, whether it settles and the best; after a run, the batches
+  QAOA proposed, strength by strength, and the choice. Tap a tile to trace it account by account. Edit mode changes
+  the ledger: tap a number and step it, and add or remove trades (3 to 8) and accounts (2 to 4). The Algorithm tab has
+  five parts (the ledger and a batch traced; what checking every batch shows, with the notebook's three lessons
+  worked out for the ledger shown; the score and its penalty at five strengths; QAOA proposes and the ledger
+  decides; what it shows and doesn't, with random guessing's chance of finding the best batch). The Backend tab sets
+  the shots a strength (16 to 128) and compares the share of samples that settle with the trained circuit and chance.
+* It is the first page: the row of links under each title starts with it, and `index.html` sends a visitor to it.
+* `js/settlement.js` is the workload's module (`examples/lib/trade_settlement.py`) line for line, so the page can
+  train, sample and choose itself; a test holds it to the module's numbers. `web/data/decide.json` holds a run of
+  `examples/19-trade-settlement.qwl.yaml` on the ideal simulator for four ledgers (`tools/record.py ... decide`): the
+  notebook's, A starting at $70 (the best batch becomes T3 and T4), six trades, and eight between four accounts.
+* The server has the Decide page (`/api/decide/...`): a ledger within the page's bounds and 16, 32, 64 or 128 shots a
+  strength, sent on with the number of trades. Its hardware runs go under the trade-settlement template, whose code is
+  `FINANCE_LANDSCAPE_DEMO_SETTLEMENT_TEMPLATE` (in `render.yaml`, not synced); without it the Decide page offers no
+  hardware runs and the others are unaffected. The server has 94 tests; the README states 517.
+
 ### The service runs the trade-settlement example, and has a template for it
 
 * The image registers `trade-settlement` (`examples/19-trade-settlement.qwl.yaml` with its module).

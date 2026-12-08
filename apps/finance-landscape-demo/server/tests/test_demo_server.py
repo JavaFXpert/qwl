@@ -127,8 +127,9 @@ def test_the_pages_are_served_with_strict_headers(make):
     assert r.status_code == 200 and "Pricing an option" in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
     assert r.headers["x-content-type-options"] == "nosniff"
-    assert "price.html" in client.get("/").text
+    assert "decide.html" in client.get("/").text                                  # the notebook's first example
     assert client.get("/data/price.json").json()[0]["key"] == "k100"
+    assert client.get("/data/decide.json").json()[0]["key"] == "nb"
 
 
 def test_without_the_service_the_pages_replay_recorded_runs(make):
@@ -552,7 +553,7 @@ def test_a_risk_run_needs_a_machine_with_three_qubits(make):
     client, service = make()
     signed_in(client)
     assert client.get("/api/session").json()["hardware"] == ["price", "risk"]      # one template covers both;
-    # the Learn page's is another (FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE), not set here
+    # the Decide and Learn pages' are others (FINANCE_LANDSCAPE_DEMO_SETTLEMENT_TEMPLATE, ..._FEATURES_TEMPLATE), not set
     assert [m["name"] for m in client.get("/api/risk/machines").json()["machines"]] == ["ibm_fez", "ibm_torino",
                                                                                       "ibm_kingston"]
     r = client.post("/api/risk/hardware-runs", json={**RISK, "backend": "ibm_pair"})
@@ -601,4 +602,66 @@ def test_without_its_own_template_the_learn_page_has_no_hardware(make):
     signed_in(client)
     assert "learn" not in client.get("/api/session").json()["hardware"]
     assert client.post("/api/learn/hardware-runs", json={"model": {"dataset": "moons"}}).status_code == 503
+    assert service.asked == []
+
+
+# ---------------------------------------------------------------- the Decide page
+LEDGER = {"accounts": [[40, 0], [10, 1], [0, 1]],                       # the notebook's
+          "trades": [[0, 1, 40, 1, 8], [1, 2, 30, 1, 7], [2, 0, 20, 1, 6], [0, 2, 70, 1, 20]]}
+
+
+def test_the_decide_page_sends_a_ledger_and_the_server_works_out_the_inputs(make):
+    client, service = make(templates={**TEMPLATES, "trade-settlement": "abcdef987654"})
+    r = client.post("/api/decide/simulations", json={"model": LEDGER, "shots": 64})
+    assert r.status_code == 202, r.text
+    assert service.asked[0][1:3] == ("/workloads/trade-settlement/simulations",
+                                     {"inputs": {"trade_count": 4, **LEDGER, "shots": 64}})
+    assert r.json()["run"].split(".")[1] == "decide"
+    client.post("/api/decide/simulations", json={"model": LEDGER})
+    assert service.asked[-1][2]["inputs"]["shots"] == 32                           # the page's default
+    signed_in(client)
+    assert client.get("/api/session").json()["hardware"] == ["decide", "price", "risk"]
+    r = client.post("/api/decide/hardware-runs", json={"model": LEDGER, "shots": 16})
+    assert r.status_code == 202 and service.asked[-1][2] == {"template": "abcdef987654", "backend": "ibm_fez",
+                                                             "inputs": {"trade_count": 4, **LEDGER, "shots": 16}}
+    found = client.get("/api/decide/hardware-runs/current").json()                 # a reloaded page gets its ledger
+    assert found["model"] == LEDGER and found["shots"] == 16
+
+
+def ledger(**change):
+    accounts, trades = [list(a) for a in LEDGER["accounts"]], [list(t) for t in LEDGER["trades"]]
+    for (kind, i, j), v in change.get("cells", {}).items():
+        (accounts if kind == "a" else trades)[i][j] = v
+    return {"accounts": change.get("accounts", accounts), "trades": change.get("trades", trades)}
+
+
+@pytest.mark.parametrize("model, shots", [
+    (ledger(accounts=[[40, 0]]), 32),                                              # one account
+    (ledger(accounts=[[0, 0]] * 5), 32),                                           # five
+    (ledger(trades=LEDGER["trades"][:2]), 32),                                     # two trades
+    (ledger(trades=LEDGER["trades"] * 3), 32),                                     # twelve
+    (ledger(cells={("a", 0, 0): 210}), 32),                                        # $210 in an account
+    (ledger(cells={("a", 1, 1): -1}), 32),
+    (ledger(cells={("t", 0, 1): 0}), 32),                                          # A pays A
+    (ledger(cells={("t", 0, 1): 3}), 32),                                          # no account D
+    (ledger(cells={("t", 0, 2): 0, ("t", 0, 3): 0}), 32),                          # moves nothing
+    (ledger(cells={("t", 0, 4): 0}), 32),                                          # priority 0
+    (ledger(cells={("t", 0, 4): 21}), 32),
+    (ledger(cells={("t", 0, 3): 4}), 32),
+    (LEDGER, 48),                                                                  # shots
+    ({**LEDGER, "extra": 1}, 32),
+    ({"accounts": [[40.5, 0], [10, 1], [0, 1]], "trades": LEDGER["trades"]}, 32),   # whole dollars only
+])
+def test_a_ledger_outside_the_pages_bounds_never_reaches_the_service(make, model, shots):
+    client, service = make()
+    r = client.post("/api/decide/simulations", json={"model": model, "shots": shots})
+    assert r.status_code == 422, (model, r.text)
+    assert service.asked == []
+
+
+def test_without_its_own_template_the_decide_page_has_no_hardware(make):
+    client, service = make()
+    signed_in(client)
+    assert "decide" not in client.get("/api/session").json()["hardware"]
+    assert client.post("/api/decide/hardware-runs", json={"model": LEDGER}).status_code == 503
     assert service.asked == []

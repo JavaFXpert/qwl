@@ -1,7 +1,13 @@
 # Finance landscape demo
 
 Web pages for unit 1 of the course, *Where Quantum Computing Fits in Finance*: one page per example the unit works
-through. So far there are three. Two are by amplitude estimation (Suzuki et al., arXiv:1904.10246), each compared
+through. There are four. The first is a decision:
+
+* **Decide** (`decide.html`): the unit's settlement (its section 1.2). Three accounts, four trades, and which of them
+  can settle together: every batch is checked against the ledger, QAOA proposes batches under a penalty at five
+  strengths, and the ledger check chooses. Edit the accounts and the trades.
+
+Two are by amplitude estimation (Suzuki et al., arXiv:1904.10246), each compared
 with the exact sum, classical Monte Carlo and ordinary sampling of a quantum circuit:
 
 * **Price** (`price.html`): the unit's option (its section 1.3). Pick or edit the option, press Simulate, and watch each
@@ -9,7 +15,7 @@ with the exact sum, classical Monte Carlo and ordinary sampling of a quantum cir
 * **Risk** (`risk.html`): the unit's two loans (its section 1.4). Move their dependence and watch the chance of a
   severe loss change while the expected loss stays put; estimate either.
 
-The third is a fair comparison of features for a classifier:
+The fourth is a fair comparison of features for a classifier:
 
 * **Learn** (`learn.html`): the unit's quantum features (its section 1.5). A two-qubit circuit's five expectation
   values become an observation's features, and a logistic regression on them is compared with one on the original
@@ -18,7 +24,7 @@ The third is a fair comparison of features for a classifier:
 A row of links under the title moves between the pages.
 
 * `web/` holds the pages: plain JavaScript modules, SVG and CSS, with no build step. `server/` is their server.
-  `index.html` sends a visitor to the Price page.
+  `index.html` sends a visitor to the Decide page, the unit's first example.
   * `js/model.js` holds the mathematics, line for line the workload's own module
     (`examples/lib/amplitude_estimation.py`): the model and its checks, the circuits' angles (the multiplexed
     rotations included), the circuits themselves with a small exact simulator, the likelihood, the Wilson interval
@@ -34,14 +40,21 @@ A row of links under the title moves between the pages.
     (`examples/lib/quantum_features.py`): the scaling and the angles, the exact features, the quadratic map, the
     logistic regression (by Newton's method, as scikit-learn's), the choice of C on validation rows and the scores. A
     test holds the two to the same numbers. `js/learn.js` is the page's own pieces.
+  * `js/settlement.js` holds the Decide page's mathematics, line for line the workload's own module
+    (`examples/lib/trade_settlement.py`): the ledger check of every batch, the penalised score, the circuit's exact
+    distribution, the training at each strength and the choice. A test holds the two to the same numbers.
+    `js/decide.js` is the page's own pieces.
   * `css/looks.css` holds three looks (Drafting sheet, Bench instrument, Technical datasheet), copied unchanged from
     the MaxCut demo; the footer's Look menu switches between them.
+* `web/data/decide.json` holds runs of `examples/19-trade-settlement.qwl.yaml` on the ideal simulator at 32 shots a
+  strength: the notebook's ledger, the same with A starting at $70 (T4 can then settle, and the best batch becomes
+  T3 and T4), six trades, and eight between four accounts.
 * `web/data/price.json` and `web/data/risk.json` hold runs of `examples/17-amplitude-estimation.qwl.yaml` on the
   ideal simulator, one for each preset: the notebook's call at a strike of $100, and at $110, $120 and $90; the
   notebook's loans at a dependence of 0, 0.8 and 1, and their expected loss at 0.8. `web/data/learn.json` holds runs
   of `examples/18-quantum-features.qwl.yaml` on the ideal simulator, one for each of its datasets (the notebook's two
   moons, two circles and a checkerboard), with the observations for the page to draw. `tools/record.py` makes them
-  (`python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data [price|risk|learn]`); it
+  (`python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data [decide|price|risk|learn]`); it
   runs locally and contacts nothing.
 
 Code is copied from the portfolio-selection demo, not shared with it: the apps are distinct.
@@ -72,7 +85,7 @@ at a hardware job's pace, with example budget figures.
 
 The page never names the workload language or where its service runs (a test checks this); Qiskit, amplitude
 estimation and IBM Quantum are named. It claims no quantum advantage: with two scenarios the exact sum is trivial,
-and the Learn page's circuit is easy to simulate.
+the Learn page's circuit is easy to simulate, and with a few trades random guessing finds the best batch too.
 
 ## The Risk page
 
@@ -88,6 +101,25 @@ and the Learn page's circuit is easy to simulate.
   methods, with what a rare event does to ordinary sampling's interval; and what it shows and doesn't, with Dri and
   colleagues' work on noisy hardware.
 * **Backend:** as the Price page's, with four circuits on three qubits.
+
+## The Decide page
+
+* **Fig. 1:** every batch as a tile, highest priority first: its trades (1 in, 0 out), its priority, whether it settles
+  (faint and dashed if not) and a star on the best. After a run, the batches proposed are shaded, strength by
+  strength as the replay goes, and the choice is outlined. Tap a tile to trace it in the Ledger part.
+* **Edit ledger** (with Cancel and Done): the accounts and the trades as two tables. Tap a number, then change it
+  with − and +: an account's cash ($0 to $200, in tens) and shares (0 to 5); a trade's buyer and seller (stepping
+  through the accounts), cash ($0 to $200), shares (0 to 3) and priority (1 to 20). Trades and accounts can be added
+  and removed: 3 to 8 trades, 2 to 4 accounts.
+* **Algorithm**, in five parts, after the notebook's section 1.2: the ledger, the rules and one batch traced account
+  by account (opening + net change = closing); what checking every batch shows (the notebook's three lessons,
+  worked out for the ledger shown: a trade that never settles, one that settles only in company, more is not always
+  better) and why listing every batch stops working, with the note on simultaneous and step-by-step settlement; the
+  score and its penalty (the lowest-scoring batch at each strength, and whether it settles); QAOA proposes, the ledger
+  decides (the circuit, and the share of samples that settle at each strength against chance); and what it shows and
+  doesn't, with random guessing's chance of finding the best batch, the notebook's Check 1.2, and the research.
+* **Backend:** the shots a strength (16, 32, 64 or 128), one sampler job of five circuits, and the share of samples
+  that settle at each strength, sampled against the trained circuit and chance.
 
 ## The Learn page
 
@@ -119,23 +151,27 @@ environment; the pages never see it.
   workload's inputs (the risk-neutral weights, the payoffs, the bound and the discount) as the page's `model.js` and
   the recorder do; the Risk page sends its loans, and the server works out the four joint outcomes. Tests hold the
   three to the same numbers. Price and Risk share the workload and its template; each page follows only its own runs.
-  The Learn page sends a dataset and the precision, which the server passes on as they are.
+  The Learn page sends a dataset and the precision, which the server passes on as they are. The Decide page sends
+  its ledger, and the server sends it on with the number of trades.
 * **Anyone** can simulate. For the Price page the server checks the option before the service sees it (a down price
   of $40 to $195, an up price of $45 to $200, a strike of $50 to $200, a rate of 0 to 10%, and no free money: down <
   $100 × (1 + rate) < up; 64, 128, 256, 512 or 1024 shots per circuit), and for the Risk page the loans (a chance of
   default of 1% to 30%, each loss given default 10% to 100%, a dependence of 0 to 1, a threshold of $0 to $190, and
-  the chance of a severe loss or the expected loss), and for the Learn page a dataset (moons, circles or xor) and a
-  precision of 0.05 or 0.1. It allows 20 simulations per visitor's
+  the chance of a severe loss or the expected loss), for the Learn page a dataset (moons, circles or xor) and a
+  precision of 0.05 or 0.1, and for the Decide page the ledger (2 to 4 accounts of $0 to $200 and 0 to 5 shares; 3 to
+  8 trades between two different accounts, $0 to $200 and 0 to 3 shares, not both 0, priority 1 to 20, in whole
+  numbers; 16, 32, 64 or 128 shots a strength). It allows 20 simulations per visitor's
   address every 10 minutes, all pages together (`FINANCE_LANDSCAPE_DEMO_SIMULATIONS`). The page follows the run, then
   replays it power by power.
 * **The presenter** signs in with a passphrase and can also run on IBM hardware. A run goes under the approval
   template of the page's workload, which a person approved at a terminal on the service (for the Price and Risk pages,
   `service/workloads/amplitude-estimation.template.yaml`; for the Learn page,
-  `service/workloads/quantum-features.template.yaml`). The service and QWL check the template, its machines, its
+  `service/workloads/quantum-features.template.yaml`; for the Decide page,
+  `service/workloads/trade-settlement.template.yaml`). The service and QWL check the template, its machines, its
   inputs and its budget before anything reaches IBM; the server adds no way round them. A run is one job.
 * **The machine.** Beside "Run on IBM Quantum", the presenter's Machine menu offers "Least busy" (the default) and each
   machine the template allows that is taking jobs now, with its queue: the machines IBM says will run a job now, with
-  room for the page's qubits (two for Price and Learn, three for Risk), least busy first (`GET /api/PAGE/machines`, from the service's `GET /backends`, asked
+  room for the page's qubits (two for Price and Learn, three for Risk, eight for Decide), least busy first (`GET /api/PAGE/machines`, from the service's `GET /backends`, asked
   again after a minute). "Least busy" becomes a machine when the run starts, and the run names it: the service never
   sees `least_busy`. A machine that stops taking jobs is refused before anything is sent.
 * The service answers a hardware run only once it has been submitted; the server waits up to 5 minutes, and if the
@@ -156,6 +192,7 @@ environment; the pages never see it.
 | `FINANCE_LANDSCAPE_DEMO_PRESENTER` | The passphrase's hash, from `python -m finance_landscape_demo passphrase` (secret) |
 | `FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE` | The code of the amplitude-estimation template approved on the service (the Price and Risk pages') |
 | `FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE` | The code of the quantum-features template approved on the service (the Learn page's) |
+| `FINANCE_LANDSCAPE_DEMO_SETTLEMENT_TEMPLATE` | The code of the trade-settlement template approved on the service (the Decide page's) |
 | `FINANCE_LANDSCAPE_DEMO_SECRET` | Signs the cookie and the run tokens. Without it, a restart signs the presenter out |
 | `FINANCE_LANDSCAPE_DEMO_BEHIND_PROXY` | `1` on a host's proxy: a visitor's address is the last one in `X-Forwarded-For` |
 | `FINANCE_LANDSCAPE_DEMO_SECURE_COOKIES` | Default `1`. `0` only to sign in over plain HTTP on your own machine |
@@ -185,6 +222,9 @@ blueprint). On your Mac:
    `cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/quantum-features.template.yaml`. Put its
    code in `FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE`. Without it, the Learn page offers no hardware runs; the other
    pages are not affected.
+5. The same for the Decide page's workload: `qwl-remote simulate trade-settlement`, then in the qwl-service shell
+   `cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/trade-settlement.template.yaml`. Put its
+   code in `FINANCE_LANDSCAPE_DEMO_SETTLEMENT_TEMPLATE`.
 
 After the first deploy, check the visitor-address setting as for the other demos: the log line "simulations limited
 for ADDRESS" should show a visitor's address, not the host's.
@@ -207,13 +247,16 @@ http://127.0.0.1:8765/.
   the same inputs,
   `model.js` works out the angles, circuits, likelihood and estimate exactly as the workload's module does, the Learn
   recordings are the workload's fit of the exact features, `learning.js` makes the whole comparison as the workload's
-  module does (from exact features and from noisy ones), the pages name neither the workload language nor the host,
+  module does (from exact features and from noisy ones), the Decide recordings agree with the workload's check of
+  their archives, `settlement.js` scores, trains and chooses as the workload's module does, the recorder and the
+  server turn a ledger into the same inputs, the pages name neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (75 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (94 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the
-  Learn page's own template, real simulations of the three pages through the real service over HTTP, and the pages in
+  Learn and Decide pages' own templates, the Decide page's bounds, real simulations of the four pages through the
+  real service over HTTP, and the pages in
   a browser with their server (sign-in, a hardware run followed after sign-in, the choice of machine, a visitor's
-  edited option and edited loans simulated, a dataset compared at another precision),
+  edited option and edited loans simulated, a dataset compared at another precision, an edited ledger settled),
   where Node's Playwright is installed. Nothing reaches IBM or the deployed service.

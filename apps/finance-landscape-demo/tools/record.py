@@ -2,7 +2,11 @@
 page replays, and how long the run took. Runs locally and contacts nothing.
 
     python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data            every page
-    python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data risk       one of them
+    python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data decide     one of them
+
+Decide (the course notebook's section 1.2): examples/19-trade-settlement.qwl.yaml on the notebook's three accounts
+and four trades, the same with A starting at $70 (T4 can then settle), six trades, and eight between four accounts, at
+32 shots per strength of the penalty.
 
 Price (the course notebook's section 1.3): an asset worth $100 today and $80 or $130 on the payoff date, money growing
 5% over the period, and a call struck at $100 (the notebook's), $110 (its check), $120 (its "try one number") or $90
@@ -31,9 +35,20 @@ EXAMPLES = pathlib.Path(__file__).resolve().parents[3] / "examples"
 TODAY = 100
 SHOTS = 256
 KEEP = ("estimate", "exact", "error", "amplitude", "trace", "ordinary", "monte_carlo", "work")
+DECIDE_KEEP = ("choice", "exact_best", "found_best", "gap", "archive", "per_strength", "feasible_share",
+               "feasible_by_chance", "beats_guessing", "batches")
 LEARN_KEEP = ("results", "quantum_log_loss", "constant_log_loss", "exact_quantum_log_loss", "feature_error", "sizes")
 FEATURE_DATA = EXAMPLES / "lib" / "feature_data.json"
 
+NOTEBOOK_ACCOUNTS = [[40, 0], [10, 1], [0, 1]]
+NOTEBOOK_TRADES = [[0, 1, 40, 1, 8], [1, 2, 30, 1, 7], [2, 0, 20, 1, 6], [0, 2, 70, 1, 20]]
+DECIDE_PRESETS = [
+    ("nb", "The notebook's four trades", {"accounts": NOTEBOOK_ACCOUNTS, "trades": NOTEBOOK_TRADES}),
+    ("a70", "A starts with $70", {"accounts": [[70, 0], [10, 1], [0, 1]], "trades": NOTEBOOK_TRADES}),
+    ("six", "Six trades", {"accounts": NOTEBOOK_ACCOUNTS, "trades": NOTEBOOK_TRADES + [[2, 1, 10, 1, 5], [1, 0, 20, 1, 4]]}),
+    ("eight", "Eight trades, four accounts", {"accounts": [[50, 0], [20, 1], [0, 2], [30, 1]], "trades": NOTEBOOK_TRADES + [
+        [3, 2, 30, 1, 9], [2, 3, 40, 1, 5], [1, 3, 20, 1, 6], [3, 0, 10, 1, 3]]}),
+]
 NOTEBOOK_OPTION = {"down": 80, "up": 130, "rate": 0.05}
 PRICE_PRESETS = [
     ("k100", "The notebook's call, strike $100", {**NOTEBOOK_OPTION, "strike": 100}),
@@ -75,6 +90,12 @@ def risk_inputs(loans):
             "bound": loans["lgd1"] + loans["lgd2"], "discount": 1}
 
 
+def decide_inputs(ledger):
+    """The workload's inputs for a ledger: the number of trades, the accounts and the trades (settlement.js; the
+    server's ledger_inputs())."""
+    return {"trade_count": len(ledger["trades"]), "accounts": ledger["accounts"], "trades": ledger["trades"]}
+
+
 LEARN_PRESETS = [
     ("moons", "The notebook's two moons", {"dataset": "moons"}),
     ("circles", "Two circles", {"dataset": "circles"}),
@@ -88,7 +109,8 @@ def learn_inputs(model):
 
 
 # page: (presets, the model's inputs, the workload, the page's setting and its value when recorded, outputs kept)
-PAGES = {"price": (PRICE_PRESETS, price_inputs, "17-amplitude-estimation.qwl.yaml", "shots", SHOTS, KEEP),
+PAGES = {"decide": (DECIDE_PRESETS, decide_inputs, "19-trade-settlement.qwl.yaml", "shots", 32, DECIDE_KEEP),
+         "price": (PRICE_PRESETS, price_inputs, "17-amplitude-estimation.qwl.yaml", "shots", SHOTS, KEEP),
          "risk": (RISK_PRESETS, risk_inputs, "17-amplitude-estimation.qwl.yaml", "shots", SHOTS, KEEP),
          "learn": (LEARN_PRESETS, learn_inputs, "18-quantum-features.qwl.yaml", "precision", 0.05, LEARN_KEEP)}
 
@@ -116,7 +138,9 @@ def main(folder, *pages):
             given = inputs(model)
             run = record(given, workload, setting, value, keep)
             entry = {"key": key, "name": name, "model": model, "inputs": given, setting: value, "ideal": run}
-            if page == "learn":
+            if page == "decide":
+                print(page, key, run["choice"]["bits"], run["exact_best"]["bits"], run["seconds"], "s", flush=True)
+            elif page == "learn":
                 entry["points"] = json.loads(FEATURE_DATA.read_text())[model["dataset"]]
                 print(page, key, round(run["quantum_log_loss"], 3), run["seconds"], "s", flush=True)
             else:

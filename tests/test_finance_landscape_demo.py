@@ -273,7 +273,7 @@ def test_learn_presets_are_the_recorders_and_the_workloads_datasets():
     assert [p["model"]["dataset"] for p in LEARN] == ["moons", "circles", "xor"]          # the workload's, the notebook's first
     for preset in LEARN:
         assert preset["precision"] == 0.05 and preset["points"] == data[preset["model"]["dataset"]]
-    assert list(record.PAGES) == ["price", "risk", "learn"]
+    assert list(record.PAGES) == ["decide", "price", "risk", "learn"]
     assert record.PAGES["learn"][2:] == ("18-quantum-features.qwl.yaml", "precision", 0.05, record.LEARN_KEEP)
 
 
@@ -329,3 +329,109 @@ def test_learning_js_is_the_workloads_module(qf, name):
             if "weights" in b:
                 assert np.allclose(a["weights"], b["weights"], rtol=0, atol=1e-7)
                 assert np.allclose(a["scaler"]["mean"], b["scaler"]["mean"], rtol=0, atol=1e-12)
+
+
+# ---------------------------------------------------------------------------------------------------- Decide
+DECIDE = json.loads((WEB / "data" / "decide.json").read_text())
+SETTLEMENT = (WEB / "js" / "settlement.js").as_uri()
+
+
+@pytest.fixture
+def ts(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "examples"))
+    import lib.trade_settlement
+
+    return lib.trade_settlement
+
+
+def test_decide_presets_are_the_recorders_and_open_on_the_notebooks_ledger():
+    record = recorder()
+    assert [(p["key"], p["name"], p["model"], p["inputs"]) for p in DECIDE] == [
+        (k, n, m, record.decide_inputs(m)) for k, n, m in record.DECIDE_PRESETS]
+    assert DECIDE[0]["model"] == {"accounts": [[40, 0], [10, 1], [0, 1]],            # the notebook's section 1.2
+                                  "trades": [[0, 1, 40, 1, 8], [1, 2, 30, 1, 7], [2, 0, 20, 1, 6], [0, 2, 70, 1, 20]]}
+    assert all(p["shots"] == 32 for p in DECIDE) and list(record.PAGES)[0] == "decide"
+
+
+@needs_qiskit
+@pytest.mark.parametrize("preset", DECIDE, ids=[p["key"] for p in DECIDE])
+def test_recorded_settlement_is_the_workloads_check_of_its_archive(ts, preset):
+    """The exact best is the module's; every batch in the archive is checked as the module checks it; the choice is
+    the archive's feasible batch of highest priority; each strength's training is the module's."""
+    accounts, trades = preset["model"]["accounts"], preset["model"]["trades"]
+    run, training = preset["ideal"], ts.train(accounts, trades)
+    opening, moves, priorities = ts.model(accounts, trades)
+    x = ts.batches(len(trades))
+    ok, closing = ts.feasible(opening, moves, x), ts.closing(opening, moves, x)
+    exact = max((k for k in range(len(x)) if ok[k]), key=lambda k: (x[k] @ priorities, -x[k].sum(), -k))
+    assert run["exact_best"]["bits"] == ts._bits(x[exact]) and run["found_best"] and run["gap"] == 0
+    for b in run["archive"]:
+        k = int(b["bits"][::-1], 2)
+        assert b["feasible"] == bool(ok[k]) and b["priority"] == x[k] @ priorities and b["closing"] == closing[k].tolist()
+    feasible = [b for b in run["archive"] if b["feasible"]]
+    assert run["choice"]["bits"] == max(feasible, key=lambda b: (b["priority"], -b["bits"].count("1"), -int(b["bits"][::-1], 2)))["bits"]
+    assert run["feasible_by_chance"] == pytest.approx(ok.mean()) and run["batches"]["proposed"] == len(run["archive"])
+    for got, slopes, ideal in zip(run["per_strength"], training["slopes"], training["ideal"]):
+        assert got["slopes"] == pytest.approx(slopes) and got["ideal"] == pytest.approx(ideal)
+
+
+@needs_qiskit
+@needs_node
+def test_settlement_js_is_the_workloads_module(ts):
+    """settlement.js: the ledger check, the score, the training at each strength and the choice give the module's
+    numbers, on the notebook's ledger and random ones of 3 to 8 trades."""
+    rng = np.random.default_rng(8)
+    cases = [(p["model"]["accounts"], p["model"]["trades"]) for p in DECIDE]
+    for n in (3, 5, 7):
+        a = int(rng.integers(2, 5))
+        accounts = [[int(rng.integers(0, 10)) * 10, int(rng.integers(0, 3))] for _ in range(a)]
+        cases.append((accounts, [[*map(int, rng.choice(a, 2, replace=False)), int(rng.integers(1, 11)) * 10, 1,
+                                  int(rng.integers(1, 21))] for _ in range(n)]))
+    script = (f"import * as S from {json.dumps(SETTLEMENT)};\nconst cases = {json.dumps(cases)};\n"
+              "console.log(JSON.stringify(cases.map(([a, t]) => { const L = S.ledger(a, t), tr = S.train(L);\n"
+              "  const drawn = tr.map((x, w) => Array.from({ length: 20 }, (_, i) => (i * 7 + w * 3) % L.N));\n"
+              "  return { scores: S.STRENGTHS.map((w) => Array.from(S.scores(L, w))), feasible: Array.from(L.feasible),\n"
+              "           train: tr.map((x) => ({ slopes: x.slopes, ideal: x.ideal, f: x.ideal_feasible, kappa: x.kappa })),\n"
+              "           out: S.choose(L, tr, drawn) }; })));")
+    done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+
+    class Drawn:
+        def __init__(self, n, draws):
+            self.n, self.draws, self.shape = n, draws, (len(draws),)
+
+        def get_bitstrings(self, k):
+            return [format(i, f"0{self.n}b") for i in self.draws[k]]
+
+    for (accounts, trades), got in zip(cases, json.loads(done.stdout)):
+        opening, moves, priorities = ts.model(accounts, trades)
+        x = ts.batches(len(trades))
+        assert got["feasible"] == ts.feasible(opening, moves, x).astype(int).tolist()
+        for w, scores in zip(ts.STRENGTHS, got["scores"]):
+            q, offset = ts.qubo(opening, moves, priorities, w)
+            assert np.allclose(scores, ts.score(q, offset, x), rtol=0, atol=1e-12)
+        training = ts.train(accounts, trades)
+        assert np.allclose([t["slopes"] for t in got["train"]], training["slopes"], rtol=0, atol=1e-9)
+        assert np.allclose([t["ideal"] for t in got["train"]], training["ideal"], rtol=0, atol=1e-10)
+        assert np.allclose([t["f"] for t in got["train"]], training["ideal_feasible"], rtol=0, atol=1e-10)
+        assert np.allclose([t["kappa"] for t in got["train"]], training["kappa"], rtol=0, atol=1e-12)
+        N = 2 ** len(trades)
+        want = ts.choose(Drawn(len(trades), [[(i * 7 + w * 3) % N for i in range(20)] for w in range(5)]), accounts, trades, training)
+        out = got["out"]
+        for key in ("choice", "exact_best", "found_best", "gap", "batches", "archive"):
+            assert out[key] == want[key], key
+        for key in ("feasible_share", "feasible_by_chance", "beats_guessing"):
+            assert out[key] == pytest.approx(want[key], abs=1e-10), key
+
+
+def test_the_server_works_out_the_ledgers_inputs_as_the_page_and_the_recorder_do(monkeypatch):
+    import sys
+
+    pytest.importorskip("fastapi")
+    spec = importlib.util.spec_from_file_location("finance_pages", DEMO / "server" / "finance_landscape_demo" / "pages.py")
+    pages = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "finance_pages", pages)
+    spec.loader.exec_module(pages)
+    record = recorder()
+    for preset in DECIDE:
+        assert pages.ledger_inputs(preset["model"]) == record.decide_inputs(preset["model"]) == preset["inputs"]
