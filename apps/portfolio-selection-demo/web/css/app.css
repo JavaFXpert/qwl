@@ -245,3 +245,23 @@ dialog .err { color: var(--cut); }
 @media (prefers-reduced-motion: reduce) {
   .bar i, .lane .track i { transition: none; }
 }
+/* Review and glossary: the header's button, and the dialog with its tabs (the finance-landscape page's "Where this fits") */
+.fits-open { white-space: nowrap; font: 500 12px var(--mono); color: var(--ink); background: none; border: 1px solid var(--rule); border-radius: var(--radius); padding: 4px 8px; cursor: pointer; }
+dialog.fits { width: min(760px, calc(100vw - 24px)); height: calc(100dvh - 24px); max-height: 860px; padding: 0; }
+dialog.fits[open] { display: flex; flex-direction: column; }
+.fits-tabs { display: flex; gap: 0; padding: 12px 22px 0; flex: none; }
+.fits-tabs .btn { min-height: 36px; padding: 0 12px; font-size: 12px; }
+.fits-tabs .btn[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+.fits-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.fits-body[hidden] { display: none; }
+.fits-foot { flex: none; padding: 10px 22px 14px; border-top: 1px solid var(--hair); }
+.glossary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13px; }
+.glossary dt { font-weight: 600; }
+.glossary dd { margin: 0; }
+@media (max-width: 640px) {
+  .fits-body { padding: 16px; }
+  .fits-tabs { padding: 10px 16px 0; }
+  .fits-tabs .btn { padding: 0 8px; font-size: 11px; }
+  .glossary { grid-template-columns: 1fr; gap: 2px; }
+  .glossary dd { margin-bottom: 8px; }
+}

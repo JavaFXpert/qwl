@@ -1,5 +1,6 @@
 import * as M from './model.js';
 import { openSandbox } from './sandbox.js';
+import { mountReview } from './review.js';
 
 {
   const $ = (id) => document.getElementById(id);
@@ -990,6 +991,25 @@ import { openSandbox } from './sandbox.js';
     note: 'The notebook’s logical order puts each pair’s lower-value bit first: a₀ then a₁. Qiskit prints a label from the highest qubit down, so its label is the pair reversed: the page’s a₀a₁ = 10 (one unit) is Qiskit’s 01. Reverse before decoding.',
   };
   $('sandbox-open').addEventListener('click', () => openSandbox(SANDBOX));
+
+  // The notebook's closing "Review across the course" (its 3.10) and the course glossary's terms this page uses
+  mountReview({
+    label: 'Review and glossary',
+    intro: '<p>The quantum circuit proposes candidates; classical calculations establish what they mean and whether they are allowed. The comparison keeps every seed, including failures, so its conclusion applies to the complete experiment. A different architecture or financial model needs its own matched reference and cost accounting.</p>',
+    review: [
+      ['Unit 1 covered settlement, option pricing, credit risk, and prediction. Which is optimization, which are estimation, and which is learning?',
+        'Settlement is optimization: choosing among allowed batches. Pricing and credit risk are estimation: calculating a quantity from a supplied model. Prediction is learning: fitting to observed data and judging on data that was held out.'],
+      ['In Units 2 and 3, what does the quantum circuit do, and what stays classical?',
+        'The QAOA circuit proposes candidate portfolios as measured bitstrings. Classical code builds the score, trains the circuit’s settings, and then evaluates every candidate’s profit, fees, cash, and risk, applies the rules, and makes the final selection. On this page: the Circuit part proposes, the Rules and Compare parts decide.'],
+      ['In Unit 3, which rules decide whether a holding is allowed?',
+        'The budget (exactly $400 in final holdings), the limit of 0 to 3 units per asset, any sector cap or cap on the number of assets held, cash that stays nonnegative after fees, and a CVaR limit when the case sets one. A candidate that breaks any of them is not allowed, however often it was sampled. The editor (✎ Edit case) holds every one of them.'],
+      ['Several methods tie on this small example. Is that evidence of a quantum benefit?',
+        'No. A small grid can be covered by several methods, so matching the exact answer need not distinguish them. Further investigation needs a useful difference under matched rules and a capable classical comparison, counting preparation, training, sampling, and evaluation. A tie with extra quantum work supports keeping the simpler classical approach for this example; it does not settle larger cases.'],
+    ],
+    terms: ['Optimization', 'Expected value', 'Variance and standard deviation', 'Covariance', 'CVaR (conditional value at risk)',
+      'Return weight (w)', 'QUBO', 'Penalty (λ)', 'Feasible', 'Dominance and Pareto front', 'QAOA', 'Cost layer and mixer', 'Shot',
+      'Archive', 'Exact reference', 'Random (uniform) baseline'],
+  });
 
   function rulesPart() {
     const { rows, rules } = cur(), budget = rows.filter((_, i) => ON_BUDGET[i]);

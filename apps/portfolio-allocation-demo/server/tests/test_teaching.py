@@ -209,3 +209,29 @@ def test_a_sandbox_steps_one_layer_on_stdys_two_switches(serve):
     assert "Lowest score: k = 3" in found["w0"]                                  # at w = 0 the penalty pulls to three
     assert "Lowest score: k = 0" in found["none"]                                # with no penalty, variance wants none
     assert "Lowest score: k = 2" in found["weak"]                                # even the weak 0.01 pulls to two
+
+
+def test_the_review_across_the_course_and_the_glossary(serve):
+    """The header's "Review and glossary" opens on notebook 3's closing "Review across the course", its four
+    questions in its words, each with the answer behind a toggle; the other tab gives the course glossary's terms
+    this page uses."""
+    found = look(serve(), """
+      await p.click('#open-review'); out.open = await p.$eval('#review', (d) => d.open);
+      out.tabs = await p.$$eval('#review [role="tab"]', (els) => els.map((e) => e.textContent));
+      out.questions = await p.$$eval('#review .fits-body[data-pane="review"] .check', (els) => els.length);
+      out.shut = await p.$$eval('#review .fits-body[data-pane="review"] details', (els) => els.every((d) => !d.open));
+      out.review = await text('#review .fits-body[data-pane="review"]');
+      out.termsHidden = await p.$eval('#review .fits-body[data-pane="terms"]', (b) => b.hidden);
+      await p.click('#review [role="tab"][data-pane="terms"]');
+      out.reviewHidden = await p.$eval('#review .fits-body[data-pane="review"]', (b) => b.hidden);
+      out.terms = await p.$$eval('#review dt', (els) => els.map((e) => e.textContent));
+      await p.click('#close-review'); out.closed = await p.$eval('#review', (d) => !d.open);
+      await p.click('#open-review'); out.again = await p.$eval('#review .fits-body[data-pane="review"]', (b) => !b.hidden);
+    """)
+    assert found["open"] and found["closed"] and found["again"]                 # it opens on the review each time
+    assert found["tabs"] == ["Review across the course", "Glossary"]
+    assert found["questions"] == 4 and found["shut"] and found["termsHidden"] and found["reviewHidden"]
+    assert "Which is optimization, which are estimation, and which is learning?" in found["review"]
+    assert "exactly $400 in final holdings" in found["review"]
+    assert "Is that evidence of a quantum benefit?" in found["review"]
+    assert len(found["terms"]) == 16 and "Penalty (λ)" in found["terms"] and "Feasible" in found["terms"]

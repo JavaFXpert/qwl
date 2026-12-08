@@ -99,6 +99,9 @@ The page carries notebook 3's teaching the way the portfolio-selection and finan
   weight w and the penalty λ, a probability bar and an amplitude dial for each of the four states, and Qiskit's
   bit order beside the page's. It says which k scores lowest and how the mixer moves probability toward it: at
   w = 0 the penalty pulls to three; with λ = 0 the variance wants none; even the weak 0.01 pulls to two.
+* **Review and glossary**, from the header: notebook 3's closing "Review across the course", its four questions in
+  its words with the answer behind a toggle, and a Glossary tab of the course glossary's terms that this page uses
+  (16 of its 21), as the finance-landscape pages give theirs.
 
 ## With its server
 
@@ -180,7 +183,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (69 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (70 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with
