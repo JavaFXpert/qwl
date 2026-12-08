@@ -23,7 +23,9 @@ demo, a page and its own server. The owner set up the demo on Render the same da
 from the page, which followed the run step by step (below). And after pull requests 130 to 141: a second
 demo, portfolio selection, built from notebook 2 of the owner's three-notebook course (its own section below;
 deployed and working), and the way to build demos from notebooks 1 and 3 ("Building a demo
-from a course notebook").
+from a course notebook"). Then, on 2026-12-08, the finance-landscape demo from notebook 1 (pull requests 143 to 158,
+in a session of its own), and the portfolio-allocation demo from notebook 3 (its own section below; built, not yet
+set up on Render).
 
 ## Rules for a session working on this repository
 
@@ -549,10 +551,62 @@ with a constant-correlation model instead.
 **Still to check:** what a hardware run costs against the 600 s the template reserves (the template's ledger
 has it: `qwl-remote templates`); whether Render passes each visitor's address (as for the MaxCut demo).
 
+## The portfolio-allocation demo (`apps/portfolio-allocation-demo`)
+
+**Built** on 2026-12-08, from the main example of notebook 3 of the owner's course ("Portfolio Allocation and
+Rebalancing", section 3.7), in four items: the workload (`examples/20-portfolio-allocation.qwl.yaml`,
+`examples/lib/portfolio_allocation.py`), the service's registration and template
+(`service/workloads/portfolio-allocation.template.yaml`), the page, and its server (the `portfolio-allocation-demo`
+service in `render.yaml`). The demo's README has how it works and how to set it up. **Not yet set up on Render**: no
+key, passphrase or approved template; nothing has run on hardware.
+
+**The owner's decisions:**
+* A new app, not new parts of the portfolio-selection demo: the decision (how much of each asset), the encoding (two
+  qubits an asset), the circuit and the main figure all differ. Named `portfolio-allocation` (workload, template,
+  service), `apps/portfolio-allocation-demo`, planner key `portfolio-allocation-demo`.
+* The notebook's matched comparison is carried: QAOA at a weak and a sufficient budget penalty beside two local
+  searches and random guessing, all graded against the exact references of the 256 holdings. (Unlike notebook 2, where
+  the owner did not want a comparison with the classical weighted sum's best: here the comparison is the notebook's
+  main example, and it shows no advantage.)
+* Edit mode edits the case's rules only, not the four assets.
+
+**What it is.** Four fictional assets (unit 2's STDY, GROW, UTIL, HEDG), 0 to 3 units of $100 each, exactly $400
+invested: two qubits an asset, eight in all, 31 of 256 holdings on the budget. One circuit (one layer, RZ on 8 qubits,
+RZZ on all 28 pairs, RX) for every case: the menu and the fees reach it as parameter values. The angles are trained
+classically and exactly (a 41 × 41 grid over (γ, β), then a local search, in place of the notebook's COBYLA from seeded
+starts); the QPU samples **one job of six circuits** (weights 0, 0.5, 1 at the weak penalty 0.01 and at the sufficient
+one, 2 or 3), 1024 shots each by default (256 to 1024). Every other rule (sector cap, cap on assets held, cash after
+fees, a Gaussian or stress-scenario CVaR limit) is checked classically. The local searches and random guessing use a
+small random generator written for the module, so the page's `model.js` repeats them digit for digit; per-seed
+results differ from the notebook's saved ones (Local 80 misses the best profit by $3 at seeds 29 and 47 here, $1 at
+seed 47 there). Compiled for a Heron (fake Kingston, Fez, Marrakesh), the circuit is about 100 CZ, two-qubit depth 64.
+
+**What was checked.**
+* On the notebook's numbers the module gives the notebook's results: the eight cases' feasible holdings (31, 20, 11,
+  11, 4, 4, 6, 1) and exact references, the fee ledger, both risk models of no trade ($7.09 and $44), the penalty
+  bounds, the capstone's sector cap of 1 (11 holdings, best (0,1,3,0) at $20).
+* Expectations from `tools/calibrate_portfolio_allocation.py` (the eight cases and four random ones, ideal and two
+  machines' noise models): `beats_guessing` ≥ 0.3 (noisy 0.597 or more, random guessing 0.032 at most);
+  `meets_the_budget` ≥ 0.05 above chance (noisy 0.139 or more, random guessing 0.016 at most). Not expected: finding
+  the exact best, which random guessing does too on 256 holdings.
+* In a headless browser at laptop and phone sizes, no page errors; regrading a changed sector cap without a new run;
+  a changed fee clearing the run; a case computed in the browser. Tests: 574 in the repository's suite (28 for the
+  example, 15 for the page), 75 in the service's, 62 in the demo server's.
+
+**To set it up** (the owner): the demo's README, "Setting it up on Render": a planner key (`portfolio-allocation-demo=`
+entry in `QWL_SERVICE_PLANNER_KEYS`), the passphrase's hash, one simulation through the service, then approve
+`portfolio-allocation.template.yaml` in the qwl-service shell and put its code in `PORTFOLIO_ALLOCATION_DEMO_TEMPLATE`.
+
+**Still to check:** what a hardware run costs against the 600 s the template reserves; whether Render passes each
+visitor's address (as for the other demos). Teaching content still to add, one item at a time: a "Check your
+understanding" on each part, the pair calculator on the score's matrix (the 76·a₀a₁ and 104 terms), the sector cap's
+front (8 points against 6), the capstone's before-and-after panel.
+
 ## Building a demo from a course notebook
 
-The owner's course has three notebooks. Notebook 2 became the portfolio-selection demo. Notebooks 1 and 3 are
-next, each in a session of its own, with the notebook attached to the first message. Notebook 1 holds several
+The owner's course has three notebooks. Notebook 2 became the portfolio-selection demo, notebook 1 the
+finance-landscape demo, notebook 3 the portfolio-allocation demo; each was built in a session of its own, with the
+notebook attached to the first message. Notebook 1 holds several
 separate examples, so it may be one app with a page per example rather than one demo. Notebook 3 has another
 portfolio problem; its plan should first say whether it belongs as new parts of the portfolio-selection demo or
 as a new app. Plan both at once if wanted (planning only reads), but build one at a time: both would change
