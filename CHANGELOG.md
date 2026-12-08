@@ -5,6 +5,17 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page draws the risk rule: the chosen portfolio's worst years
+
+* The Choice part has the course notebook's picture of CVaR (its section 2.6), for the chosen portfolio: its loss in a
+  year as the Gaussian model spreads it, the worst 10, 5 or 1% of years shaded from VaR, where they begin, and CVaR,
+  their average, beside the limit. It moves with the rule's controls, and a sentence under it gives the numbers and
+  whether the portfolio passes. A portfolio with no risk, or a rule nothing passes, is said in words.
+* `model.js` carries the normal quantiles for VaR beside the CVaR multipliers; a test holds both to Python's
+  `statistics.NormalDist`. The Backend's figures are now Fig. 7 and 8. The README states 418 tests.
+* On a laptop the Choice part now scrolls inside its panel past the chosen portfolio, as the Model part does on a
+  phone; the page itself still does not scroll.
+
 ### The portfolio-selection page's menu editor says what its directions mean
 
 * The axes say what they are at both ends: an asset's profit rises or falls with the economy (across) and with

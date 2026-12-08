@@ -783,7 +783,7 @@ import * as M from './model.js';
     const none = done() ? 'none passes' : '—';
     const cv = chosen === null ? null : M.cvar(m, chosen, S.conf);
     $('answer').innerHTML = [
-      cell('Chosen', chosen === null ? none : holdings(chosen), done() ? 'buy one lot of each' : 'run it to propose portfolios'),
+      cell('Chosen', chosen === null ? none : holdings(chosen), done() ? 'one lot of each' : 'run it first'),
       cell('Expected profit', chosen === null ? '—' : money(m.profit[chosen]), 'a year’s profit, on average'),
       cell('Risk', chosen === null ? '—' : money(Math.sqrt(m.variance[chosen])), 'a year’s typical swing around it'),
       cell(`Loss in the worst ${worst}`, cv === null ? '—' : money(cv), cv !== null && cv < 0
@@ -791,12 +791,51 @@ import * as M from './model.js';
       cell('Best possible', exact === null ? 'none passes' : money(m.profit[exact]), `of all ${(2 ** n).toLocaleString()} portfolios, by this rule`),
       cell('Missed', chosen === null || exact === null ? '—' : money(m.profit[exact] - m.profit[chosen]), 'profit the search left behind'),
     ].join('');
+    lossTail(chosen);
     if (!done()) { $('baseline').textContent = ''; return; }
     const shots = W.length * S.run.shots, key = `${S.conf}|${S.limit}|${shots}`;
     if (!c.guess.has(key)) c.guess.set(key, M.guessing(m, shots, S.conf, S.limit, 1000));
     const g = c.guess.get(key).map((v) => (v === null ? -1 : v)).sort((a, b) => a - b), med = g[Math.floor(g.length / 2)];
     const hit = exact === null ? 0 : g.filter((v) => v >= m.profit[exact] - 1e-9).length / g.length;
     $('baseline').textContent = `The bar to clear: ${shots} portfolios picked at random instead of proposed. Their best that passes is typically ${med < 0 ? 'none at all' : money(med)}, and the best possible ${(100 * hit).toFixed(0)}% of the time.`;
+  }
+
+  // The notebook's picture of the risk rule (its section 2.6), for the chosen portfolio: under the Gaussian model its
+  // loss in a year is a bell curve centred on minus its expected profit. The worst years are shaded; VaR is where
+  // they begin, CVaR their average. It passes when CVaR is at or left of the limit.
+  function lossTail(chosen) {
+    const s = $('tail');
+    if (!s.clientWidth) return;
+    const w = s.clientWidth, h = s.clientHeight, pad = { l: 8, r: 8, t: 28, b: 22 }, m = cur().m;
+    const say = (text) => { s.innerHTML = `<text x="${w / 2}" y="${h / 2}" font-size="12" text-anchor="middle" fill="var(--muted)">${text}</text>`; $('tail-key').textContent = ''; };
+    if (!done()) { say('Run it to see the chosen portfolio’s worst years'); return; }
+    if (chosen === null) { say('No proposed portfolio passes this rule'); return; }
+    const mean = -m.profit[chosen], sd = Math.sqrt(m.variance[chosen]);
+    if (sd < 1e-9) { say(`No risk: it gains ${money(-mean)} every year`); return; }
+    const varLoss = mean + M.Z[S.conf] * sd, cvar = mean + M.KAPPA[S.conf] * sd;
+    const lo = Math.min(mean - 3.2 * sd, S.limit - sd), hi = Math.max(mean + 3.6 * sd, S.limit + 0.5 * sd);
+    const X = (v) => pad.l + ((v - lo) / (hi - lo)) * (w - pad.l - pad.r);
+    const pdf = (v) => Math.exp(-0.5 * ((v - mean) / sd) ** 2);
+    const Y = (d) => h - pad.b - d * (h - pad.t - pad.b);
+    const pts = Array.from({ length: 121 }, (_, k) => lo + (k / 120) * (hi - lo));
+    const curve = pts.map((v) => `${X(v).toFixed(1)},${Y(pdf(v)).toFixed(1)}`).join(' ');
+    const tail = pts.filter((v) => v >= varLoss);
+    let out = `<polygon points="${X(varLoss)},${Y(0)} ${X(varLoss)},${Y(pdf(varLoss))} ${tail.map((v) => `${X(v).toFixed(1)},${Y(pdf(v)).toFixed(1)}`).join(' ')} ${X(hi)},${Y(0)}" fill="var(--cut)" opacity="0.25"/>`;
+    out += `<polyline points="${curve}" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
+    out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--ink)"/>`;
+    if (lo < 0 && hi > 0) out += `<line x1="${X(0)}" x2="${X(0)}" y1="${Y(0)}" y2="${Y(0) + 4}" stroke="var(--ink)"/><text x="${X(0)}" y="${h - 6}" font-size="9" text-anchor="middle" fill="var(--muted)">$0</text>`;
+    out += `<text x="${pad.l}" y="${h - 6}" font-size="9" fill="var(--muted)">← gain</text><text x="${w - pad.r}" y="${h - 6}" font-size="9" text-anchor="end" fill="var(--muted)">loss →</text>`;
+    // the three lines carry short tags, staggered so close lines stay legible; the key below gives the numbers
+    const mark = (v, colour, dash, tag, row) => `<line x1="${X(v)}" x2="${X(v)}" y1="${pad.t - 2}" y2="${Y(0)}" stroke="${colour}" stroke-width="${dash ? 1.5 : 2.5}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` +
+      `<text x="${X(v)}" y="${pad.t - 5 - row * 10}" font-size="9" text-anchor="middle" fill="${colour}" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">${tag}</text>`;
+    out += mark(varLoss, 'var(--muted)', '3 3', 'VaR', 0);
+    out += mark(S.limit, 'var(--ink)', '7 4', 'limit', 1);
+    out += mark(cvar, 'var(--accent)', '', 'CVaR', 0);
+    s.innerHTML = out;
+    const worst = { 0.9: '10%', 0.95: '5%', 0.99: '1%' }[S.conf];
+    $('tail-key').innerHTML = `Each year’s loss, as the model spreads it: left of $0 a gain. Shaded, the worst ${worst} of years, from <b>VaR</b> ${money(varLoss)}. ` +
+      `Their average loss, <b style="color:var(--accent)">CVaR</b>, is ${money(cvar)}: ${cvar <= S.limit + 1e-10 ? 'within' : 'over'} the dashed <b>limit</b> of ${money(S.limit)}${cvar <= S.limit + 1e-10 ? ', so it passes' : ''}. Single bad years can still lose more.`;
+    s.setAttribute('aria-label', `Loss in a year: on average ${money(mean)}; the worst ${worst} begin at ${money(varLoss)} and average ${money(cvar)}, against a limit of ${money(S.limit)}`);
   }
 
   // ------------------------------------------------------------------------------------------ the backend tab
@@ -823,7 +862,7 @@ import * as M from './model.js';
 
     const trainDone = r && r.phase !== 'queued', jobDone = r && r.phase === 'done';
     const boxes = W.map(() => `<i class="${jobDone ? 'done' : r && r.phase === 'running' ? 'now' : ''}"></i>`).join('');
-    $('lane-h').textContent = hw ? `Fig. 6 — One job on ${machine}: a circuit per preference` : 'Fig. 6 — Execution: a circuit per preference';
+    $('lane-h').textContent = hw ? `Fig. 7 — One job on ${machine}: a circuit per preference` : 'Fig. 7 — Execution: a circuit per preference';
     $('lanes').innerHTML =
       `<div class="lane"><span>train</span><div class="track"><i class="sample${trainDone ? ' done' : ''}"></i></div><span class="num">classical</span></div>` +
       `<div class="lane"><span>sample</span><div class="track">${boxes}</div><span class="num">${hw ? (jobDone ? '1/1 job' : '0/1 job') : `${9 * shots} shots`}</span></div>`;
