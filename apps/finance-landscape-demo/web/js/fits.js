@@ -63,7 +63,7 @@ export function mountFits({ task, steps }, page) {
 
   const rows = TASKS.map((t) => `<tr${t.key === task ? ' class="here"' : ''}><th scope="row">${t.name}${t.key === task ? '<span class="tag">this page</span>' : ''}</th><td data-label="Its output">${t.output}</td><td data-label="The quantum step proposed">${t.step}</td><td data-label="Page">${t.pages.map(([p, n]) => (p === page ? `<b>${n}</b>` : `<a href="${p}.html">${n}</a>`)).join(', ')}</td></tr>`).join('');
   const flow = WORKFLOW.map((w, i) => `<li><span class="label">${w}</span><span>${steps[i]}</span></li>`).join('');
-  const quiz = SELF_CHECK.map(([label, q, a]) => `<div class="check"><p class="label">${label}</p><p>${q}</p><details class="about"><summary>Show the explanation</summary><p class="note">${a}</p></details></div>`).join('');
+  const quiz = SELF_CHECK.map(([label, q, a]) => `<div class="check"><p class="label">${label}</p><p>${q}</p><p class="note think">Think it through first, then look.</p><details class="about"><summary>Show the explanation</summary><p class="note">${a}</p></details></div>`).join('');
   const terms = GLOSSARY.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('');
   const dialog = document.createElement('dialog');
   dialog.id = 'fits'; dialog.className = 'fits'; dialog.setAttribute('aria-labelledby', 'fits-h');
@@ -92,7 +92,7 @@ export function mountFits({ task, steps }, page) {
       <h3>The workflow, for this page</h3>
       <ol class="fits-flow">${flow}</ol>
       <p class="note">Using a quantum circuit does not, by itself, make a method better. The examples are small enough to solve exactly, and that exact answer shows what the quantum step found or missed.</p>
-      <div class="check"><p class="label">Check your understanding</p><p>Why are predicting an investment’s return and deciding how much to invest different tasks?</p><details class="about"><summary>Show the explanation</summary><p class="note">They produce different outputs. A prediction describes what might happen; a decision says what to do. The decision needs the prediction, but also a budget, rules about what may be held, and a stated attitude to losses, none of which the forecast supplies. Two investors with the same forecast can rightly choose different amounts. So when someone asks for “the best investments”, first ask which holdings are allowed (the constraints) and what “best” means (the objective).</p></details></div>
+      <div class="check"><p class="label">Check your understanding</p><p>Why are predicting an investment’s return and deciding how much to invest different tasks?</p><p class="note think">Think it through first, then look.</p><details class="about"><summary>Show the explanation</summary><p class="note">They produce different outputs. A prediction describes what might happen; a decision says what to do. The decision needs the prediction, but also a budget, rules about what may be held, and a stated attitude to losses, none of which the forecast supplies. Two investors with the same forecast can rightly choose different amounts. So when someone asks for “the best investments”, first ask which holdings are allowed (the constraints) and what “best” means (the objective).</p></details></div>
     </div>
     <div class="row fits-foot"><button class="btn primary" type="button" id="close-fits">Close</button></div>`;
   document.body.append(dialog);

@@ -479,7 +479,7 @@ export function run(spec) {
       host.insertBefore(el, host.querySelector('.next'));
     }
     const [question, answer] = make(ctx);
-    const html = `<p class="label">Check · worked out from this page</p><p>${question}</p><details class="about"><summary>Show the answer</summary><p class="note">${answer}</p></details>`;
+    const html = `<p class="label">Check · worked out from this page</p><p>${question}</p><p class="note think">Think it through first, then look.</p><details class="about"><summary>Show the answer</summary><p class="note">${answer}</p></details>`;
     if (el.dataset.html === html) return;
     const open = !!(el.querySelector('details') || {}).open;
     el.innerHTML = html; el.dataset.html = html;

@@ -632,6 +632,14 @@ them; edit mode with Cancel and Done; never naming Render, where the service run
 (Qiskit and IBM Quantum are fine; a test checks it); visitors only simulate, and the presenter signs in with a
 passphrase for hardware, with a Machine menu, least busy first; the demo has its own planner key and template.
 
+How a page asks "Check your understanding": in the part, never in a dialog, so the question sits beside the figure it
+asks about. A check is a block at the end of the part (or where the notebook puts it): a label, the question, "Think
+it through first, then look", and the answer behind a toggle. The notebook's own checks keep its words and are
+labelled "Check your understanding", their answer behind "Show the explanation"; a page's own, worked out from what
+is on the page (so they stay right when the model changes), are labelled "Check · worked out from this page", their
+answer behind "Show the answer". An answer that is open stays open while the part redraws. The finance-landscape and
+portfolio-selection pages do this; a browser test checks each page's.
+
 Checking a page: serve `web/` (`python3 -m http.server`) and drive it with Node's Playwright (installed in the
 session) at laptop and phone sizes, reading page errors and looking at screenshots. Check the modules parse with
 `node --check` on `.mjs` copies: a slip in a large edit once showed only as a page error. Set a figure's text
