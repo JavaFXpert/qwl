@@ -327,6 +327,8 @@ import * as M from './model.js';
       out += r.feasible ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="var(--accent)" stroke="var(--sheet)" stroke-width="1"/>`
         : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="none" stroke="var(--accent)" stroke-width="1.3" opacity="${ON_BUDGET[i] ? 1 : 0.55}"/>`;
     }
+    if (part === 'score') out += equalScore(rows, X, Y, xhi);       // the setting, drawn while its part is open
+    if (part === 'rules') out += fronts(rows, X, Y);
     if (done() && S.frame >= LAST) out += references(rows, X, Y);
     if (S.pick !== null) {
       const r = rows[S.pick], x = X(sd(r)), y = Y(r.net_profit);
@@ -348,6 +350,57 @@ import * as M from './model.js';
     $('p-meta').textContent = `256 holdings · 31 on the budget · ${feasible} allowed`;
     hintText();
   }
+  // The chosen circuit's line of equal score, through its lowest-scoring holding on the budget (as the portfolio
+  // page draws its weight's): score = w(1 − net profit/M) + (1 − w)·variance/V, so on the budget, where the penalty is
+  // nothing, every holding lies on or below the line. At w = 0 the score is variance alone: the line is upright.
+  const [M_SCALE, V_SCALE] = M.scales(MODEL.mu, MODEL.sigma);
+  const scoreAt = (r, w) => w * (1 - r.net_profit / M_SCALE) + (1 - w) * r.variance / V_SCALE;
+  function lowestOnBudget(rows, w) {
+    let best = null;
+    rows.forEach((r, i) => { if (ON_BUDGET[i] && (best === null || scoreAt(r, w) < scoreAt(rows[best], w) - 1e-12)) best = i; });
+    return best;
+  }
+  function equalScore(rows, X, Y, xhi) {
+    const w = CIRCUITS[S.circuit].weight, k = lowestOnBudget(rows, w), r = rows[k], s = scoreAt(r, w);
+    let line;
+    if (w < 1e-9) line = `<line x1="${X(sd(r))}" x2="${X(sd(r))}" y1="${PAD.t}" y2="${Y(-1e6)}" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/>`;
+    else {
+      const pts = Array.from({ length: 81 }, (_, i) => { const x = (i / 80) * xhi; return `${X(x).toFixed(1)},${Y(M_SCALE * (1 - (s - (1 - w) * x * x / V_SCALE) / w)).toFixed(1)}`; });
+      line = `<polyline points="${pts.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/>`;
+    }
+    const x = X(sd(r)), y = Y(r.net_profit);
+    return `<g data-equal="${k}" clip-path="url(#plot)">${line}<path d="M${x} ${y - 7}L${x + 7} ${y}L${x} ${y + 7}L${x - 7} ${y}Z" fill="var(--accent)"/>`
+      + `<text x="${x + 10}" y="${y - 8}" font-size="11" font-weight="600" fill="var(--accent)" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">lowest score, w = ${fmt(w, 1)}</text></g>`;
+  }
+  // The allowed front: the holdings no allowed holding beats on both net profit and risk. Filtering the old
+  // budget-only front by the case's rules can miss some of it (the notebook's eight against six, with a sector cap of
+  // 2): a holding dominated only by holdings the new rule excludes.
+  function frontOf(rows, pool) {
+    return pool.filter((i) => !pool.some((j) => j !== i && rows[j].net_profit >= rows[i].net_profit - EPS && sd(rows[j]) <= sd(rows[i]) + EPS
+      && (rows[j].net_profit > rows[i].net_profit + EPS || sd(rows[j]) < sd(rows[i]) - EPS)));
+  }
+  function frontsOf(rows) {
+    const all = rows.map((r, i) => i), allowed = frontOf(rows, all.filter((i) => rows[i].feasible));
+    const kept = frontOf(rows, all.filter((i) => ON_BUDGET[i])).filter((i) => rows[i].feasible);
+    return { allowed, kept, missed: allowed.filter((i) => !kept.includes(i)) };
+  }
+  function fronts(rows, X, Y) {
+    const { allowed, missed } = frontsOf(rows), pts = allowed.slice().sort((a, b) => sd(rows[a]) - sd(rows[b]));
+    let out = `<g data-front="${allowed.length}"><polyline points="${pts.map((i) => `${X(sd(rows[i])).toFixed(1)},${Y(rows[i].net_profit).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="1.5"/>`;
+    for (const i of missed) {
+      const x = X(sd(rows[i])), y = Y(rows[i].net_profit);
+      out += `<rect data-missed="${i}" x="${x - 6}" y="${y - 6}" width="12" height="12" fill="none" stroke="var(--accent)" stroke-width="2"/>`
+        + `<text x="${x + 9}" y="${y + 16}" font-size="10" fill="var(--accent)" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">${M.holding(rows[i].counts)}</text>`;
+    }
+    return out + '</g>';
+  }
+  function frontNote() {
+    const { rows } = cur(), { allowed, kept, missed } = frontsOf(rows), n = rows.filter((r) => r.feasible).length;
+    $('front-note').innerHTML = `In Fig. 1, the line is the front of the ${n} allowed holdings: <b>${allowed.length}</b> that no allowed holding beats on both net profit and risk. `
+      + (missed.length ? `Filtering the old budget-only front by this case’s rules keeps only <b>${kept.length}</b>: it misses ${missed.map((i) => `<b>${M.holding(rows[i].counts)}</b>`).join(' and ')} (boxed), each beaten before only by holdings the rules now exclude. Keep every holding, and work the front out again.`
+        : 'Here filtering the old budget-only front by the rules would find the same front.');
+  }
+
   function references(rows, X, Y) {     // the exact references: the lowest score (◆) and the most net profit (★)
     const r = results(), at = (h) => M.indexOf(h.split('').map(Number));
     let out = '';
@@ -629,7 +682,7 @@ import * as M from './model.js';
     document.querySelectorAll('.subtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.part === part)));
     document.querySelectorAll('.part').forEach((a) => { a.hidden = a.dataset.part !== part; });
     $('cpick').hidden = !['score', 'circuit', 'training'].includes(part);
-    store.set('part', part); panelsLive();
+    store.set('part', part); draw(); panelsLive();        // Fig. 1 draws what the open part teaches
   }
   document.querySelectorAll('.subtabs button').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.part)));
   document.querySelectorAll('.part .next').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.go)));
@@ -637,8 +690,8 @@ import * as M from './model.js';
   $('tab-backend').addEventListener('click', () => showTab('backend'));
   document.querySelectorAll('.phone-tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
   $('look').addEventListener('change', (ev) => { document.documentElement.dataset.look = ev.target.value; store.set('look', ev.target.value); draw(); panels(); });
-  $('c-prev').addEventListener('click', () => { S.circuit = Math.max(0, S.circuit - 1); panelsLive(); });
-  $('c-next').addEventListener('click', () => { S.circuit = Math.min(5, S.circuit + 1); panelsLive(); });
+  $('c-prev').addEventListener('click', () => { S.circuit = Math.max(0, S.circuit - 1); draw(); panelsLive(); });
+  $('c-next').addEventListener('click', () => { S.circuit = Math.min(5, S.circuit + 1); draw(); panelsLive(); });
 
   // ------------------------------------------------------------------------------------------ the algorithm tab
   const visible = (id) => { const el = $(id); return el && el.offsetParent !== null && el.clientWidth > 0; };
@@ -650,7 +703,7 @@ import * as M from './model.js';
     if (part === 'score' && visible('qmap')) qMap();
     if (part === 'circuit' && visible('circuit')) drawCircuit();
     if (part === 'training' && !$('algorithm').hidden) landscape();
-    if (part === 'rules' && !$('algorithm').hidden) rulesPart();
+    if (part === 'rules' && !$('algorithm').hidden) { rulesPart(); frontNote(); }
     if (part === 'comparison' && !$('algorithm').hidden) comparison();
     backend();
   }

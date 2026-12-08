@@ -111,6 +111,7 @@
       <div class="figline"><span class="label">Fig. 2 — The QUBO matrix, two switches an asset</span><span class="label">lower is better</span></div>
       <div class="fig heat-fig"><svg id="qmap" role="img" aria-label="The score's coefficients for this circuit"></svg></div>
       <p id="score-note"></p>
+      <p class="note">In Fig. 1, the dotted line is the chosen circuit’s line of equal score through its lowest-scoring holding on the budget (◆): on the budget, where the penalty is nothing, every holding lies on or below it. Choose another circuit and it turns with the weight.</p>
       <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
     </article>
     <article class="part" id="part-circuit" data-part="circuit" hidden>
@@ -133,6 +134,7 @@
       <h2><span class="n">5</span> Every rule, checked classically</h2>
       <p>Each sampled bitstring is decoded into four counts, and the holding is checked against every rule of the case: the budget, the sector cap, the cap on assets held, cash after fees, and the risk limit.</p>
       <div class="rows rule-rows" id="rule-rows"></div>
+      <p class="note" id="front-note"></p>
       <div class="figline"><span class="label" id="ledger-h">Fig. 4 — A holding’s year</span></div>
       <div class="ledger" id="ledger"></div>
       <button class="btn ghost next" data-go="comparison">Next: the comparison ›</button>

@@ -102,3 +102,32 @@ def test_a_tapped_holding_says_how_it_compares(serve):
     assert found["dots"] > 5
     assert ("more net profit" in found["beaten"] or "less risk" in found["beaten"]) and "$0 more" not in found["beaten"] and found["ring"] == 1 and found["corner"] == 1
     assert "no allowed holding beats it on both net profit and risk" in found["front"]
+
+
+def test_what_each_setting_means_is_drawn_while_its_part_is_open(serve):
+    """With the Score part open, Fig. 1 draws the chosen circuit's line of equal score through its lowest-scoring
+    holding on the budget, which is the model's own lowest; with the Rules part open, the allowed front, and on the
+    Sector cap case the notebook's eight points against six, the two missed ones boxed. Neither is drawn elsewhere."""
+    found = look(serve(), """
+      await p.click('.subtabs [data-part="holdings"]'); out.elsewhere = await p.$$eval('[data-equal], [data-front]', (g) => g.length);
+      await p.click('.subtabs [data-part="score"]');
+      while (!(await p.$eval('#c-prev', (b) => b.disabled))) await p.click('#c-prev');
+      out.lowest = [];
+      for (let c = 0; c < 6; c++) {
+        out.lowest.push(await p.$eval('[data-equal]', (g) => +g.dataset.equal));
+        if (c < 5) await p.click('#c-next');
+      }
+      out.model = await p.evaluate(async () => {
+        const M = await import('./js/model.js'), m = M.model(M.MENU), r = M.rules({}), on = M.every(M.MENU, {}).map((x) => x.units === 4);
+        return [0, 0.5, 1, 0, 0.5, 1].map((w) => { const s = M.scores(m.mu, m.sigma, r, w, 0); let k = -1;
+          s.forEach((v, i) => { if (on[i] && (k < 0 || v < s[k] - 1e-12)) k = i; }); return k; });
+      });
+      await p.selectOption('#preset', 'sector'); await p.click('.subtabs [data-part="rules"]'); await p.waitForTimeout(200);
+      out.front = await p.$eval('[data-front]', (g) => +g.dataset.front);
+      out.missed = await p.$$eval('[data-missed] + text', (t) => t.map((x) => x.textContent).sort());
+      out.note = await text('#front-note');
+    """)
+    assert found["elsewhere"] == 0
+    assert found["lowest"] == found["model"]                                  # each circuit's weight, the model's lowest
+    assert found["front"] == 8 and found["missed"] == ["0202", "0211"]        # the notebook's eight against six
+    assert "keeps only 6" in found["note"]
