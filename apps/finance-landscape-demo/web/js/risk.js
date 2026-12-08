@@ -87,6 +87,16 @@ run({
     $('k-expected').setAttribute('aria-pressed', String(m.measure === 'expected'));
   },
 
+  audit: ({ S, done }) => {
+    const o = done() && S.frame >= 0 ? S.run.outputs : null, shots = (S.run && S.run.value) || S.value, m = S.model;
+    return ['Two invented loans of $100 each, and four joint outcomes.',
+      `A chance of default of ${m.pd}% each, fixed losses given default, and a teaching mixture for dependence (ρ = ${m.rho}); a likelihood that assumes no noise.`,
+      'The exact sum of the four outcomes; classical Monte Carlo and ordinary sampling with the same shots.',
+      o ? `The error against the exact answer: ${m.measure === 'tail' ? `${(100 * o.error).toFixed(2)} percentage points` : `$${o.error.toFixed(2)}`}, from one run.` : 'The error against the exact answer.',
+      o ? `${o.work.shots.toLocaleString()} shots, ${(o.work.a_calls + o.work.a_inverse_calls).toLocaleString()} uses of A or its inverse, compiling four circuits on three qubits, and the classical likelihood; on hardware, the queue too.`
+        : `${4 * shots} shots over four circuits on three qubits, every use of A or its inverse, compiling, and the classical likelihood; on hardware, the queue too.`,
+      'One run; noise the likelihood ignores; a dependence model that is not calibrated; nothing about portfolios of many loans.'];
+  },
   shows: {
     // 1. The loans, one at a time, and the expected loss
     loans({ $, S }) {

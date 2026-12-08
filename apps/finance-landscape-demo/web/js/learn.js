@@ -96,6 +96,15 @@ run({
     return { html: out, label };
   },
 
+  audit: ({ S, done }) => {
+    const o = done() ? S.run.outputs : null, by = o ? Object.fromEntries(o.results.map((r) => [r.representation, r])) : null;
+    return [`240 synthetic observations of two features and a label (${DATASETS[S.model.dataset].name}), split once into 144, 48 and 48 rows.`,
+      'A fixed two-qubit feature map; logistic regression with C from 0.1, 1 or 10; a random split, fine for independent data but not for markets in time order.',
+      'The same classifier and tuning on the original features and on a classical quadratic map, and a constant probability.',
+      o ? `Test log loss on 48 held-out rows: quantum ${fmt3(by.quantum.test_log_loss)}, quadratic ${fmt3(by.quadratic.test_log_loss)}, original ${fmt3(by.original.test_log_loss)}, constant ${fmt3(by.constant.test_log_loss)}.` : 'Test log loss on 48 held-out rows.',
+      'Scaling, one estimator job (the circuit at 240 observations, five expectation values each, to the precision set), and three classical fits per representation.',
+      'One split, and only 48 test rows; nothing about real market data, calibration, speed or profit.'];
+  },
   shows: {
     // 1. The vocabulary, and the data's split
     observe({ $, S }) {

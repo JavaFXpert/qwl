@@ -471,3 +471,18 @@ def test_each_page_says_where_it_fits(page):
     shared = (WEB / "js" / "fits.js").read_text()
     assert f"['{page}', '{page.title()}']" in shared                    # the task table links the page
     assert "which step would the quantum computer perform, and how would we know whether it helped?" in shared
+
+
+# "Audit this run" (the notebook's section 1.7): the seven evidence questions in each page's Judge part, answered
+@pytest.mark.parametrize("page", sorted(TASKS))
+def test_each_page_audits_its_run_with_the_evidence_questions(page):
+    script = (WEB / "js" / f"{page}.js").read_text()
+    found = re.search(r"  audit: \(.*?\n  },\n", script, re.S)
+    assert found and found.group(0).count("\n      '") + found.group(0).count("\n      `") + found.group(0).count("\n      o ?") >= 5
+    assert '<div class="audit" id="audit"></div>' in (WEB / f"{page}.html").read_text()
+    shared = (WEB / "js" / "audit.js").read_text()
+    for question in ("Problem and data", "Assumptions", "Execution", "Comparator", "Metric", "Total computation",
+                     "Remaining uncertainty"):
+        assert f"'{question}'" in shared
+    assert f"  {TASKS[page]}: '" in shared                              # the unit's distinction for the page's task
+    assert "What work disappears if only the quantum device’s execution is timed?" in shared       # Check 1.7

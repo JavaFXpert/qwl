@@ -219,6 +219,11 @@ dialog.fits { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 2
   .fits th, .fits td { border: 0; padding: 2px 0; }
   .fits td::before { content: attr(data-label); display: block; font: 500 10px var(--mono); color: var(--muted); text-transform: var(--label-case); }
 }
+/* Audit this run: the evidence questions, answered */
+.audit { margin: 10px 0; }
+.audit-rows { grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; font-size: 13px; align-items: start; }
+.audit-rows span:nth-child(2n) { font-family: var(--font); white-space: normal; }
+.audit-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); padding-top: 2px; }
 /* The course notebook's checks: a question, and its explanation behind a toggle */
 .check { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
 .check > p { margin: 0 0 4px; }
