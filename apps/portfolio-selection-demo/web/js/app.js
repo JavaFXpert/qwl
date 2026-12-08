@@ -47,6 +47,7 @@ import * as M from './model.js';
     frame: -1, playing: false, timer: 0,
     weight: 4,                 // the preference the Algorithm tab shows
     pick: null,                // the portfolio tapped in Fig. 1 (an index), shown in its card and in Fig. 6
+    pair: [],                  // up to two assets tapped in the Model part's table
     owner: store.get('owner') === '1',
     hwRuns: 1, hwSeconds: 12,  // prototype: today's use of the template's budget
     budget: null, failure: null,
@@ -96,12 +97,12 @@ import * as M from './model.js';
 
   function snapshot() { return { names: S.names.slice(), menu: S.menu.map((r) => r.slice()), preset: S.preset }; }
   function remember() { S.undo.push(snapshot()); if (S.undo.length > 40) S.undo.shift(); }
-  function edited() { S.preset = null; S.pick = null; closePick(); clearRun(); syncTools(); draw(); panels(); }
+  function edited() { S.preset = null; S.pick = null; S.pair = []; closePick(); clearRun(); syncTools(); draw(); panels(); }
 
   function loadPreset(key) {
     const p = RECORDED.find((r) => r.key === key);
     S.names = p.names.slice(); S.menu = p.menu.map((r) => r.slice()); S.preset = key;
-    S.sel = -1; S.pick = null; closePop(); closePick(); clearRun(); syncTools(); draw(); panels();
+    S.sel = -1; S.pick = null; S.pair = []; closePop(); closePick(); clearRun(); syncTools(); draw(); panels();
   }
   function matchRecorded() {
     const mine = JSON.stringify(S.menu);
@@ -640,7 +641,7 @@ import * as M from './model.js';
   $('more').addEventListener('click', () => addAsset());
   $('undo').addEventListener('click', () => {
     const u = S.undo.pop(); if (!u) return;
-    Object.assign(S, u); S.sel = -1; S.pick = null; closePop(); closePick(); clearRun(); syncTools(); draw(); panels();
+    Object.assign(S, u); S.sel = -1; S.pick = null; S.pair = []; closePop(); closePick(); clearRun(); syncTools(); draw(); panels();
   });
   // Edit mode keeps the last run until the menu actually changes: leaving it unchanged goes back to that result.
   // Done keeps the changes; Cancel puts the menu, its last result and Undo back as they were before editing.
@@ -763,10 +764,33 @@ import * as M from './model.js';
 
   function menuRows() {
     const m = cur().m, sd = m.sigma.map((row, i) => Math.sqrt(row[i])), top = Math.max(...sd);
-    $('menu-rows').innerHTML = S.menu.map((r, i) =>
-      `<span>${S.names[i]}</span><span class="num">${money(r[0])}</span><div class="bar"><i style="width:${(100 * sd[i] / top).toFixed(1)}%"></i></div><span class="num">sd ${money(sd[i])}</span>`).join('');
+    $('menu-rows').innerHTML = S.menu.map((r, i) => {
+      const on = S.pair.includes(i) ? ' on' : '';
+      return `<span class="row-name${on}" data-asset="${i}" role="button" tabindex="0" aria-pressed="${!!on}">${S.names[i]}</span><span class="num${on}" data-asset="${i}">${money(r[0])}</span><div class="bar" data-asset="${i}"><i style="width:${(100 * sd[i] / top).toFixed(1)}%"></i></div><span class="num${on}" data-asset="${i}">sd ${money(sd[i])}</span>`;
+    }).join('');
+    pairNote();
   }
-  function heat(svgEl, matrix, labels, title) {
+  // Two assets held together (the notebook's section 2.3): a pair's variance is the two variances and twice their
+  // covariance, so it can be less than one alone when the second moves against the first.
+  function pairNote() {
+    const m = cur().m, [a, b] = S.pair;
+    if (a === undefined) { $('pair-note').innerHTML = 'Tap two assets to see what holding both does to the risk.'; return; }
+    if (b === undefined) { $('pair-note').innerHTML = `Now tap a second asset to pair with <b>${S.names[a]}</b>.`; return; }
+    const va = m.sigma[a][a], vb = m.sigma[b][b], cv = m.sigma[a][b], v = va + vb + 2 * cv;
+    const alone = va >= vb ? a : b;
+    $('pair-note').innerHTML = `<b>${S.names[a]} + ${S.names[b]}</b>: variance ${fmt(va, 1)} + ${fmt(vb, 1)} + 2 × (${fmt(cv, 1)}) = <b>${fmt(v, 1)}</b>, ` +
+      `so risk ${money(Math.sqrt(v))} for ${money(m.mu[a] + m.mu[b])} of profit; ${S.names[alone]} alone: risk ${money(Math.sqrt(m.sigma[alone][alone]))} for ${money(m.mu[alone])}. ` +
+      (Math.sqrt(v) < Math.sqrt(m.sigma[alone][alone]) ? 'Less risk than one of them alone: the second offsets the first.'
+        : cv > 0 ? 'They move together, so their risks add up.' : 'They hardly share risk.');
+  }
+  $('menu-rows').addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-asset]'); if (!el) return;
+    const i = +el.dataset.asset;
+    S.pair = S.pair.includes(i) ? S.pair.filter((j) => j !== i) : [...S.pair, i].slice(-2);
+    menuRows(); if (visible('cov')) covMap();
+  });
+  $('menu-rows').addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.dataset.asset) { ev.preventDefault(); ev.target.click(); } });
+  function heat(svgEl, matrix, labels, title, pair = null) {
     const n = matrix.length, w = svgEl.clientWidth, h = svgEl.clientHeight, L = 40, T = 4;
     const cell = Math.min((w - L - 4) / n, (h - T - 16) / n);
     const top = Math.max(...matrix.flat().map(Math.abs)) || 1;
@@ -776,11 +800,14 @@ import * as M from './model.js';
       out += `<rect x="${L + j * cell}" y="${T + i * cell}" width="${cell - 1}" height="${cell - 1}" fill="${v < 0 ? 'var(--accent)' : 'var(--ink)'}" opacity="${(0.06 + 0.94 * a).toFixed(3)}"><title>${labels[i]} · ${labels[j]}: ${fmt(v, 4)}</title></rect>`;
     }));
     labels.forEach((t, i) => { out += `<text x="${L - 4}" y="${T + i * cell + cell / 2 + 3}" font-size="9" text-anchor="end" fill="var(--muted)">${t}</text>`; });
+    if (pair) for (const [i, j] of [pair, [pair[1], pair[0]]]) {      // the pair's two cells
+      out += `<rect x="${L + j * cell - 1}" y="${T + i * cell - 1}" width="${cell + 1}" height="${cell + 1}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+    }
     if (cell >= 14) labels.forEach((t, j) => { out += `<text x="${L + j * cell + cell / 2}" y="${T + n * cell + 11}" font-size="8" text-anchor="middle" fill="var(--muted)">${t.slice(0, 2)}</text>`; });
     svgEl.innerHTML = out; svgEl.setAttribute('aria-label', title);
   }
   function covMap() {
-    heat($('cov'), cur().m.sigma, S.names, 'The covariance of every pair of assets');
+    heat($('cov'), cur().m.sigma, S.names, 'The covariance of every pair of assets', S.pair.length === 2 ? S.pair : null);
     $('cov-key').innerHTML = '<span style="color:var(--ink)">■</span> move together · <span style="color:var(--accent)">■</span> against';
   }
   function qMap() {

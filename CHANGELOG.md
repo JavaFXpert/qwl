@@ -5,6 +5,13 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page: a pair calculator
+
+* In the Model part, tap two assets in the table and a line under it works out the pair the way the course notebook
+  does: each variance, plus twice their covariance, gives the pair's variance and risk, set against each asset alone,
+  and says whether the pair is less risky than one of them alone. The pair's two cells are outlined in Fig. 2. Editing
+  the menu, a preset or Undo clears the pair.
+
 ### The portfolio-selection page: a check on each part
 
 * Each Algorithm part has a Check button: a question after the course notebook's "Check your understanding", and an
