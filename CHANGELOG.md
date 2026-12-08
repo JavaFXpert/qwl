@@ -5,6 +5,22 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation demo's server
+
+* `apps/portfolio-allocation-demo/server` serves the page and runs cases through the service, as the
+  portfolio-selection demo's server runs menus; it is that server, copied and adapted, with the same passphrase code
+  (a test checks it against the MaxCut demo's). A page sends a case: the four assets, the sector cap (0 to 6), the
+  cap on assets held (1 to 4), the funding, the fees (0 to 20% and $0 to $10, only when rebalancing), the risk model,
+  the confidence, the limit, 1 to 8 scenarios whose probabilities add up to 1, and 256, 512 or 1024 shots per circuit.
+  Anything else is refused before the service sees it.
+* Anyone may simulate, 20 times per address every 10 minutes. Only the presenter may run on hardware, under the
+  approved portfolio-allocation template (`PORTFOLIO_ALLOCATION_DEMO_TEMPLATE`), on the machine they choose or the
+  least busy one with room for 8 qubits. A hardware run slow to start is found, not lost, and a reloaded page follows
+  it with its case.
+* `render.yaml` has it as the `portfolio-allocation-demo` service; its key, passphrase and template are set in
+  Render's dashboard. Its README says how. 62 tests of its own, among them a real simulation through the real service
+  and the page in a browser; the repository's suite is unchanged.
+
 ### The portfolio-allocation demo: its page
 
 * `apps/portfolio-allocation-demo/web` is the demo of unit 3 of the course notebooks ("Portfolio Allocation and

@@ -1,0 +1,4 @@
+# The portfolio-allocation demo's server. It needs no Qiskit: the service runs the workload.
+fastapi==0.128.8
+uvicorn==0.55.0
+httpx==0.29.0
