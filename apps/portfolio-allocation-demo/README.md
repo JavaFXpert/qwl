@@ -74,6 +74,11 @@ The page carries notebook 3's teaching the way the portfolio-selection and finan
 * **A tapped holding says how it compares:** its card (below Fig. 1, as on the other pages) now says whether an
   allowed holding beats it on both net profit and risk, and by how much; Fig. 1 rings that holding and shades the
   corner of everything that would beat it. A holding on the allowed front says so.
+* **What a setting means is drawn, while its part is open.** With the Score part open, Fig. 1 draws the chosen
+  circuit's line of equal score through its lowest-scoring holding on the budget (◆), as the portfolio-selection page
+  draws its weight's; choose another circuit and it turns. With the Rules part open, it draws the front of the
+  allowed holdings, and boxes those that filtering the old budget-only front would miss: on the Sector cap case the
+  notebook's eight points against six, (0,2,1,1) and (0,2,0,2).
 
 ## With its server
 
@@ -155,7 +160,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (65 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (66 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with

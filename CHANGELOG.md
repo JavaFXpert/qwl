@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-allocation page: settings drawn while their part is open
+
+* With the Score part open, Fig. 1 draws the chosen circuit's line of equal score through its lowest-scoring holding
+  on the budget, as the portfolio-selection page does for its weights. With the Rules part open, it draws the front
+  of the allowed holdings and boxes those that filtering the old budget-only front would miss (the notebook's eight
+  against six on the Sector cap case), with a note saying so. A browser test holds each circuit's lowest to the
+  model's own. The server has 66 tests.
+
 ### The portfolio-allocation page: a tapped holding says how it compares
 
 * The card for a tapped holding adds what the portfolio-selection page's says: whether an allowed holding beats it
