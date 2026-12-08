@@ -222,6 +222,16 @@ run({
   },
   syncKnobs: (m, { $ }) => syncCell(m, $),
 
+  audit: ({ S, done }) => {
+    const L = ledgerOf(S.model), o = done() ? S.run.outputs : null, shots = (S.run && S.run.value) || S.value;
+    return [`${L.n} invented trades between ${L.A} accounts: ${L.N} batches in all. Synthetic, and small enough to check every batch.`,
+      'Every trade in a batch settles at once (simultaneous net settlement); priorities are given; the penalty’s five strengths are fixed, not tuned.',
+      `The exact best batch, from checking all ${L.N}; and random guessing with the same shots.`,
+      o ? `Best batch found: ${o.found_best ? 'yes' : 'no'}. ${pct(o.feasible_share)} of samples settle, against ${pct(o.feasible_by_chance)} by chance; the scores sit ${Math.round(100 * o.beats_guessing)}% of the way from random toward the lowest.`
+        : 'Whether the best batch is found, the share of samples that settle, and how far the scores sit from random.',
+      `Training on all ${L.N} batches at five strengths, compiling five circuits, ${5 * shots} shots, and the ledger check of every batch proposed; on hardware, the queue too.`,
+      'One run on one ledger, with the shots’ spread; it says nothing about ledgers too large to list, where a search would matter.'];
+  },
   shows: {
     // 1. The trades, and one batch traced account by account
     ledger(ctx) {

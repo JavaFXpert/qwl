@@ -73,6 +73,16 @@ run({
     $('k-down').textContent = whole(o.down); $('k-rate').textContent = pct(o.rate);
   },
 
+  audit: ({ S, done, money }) => {
+    const o = done() && S.frame >= 0 ? S.run.outputs : null, shots = (S.run && S.run.value) || S.value;
+    return ['One call option on one asset, in two price scenarios. Invented numbers.',
+      'Two scenarios with their pricing weights; money growing at a set rate; a bound at least every payoff; a likelihood that assumes no noise.',
+      'The exact sum of the two scenarios; classical Monte Carlo and ordinary sampling with the same shots.',
+      o ? `The error against the exact price: ${money(o.error)}, from one run.` : 'The error against the exact price.',
+      o ? `${o.work.shots.toLocaleString()} shots, ${(o.work.a_calls + o.work.a_inverse_calls).toLocaleString()} uses of A or its inverse, compiling four circuits, and the classical likelihood over a grid; on hardware, the queue too.`
+        : `${4 * shots} shots over four circuits, every use of A or its inverse, compiling, and the classical likelihood; on hardware, the queue too.`,
+      'One run, with the shots’ spread; noise the likelihood ignores; nothing about models of many scenarios, where an advantage would have to show.'];
+  },
   shows: {
     // 1. The payoff, a hockey stick, with the two scenarios on it
     contract({ $, S, cur, money, whole, fmt, tag, ticks }) {

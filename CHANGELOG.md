@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: each page audits its run
+
+* Each page's Judge part ends with "Audit this run", the course notebook's section 1.7: its seven evidence questions
+  (problem and data, assumptions, execution, comparator, metric, total computation, remaining uncertainty) answered
+  for the page and the run on show. How the run was executed comes from the run itself: an ideal simulation (recorded,
+  run by the service, or computed in the browser), a prototype replay that used no hardware, or a job on a named
+  machine. Then the unit's distinction for the page's kind of task, and Check 1.7.
+* `js/audit.js` holds it, shared by the pages; each page's spec gives its six answers. A test checks each page's.
+  The README states 529 tests.
+
 ### The finance-landscape demo: where each page fits
 
 * "Where this fits", a button in each page's header, opens the course notebook's section 1.1 for that page: the

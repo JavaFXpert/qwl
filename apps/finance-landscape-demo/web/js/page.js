@@ -20,8 +20,10 @@
 //   shows: { part: fn(ctx) }                   the page's parts
 //   backendRows(ctx), lanes(ctx), noise(ctx)   the Backend tab's own rows, its execution lanes, its last figure
 //   words: { idle, editing, sampling, hardware, plan, computed }
+//   audit(ctx) -> [six answers]              "Audit this run" in the Judge part: the evidence questions but execution
 //   fits: { task, steps }                     "Where this fits": the page's kind of task, and its six workflow steps
 import { mountFits } from './fits.js';
+import { fillAudit } from './audit.js';
 
 export function run(spec) {
   const PAGE = spec.page;
@@ -442,6 +444,7 @@ export function run(spec) {
     if (!S.model) return;                             // the recorded runs have not loaded yet
     const own = spec.shows[part];
     if (own) own(ctx);
+    if (part === 'judge' && spec.audit && spec.fits) fillAudit($('audit'), { task: spec.fits.task, answers: spec.audit(ctx), S, done });
     backend();
   }
 
