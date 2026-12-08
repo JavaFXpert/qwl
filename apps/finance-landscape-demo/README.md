@@ -26,7 +26,9 @@ A row of links under the title moves between the pages. Each page carries its se
 1.5 on Learn), a question with its explanation behind a toggle, in the part that teaches it. "Where this fits", in
 each page's header, opens the notebook's section 1.1 for that page: the three kinds of task (this page's marked) and
 the quantum step proposed for each, the course's two questions (which step would the quantum computer perform, and how
-would we know whether it helped?), the six-step workflow with the page's own steps, and Check 1.1. Each Judge part
+would we know whether it helped?), the six-step workflow with the page's own steps, and Check 1.1. Two more tabs there
+hold the unit's closing material (its section 1.8): the self-check (four questions, one use case in three sentences,
+and one number to try on the Price page) and a glossary of the course's terms these pages use. Each Judge part
 ends with "Audit this run", the notebook's section 1.7: its seven evidence questions (problem and data, assumptions,
 execution, comparator, metric, total computation, remaining uncertainty) answered for the page and the run on show,
 the unit's distinction for the page's kind of task, and Check 1.7.
@@ -52,7 +54,8 @@ the unit's distinction for the page's kind of task, and Check 1.7.
     (`examples/lib/trade_settlement.py`): the ledger check of every batch, the penalised score, the circuit's exact
     distribution, the training at each strength and the choice. A test holds the two to the same numbers.
     `js/decide.js` is the page's own pieces.
-  * `js/fits.js` is "Where this fits", shared by the pages; each page gives its task and its six steps. `js/audit.js`
+  * `js/fits.js` is "Where this fits", with the self-check and the glossary, shared by the pages; each page gives its
+    task and its six steps. `js/audit.js`
     is "Audit this run"; each page gives six answers, and how the run was executed comes from the run.
   * `css/looks.css` holds three looks (Drafting sheet, Bench instrument, Technical datasheet), copied unchanged from
     the MaxCut demo; the footer's Look menu switches between them.
@@ -259,7 +262,7 @@ http://127.0.0.1:8765/.
   recordings are the workload's fit of the exact features, `learning.js` makes the whole comparison as the workload's
   module does (from exact features and from noisy ones), the Decide recordings agree with the workload's check of
   their archives, `settlement.js` scores, trains and chooses as the workload's module does, the recorder and the
-  server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the pages name
+  server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
 * `cd apps/finance-landscape-demo/server && pytest` (94 tests): what the server passes on and keeps back, the requests
