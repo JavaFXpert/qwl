@@ -717,6 +717,29 @@ def test_an_average_is_estimated_for_the_model_a_request_gives(make):
     assert refused["status"] == "failed" and "the bound has to cover every payoff" in refused["error"]
 
 
+def with_features(make):
+    """Register the quantum-features example as the image does, with its data."""
+    shutil.copy(ROOT / "examples" / "18-quantum-features.qwl.yaml", make.workloads / "quantum-features.qwl.yaml")
+    (make.workloads / "lib").mkdir()
+    for name in ("__init__.py", "quantum_features.py", "feature_data.json"):
+        shutil.copy(ROOT / "examples" / "lib" / name, make.workloads / "lib" / name)
+
+
+def test_quantum_features_are_compared_for_the_dataset_a_request_names(make):
+    with_features(make)
+    client, _ = make()
+    with client:
+        r = client.post("/workloads/quantum-features/simulations", json={"inputs": {"dataset": "moons"}})
+        found = finished(client, r.json()["run_id"])
+        bad = client.post("/workloads/quantum-features/simulations", json={"inputs": {"dataset": "spirals"}})
+        refused = finished(client, bad.json()["run_id"])
+    assert found["status"] == "completed", found
+    out = found["outputs"]
+    assert round(out["quantum_log_loss"], 3) == 0.429 and round(out["constant_log_loss"], 3) == 0.693    # the notebook's
+    assert found["expectations_passed"] is True and found["seed"] == 73
+    assert refused["status"] == "failed" and "dataset is one of moons, circles, xor" in refused["error"]
+
+
 def test_a_simulation_the_workload_refuses_ends_as_failed_with_its_reasons(make):
     client, _ = make()
     with client:
