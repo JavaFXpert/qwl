@@ -5,6 +5,15 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: kernels, and sequence models in the self-check
+
+* The Learn page's "Another representation" part has an optional note, "Kernels, in the research", from the course
+  notebook: a feature map, a kernel, a fidelity quantum kernel and a projected quantum kernel, and that the page fits
+  no kernel. Its research note cites work on quantum kernels.
+* The self-check gains the notebook's two checks of section 1.6 (sequence models, which has no page): a two-state
+  Markov chain (0.09, and 0.16 by either route), and why generating plausible sequences differs from predicting
+  prices. Each self-check entry now carries its own label; the test checks all eight.
+
 ### The finance-landscape demo: the self-check and the glossary
 
 * The "Where this fits" dialog has two more tabs with the course notebook's closing material (section 1.8). Self-check:

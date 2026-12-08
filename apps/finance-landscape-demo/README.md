@@ -28,7 +28,8 @@ each page's header, opens the notebook's section 1.1 for that page: the three ki
 the quantum step proposed for each, the course's two questions (which step would the quantum computer perform, and how
 would we know whether it helped?), the six-step workflow with the page's own steps, and Check 1.1. Two more tabs there
 hold the unit's closing material (its section 1.8): the self-check (four questions, one use case in three sentences,
-and one number to try on the Price page) and a glossary of the course's terms these pages use. Each Judge part
+one number to try on the Price page, and the two checks of section 1.6 on sequence models, which has no page) and a
+glossary of the course's terms these pages use. Each Judge part
 ends with "Audit this run", the notebook's section 1.7: its seven evidence questions (problem and data, assumptions,
 execution, comparator, metric, total computation, remaining uncertainty) answered for the page and the run on show,
 the unit's distinction for the page's kind of task, and Check 1.7.
@@ -145,7 +146,8 @@ the Learn page's circuit is easy to simulate, and with a few trades random guess
   request that fills or not as the picture, the squared error worked through, and data leakage); another
   representation (the circuit, drawn, and one observation's five features); a fair test (the same rows, C chosen on
   validation, scalers fitted on training rows alone, the test rows used once); the results (each representation's
-  C, test log loss, Brier score and accuracy against the constant); and what it shows and doesn't.
+  C, test log loss, Brier score and accuracy against the constant); and what it shows and doesn't. An optional note
+  in the second part explains the kernel terms the research uses (fidelity and projected quantum kernels).
 * **Backend:** the precision of each expectation value on hardware (±0.05 or ±0.1), one job of the circuit at every
   observation, and a chart of the test log loss of the measured quantum features against exact ones. On the
   simulator the features are exact, whatever the precision; a precision with no recorded run is computed in the
