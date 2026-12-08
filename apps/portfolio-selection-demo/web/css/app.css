@@ -177,6 +177,9 @@ dialog .err { color: var(--cut); }
 .dist .rows { gap: 3px 10px; font-size: 12px; }
 .dist .bar { height: 8px; }
 #backend { gap: 10px; }
+.spec small { display: block; font-size: 12px; line-height: 1.3; color: var(--muted); margin-top: 2px; }
+.answer div { padding: 6px 10px; }
+.about summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 #backend .spec div { padding: 6px 10px; }
 /* under 1000px: one view at a time, chosen by the tabs at the bottom */
 @media (max-width: 1000px) {
@@ -197,7 +200,7 @@ dialog .err { color: var(--cut); }
   .tools .grow { display: none; }
   .tools .btn.primary, .tools .btn.hw { flex: 1 1 auto; }
   #cancel-edit, #done-edit { flex: 1 1 40%; }
-  .rule .label { display: none; }
+  .rule { gap: 6px 8px; }
   .planeline #p-meta { display: none; }
   .model-grid { grid-template-columns: minmax(0, 1fr); }
   .model-cov .heat-fig { height: 150px; }

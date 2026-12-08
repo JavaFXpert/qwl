@@ -312,7 +312,10 @@ import * as M from './model.js';
     out += `<g clip-path="url(#plot)"><polygon points="${X(0)},${Y(-S.limit)} ${X(xmax)},${Y(k * xmax - S.limit)} ${X(xmax)},${Y(lo)} ${X(0)},${Y(lo)}" fill="var(--cut)" opacity="0.07"/>`;
     out += `<line x1="${X(0)}" y1="${Y(-S.limit)}" x2="${X(xmax)}" y2="${Y(k * xmax - S.limit)}" stroke="var(--cut)" stroke-width="1.5" stroke-dasharray="6 4"/></g>`;
     const sdAtTop = (ymax * 0.92 + S.limit) / k;
-    if (sdAtTop < xmax * 0.95) out += `<text x="${X(sdAtTop) + 6}" y="${Y(ymax * 0.92)}" font-size="10" fill="var(--cut)">CVaR ${money(S.limit)} at ${Math.round(S.conf * 100)}%</text>`;
+    if (sdAtTop < xmax * 0.95) {             // the line's label, on the side of it with room
+      const left = X(sdAtTop) > w * 0.55;
+      out += `<text x="${X(sdAtTop) + (left ? -6 : 6)}" y="${Y(ymax * 0.92)}" font-size="10" text-anchor="${left ? 'end' : 'start'}" fill="var(--cut)" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">worst ${Math.round(100 - S.conf * 100)}% lose ≤ ${money(S.limit)}</text>`;
+    }
     // every portfolio, faintly: the answer key, used only to grade
     let dots = '';
     for (let i = 0; i < m.profit.length; i++) dots += `<circle cx="${X(Math.sqrt(m.variance[i])).toFixed(1)}" cy="${Y(m.profit[i]).toFixed(1)}" r="1.8" fill="var(--uncut)" opacity="0.6"/>`;
@@ -467,9 +470,10 @@ import * as M from './model.js';
     $('open-edit').hidden = S.editing;
     $('open-edit').disabled = !!busy;
     fig.classList.toggle('editing', S.editing);
-    document.querySelectorAll('#conf button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.conf === S.conf)));
-    $('limit').textContent = money(S.limit);
-    $('less').disabled = S.limit <= 0; $('moreLimit').disabled = S.limit >= 100;
+    document.querySelectorAll('[data-conf]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.conf === S.conf)));
+    document.querySelectorAll('.limit-out').forEach((el) => { el.textContent = money(S.limit); });
+    document.querySelectorAll('.limit-less').forEach((el) => { el.disabled = S.limit <= 0; });
+    document.querySelectorAll('.limit-more').forEach((el) => { el.disabled = S.limit >= 100; });
     who();
     syncScrub();
   }
@@ -523,9 +527,9 @@ import * as M from './model.js';
   $('hardware').addEventListener('click', () => start('hardware'));
   // The rule is applied after the run, classically: changing it chooses again from the same archive.
   function setRule() { store.set('conf', S.conf); store.set('limit', S.limit); syncTools(); draw(); panels(); }
-  document.querySelectorAll('#conf button').forEach((b) => b.addEventListener('click', () => { S.conf = +b.dataset.conf; setRule(); }));
-  $('less').addEventListener('click', () => { S.limit = Math.max(0, S.limit - 1); setRule(); });
-  $('moreLimit').addEventListener('click', () => { S.limit = Math.min(100, S.limit + 1); setRule(); });
+  document.querySelectorAll('[data-conf]').forEach((b) => b.addEventListener('click', () => { S.conf = +b.dataset.conf; setRule(); }));
+  document.querySelectorAll('.limit-less').forEach((el) => el.addEventListener('click', () => { S.limit = Math.max(0, S.limit - 1); setRule(); }));
+  document.querySelectorAll('.limit-more').forEach((el) => el.addEventListener('click', () => { S.limit = Math.min(100, S.limit + 1); setRule(); }));
   $('target').addEventListener('change', (ev) => {        // the shots select lives in the Backend's spec grid
     if (ev.target.id !== 'shots') return;
     S.shots = +ev.target.value; store.set('shots', S.shots); clearRun(); syncTools(); draw(); panels();
@@ -748,27 +752,28 @@ import * as M from './model.js';
     ].join('') : '';
   }
 
+  // Each figure of the choice says what it is: a visitor need not know CVaR to read it.
   function answer() {
-    const c = cur(), m = c.m;
-    if (!done()) {
-      const exact = M.best(m, Array.from(m.profit.keys()), S.conf, S.limit);
-      $('answer').innerHTML = `<div><span class="label">Chosen</span><b>—</b></div><div><span class="label">Best possible</span><b>${exact === null ? 'none passes' : money(m.profit[exact])}</b></div>`;
-      $('baseline').textContent = '';
-      return;
-    }
-    const { chosen, exact } = choice();
-    const show = (k) => (k === null ? 'none passes' : holdings(k));
+    const c = cur(), m = c.m, n = S.menu.length, worst = { 0.9: '10%', 0.95: '5%', 0.99: '1%' }[S.conf];
+    const cell = (label, value, hint) => `<div><span class="label">${label}</span><b>${value}</b><small>${hint}</small></div>`;
+    const { chosen, exact } = done() ? choice() : { chosen: null, exact: M.best(m, Array.from(m.profit.keys()), S.conf, S.limit) };
+    const none = done() ? 'none passes' : '—';
+    const cv = chosen === null ? null : M.cvar(m, chosen, S.conf);
     $('answer').innerHTML = [
-      ['Chosen', show(chosen)],
-      ['Expected profit', chosen === null ? '—' : money(m.profit[chosen])],
-      [`Risk · CVaR at ${Math.round(S.conf * 100)}%`, chosen === null ? '—' : `${money(Math.sqrt(m.variance[chosen]))} · ${money(M.cvar(m, chosen, S.conf))} of ${money(S.limit)}`],
-      ['Best possible · missed', exact === null ? 'none passes' : `${money(m.profit[exact])} · ${chosen === null ? '—' : money(m.profit[exact] - m.profit[chosen])}`],
-    ].map(([k, v]) => `<div><span class="label">${k}</span><b>${v}</b></div>`).join('');
+      cell('Chosen', chosen === null ? none : holdings(chosen), done() ? 'buy one lot of each' : 'run it to propose portfolios'),
+      cell('Expected profit', chosen === null ? '—' : money(m.profit[chosen]), 'a year’s profit, on average'),
+      cell('Risk', chosen === null ? '—' : money(Math.sqrt(m.variance[chosen])), 'a year’s typical swing around it'),
+      cell(`Loss in the worst ${worst}`, cv === null ? '—' : money(cv), cv !== null && cv < 0
+        ? `still a gain, on average: passes` : `on average (CVaR); limit ${money(S.limit)}`),
+      cell('Best possible', exact === null ? 'none passes' : money(m.profit[exact]), `of all ${(2 ** n).toLocaleString()} portfolios, by this rule`),
+      cell('Missed', chosen === null || exact === null ? '—' : money(m.profit[exact] - m.profit[chosen]), 'profit the search left behind'),
+    ].join('');
+    if (!done()) { $('baseline').textContent = ''; return; }
     const shots = W.length * S.run.shots, key = `${S.conf}|${S.limit}|${shots}`;
     if (!c.guess.has(key)) c.guess.set(key, M.guessing(m, shots, S.conf, S.limit, 1000));
     const g = c.guess.get(key).map((v) => (v === null ? -1 : v)).sort((a, b) => a - b), med = g[Math.floor(g.length / 2)];
     const hit = exact === null ? 0 : g.filter((v) => v >= m.profit[exact] - 1e-9).length / g.length;
-    $('baseline').textContent = `The bar to clear: ${shots} random portfolios instead. Over 1,000 tries their best under the rule has a median of ${med < 0 ? 'nothing passing' : money(med)}, and is the best possible ${(100 * hit).toFixed(0)}% of the time.`;
+    $('baseline').textContent = `The bar to clear: ${shots} portfolios picked at random instead of proposed. Their best that passes is typically ${med < 0 ? 'none at all' : money(med)}, and the best possible ${(100 * hit).toFixed(0)}% of the time.`;
   }
 
   // ------------------------------------------------------------------------------------------ the backend tab
