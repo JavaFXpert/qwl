@@ -104,7 +104,7 @@
     </div>
 
     <article class="part" id="part-model" data-part="model">
-      <h2><span class="n">1</span> A menu of assets<button class="btn ghost check" data-check="model">Check</button></h2>
+      <h2><span class="n">1</span> A menu of assets</h2>
       <p>Each asset is one lot, bought or not: one qubit each. Expected profits add up; risks do not. Two shared factors, the economy and rates, move several assets at once, and each has a risk of its own. Together they make the covariance <span class="math">Σ</span>.</p>
       <div class="model-grid">
         <div class="rows menu-rows" id="menu-rows"></div>
@@ -116,45 +116,50 @@
       </div>
       <p class="pair-note" id="pair-note"></p>
       <p class="note">Fictional assets and numbers, as in the course notebook this follows. Not investment advice.</p>
+      <div class="check computed" id="check-model"></div>
       <button class="btn ghost next" data-go="score">Next: the score ›</button>
     </article>
     <article class="part" id="part-score" data-part="score" hidden>
-      <h2><span class="n">2</span> One preference at a time<button class="btn ghost check" data-check="score">Check</button></h2>
+      <h2><span class="n">2</span> One preference at a time</h2>
       <p>The risk rule, a limit on the average loss in the worst years (CVaR), has a square root in it, so no quadratic score holds it. Instead a <b>return weight</b> <i>w</i>, from 0 (only variance) to 1 (only profit) in nine steps, weighs the two:</p>
       <p class="math wrap">score = w·(1 − profit/Σμ) + (1 − w)·variance/Σ|Σ|</p>
       <p>It has only single and pair terms, so it is a <b>QUBO</b>: <span class="math">score = w + xᵀQx</span>, where <i>x</i> is the row of choices. One qubit per asset, one coupling per pair.</p>
       <div class="figline"><span class="label">Fig. 3 — The QUBO matrix Q</span><span class="label">lower is better</span></div>
       <div class="fig heat-fig"><svg id="qmap" role="img" aria-label="The score's coefficients at this weight"></svg></div>
       <p id="score-note"></p>
+      <div class="check computed" id="check-score"></div>
       <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
     </article>
     <article class="part" id="part-circuit" data-part="circuit" hidden>
-      <h2><span class="n">3</span> The circuit<button class="btn ghost check" data-check="circuit">Check</button></h2>
+      <h2><span class="n">3</span> The circuit</h2>
       <p>QAOA starts from every portfolio at once, then runs two layers, twice. The <b>cost layer</b> tags each portfolio with a phase from its score; the <b>mixer</b> lets those phases interfere, so low scores grow likely. Writing each choice as <span class="math">(1 − Z)/2</span> turns Q into a field on each qubit and a coupling on each pair (an Ising operator): those are the RZ and RZZ angles.</p>
       <div class="fig circuit-fig"><svg id="circuit" role="img" aria-label="The circuit: Hadamards, two cost and mixer layers, and measurement"></svg></div>
       <p class="note" id="circuit-note"></p>
       <button class="btn ghost try" id="sandbox-open">Try one layer on two assets ›</button>
+      <div class="check computed" id="check-circuit"></div>
       <button class="btn ghost next" data-go="training">Next: the training ›</button>
     </article>
     <article class="part" id="part-training" data-part="training" hidden>
-      <h2><span class="n">4</span> Training, on a classical computer<button class="btn ghost check" data-check="training">Check</button></h2>
+      <h2><span class="n">4</span> Training, on a classical computer</h2>
       <p>The angles follow a <b>linear ramp</b> of two slopes, Δγ and Δβ: a grid of 25 × 25 is tried, then a local search refines the best. Each try is the circuit’s average score, worked out exactly here, as the paper works it out classically. The quantum computer only samples.</p>
       <div class="figline"><span class="label">Fig. 4 — Average score over the slopes</span><span class="label">darker is lower · ● kept</span></div>
       <div class="fig landscape-fig"><svg id="landscape" role="img" aria-label="Average score at each pair of slopes"></svg></div>
       <p class="note" id="train-note"></p>
       <div class="dist" id="dist"></div>
+      <div class="check computed" id="check-training"></div>
       <button class="btn ghost next" data-go="archive">Next: the archive ›</button>
     </article>
     <article class="part" id="part-archive" data-part="archive" hidden>
-      <h2><span class="n">5</span> The archive<button class="btn ghost check" data-check="archive">Check</button></h2>
+      <h2><span class="n">5</span> The archive</h2>
       <p>Every portfolio any preference proposed is kept, not just each one’s best: a useful trade-off can lose at every weight. The portfolios no other proposal beats on both profit and variance form the <b>front</b>.</p>
       <div class="figline"><span class="label">Fig. 5 — Archive and fronts</span><span class="label" id="arch-key"></span></div>
       <div class="fig archive-fig"><svg id="archive" role="img" aria-label="The archive, its front, the exact front and the weighted-sum winners"></svg></div>
       <div class="rows" id="arch-stats"></div>
+      <div class="check computed" id="check-archive"></div>
       <button class="btn ghost next" data-go="choice">Next: the choice ›</button>
     </article>
     <article class="part" id="part-choice" data-part="choice" hidden>
-      <h2><span class="n">6</span> The choice<button class="btn ghost check" data-check="choice">Check</button></h2>
+      <h2><span class="n">6</span> The choice</h2>
       <p>A portfolio passes if its <b>CVaR</b>, its average loss in its worst years, is within the limit; the most profitable proposal that passes is chosen. Make the rule stricter and watch:</p>
       <div class="rule" role="group" aria-label="Risk rule, here too">
         <span class="label">Worst</span>
@@ -178,6 +183,7 @@
       <details class="about"><summary>About the method</summary>
         <p class="note">If the whole front were found, the best portfolio under the rule would be on it (Theorem II.1 of Ruiz, Ghosh and Woerner, arXiv:2609.13790v2, 2026); a sampled front gives a good guess, graded here against every portfolio. Their hardware run used 100 assets adapted to the machine’s wiring, 100 preferences and 100,000 shots each; this is the same method at a teaching size, where every portfolio can be listed. Neither shows a quantum advantage: on the paper’s three risk-limited fronts, a classical solver did better (its Table 1).</p>
       </details>
+      <div class="check computed" id="check-choice"></div>
       <button class="btn ghost next" data-go="model">Back to the start ›</button>
     </article>
   </div>
@@ -214,16 +220,6 @@
 </footer>
 
 </div>
-
-<dialog id="check" aria-labelledby="check-h">
-  <div class="check-body">
-    <h2 id="check-h">Check your understanding</h2>
-    <p id="check-q"></p>
-    <p class="note">Think it through first, then look.</p>
-    <div id="check-a" hidden></div>
-    <div class="row"><button class="btn" id="check-show">Show the answer</button><button class="btn primary" id="check-close">Close</button></div>
-  </div>
-</dialog>
 
 <dialog id="sandbox" aria-labelledby="sandbox-h">
   <div class="sandbox-body">

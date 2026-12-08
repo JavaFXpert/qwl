@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page: its checks sit in the parts
+
+* Each Algorithm part's check was a button in the part's heading that opened a dialog. It is now a block at the end
+  of the part, beside the figures it asks about, as on the finance-landscape pages: the question, "Think it through
+  first, then look", and the answer behind a toggle, still worked out from the menu on the page. An answer that is
+  open stays open while the part redraws. The dialog and the heading buttons are gone.
+* Its browser test checks each part's block instead of the dialog.
+
 ### The finance-landscape demo: sandboxes of the quantum step
 
 * The eighth kind of teaching, which completes the portfolio-selection page's set on all four pages. A sandbox opens
