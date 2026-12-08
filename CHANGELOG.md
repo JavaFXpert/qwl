@@ -5,6 +5,14 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The portfolio-selection page draws what a weight asks for
+
+* With the Score part open, Fig. 1 draws the chosen preference's line of equal score (in this plane, a parabola)
+  through its lowest-score portfolio: every portfolio lies on or below it, so it touches the front there. Stepping
+  through the nine preferences moves it. The front portfolios that some weight's line touches are hollow diamonds;
+  the Score part says how many front portfolios sit in dents no line reaches (41 of 54 on the notebook's menu), which
+  a weighted score never picks but sampling can propose (the course notebook's sections 2.7 and 2.13).
+
 ### The portfolio-selection page: tap any portfolio
 
 * Any dot in Fig. 1 can be tapped. A card under the figure says what it is: its row of switches (one per asset, 1

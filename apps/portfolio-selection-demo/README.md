@@ -30,6 +30,9 @@ with no new run.
   are shown beside the choice. **Tap any dot** for that portfolio: its row of switches and holdings, its profit, risk
   and loss in its worst years against the rule, and whether another portfolio beats it on both profit and risk (that
   one is ringed, and the corner of everything that would beat it shaded). Fig. 6 then follows the tapped portfolio.
+  With the Score part open, Fig. 1 also draws the chosen preference's **line of equal score** through its lowest-score
+  portfolio (◆): every portfolio lies on or below it. The front portfolios some weight's line touches are hollow
+  diamonds; the rest sit in dents no line reaches, so a weighted score never picks them, though sampling can.
 * **Edit menu** (with Cancel and Done): each asset is a disc on the plane of the two shared factors: across, how its
   profit rises or falls with the economy; up, with interest rates (the axes say so at both ends). Assets out the same
   way from the centre rise and fall together; opposite ways, one offsets the other. Its size is its own risk, and the
@@ -125,8 +128,8 @@ static server will do: `cd apps/portfolio-selection-demo/web && python3 -m http.
 * `tests/test_portfolio_selection_demo.py` (the repository's suite): the presets are the recorder's, every recording
   agrees with the workload's mathematics, `model.js` trains and chooses exactly as the workload's module does, the
   page names neither the workload language nor the host, and its looks are the MaxCut demo's.
-* `cd apps/portfolio-selection-demo/server && pytest` (57 tests): what the server passes on and keeps back, the menus
+* `cd apps/portfolio-selection-demo/server && pytest` (58 tests): what the server passes on and keeps back, the menus
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation through the
   real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in, the choice of
-  machine, a visitor's simulation; a tapped portfolio), where Node's Playwright is installed. Nothing reaches IBM or the deployed service.
+  machine, a visitor's simulation; a tapped portfolio, the line of equal score), where Node's Playwright is installed. Nothing reaches IBM or the deployed service.

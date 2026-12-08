@@ -58,3 +58,19 @@ def test_a_tapped_portfolio_says_what_it_is_and_what_beats_it(serve):
     assert not found["hint"] and "tapped portfolio" in found["tail"]
     assert found["closed"] == {"card": False, "hint": True, "tail": found["closed"]["tail"]}
     assert "chosen portfolio" in found["closed"]["tail"]
+
+
+def test_the_score_part_draws_each_weights_line_of_equal_score(serve):
+    """With the Score part open, Fig. 1 draws the lowest score at the chosen weight on its line of equal score, and
+    says how many front portfolios some weight's line touches; stepping the weight moves it; other parts do not."""
+    found = look(serve(), """
+      const lowest = async () => (await p.$$eval('#plane text', (t) => t.map((x) => x.textContent))).filter((s) => s.startsWith('lowest score'));
+      out.model = await lowest();
+      await p.click('.subtabs button[data-part="score"]'); out.first = await lowest();
+      for (let i = 0; i < 2; i++) await p.click('#w-next');
+      out.next = await lowest(); out.note = await text('#score-note');
+      out.dotted = await p.$$eval('#plane polyline', (l) => l.filter((x) => x.getAttribute('stroke-dasharray') === '1 4').length);
+    """)
+    assert found["model"] == [] and found["first"] == ["lowest score, w = 0.500"]
+    assert found["next"] == ["lowest score, w = 0.750"] and found["dotted"] == 1
+    assert "Only 13 of the 54 front portfolios" in found["note"]       # the notebook's ten assets
