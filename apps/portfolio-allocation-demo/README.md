@@ -94,6 +94,11 @@ The page carries notebook 3's teaching the way the portfolio-selection and finan
   or retrain, the risk model, and the capstone's 3.9; Compare: 3.7 and 3.8), and on each of the six parts a check
   worked out from the case on the page. Each gives the question, "Think it through first, then look", and the answer
   behind a toggle, as HANDOFF.md asks of every demo.
+* **A sandbox on STDY's two switches,** opened from the Circuit part: the notebook's smallest example, a₀ and a₁
+  holding k = a₀ + 2a₁ units of one asset. Stages (start, + cost layer, + mixer), sliders for γ, β, the risk
+  weight w and the penalty λ, a probability bar and an amplitude dial for each of the four states, and Qiskit's
+  bit order beside the page's. It says which k scores lowest and how the mixer moves probability toward it: at
+  w = 0 the penalty pulls to three; with λ = 0 the variance wants none; even the weak 0.01 pulls to two.
 
 ## With its server
 
@@ -175,7 +180,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (68 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (69 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with
