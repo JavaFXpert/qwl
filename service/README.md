@@ -228,6 +228,11 @@ at most 7168 shots on 2 or 3 qubits.
 `quantum-features.template.yaml` is the quantum-features one: `dataset` moons, circles or xor (each 240 observations;
 it reaches only the circuit's parameter values and the classical fit), `precision` 0.05 or 0.1, any machine, 600 s a
 run, and 1800 s and 6 runs a UTC day. A run of it is one estimator job: the two-qubit circuit at 240 observations.
+`trade-settlement.template.yaml` is the trade-settlement one: `trade_count` 3 to 8 (the number of qubits: each its
+own circuit, all six built and checked at approval), any `accounts` and `trades` (they reach only the classical
+training, the circuit's parameter values and the ledger check), `shots` 16 to 128 per strength of the penalty, any
+machine, 300 s a run, and 1800 s and 6 runs a UTC day. A run of it is one sampler job of 5 circuits, at most 640
+shots.
 
 The machines are a list, or `backends: any`: any machine the IBM account can use. Either way a run names
 the one it uses in `"backend"`; `least_busy` is refused. For the least busy one, ask `GET /backends` (least
@@ -242,8 +247,9 @@ types the code after reading the template's plan. In a shell on the instance (on
 cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/maxcut-vqe.template.yaml
 ```
 
-The portfolio-selection, amplitude-estimation and quantum-features templates are approved the same way, with
-`portfolio-selection.template.yaml`, `amplitude-estimation.template.yaml` and `quantum-features.template.yaml`. Simulate each one's workload through
+The portfolio-selection, amplitude-estimation, quantum-features and trade-settlement templates are approved the same
+way, with `portfolio-selection.template.yaml`, `amplitude-estimation.template.yaml`, `quantum-features.template.yaml`
+and `trade-settlement.template.yaml`. Simulate each one's workload through
 the service first, with no inputs in the request (the plan looks for a simulation of the
 workload as written): the plan then says it passed the workload's expectations. It gives no code if the latest
 such simulation failed them, and says so when there is none.
@@ -355,8 +361,8 @@ stood in.
 the service, and the workloads it may run, baked in under `/app/workloads` (the service's own, and
 `maxcut-vqe`, the MaxCut example of `examples/15-maxcut-vqe.qwl.yaml`, `portfolio-selection`, the example of
 `examples/16-portfolio-selection.qwl.yaml`, `amplitude-estimation`, the example of
-`examples/17-amplitude-estimation.qwl.yaml`, and `quantum-features`, the example of `examples/18-quantum-features.qwl.yaml`
-with its data, each with its module). It keeps
+`examples/17-amplitude-estimation.qwl.yaml`, `quantum-features`, the example of `examples/18-quantum-features.qwl.yaml`
+with its data, and `trade-settlement`, the example of `examples/19-trade-settlement.qwl.yaml`, each with its module). It keeps
 `QWL_HOME` at `/var/qwl`, listens on `0.0.0.0` at `PORT`, and runs as the unprivileged user `qwl`. It sets
 `QWL_SERVICE_REQUIRE_KEYS=1`, so it starts only with a key. Build it from the root of the repository:
 
@@ -385,8 +391,8 @@ file. To deploy it:
 4. For a hardware run, follow "A hardware run" above: simulate, ask for a plan with the planner key, read
    it, approve it with the approver key, then submit with the planner key and the plan's `approval_code`.
    `GET /runs/{run_id}` follows it.
-5. For hardware runs without a person per call, approve the MaxCut, portfolio-selection, amplitude-estimation or
-   quantum-features template in the Shell tab, as "Under a template" says. The web app then submits with `"template"` and the planner key.
+5. For hardware runs without a person per call, approve the MaxCut, portfolio-selection, amplitude-estimation,
+   quantum-features or trade-settlement template in the Shell tab, as "Under a template" says. The web app then submits with `"template"` and the planner key.
 
 The blueprint was written without Render's current documentation at hand: check the plan (`standard`,
 2 GB), the region (`virginia`) and the disk's size against Render's own pages before deploying. A

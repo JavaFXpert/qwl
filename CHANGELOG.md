@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The service runs the trade-settlement example, and has a template for it
+
+* The image registers `trade-settlement` (`examples/19-trade-settlement.qwl.yaml` with its module).
+  `POST /workloads/trade-settlement/simulations` simulates it for the ledger a request sends; a ledger the module
+  refuses ends the simulation as failed, with its reason.
+* `service/workloads/trade-settlement.template.yaml` is its approval template: `trade_count` 3 to 8 (each its own
+  circuit, all six built and checked at approval), any `accounts` and `trades` (they reach only the classical
+  training, the circuit's parameter values and the ledger check), 16 to 128 shots per strength of the penalty, any
+  machine, 300 s a run, 1800 s and 6 runs a UTC day, for 30 days. A run is one sampler job of 5 circuits.
+
 ### A new example: which trades settle together
 
 * `examples/19-trade-settlement.qwl.yaml` and `examples/lib/trade_settlement.py` follow the course notebook "Where

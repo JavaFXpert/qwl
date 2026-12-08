@@ -740,6 +740,25 @@ def test_quantum_features_are_compared_for_the_dataset_a_request_names(make):
     assert refused["status"] == "failed" and "dataset is one of moons, circles, xor" in refused["error"]
 
 
+def test_a_ledger_is_settled_by_the_trades_a_request_names(make):
+    shutil.copy(ROOT / "examples" / "19-trade-settlement.qwl.yaml", make.workloads / "trade-settlement.qwl.yaml")
+    (make.workloads / "lib").mkdir()
+    for name in ("__init__.py", "trade_settlement.py"):
+        shutil.copy(ROOT / "examples" / "lib" / name, make.workloads / "lib" / name)
+    client, _ = make()
+    with client:
+        r = client.post("/workloads/trade-settlement/simulations", json={"inputs": {"shots": 64}})
+        found = finished(client, r.json()["run_id"])
+        bad = client.post("/workloads/trade-settlement/simulations",
+                          json={"inputs": {"trades": [[0, 0, 40, 1, 8], [1, 2, 30, 1, 7], [2, 0, 20, 1, 6], [0, 2, 70, 1, 20]]}})
+        refused = finished(client, bad.json()["run_id"])
+    assert found["status"] == "completed", found
+    out = found["outputs"]
+    assert out["choice"]["bits"] == "1110" and out["choice"]["priority"] == 21 and out["found_best"]   # the notebook's
+    assert found["expectations_passed"] is True and found["seed"] == 19
+    assert refused["status"] == "failed" and "the buyer and the seller are different accounts" in refused["error"]
+
+
 def test_a_simulation_the_workload_refuses_ends_as_failed_with_its_reasons(make):
     client, _ = make()
     with client:

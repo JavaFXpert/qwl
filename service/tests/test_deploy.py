@@ -63,13 +63,13 @@ def test_every_workload_baked_in_is_registered_under_its_own_name():
     baked = {destination.rsplit("/", 1)[-1]: sources for sources, destination in copied()
              if destination.endswith(".qwl.yaml")}
     assert set(baked) == {"maxcut-vqe.qwl.yaml", "portfolio-selection.qwl.yaml", "amplitude-estimation.qwl.yaml",
-                          "quantum-features.qwl.yaml"}
+                          "quantum-features.qwl.yaml", "trade-settlement.qwl.yaml"}
     for name, (source,) in baked.items():
         assert yaml.safe_load((ROOT / source).read_text())["name"] == name[:-len(".qwl.yaml")]
     lib = [sources for sources, destination in copied() if destination == "/app/workloads/lib/"]
     assert lib == [["examples/lib/__init__.py", "examples/lib/maxcut.py", "examples/lib/portfolio_selection.py",
                     "examples/lib/amplitude_estimation.py", "examples/lib/quantum_features.py",
-                    "examples/lib/feature_data.json"]]
+                    "examples/lib/feature_data.json", "examples/lib/trade_settlement.py"]]
 
 
 def test_the_entrypoint_drops_root_before_starting_the_service():
@@ -161,4 +161,17 @@ def test_the_quantum_features_template_covers_what_its_owner_agreed_to(tmp_path,
                      "precision": ("run", {"one_of": [0.05, 0.1]})}
     assert len(found["saved"]) == 1 and found["backends"] == "any" and found["jobs"] == 1
     assert found["budget"] == {"per_run_seconds": 600, "per_day_seconds": 1800, "per_day_runs": 6}
+    assert found["expires"] == "2027-01-07"
+
+
+def test_the_trade_settlement_template_covers_what_its_owner_agreed_to(tmp_path, monkeypatch):
+    """The trade-settlement template plans: 3 to 8 trades (each its own circuit, all six built and checked), any ledger,
+    16 to 128 shots per strength, any machine, 300 s a run and the other templates' day. Planning approves nothing."""
+    found = planned(tmp_path, monkeypatch, "trade-settlement.template.yaml")
+    assert found["valid"], found["errors"]
+    rules = {i["name"]: (i["kind"], i["rule"]) for i in found["inputs"]}
+    assert rules == {"trade_count": ("structural", {"type": "integer", "min": 3, "max": 8}), "accounts": ("run", "any"),
+                     "trades": ("run", "any"), "shots": ("run", {"type": "integer", "min": 16, "max": 128})}
+    assert len(found["saved"]) == 6 and found["backends"] == "any" and found["jobs"] == 1
+    assert found["budget"] == {"per_run_seconds": 300, "per_day_seconds": 1800, "per_day_runs": 6}
     assert found["expires"] == "2027-01-07"
