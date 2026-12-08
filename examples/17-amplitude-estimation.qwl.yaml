@@ -1,0 +1,87 @@
+# The average payoff of a few scenarios by amplitude estimation: an option's price, or the chance of a severe loss.
+# After the course notebook's sections 1.3 and 1.4, and Suzuki et al., "Amplitude estimation without phase
+# estimation" (arXiv:1904.10246).
+#
+# A circuit A loads the scenarios and sets an ancilla to read 1 with probability payoff / bound in each, so the
+# ancilla reads 1 with probability a = average payoff / bound. The ancilla is measured after 0, 1, 2 and 4 steps of
+# amplification, all in one job, and a classical maximum-likelihood fit finds the a that best explains every count.
+# A alone is also sampled with as many shots in all (ordinary sampling), for comparison. Every angle is a circuit
+# parameter: the circuits for one or two scenario qubits are the same for every model.
+#
+#   qwl run 17-amplitude-estimation.qwl.yaml                                  laptop: the notebook's option, $14.29
+#   qwl run 17-amplitude-estimation.qwl.yaml --set 'payoffs=[0, 20]'           the same at a strike of $110
+#   qwl run 17-amplitude-estimation.qwl.yaml --set scenario_qubits=2 --set 'probabilities=[0.882, 0.018, 0.018, 0.082]' \
+#       --set 'payoffs=[0, 0, 0, 1]' --set bound=1 --set discount=1            two loans at rho = 0.8: P(loss > $80)
+#   qwl plan 17-amplitude-estimation.qwl.yaml --backend ibm_kingston          IBM QPU: one job
+qwl: "0.3"
+name: amplitude-estimation
+description: The average payoff of a few scenarios, estimated by amplitude estimation and graded against the exact sum.
+
+inputs:
+  scenario_qubits: {type: integer, default: 1, description: "1 (two scenarios) or 2 (four); the circuits' shape"}
+  probabilities:
+    type: list
+    default: [0.5, 0.5]          # the notebook's risk-neutral weights: down, up
+    description: "Each scenario's probability; scenario k is the number whose bit i is scenario qubit i"
+  payoffs:
+    type: list
+    default: [0, 30]             # a call struck at $100 on an asset worth $80 or $130
+    description: "Each scenario's payoff, from 0 to the bound"
+  bound: {type: number, default: 40, description: "A scale at least as large as every payoff"}
+  discount: {type: number, default: 1.05, description: "The answer is the average payoff divided by this"}
+  shots: {type: integer, default: 256, description: "Shots for each measured circuit"}
+
+target:
+  seed: 73                       # the notebook's
+
+circuits:
+  power0: {python: "lib.amplitude_estimation:amplified", args: {scenario_qubits: "${inputs.scenario_qubits}", power: 0}}
+  power1: {python: "lib.amplitude_estimation:amplified", args: {scenario_qubits: "${inputs.scenario_qubits}", power: 1}}
+  power2: {python: "lib.amplitude_estimation:amplified", args: {scenario_qubits: "${inputs.scenario_qubits}", power: 2}}
+  power4: {python: "lib.amplitude_estimation:amplified", args: {scenario_qubits: "${inputs.scenario_qubits}", power: 4}}
+
+tasks:
+  prepare:                       # classical: check the model, and work out the circuits' angles and the exact answer
+    compute: {python: "lib.amplitude_estimation:prepare"}
+    args:
+      scenario_qubits: ${inputs.scenario_qubits}
+      probabilities: ${inputs.probabilities}
+      payoffs: ${inputs.payoffs}
+      bound: ${inputs.bound}
+      discount: ${inputs.discount}
+
+  measure:                       # quantum: one job. A alone at four points (power 0, and with them ordinary sampling)
+    sample:
+      - circuit: power0
+        bind: {load: "${tasks.prepare.result.load_repeated}", value: "${tasks.prepare.result.value_repeated}"}
+      - circuit: power1
+        bind: {load: "${tasks.prepare.result.load}", value: "${tasks.prepare.result.value}"}
+      - circuit: power2
+        bind: {load: "${tasks.prepare.result.load}", value: "${tasks.prepare.result.value}"}
+      - circuit: power4
+        bind: {load: "${tasks.prepare.result.load}", value: "${tasks.prepare.result.value}"}
+    shots: ${inputs.shots}
+
+  estimate:                      # classical: the likelihood fit, ordinary sampling, Monte Carlo, and the grade
+    compute: {python: "lib.amplitude_estimation:estimate"}
+    args:
+      samples: ${tasks.measure.samples}
+      prepared: ${tasks.prepare.result}
+
+outputs:
+  estimate: ${tasks.estimate.result.estimate}        # bound * a / discount: the notebook's price, for its option
+  exact: ${tasks.estimate.result.exact}              # the exact sum: grades the estimates, never makes them
+  error: ${tasks.estimate.result.error}
+  amplitude: ${tasks.estimate.result.amplitude}
+  trace: ${tasks.estimate.result.trace}              # each power's hits and shots on the ancilla, and its work
+  ordinary: ${tasks.estimate.result.ordinary}
+  monte_carlo: ${tasks.estimate.result.monte_carlo}
+  work: ${tasks.estimate.result.work}
+
+expect:                          # from tools/calibrate_amplitude_estimation.py: 21 models of one and two scenario qubits,
+                                 # on the ideal simulator and the noise models of two IBM machines
+  - name: close_to_exact
+    value: ${tasks.estimate.result.amplitude_error}
+    at_most: 0.1                 # ideal: 0.004 at most; noisy: 0.090 at most. A device answering at random gives
+                                 # a near 1/2: refused every time on the notebook's models, not when a is near 1/2
+    note: The estimated probability a, from which the answer is scaled, is within 0.1 of the exact one.
