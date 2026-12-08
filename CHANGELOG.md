@@ -5,6 +5,39 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### A new example: an average payoff by amplitude estimation
+
+* `examples/17-amplitude-estimation.qwl.yaml` and `examples/lib/amplitude_estimation.py` follow the course notebook
+  "Where Quantum Computing Fits in Finance" (unit 1 of the three): its section 1.3 prices an option by amplitude
+  estimation, and its section 1.4 describes the same method for the chance of a severe loss on two loans. A model is
+  a few scenarios (two, or four), each with a probability and a payoff; the answer is the average payoff, divided by
+  a discount. A circuit A loads the scenarios and sets an ancilla to read 1 with probability payoff / bound; the
+  ancilla is measured after 0, 1, 2 and 4 steps of amplification, and a maximum-likelihood fit of all the counts
+  gives the estimate (Suzuki et al., arXiv:1904.10246, eqs. 3 to 6 and the start of their exponential schedule,
+  section 3.2). Its likelihood has no noise term, as in the paper and the notebook.
+* One job: the four circuits, with A alone at four points, so ordinary sampling has as many shots (1,024 by
+  default) as the amplified circuits used in all. Classical Monte Carlo with as many draws, and the exact sum, which
+  grades the estimates and never makes them, are worked out beside it. The outputs are summaries: the estimates,
+  each power's hits and shots on the ancilla, the uses of A and its inverse they took, and their depth. No histogram.
+* Every angle is a circuit parameter, so the circuits for one or two scenario qubits are the same for every model.
+  Written in as numbers, the compiler would merge each circuit into at most three two-qubit gates, and it would no
+  longer apply A again and again; a test holds the compiled circuits to growing with the number of steps.
+* Where the notebook rotates the ancilla by one controlled rotation per scenario, between X gates, A uses multiplexed
+  rotations (two CNOTs for one control, four for two): the same unitary, a test checks, at about a third of the
+  two-qubit gates. With two scenario qubits the notebook's form compiles to 501 two-qubit gates after four steps
+  (113 now), and on noise models its amplified counts drifted far enough toward 1/2 for the fit to settle on a wrong
+  value of a (an error of 0.41 against 0.054 now). The notebook's depths, 5 for A and 61 after four steps, are 4 and
+  52 here.
+* The expectation `close_to_exact` (the estimated a within 0.1 of the exact one) comes from
+  `tools/calibrate_amplitude_estimation.py`: the notebook's five models and 16 random ones, on the ideal simulator
+  (0.004 at most) and the noise models of FakeKingston (0.052) and FakeFez (0.090). A device answering 0 or 1 at
+  random gives a near 1/2, so it is refused every time on the notebook's models, but cannot be when a is near 1/2.
+  On the noise models the amplified estimate was not always the closer one: ordinary sampling with the same shots
+  was within 0.036 everywhere. That is the notebook's point about noise and cost, seen in a run.
+* Inputs: `scenario_qubits` (1 or 2), `probabilities`, `payoffs`, `bound`, `discount` and `shots` per circuit. A
+  model that cannot be estimated (probabilities that do not add up to 1, a payoff above the bound) stops the run
+  before the quantum task. Nothing here registers it with the service or approves anything. The README states 449 tests.
+
 ### The portfolio-selection page: one QAOA layer on two assets
 
 * The Circuit part opens a sandbox on the course notebook's two assets at w = 0.5: sliders for γ and β, the circuit
