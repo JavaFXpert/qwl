@@ -267,3 +267,13 @@ dialog .err { color: var(--cut); }
 .model-box p { margin: 0; }
 .model-box .math { font-family: var(--mono); font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
 .model-box > .label { font-size: 11px; color: var(--muted); }
+
+/* The capstone, and the pair calculator's line */
+.capstone { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
+.capstone > p { margin: 0 0 6px; }
+.capstone > .label { color: var(--accent); }
+.cap-step { margin: 4px 0 8px; }
+.cap-step output { font-family: var(--mono); min-width: 7ch; text-align: center; }
+.cap-rows { grid-template-columns: max-content max-content max-content; gap: 3px 16px; font-size: 13px; justify-content: start; }
+.cap-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
+.pair-note { font-size: 13px; }

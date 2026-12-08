@@ -79,6 +79,15 @@ The page carries notebook 3's teaching the way the portfolio-selection and finan
   draws its weight's; choose another circuit and it turns. With the Rules part open, it draws the front of the
   allowed holdings, and boxes those that filtering the old budget-only front would miss: on the Sector cap case the
   notebook's eight points against six, (0,2,1,1) and (0,2,0,2).
+* **The notebook's capstone, live** (its 3.9), in the Rules part: "Predict first", then a stepper for the cap on STDY
+  and GROW together, the page's real rule, and the case before against now: the cap, the allowed holdings, the best
+  allowed and the best the run proposed, with the explanation behind a toggle. On the Sector cap case, 2 units to 1
+  gives 20 → 11 allowed and the best $24 → $20, (0,1,3,0); the same proposals are graded again, with no new run.
+* **A pair calculator on the QUBO matrix:** tap a cell of Fig. 2 and a line works it out as the notebook works the
+  76a₀a₁ and 104 terms: the variance's part, (1 − w)·uᵢuⱼ·σ/V (the pair's 2·uᵢ·uⱼ·σ squared dollars, split over two
+  entries), and the penalty's, λ·uᵢuⱼ; on the diagonal the profit's, the variance's and the penalty's λ(u² − 8u).
+  With fees, the rest is shown as the fees' part. Fig. 4 already works out a tapped holding's year, fees and cash
+  included.
 
 ## With its server
 
@@ -160,7 +169,7 @@ static server will do: `cd apps/portfolio-allocation-demo/web && python3 -m http
   trains, compares and grades exactly as the module does (a changed rule graded again included), its random numbers
   and constants are the module's, the page names neither the workload language nor the host, and its looks are the
   MaxCut demo's.
-* `cd apps/portfolio-allocation-demo/server && pytest` (66 tests): what the server passes on and keeps back, the
+* `cd apps/portfolio-allocation-demo/server && pytest` (67 tests): what the server passes on and keeps back, the
   cases it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start
   found and not lost, the blueprint entry, the passphrase code the same as the MaxCut demo's, a real simulation
   through the real service over HTTP, and the page in a browser (sign-in, a hardware run followed after sign-in with

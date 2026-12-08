@@ -565,7 +565,7 @@ import * as M from './model.js';
 
   function loadPreset(key) {
     const p = RECORDED.find((r) => r.key === key);
-    S.case = full(p.case); S.preset = key; S.name = p.name;
+    S.case = full(p.case); S.preset = key; S.name = p.name; S.capFrom = key;
     S.pick = null; closePick(); clearRun(); syncTools(); draw(); panels();
   }
 
@@ -700,10 +700,10 @@ import * as M from './model.js';
   function panelsLive() {
     $('c-label').textContent = `Circuit ${S.circuit + 1} of 6 · ${circuitName(S.circuit)}`;
     $('c-prev').disabled = S.circuit <= 0; $('c-next').disabled = S.circuit >= 5;
-    if (part === 'score' && visible('qmap')) qMap();
+    if (part === 'score' && visible('qmap')) { qMap(); qNote(); }
     if (part === 'circuit' && visible('circuit')) drawCircuit();
     if (part === 'training' && !$('algorithm').hidden) landscape();
-    if (part === 'rules' && !$('algorithm').hidden) { rulesPart(); frontNote(); }
+    if (part === 'rules' && !$('algorithm').hidden) { rulesPart(); frontNote(); capstone(); }
     if (part === 'comparison' && !$('algorithm').hidden) comparison();
     backend();
   }
@@ -740,10 +740,49 @@ import * as M from './model.js';
       const a = Math.abs(v) / top;
       out += `<rect x="${L + j * cell}" y="${T + i * cell}" width="${cell - 1}" height="${cell - 1}" fill="${v < 0 ? 'var(--accent)' : 'var(--ink)'}" opacity="${(0.06 + 0.94 * a).toFixed(3)}"><title>${labels[i]} · ${labels[j]}: ${fmt(v, 4)}</title></rect>`;
     }));
+    if (svgEl.id === 'qmap') matrix.forEach((row, i) => row.forEach((v, j) => {     // tappable, above the cells
+      const on = S.qcell && S.qcell[0] === i && S.qcell[1] === j;
+      out += `<rect data-q="${i},${j}" x="${L + j * cell}" y="${T + i * cell}" width="${cell - 1}" height="${cell - 1}" fill="transparent" stroke="${on ? 'var(--accent)' : 'none'}" stroke-width="2.5" style="cursor:pointer"/>`;
+    }));
     labels.forEach((t, i) => { out += `<text x="${L - 4}" y="${T + i * cell + cell / 2 + 3}" font-size="9" text-anchor="end" fill="var(--muted)">${t}</text>`; });
     if (cell >= 14) labels.forEach((t, j) => { out += `<text x="${L + j * cell + cell / 2}" y="${T + n * cell + 11}" font-size="8" text-anchor="middle" fill="var(--muted)">${t}</text>`; });
     svgEl.innerHTML = out; svgEl.setAttribute('aria-label', title);
   }
+
+  // The pair calculator: a cell of Q, worked out as the notebook works the 76a₀a₁ and 104 terms. A switch is worth
+  // u = 1 or 2 units of its asset; σ is the per-unit covariance, M and V the scales. Off the diagonal each symmetric
+  // entry is (1 − w)·uᵢuⱼ·σ/V from the variance, plus λ·uᵢuⱼ from the budget penalty (so a pair's coefficient is twice
+  // that); on it, a switch's own −w·u·μ/M + (1 − w)·u²·σ/V + λ(u² − 8u). With fees, the rest is the fees' part.
+  function qNote() {
+    if (!S.qcell) return;
+    const [i, j] = S.qcell, c = trainedAll().circuits[S.circuit], w = c.weight, lam = c.strength;
+    const u = (x) => (x % 2 ? 2 : 1), a = (x) => x >> 1, sig = MODEL.sigma, mu = MODEL.mu;
+    const shown = qEntry(c, i, j), name = (x) => `${NAMES[a(x)]}’s ${u(x)}-unit switch`;
+    let parts, made;
+    if (i === j) {
+      const p = -w * u(i) * mu[a(i)] / M_SCALE, v = (1 - w) * u(i) ** 2 * sig[a(i)][a(i)] / V_SCALE, pen = lam * (u(i) ** 2 - 8 * u(i));
+      made = p + v + pen;
+      parts = `profit −${fmt(w, 1)} × ${u(i)} × ${mu[a(i)]} / ${M_SCALE} = ${fmt(p, 4)}; variance (1 − ${fmt(w, 1)}) × ${u(i)}² × ${sig[a(i)][a(i)]} / ${V_SCALE} = ${fmt(v, 4)}; penalty ${fmt(lam, 2)} × (${u(i)}² − 8 × ${u(i)}) = ${fmt(pen, 4)}`;
+    } else {
+      const s = sig[a(i)][a(j)], v = (1 - w) * u(i) * u(j) * s / V_SCALE, pen = lam * u(i) * u(j);
+      made = v + pen;
+      parts = `variance (1 − ${fmt(w, 1)}) × ${u(i)} × ${u(j)} × ${s} / ${V_SCALE} = ${fmt(v, 5)} (the pair’s ${2 * u(i) * u(j) * s} = 2 × ${u(i)} × ${u(j)} × ${s} squared dollars, split over two entries); penalty ${fmt(lam, 2)} × ${u(i)} × ${u(j)} = ${fmt(pen, 4)}`;
+    }
+    const rest = shown - made;
+    $('q-note').innerHTML = `<b>${i === j ? name(i) : `${name(i)} and ${name(j)}`}</b>: ${parts}.`
+      + ` Together <b>${fmt(made, 4)}</b>${Math.abs(rest) > 1e-9 ? `; the fees add ${fmt(rest, 4)}, for the ${fmt(shown, 4)} shown` : ', as shown'}.`;
+  }
+  function qEntry(c, i, j) {
+    const P = M.pairs(), n = P.findIndex(([x, y]) => (x === Math.min(i, j) && y === Math.max(i, j)));
+    if (i !== j) return 2 * c.couplings[n];
+    let d = -2 * c.fields[i];
+    P.forEach(([x, y], k) => { if (x === i || y === i) d -= 2 * c.couplings[k]; });
+    return d;
+  }
+  $('qmap').addEventListener('click', (ev) => {
+    const r = ev.target.closest('[data-q]'); if (!r) return;
+    S.qcell = r.dataset.q.split(',').map(Number); panelsLive();
+  });
 
   function drawCircuit() {
     const s = $('circuit'), n = M.QUBITS, rowH = 15, top = 6;
@@ -812,6 +851,44 @@ import * as M from './model.js';
   }
 
   // Every rule of the case, and what it leaves of the 31 holdings on the budget; then one holding's year.
+  // The capstone (the notebook's 3.9): the sector cap changed here, before against after. It is a rule checked after
+  // the run, so the same proposals are graded again; before is the case as loaded or run.
+  function capstone() {
+    const before = (S.run && done() ? S.run.case : null) || (RECORDED.find((r) => r.key === S.capFrom) || {}).case || S.case;
+    const was = M.every(MENU, before), now = cur().rows;
+    const best = (rows) => { let k = -1; rows.forEach((r, i) => { if (r.feasible && (k < 0 || r.net_profit > rows[k].net_profit + 1e-9)) k = i; }); return k; };
+    const bw = best(was), bn = best(now), capWord = (v) => (v >= 6 ? 'no cap' : `${v} unit${v === 1 ? '' : 's'}`);
+    const res = results(), found = (rows) => { if (!res) return '—'; const k = best(rows.map((r, i) => ({ ...r, feasible: r.feasible && proposedIndex().has(i) }))); return k < 0 ? 'none' : `${M.holding(rows[k].counts)}, ${money(rows[k].net_profit)}`; };
+    $('cap-out').textContent = capWord(S.case.sector_cap);
+    $('cap-less').disabled = S.case.sector_cap <= 0; $('cap-more').disabled = S.case.sector_cap >= 6;
+    $('cap-rows').innerHTML = ['<span class="head"></span><span class="head num">before</span><span class="head num">now</span>']
+      .concat([['STDY + GROW at most', capWord(before.sector_cap ?? 6), capWord(S.case.sector_cap)],
+        ['allowed holdings', was.filter((r) => r.feasible).length, now.filter((r) => r.feasible).length],
+        ['the best allowed (exact)', bw < 0 ? 'none' : `${M.holding(was[bw].counts)}, ${money(was[bw].net_profit)}`, bn < 0 ? 'none' : `${M.holding(now[bn].counts)}, ${money(now[bn].net_profit)}`],
+        ['the best the run proposed', found(was), found(now)]]
+        .map(([k, a, b]) => `<span>${k}</span><span class="num">${a}</span><span class="num"><b>${b}</b></span>`)).join('');
+    const nw = was.filter((r) => r.feasible).length, nn = now.filter((r) => r.feasible).length;
+    $('cap-why').innerHTML = nn === nw ? 'Nothing changed: the cap does not bind on these holdings.'
+      : `${nn < nw ? `A stricter cap only removes holdings: ${nw} → ${nn} allowed` : `A looser cap only adds holdings: ${nw} → ${nn} allowed`}, so the best available ${nn < nw ? 'can fall or stay, never rise' : 'can rise or stay, never fall'}${bw >= 0 && bn >= 0 ? ` (${money(was[bw].net_profit)} → ${money(now[bn].net_profit)})` : ''}. `
+        + 'The circuit never saw the cap: the same proposals are graded again, with no new run. A holding that was beaten only by holdings the cap now excludes can join the front (the Rules part’s boxed points), which is why the archive keeps every holding.';
+  }
+  function proposedIndex() {
+    const r = results(), set = new Set();
+    if (!r) return set;
+    for (const name of METHODS) for (const m of methodRuns(name)) for (const h of m.archive) set.add(M.indexOf(h.split('').map(Number)));
+    return set;
+  }
+  function setCap(v) {
+    S.capFrom = S.capFrom || S.preset;
+    S.case = full({ ...S.case, sector_cap: Math.max(0, Math.min(6, v)) });
+    const rec = RECORDED.find((r) => sameCase(r.case, S.case));
+    S.preset = rec ? rec.key : null; S.name = rec ? rec.name : 'Your own case';
+    if (done()) S.frame = LAST;
+    syncTools(); draw(); panels();
+  }
+  $('cap-less').addEventListener('click', () => setCap(S.case.sector_cap - 1));
+  $('cap-more').addEventListener('click', () => setCap(S.case.sector_cap + 1));
+
   function rulesPart() {
     const { rows, rules } = cur(), budget = rows.filter((_, i) => ON_BUDGET[i]);
     const passes = (rule) => budget.filter((r) => !(rule in r.broken)).length;

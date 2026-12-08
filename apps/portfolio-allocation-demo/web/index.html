@@ -110,6 +110,7 @@
         <p class="note">A switch is 0 or 1, so it equals its own square; a count k can be 2 or 3, so k² is not k. The pair term 76a₀a₁ is one asset’s two lots moving together; other assets add cross terms (STDY’s one-unit switch and GROW’s two-unit one add 2 × 1 × 2 × 26 = 104a₀b₁). x is the eight switches, A0 A1 B0 B1 C0 C1 D0 D1; Fig. 2 is Q for the circuit chosen, and c is the same for every holding.</p></div>
       <div class="figline"><span class="label">Fig. 2 — The QUBO matrix, two switches an asset</span><span class="label">lower is better</span></div>
       <div class="fig heat-fig"><svg id="qmap" role="img" aria-label="The score's coefficients for this circuit"></svg></div>
+      <p class="pair-note" id="q-note">Tap a cell of Fig. 2 to see how its coefficient is made.</p>
       <p id="score-note"></p>
       <p class="note">In Fig. 1, the dotted line is the chosen circuit’s line of equal score through its lowest-scoring holding on the budget (◆): on the budget, where the penalty is nothing, every holding lies on or below it. Choose another circuit and it turns with the weight.</p>
       <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
@@ -135,6 +136,13 @@
       <p>Each sampled bitstring is decoded into four counts, and the holding is checked against every rule of the case: the budget, the sector cap, the cap on assets held, cash after fees, and the risk limit.</p>
       <div class="rows rule-rows" id="rule-rows"></div>
       <p class="note" id="front-note"></p>
+      <div class="capstone" id="capstone">
+        <p class="label">Capstone · explain one change</p>
+        <p>The notebook’s capstone lowers the cap on STDY and GROW together, here or on any case. <b>Predict first:</b> will the number of allowed holdings go up, go down, or stay the same? Can the best available net profit go up?</p>
+        <div class="stepper cap-step" role="group" aria-label="STDY and GROW at most"><span class="label">STDY + GROW at most</span><button class="btn icon" id="cap-less" aria-label="Lower the cap" title="Lower the cap on STDY and GROW together: a stricter rule, checked after the run">−</button><output id="cap-out"></output><button class="btn icon" id="cap-more" aria-label="Raise the cap" title="Raise the cap on STDY and GROW together">+</button></div>
+        <div class="rows cap-rows" id="cap-rows"></div>
+        <details class="about"><summary>Show what changed, and why</summary><p class="note" id="cap-why"></p></details>
+      </div>
       <div class="figline"><span class="label" id="ledger-h">Fig. 4 — A holding’s year</span></div>
       <div class="ledger" id="ledger"></div>
       <button class="btn ghost next" data-go="comparison">Next: the comparison ›</button>
