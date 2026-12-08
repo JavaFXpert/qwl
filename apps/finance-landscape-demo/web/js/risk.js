@@ -1,0 +1,137 @@
+import * as M from './model.js';
+import { run } from './estimation.js';
+
+// The Risk page: the course notebook's two loans (its section 1.4), the chance of a severe joint loss (or the
+// expected loss) estimated four ways. Its model is the loans: { pd, lgd1, lgd2, rho, threshold, measure }, with pd and
+// the LGDs in percent (a loan's loss in dollars is its LGD, on $100).
+const valid = (m) => !!m && typeof m === 'object' && (() => { try { M.checkLoans(m); return true; } catch { return false; } })();
+const OUTCOMES = ['neither', 'loan 1 only', 'loan 2 only', 'both'];
+const money = (v) => `${v < -1e-9 ? '−' : ''}$${Math.abs(v).toFixed(2)}`;
+const percent = (v, d = 2) => `${(100 * v).toFixed(d)}%`;
+const severe = (m) => `a loss above $${m.threshold}`;
+
+// The four joint outcomes as bars: at this dependence, and faintly at none. The likeliest outcome (usually neither)
+// is cut short, so the rare ones can be seen; the ones losing more than the threshold are in the accent.
+function jointChart(m, w, h, { tag }, top0 = 26) {
+  const now = M.joint(m), none = M.joint({ ...m, rho: 0 }), pad = { l: 8, r: 8, t: top0, b: 40 };
+  const others = [1, 2, 3].flatMap((k) => [now.probabilities[k], none.probabilities[k]]);
+  const top = Math.max(0.12, 1.35 * Math.max(...others));
+  const col = (w - pad.l - pad.r) / 4, Y = (v) => h - pad.b - (Math.min(v, top) / top) * (h - pad.t - pad.b);
+  let out = `<line x1="${pad.l}" x2="${w - pad.r}" y1="${h - pad.b}" y2="${h - pad.b}" stroke="var(--ink)"/>`;
+  now.probabilities.forEach((p, k) => {
+    const x = pad.l + col * (k + 0.5), bw = Math.min(46, col * 0.42), cut = p > top, hot = now.losses[k] > m.threshold;
+    out += `<rect x="${x - bw - 2}" y="${Y(none.probabilities[k])}" width="${bw}" height="${h - pad.b - Y(none.probabilities[k])}" fill="none" stroke="var(--muted)" stroke-dasharray="3 2"/>`;
+    out += `<rect x="${x + 2}" y="${Y(p)}" width="${bw}" height="${h - pad.b - Y(p)}" fill="${hot ? 'var(--accent)' : 'var(--ink)'}"/>`;
+    if (cut) out += `<path d="M${x + 2} ${Y(top) + 8} l${bw / 2} -6 l${bw / 2} 6" fill="none" stroke="var(--sheet)" stroke-width="3"/>`;
+    out += cut ? `<text x="${x + 2 + bw / 2}" y="${Y(top) + 24}" font-size="11" font-weight="600" text-anchor="middle" fill="var(--sheet)">${percent(p, 1)}</text>`
+      : tag(x + 2 + bw / 2, Y(p) - 6, percent(p, 1), 'middle', hot ? 'var(--accent)' : 'var(--ink)', 600);
+    out += `<text x="${x}" y="${h - pad.b + 14}" font-size="10" text-anchor="middle" fill="var(--ink)">${OUTCOMES[k]}</text>`;
+    out += `<text x="${x}" y="${h - pad.b + 27}" font-size="10" text-anchor="middle" fill="${hot ? 'var(--accent)' : 'var(--muted)'}">loses $${now.losses[k]}</text>`;
+  });
+  return out;
+}
+
+run({
+  page: 'risk', firstPreset: 'rho8', firstPart: 'loans',
+  parts: ['loans', 'dependence', 'circuit', 'amplify', 'estimate', 'judge'],
+  inputs: (m) => M.loans(m),
+  valid,
+  unit: (m) => (m.measure === 'tail'
+    ? { fmt: (v) => percent(v), tick: (v, span) => `${(100 * v).toFixed(span < 0.02 ? 2 : span < 0.2 ? 1 : 0)}%`,
+      name: `chance of ${severe(m)}`, axis: `the chance of ${severe(m)} in a year`, explains: 'how well each chance explains the counts' }
+    : { fmt: money, tick: (v, span) => `$${span < 4 ? v.toFixed(1) : v}`,
+      name: 'expected loss', axis: 'the expected loss in a year', explains: 'how well each expected loss explains the counts' }),
+  meta: (m, shots) => `${m.measure === 'tail' ? `P(loss > $${m.threshold})` : 'expected loss'} · dependence ${m.rho} · ${shots} shots`,
+  editMeta: (m) => `default ${m.pd}% each · dependence ${m.rho}`,
+  words: {
+    idle: 'Press Simulate to estimate it four ways, or “Edit loans” to change them.',
+    editing: 'Solid bars: the four outcomes at this dependence; dashed: with none. More dependence moves probability to “neither” and “both”, while each loan’s own chance of default stays the same. In the accent: the outcomes counted as severe.',
+    sampling: 'Sampling the four circuits…',
+    exact: 'each outcome’s probability times what it counts, summed: possible only with few outcomes',
+    draws: 'random years',
+    amplify: (a, at) => (a < 0.15 ? `The event is rare: one shot in ${Math.round(1 / Math.max(a, 1e-9))} reads 1 from A alone, but after four steps ${Math.round(100 * at(4))} in a hundred do.` : ''),
+    work: (o) => {
+      if (o.ordinary.amplitude > 0.15) return '';
+      const [lo, hi] = o.ordinary.interval;
+      return `For a rare event that matters: A alone read 1 in only ${o.ordinary.hits} of ${o.ordinary.shots.toLocaleString()} shots, so ordinary sampling’s 95% interval runs from ${percent(lo)} to ${percent(hi)}.`;
+    },
+  },
+
+  drawEditor(ctx) {
+    const m = ctx.S.model, { w, h } = ctx.box(), { losses, probabilities } = M.joint(m);
+    const tail = probabilities.reduce((t, p, k) => t + (losses[k] > m.threshold ? p : 0), 0);
+    const el = probabilities.reduce((t, p, k) => t + p * losses[k], 0);
+    let out = jointChart(m, w, h, ctx, 92);           // below the edit bar
+    out += ctx.tag(12, 60, `expected loss ${money(el)}`, 'start', 'var(--ink)', 600);
+    out += ctx.tag(12, 76, `chance of ${severe(m)} ${percent(tail)}`, 'start', 'var(--accent)', 600);
+    return { html: out, label: `The four joint outcomes at a dependence of ${m.rho}: expected loss ${money(el)}, chance of ${severe(m)} ${percent(tail)}` };
+  },
+  change(m, name, how) {
+    if (name === 'measure') return { ...m, measure: how.value };
+    const next = { ...m, [name]: +(m[name] + how.by).toFixed(4) };
+    M.checkLoans(next);
+    return next;
+  },
+  syncKnobs(m, { $ }) {
+    $('k-pd').textContent = `${m.pd}%`; $('k-rho').textContent = String(m.rho);
+    $('k-lgd1').textContent = `${m.lgd1}%`; $('k-lgd2').textContent = `${m.lgd2}%`; $('k-threshold').textContent = `$${m.threshold}`;
+    $('k-tail').setAttribute('aria-pressed', String(m.measure === 'tail'));
+    $('k-expected').setAttribute('aria-pressed', String(m.measure === 'expected'));
+  },
+
+  shows: {
+    // 1. The loans, one at a time, and the expected loss
+    loans({ $, S }) {
+      const m = S.model;
+      $('loan-rows').innerHTML = ['<span class="head">loan</span><span class="head num">PD</span><span class="head num">exposure</span><span class="head num">LGD</span><span class="head num">loss if it defaults</span>']
+        .concat([[1, m.lgd1], [2, m.lgd2]].map(([n, lgd]) => `<span>loan ${n}</span><span class="num">${m.pd}%</span><span class="num">$100</span><span class="num">${lgd}%</span><span class="num">$${lgd}</span>`)).join('');
+      const el = (m.pd / 100) * (m.lgd1 + m.lgd2);
+      $('el-note').innerHTML = `The <b>expected loss</b> is easy: ${m.pd / 100} × $${m.lgd1} + ${m.pd / 100} × $${m.lgd2} = <b>${money(el)}</b> a year. Expected losses simply add up, whether defaults are independent or linked.`;
+    },
+
+    // 2. The four joint outcomes, independent and at this dependence
+    dependence(ctx) {
+      const { $, S } = ctx, m = S.model, now = M.joint(m), none = M.joint({ ...m, rho: 0 });
+      const tail = (j) => j.probabilities.reduce((t, p, k) => t + (j.losses[k] > m.threshold ? p : 0), 0);
+      const el = (j) => j.probabilities.reduce((t, p, k) => t + p * j.losses[k], 0);
+      $('joint-rows').innerHTML = [`<span class="head">outcome</span><span class="head num">loss</span><span class="head num"><span class="greek">ρ</span> = 0</span><span class="head num"><span class="greek">ρ</span> = ${m.rho}</span>`]
+        .concat(OUTCOMES.map((name, k) => `<span>${name}</span><span class="num">$${now.losses[k]}</span><span class="num">${percent(none.probabilities[k], 1)}</span><span class="num">${percent(now.probabilities[k], 1)}</span>`)).join('');
+      $('dep-note').innerHTML = `Expected loss: ${money(el(none))} independent, <b>${money(el(now))}</b> at ρ = ${m.rho}. The chance of ${severe(m)}: ${percent(tail(none))} independent, <b>${percent(tail(now))}</b> at ρ = ${m.rho}` +
+        (tail(none) > 0 && tail(now) > tail(none) * 1.5 ? `, ${(tail(now) / tail(none)).toFixed(1)} times as likely. Knowing each loan’s PD does not settle the <b>tail</b>, the rare severe losses risk managers care about most.` : '.');
+      $('joint-key').innerHTML = `┄ <span class="greek">ρ</span> = 0 · ■ <span class="greek">ρ</span> = ${m.rho} · <span style="color:var(--accent)">■</span> severe`;
+      const s = $('joint');
+      if (s.clientWidth) s.innerHTML = jointChart(m, s.clientWidth, s.clientHeight, ctx);
+    },
+
+    // 3. The outcomes as the ancilla's probabilities, and the circuit A on three qubits
+    circuit({ $, S, cur, fmt }) {
+      const m = S.model, P = cur().prepared;
+      $('amp-rows').innerHTML = ['<span class="head">outcome</span><span class="head num">probability</span><span class="head num">loss</span><span class="head num">reads 1</span>']
+        .concat(OUTCOMES.map((name, k) => `<span>${name}</span><span class="num">${percent(P.probabilities[k], 1)}</span><span class="num">$${M.joint(m).losses[k]}</span><span class="num">${fmt(P.payoffs[k] / P.bound, 3)}</span>`))
+        .concat([`<span><b>a</b></span><span></span><span></span><span class="num"><b>${fmt(P.a_exact, 4)}</b></span>`]).join('');
+      $('circuit-note').innerHTML = `Each rotation that depends on other qubits is a multiplexed rotation: plain rotations between CNOTs, two CNOTs for loan 2 (one control) and four for the ancilla (two). The notebook’s way, one controlled rotation per outcome, is the same circuit with several times the two-qubit gates, and on noisy machines the deeper form loses the amplified signal. ${m.measure === 'tail' ? `a = ${fmt(P.a_exact, 4)} is the chance of ${severe(m)} itself.` : `$${P.bound} × ${fmt(P.a_exact, 4)} = ${money(P.exact)}, the expected loss.`}`;
+      const s = $('circuit');
+      if (!s.clientWidth) return;
+      const w = s.clientWidth, ys = [18, 52, 92], x0 = 62, cols = 13, span = (w - x0 - 36) / cols, at = (k) => x0 + span * (k + 0.5);
+      let out = ['loan 1', 'loan 2', 'ancilla'].map((t, i) => `<text x="0" y="${ys[i] + 3}" font-size="10" fill="var(--muted)">${t}</text><line x1="${x0 - 6}" x2="${w - 8}" y1="${ys[i]}" y2="${ys[i]}" stroke="var(--ink)"/>`).join('');
+      const gate = (x, y, sub) => `<rect x="${x - span / 2 + 2}" y="${y - 11}" width="${span - 4}" height="22" fill="var(--sheet)" stroke="var(--ink)"/><text x="${x}" y="${y + 1}" font-size="9" text-anchor="middle" fill="var(--ink)">RY</text><text x="${x}" y="${y + 9}" font-size="7" text-anchor="middle" fill="var(--muted)">${sub}</text>`;
+      const cx = (x, c, t) => `<line x1="${x}" x2="${x}" y1="${ys[c]}" y2="${ys[t] + 7}" stroke="var(--ink)"/><circle cx="${x}" cy="${ys[c]}" r="3.5" fill="var(--ink)"/><circle cx="${x}" cy="${ys[t]}" r="7" fill="var(--sheet)" stroke="var(--ink)"/><line x1="${x - 7}" x2="${x + 7}" y1="${ys[t]}" y2="${ys[t]}" stroke="var(--ink)"/><line x1="${x}" x2="${x}" y1="${ys[t] - 7}" y2="${ys[t] + 7}" stroke="var(--ink)"/>`;
+      out += gate(at(0), ys[0], fmt(P.load[0], 2));
+      out += gate(at(1), ys[1], fmt(P.load[1], 2)) + cx(at(2), 0, 1) + gate(at(3), ys[1], fmt(P.load[2], 2)) + cx(at(4), 0, 1);
+      // the ancilla's four plain rotations, each followed by a CNOT from the loan whose bit changes next (Gray code)
+      [0, 1, 0, 1].forEach((c, i) => { out += gate(at(5 + 2 * i), ys[2], fmt(P.value[i], 2)) + cx(at(6 + 2 * i), c, 2); });
+      out += `<rect x="${w - 30}" y="${ys[2] - 10}" width="20" height="20" fill="var(--sheet)" stroke="var(--ink)"/><path d="M${w - 27} ${ys[2] + 5} Q${w - 20} ${ys[2] - 6} ${w - 13} ${ys[2] + 5}" fill="none" stroke="var(--ink)"/>`;
+      s.innerHTML = out;
+    },
+
+    // 6. What this run showed
+    judge({ $, S, cur, done, LAST, unit }) {
+      const P = cur().prepared, U = unit(), o = done() && S.frame >= LAST ? S.run.outputs : null;
+      $('judge-note').innerHTML = !o ? 'Run it, and this says what the run showed.'
+        : `This run: amplitude estimation ${U.fmt(o.estimate)}, ordinary sampling ${U.fmt(o.ordinary.estimate)}, Monte Carlo ${U.fmt(o.monte_carlo.estimate)}, against ${U.fmt(P.exact)} exactly. ` +
+          (S.run.kind === 'hardware' && S.run.source === 'live'
+            ? 'On hardware the three-qubit circuits are deep after four steps, and noise pulls their counts toward 1/2; this likelihood has no noise term, so the fit can be misled. Dri and colleagues found the same: their deeper circuits did not recover the expected loss reliably.'
+            : 'On a simulator the only error is the shots’. On hardware, noise adds its own, most in the deepest circuits: here three qubits, deeper than the Price page’s two.');
+    },
+  },
+});

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en" data-look="drafting">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A severe loan loss, by amplitude estimation</title>
+<meta name="claude:search" content="An interactive demo of credit risk by quantum amplitude estimation: two loans whose defaults can depend on each other, the chance of a severe joint loss and the expected loss computed exactly, by classical Monte Carlo, by ordinary sampling of a quantum circuit and by amplitude estimation, built with Qiskit, on a simulator or on IBM Quantum hardware. Tabs explain the loans, how dependence moves the tail while the expected loss stays put, how the joint outcomes are loaded into a circuit, amplification of a rare event, and the work each method counts. From the course unit Where Quantum Computing Fits in Finance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="css/looks.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="plane">
+<div class="sheet">
+<header class="top">
+  <div class="title">
+    <p class="label">Where quantum computing fits in finance</p>
+    <h1>A severe loan loss, by amplitude estimation</h1>
+    <nav class="pages" aria-label="Examples"><a href="price.html">Price</a><a href="risk.html" aria-current="page">Risk</a></nav>
+  </div>
+  <div class="side-top">
+    <details class="proto" id="proto"><summary>Prototype</summary><p>Runs replay real Qiskit simulator runs recorded for each preset. Loans you change are run in your browser: the same circuits, simulated exactly, with the shots drawn here. “Run on IBM Quantum” replays the same numbers at a hardware job’s pace.</p></details>
+    <div class="who" id="who"></div>
+  </div>
+</header>
+<main class="work">
+<section class="pane pane-plane" aria-labelledby="p-h">
+  <div class="figline planeline"><span class="label" id="p-h">Fig. 1 — What the counts say</span><span class="label grow" id="p-meta"></span><button class="btn" id="open-edit">✎ Edit loans</button></div>
+  <div class="fig plane-fig" id="plane-fig">
+    <svg id="plane" role="img" aria-label="How well each value explains the counts"></svg>
+    <div class="editbar" id="editbar" hidden><span>Editing the loans</span></div>
+  </div>
+  <p class="hint" id="hint"></p>
+  <div class="scrub" id="scrub">
+    <button class="btn icon" id="play" aria-label="Play"></button>
+    <input type="range" id="step" min="0" max="4" value="0" aria-label="Amplification steps so far">
+    <output id="step-out" for="step"></output>
+  </div>
+  <div class="tools" id="tools-view">
+    <label class="sel"><span class="label">Preset</span>
+      <select id="preset"></select>
+    </label>
+    <span class="grow"></span>
+    <button class="btn primary" id="simulate">Simulate</button>
+    <label class="sel machine" id="machine-pick" hidden><span class="label">Machine</span>
+      <select id="machine" aria-label="IBM Quantum machine"></select>
+    </label>
+    <button class="btn hw" id="hardware" hidden>Run on IBM Quantum</button>
+  </div>
+  <div class="tools edit-tools" id="tools-edit" hidden>
+    <div class="knobs">
+      <div class="stepper" role="group" aria-label="Chance of default"><span class="label">Default</span><button class="btn icon" data-knob="pd" data-by="-1" aria-label="Lower chance of default">−</button><output id="k-pd"></output><button class="btn icon" data-knob="pd" data-by="1" aria-label="Higher chance of default">+</button></div>
+      <div class="stepper" role="group" aria-label="Dependence"><span class="label"><span class="greek">ρ</span></span><button class="btn icon" data-knob="rho" data-by="-0.1" aria-label="Less dependence">−</button><output id="k-rho"></output><button class="btn icon" data-knob="rho" data-by="0.1" aria-label="More dependence">+</button></div>
+      <div class="stepper" role="group" aria-label="Loss given default, loan 1"><span class="label">LGD 1</span><button class="btn icon" data-knob="lgd1" data-by="-10" aria-label="Lower loss given default of loan 1">−</button><output id="k-lgd1"></output><button class="btn icon" data-knob="lgd1" data-by="10" aria-label="Higher loss given default of loan 1">+</button></div>
+      <div class="stepper" role="group" aria-label="Loss given default, loan 2"><span class="label">LGD 2</span><button class="btn icon" data-knob="lgd2" data-by="-10" aria-label="Lower loss given default of loan 2">−</button><output id="k-lgd2"></output><button class="btn icon" data-knob="lgd2" data-by="10" aria-label="Higher loss given default of loan 2">+</button></div>
+      <div class="stepper" role="group" aria-label="Severe-loss threshold"><span class="label">Severe</span><button class="btn icon" data-knob="threshold" data-by="-10" aria-label="Lower threshold">−</button><output id="k-threshold"></output><button class="btn icon" data-knob="threshold" data-by="10" aria-label="Higher threshold">+</button></div>
+      <div class="seg" role="group" aria-label="What to estimate"><button class="btn" data-knob="measure" data-value="tail" id="k-tail">P(loss &gt; T)</button><button class="btn" data-knob="measure" data-value="expected" id="k-expected">Expected</button></div>
+    </div>
+    <button class="btn ghost" id="undo">Undo</button>
+    <span class="grow"></span>
+    <button class="btn" id="cancel-edit">Cancel</button>
+    <button class="btn primary" id="done-edit">Done</button>
+  </div>
+</section>
+<section class="pane pane-side">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-algorithm" aria-selected="true" aria-controls="algorithm">Algorithm</button>
+    <button role="tab" id="tab-backend" aria-selected="false" aria-controls="backend">Backend</button>
+  </div>
+  <div class="panel" id="algorithm" role="tabpanel" aria-labelledby="tab-algorithm">
+    <div class="subtabs" role="tablist" aria-label="The method, step by step">
+      <button role="tab" data-part="loans" aria-selected="true"><span class="n">1</span>Loans</button>
+      <button role="tab" data-part="dependence" aria-selected="false"><span class="n">2</span>Together</button>
+      <button role="tab" data-part="circuit" aria-selected="false"><span class="n">3</span>Circuit</button>
+      <button role="tab" data-part="amplify" aria-selected="false"><span class="n">4</span>Amplify</button>
+      <button role="tab" data-part="estimate" aria-selected="false"><span class="n">5</span>Estimate</button>
+      <button role="tab" data-part="judge" aria-selected="false"><span class="n">6</span>Judge</button>
+    </div>
+    <article class="part" id="part-loans" data-part="loans">
+      <h2><span class="n">1</span> Two loans</h2>
+      <p>A bank that lends faces <b>credit risk</b>: borrowers may <b>default</b>, failing to repay. The <b>probability of default</b> (PD) is the chance within a year; the <b>exposure</b> is what is at risk ($100 each here); the <b>loss given default</b> (LGD) is the share of it actually lost, since some is recovered.</p>
+      <div class="rows loan-rows" id="loan-rows"></div>
+      <p id="el-note"></p>
+      <p class="note">A bank also needs to know how bad a bad year can be: the chance that losses exceed a threshold. That depends on whether the loans default <i>together</i>, which the expected loss cannot reveal.</p>
+      <button class="btn ghost next" data-go="dependence">Next: defaults together ›</button>
+    </article>
+    <article class="part" id="part-dependence" data-part="dependence" hidden>
+      <h2><span class="n">2</span> When defaults come together</h2>
+      <p>In a recession many borrowers struggle at once. One dial, the <b>dependence</b> ρ, mixes two kinds of year: with probability 1 − ρ an <i>ordinary</i> year, where each loan defaults on its own; with probability ρ a <i>shared-fate</i> year, where both default (with the same chance) or neither does. Each loan’s own PD never changes.</p>
+      <div class="figline"><span class="label">Fig. 2 — The four joint outcomes</span><span class="label" id="joint-key"></span></div>
+      <div class="fig joint-fig"><svg id="joint" role="img" aria-label="The four joint outcomes' probabilities, independent and at this dependence"></svg></div>
+      <div class="rows joint-rows" id="joint-rows"></div>
+      <p class="note" id="dep-note"></p>
+      <button class="btn ghost next" data-go="circuit">Next: the circuit ›</button>
+    </article>
+    <article class="part" id="part-circuit" data-part="circuit" hidden>
+      <h2><span class="n">3</span> The loans in a circuit</h2>
+      <p>One qubit per loan, reading 1 if it defaults: a rotation loads loan 1, and a rotation that depends on loan 1 loads loan 2, so the two qubits hold the four joint outcomes with their probabilities. A third qubit, the <b>ancilla</b>, is then set to read 1 when the outcome loses more than the threshold (or, for the expected loss, with probability loss / largest loss). It reads 1 with probability <span class="math">a</span>, the quantity estimated.</p>
+      <div class="rows amp-rows" id="amp-rows"></div>
+      <div class="figline"><span class="label">Fig. 3 — The circuit A</span><span class="label">three qubits</span></div>
+      <div class="fig circuit-fig risk-circuit"><svg id="circuit" role="img" aria-label="The circuit A: the two loans loaded, and a multiplexed rotation of the ancilla"></svg></div>
+      <p class="note" id="circuit-note"></p>
+      <button class="btn ghost next" data-go="amplify">Next: amplification ›</button>
+    </article>
+    <article class="part" id="part-amplify" data-part="amplify" hidden>
+      <h2><span class="n">4</span> Amplification</h2>
+      <p>To measure a sheet of paper, measure a stack of a hundred and divide. With <span class="math">a = sin²θ</span>, each <b>amplification step</b> (A, its inverse and two reflections) turns the state further, so after k steps the ancilla reads 1 with probability <span class="math">sin²((2k + 1)θ)</span>: the unknown angle is multiplied by 2k + 1.</p>
+      <div class="figline"><span class="label">Fig. 4 — Amplification is periodic</span><span class="label" id="amp-key"></span></div>
+      <div class="fig wave-fig"><svg id="wave" role="img" aria-label="The ancilla's probability after k steps, and the run's frequencies"></svg></div>
+      <p class="note" id="wave-note"></p>
+      <button class="btn ghost next" data-go="estimate">Next: the estimate ›</button>
+    </article>
+    <article class="part" id="part-estimate" data-part="estimate" hidden>
+      <h2><span class="n">5</span> Four ways to the same answer</h2>
+      <p>Two loans have 4 joint outcomes; 50 loans have 2⁵⁰, about a quadrillion. Monte Carlo simulates random years and counts the severe ones, and rare events need very many. Amplitude estimation fits the one a that best explains every power’s counts (Fig. 1).</p>
+      <div class="spec methods" id="methods"></div>
+      <p class="note" id="work-note"></p>
+      <button class="btn ghost next" data-go="judge">Next: what it shows ›</button>
+    </article>
+    <article class="part" id="part-judge" data-part="judge" hidden>
+      <h2><span class="n">6</span> What this shows, and what it doesn’t</h2>
+      <p><b>What it shows.</b> That dependence between defaults can multiply the chance of a severe loss while leaving the expected loss unchanged, and how amplitude estimation applies to such a tail probability.</p>
+      <p><b>What it doesn’t.</b> A useful quantum estimate: four outcomes are summed exactly in an instant. The dependence is a two-loan teaching mixture, not a calibrated credit model. And the same probabilities mean something else here than in pricing: default probabilities are meant to describe how often borrowers fail, while pricing weights are a calculation device.</p>
+      <p class="note" id="judge-note"></p>
+      <details class="about"><summary>Research behind it</summary>
+        <p class="note">Dri and colleagues (Politecnico di Torino, IBM Italia, Intesa Sanpaolo), <i>A More General Quantum Credit Risk Analysis Framework</i> (Entropy 25(4), 593, 2023), extend quantum credit-risk analysis to several shared economic factors and loss amounts that need not be whole units. They report a small noiseless simulation and separate runs on noisy IBM hardware, where the circuits were too deep for the expected loss to be recovered reliably. The estimate without phase estimation is Suzuki et al. (arXiv:1904.10246).</p>
+      </details>
+      <button class="btn ghost next" data-go="loans">Back to the start ›</button>
+    </article>
+  </div>
+
+  <div class="panel" id="backend" role="tabpanel" aria-labelledby="tab-backend" hidden>
+    <div class="spec" id="target"></div>
+    <div class="figline"><span class="label" id="lane-h">Fig. 5 — Execution</span></div>
+    <div class="lanes" id="lanes"></div>
+    <p class="note" id="lane-note"></p>
+    <div class="figline"><span class="label">Fig. 6 — The ancilla, before and after noise</span><span class="label" id="noise-key"></span></div>
+    <div class="fig noise-fig"><svg id="noise" role="img" aria-label="The ancilla's probability at each power: noise-free and as the run measured it"></svg></div>
+    <p class="note" id="noise-note"></p>
+    <div id="budget"></div>
+  </div>
+</section>
+
+</main>
+
+<nav class="phone-tabs" aria-label="Views">
+  <button data-view="plane" aria-current="page">Answer</button>
+  <button data-view="algorithm">Algorithm</button>
+  <button data-view="backend">Backend</button>
+</nav>
+
+<footer class="foot">
+  <span class="label">Built with Qiskit · fictional loans · runs on IBM Quantum hardware when the presenter starts one</span>
+  <label class="sel"><span class="label">Look</span>
+    <select id="look">
+      <option value="drafting">Drafting sheet</option>
+      <option value="instrument">Bench instrument</option>
+      <option value="datasheet">Technical datasheet</option>
+    </select>
+  </label>
+</footer>
+
+</div>
+
+<dialog id="signin">
+  <form method="dialog" id="signin-form">
+    <h2>Presenter sign-in</h2>
+    <p>Signed in, you can also run the loans on IBM Quantum hardware, within today’s budget.</p>
+    <label for="pass">Passphrase</label>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <p class="note" id="signin-note">Prototype: any passphrase signs you in.</p>
+    <p class="note err" id="signin-err" role="alert" hidden></p>
+    <div class="row"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Sign in</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="js/risk.js"></script>
+</body>
+</html>

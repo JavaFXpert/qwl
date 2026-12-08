@@ -1,22 +1,34 @@
 # Finance landscape demo
 
 Web pages for unit 1 of the course, *Where Quantum Computing Fits in Finance*: one page per example the unit works
-through. So far there is one page, **Price**: the unit's option (its section 1.3), priced exactly, by classical Monte
-Carlo, by ordinary sampling of a quantum circuit, and by amplitude estimation (Suzuki et al., arXiv:1904.10246). You
-pick or edit the option, press Simulate, and watch each amplified circuit's counts narrow down the price.
+through. So far there are two, both by amplitude estimation (Suzuki et al., arXiv:1904.10246), each compared with
+the exact sum, classical Monte Carlo and ordinary sampling of a quantum circuit:
 
-* `web/` holds the pages: plain JavaScript modules, SVG and CSS, with no build step. `server/` is their server. `index.html` sends a visitor to
-  the Price page, `price.html`.
+* **Price** (`price.html`): the unit's option (its section 1.3). Pick or edit the option, press Simulate, and watch each
+  amplified circuit's counts narrow down the price.
+* **Risk** (`risk.html`): the unit's two loans (its section 1.4). Move their dependence and watch the chance of a
+  severe loss change while the expected loss stays put; estimate either.
+
+A row of links under the title moves between the pages.
+
+* `web/` holds the pages: plain JavaScript modules, SVG and CSS, with no build step. `server/` is their server.
+  `index.html` sends a visitor to the Price page.
   * `js/model.js` holds the mathematics, line for line the workload's own module
     (`examples/lib/amplitude_estimation.py`): the model and its checks, the circuits' angles (the multiplexed
     rotations included), the circuits themselves with a small exact simulator, the likelihood, the Wilson interval
     and the estimate. A test holds the two to the same numbers, and the simulator to Qiskit's statevector. It also
-    turns an option into the workload's inputs: the risk-neutral weights, the payoffs, the bound and the discount.
-  * `js/price.js` draws the Price page, and talks to its server when it has one (below).
+    turns a page's model into the workload's inputs: an option into the risk-neutral weights, the payoffs, the bound
+    and the discount; the loans into the four joint outcomes' probabilities and what each counts.
+  * `js/estimation.js` is what the two pages share: the run (recorded, computed here or on the server), the
+    presenter, the machines and the budget, Fig. 1, the amplification and estimate parts, and the Backend tab. A page
+    gives it its model, how the model is edited, its units, its own parts and its words.
+  * `js/price.js` and `js/risk.js` are the two pages' own pieces.
   * `css/looks.css` holds three looks (Drafting sheet, Bench instrument, Technical datasheet), copied unchanged from
     the MaxCut demo; the footer's Look menu switches between them.
-* `web/data/price.json` holds runs of `examples/17-amplitude-estimation.qwl.yaml` on the ideal simulator, one for each
-  preset: the notebook's call at a strike of $100, and at $110, $120 and $90. `tools/record.py` makes it; it runs
+* `web/data/price.json` and `web/data/risk.json` hold runs of `examples/17-amplitude-estimation.qwl.yaml` on the
+  ideal simulator, one for each preset: the notebook's call at a strike of $100, and at $110, $120 and $90; the
+  notebook's loans at a dependence of 0, 0.8 and 1, and their expected loss at 0.8. `tools/record.py` makes them
+  (`python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data [price|risk]`); it runs
   locally and contacts nothing.
 
 Code is copied from the portfolio-selection demo, not shared with it: the apps are distinct.
@@ -48,6 +60,21 @@ at a hardware job's pace, with example budget figures.
 The page never names the workload language or where its service runs (a test checks this); Qiskit, amplitude
 estimation and IBM Quantum are named. It claims no quantum advantage: with two scenarios the exact sum is trivial.
 
+## The Risk page
+
+* **Fig. 1** is the Price page's, for the chance of a loss above the threshold (in percent) or the expected loss.
+* **Edit loans** (with Cancel and Done): the four joint outcomes (neither, loan 1 only, loan 2 only, both) as bars, at
+  this dependence and, dashed, at none, with the severe ones in the accent and the expected loss and the chance of a
+  severe loss above them. Steppers change the chance of default (1 to 30%, the same for both), each loss given default
+  (10 to 100%, on $100), the dependence ρ (0 to 1) and the threshold ($0 to $190); a switch picks what to estimate.
+* **Algorithm**, in six parts, after the notebook's section 1.4: the loans and their expected loss; defaults together,
+  the notebook's mixture of ordinary and shared-fate years with its four-outcome table and chart (the expected loss
+  stays, the tail moves: 1% to 8.2% at ρ = 0.8); the loans in a circuit, on three qubits, drawn with its multiplexed
+  rotations; amplification (a rare event, 1% from A alone, read in about 61 shots in 100 after four steps); the four
+  methods, with what a rare event does to ordinary sampling's interval; and what it shows and doesn't, with Dri and
+  colleagues' work on noisy hardware.
+* **Backend:** as the Price page's, with four circuits on three qubits.
+
 ## With its server
 
 `server/` is the pages' server (FastAPI, no Qiskit). It serves the pages and runs their models through the QWL
@@ -59,26 +86,29 @@ environment; the pages never see it.
   workload each runs, the qubits a machine needs for it, its request and its bounds). A page sends its own model, not
   the workload's inputs: the Price page sends its option and the shots, and the server checks them and works out the
   workload's inputs (the risk-neutral weights, the payoffs, the bound and the discount) as the page's `model.js` and
-  the recorder do. A test holds the three to the same numbers.
+  the recorder do; the Risk page sends its loans, and the server works out the four joint outcomes. Tests hold the
+  three to the same numbers. Price and Risk share the workload and its template; each page follows only its own runs.
 * **Anyone** can simulate. For the Price page the server checks the option before the service sees it (a down price
   of $40 to $195, an up price of $45 to $200, a strike of $50 to $200, a rate of 0 to 10%, and no free money: down <
-  $100 × (1 + rate) < up; 64, 128, 256, 512 or 1024 shots per circuit), and allows 20 simulations per visitor's
+  $100 × (1 + rate) < up; 64, 128, 256, 512 or 1024 shots per circuit), and for the Risk page the loans (a chance of
+  default of 1% to 30%, each loss given default 10% to 100%, a dependence of 0 to 1, a threshold of $0 to $190, and
+  the chance of a severe loss or the expected loss). It allows 20 simulations per visitor's
   address every 10 minutes, all pages together (`FINANCE_LANDSCAPE_DEMO_SIMULATIONS`). The page follows the run, then
   replays it power by power.
 * **The presenter** signs in with a passphrase and can also run on IBM hardware. A run goes under the approval
-  template of the page's workload, which a person approved at a terminal on the service (for the Price page,
+  template of the page's workload, which a person approved at a terminal on the service (for the Price and Risk pages,
   `service/workloads/amplitude-estimation.template.yaml`). The service and QWL check the template, its machines, its
   inputs and its budget before anything reaches IBM; the server adds no way round them. A run is one job.
 * **The machine.** Beside "Run on IBM Quantum", the presenter's Machine menu offers "Least busy" (the default) and each
   machine the template allows that is taking jobs now, with its queue: the machines IBM says will run a job now, with
-  room for the page's qubits, least busy first (`GET /api/PAGE/machines`, from the service's `GET /backends`, asked
+  room for the page's qubits (two for Price, three for Risk), least busy first (`GET /api/PAGE/machines`, from the service's `GET /backends`, asked
   again after a minute). "Least busy" becomes a machine when the run starts, and the run names it: the service never
   sees `least_busy`. A machine that stops taking jobs is refused before anything is sent.
 * The service answers a hardware run only once it has been submitted; the server waits up to 5 minutes, and if the
   answer still does not come, finds the run among the service's runs. A presenter's page that is reloaded, or signs
-  in, while the page's hardware run is going follows that run with its option. The server keeps the options of its
-  runs in memory; after a restart a run of one of the presets still gives its option (from `data/price.json`), and a
-  run of an edited option is not followed by the page.
+  in, while the page's hardware run is going follows that run with its model. The server keeps the models of its
+  runs in memory; after a restart a run of one of the presets still gives its model (from `data/PAGE.json`), and a
+  run of an edited model is not followed by the page.
 * The passphrase is kept only as a salted scrypt hash. Five wrong tries from one address (or 30 in all) wait 15
   minutes. Signing in sets a signed cookie for 12 hours: HTTP-only, HTTPS-only, `SameSite=Strict`. A new passphrase
   signs the presenter out.
@@ -90,7 +120,7 @@ environment; the pages never see it.
 | `FINANCE_LANDSCAPE_DEMO_SERVICE_URL` | The service, such as `https://qwl-service.onrender.com` |
 | `FINANCE_LANDSCAPE_DEMO_SERVICE_KEY` | A planner key of the service, for this demo alone (secret) |
 | `FINANCE_LANDSCAPE_DEMO_PRESENTER` | The passphrase's hash, from `python -m finance_landscape_demo passphrase` (secret) |
-| `FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE` | The code of the amplitude-estimation template approved on the service (the Price page's) |
+| `FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE` | The code of the amplitude-estimation template approved on the service (the Price and Risk pages') |
 | `FINANCE_LANDSCAPE_DEMO_SECRET` | Signs the cookie and the run tokens. Without it, a restart signs the presenter out |
 | `FINANCE_LANDSCAPE_DEMO_BEHIND_PROXY` | `1` on a host's proxy: a visitor's address is the last one in `X-Forwarded-For` |
 | `FINANCE_LANDSCAPE_DEMO_SECURE_COOKIES` | Default `1`. `0` only to sign in over plain HTTP on your own machine |
@@ -134,12 +164,14 @@ http://127.0.0.1:8765/.
 ## Tests
 
 * `tests/test_finance_landscape_demo.py` (the repository's suite): the presets are the recorder's, every recording
-  agrees with the workload's mathematics, `model.js`, the recorder and the server turn an option into the same inputs,
+  agrees with the workload's mathematics, `model.js`, the recorder and the server turn an option, and the loans, into
+  the same inputs,
   `model.js` works out the angles, circuits, likelihood and estimate exactly as the workload's module does, the pages
   name neither the workload language nor the host, and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (57 tests): what the server passes on and keeps back, the requests
-  it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found and
-  not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the MaxCut
-  demo's, a real simulation through the real service over HTTP, and the Price page in a browser with its server
-  (sign-in, a hardware run followed after sign-in, the choice of machine, a visitor's edited option simulated), where
-  Node's Playwright is installed. Nothing reaches IBM or the deployed service.
+* `cd apps/finance-landscape-demo/server && pytest` (71 tests): what the server passes on and keeps back, the requests
+  it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
+  and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
+  MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, real
+  simulations of both pages through the real service over HTTP, and the pages in a browser with their server (sign-in,
+  a hardware run followed after sign-in, the choice of machine, a visitor's edited option and edited loans simulated),
+  where Node's Playwright is installed. Nothing reaches IBM or the deployed service.

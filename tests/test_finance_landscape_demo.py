@@ -17,6 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEMO = ROOT / "apps" / "finance-landscape-demo"
 WEB = DEMO / "web"
 PRICE = json.loads((WEB / "data" / "price.json").read_text())
+RISK = json.loads((WEB / "data" / "risk.json").read_text())
 MODEL = (WEB / "js" / "model.js").as_uri()
 needs_qiskit = pytest.mark.skipif(importlib.util.find_spec("qiskit") is None, reason="qiskit not installed")
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
@@ -46,16 +47,16 @@ def node(script):
 
 def test_presets_are_the_recorders_and_open_on_the_notebooks_option():
     record = recorder()
-    assert [(p["key"], p["name"], p["option"], p["inputs"]) for p in PRICE] == [
-        (k, n, o, record.inputs(o)) for k, n, o in record.PRESETS]
+    assert [(p["key"], p["name"], p["model"], p["inputs"]) for p in PRICE] == [
+        (k, n, o, record.price_inputs(o)) for k, n, o in record.PRICE_PRESETS]
     first = PRICE[0]
-    assert first["option"] == {"down": 80, "up": 130, "rate": 0.05, "strike": 100}       # the notebook's section 1.3
+    assert first["model"] == {"down": 80, "up": 130, "rate": 0.05, "strike": 100}        # the notebook's section 1.3
     assert first["inputs"] == {"scenario_qubits": 1, "probabilities": [0.5, 0.5], "payoffs": [0, 30], "bound": 40,
                                "discount": 1.05}
 
 
 @needs_qiskit
-@pytest.mark.parametrize("preset", PRICE, ids=[p["key"] for p in PRICE])
+@pytest.mark.parametrize("preset", PRICE + RISK, ids=[p["key"] for p in PRICE + RISK])
 def test_recorded_run_matches_the_workloads_mathematics(ae, preset):
     """The exact price is the module's; the estimate is the most likely amplitude of the recorded counts, scaled; the
     ordinary estimate is the fraction of 1s; the work is counted as the module counts it."""
@@ -71,7 +72,7 @@ def test_recorded_run_matches_the_workloads_mathematics(ae, preset):
     assert run["ordinary"]["shots"] == run["monte_carlo"]["draws"] == 4 * preset["shots"]
     assert run["ordinary"]["estimate"] == pytest.approx(given["bound"] * run["ordinary"]["hits"] / run["ordinary"]["shots"]
                                                         / given["discount"])
-    assert [r["depth"] for r in run["trace"]] == [ae.depth(1, k) for k in ae.POWERS]
+    assert [r["depth"] for r in run["trace"]] == [ae.depth(given["scenario_qubits"], k) for k in ae.POWERS]
     assert run["work"]["a_calls"] + run["work"]["a_inverse_calls"] == sum(r["shots"] * (2 * r["power"] + 1) for r in trace)
 
 
@@ -79,12 +80,12 @@ def test_recorded_run_matches_the_workloads_mathematics(ae, preset):
 def test_page_works_out_the_options_inputs_as_the_recorder_does():
     """model.js: option() gives each preset's inputs, and the inputs of options a visitor can make in edit mode."""
     record = recorder()
-    options = [p["option"] for p in PRICE] + [
+    options = [p["model"] for p in PRICE] + [
         {"down": 60, "up": 150, "rate": 0.03, "strike": 95}, {"down": 90, "up": 200, "rate": 0.1, "strike": 120},
         {"down": 40, "up": 110, "rate": 0, "strike": 50}, {"down": 80, "up": 130, "rate": 0.05, "strike": 140}]
     got = node(f"console.log(JSON.stringify({json.dumps(options)}.map((o) => M.option(o))));")
     for option, found in zip(options, got):
-        assert found == record.inputs(option)
+        assert found == record.price_inputs(option)
     with pytest.raises(AssertionError, match="No free money"):       # the asset cannot beat money in the bank
         node("console.log(JSON.stringify(M.option({ down: 110, up: 130, rate: 0.05, strike: 100 })));")
 
@@ -137,14 +138,14 @@ def test_page_estimate_from_a_recorded_runs_counts_is_the_recorded_estimate():
     """From a recording's counts, model.js gives the workload's estimate, ordinary sampling and work; and a run it
     computes itself has the same shape and the exact answer."""
     got = node(
-        f"const presets = {json.dumps(PRICE)};\n"
+        f"const presets = {json.dumps(PRICE + RISK)};\n"
         "console.log(JSON.stringify(presets.map((p) => {\n"
         "  const i = p.inputs, o = p.ideal, prepared = M.prepare(i.scenario_qubits, i.probabilities, i.payoffs, i.bound, i.discount);\n"
         "  const again = M.estimate(prepared, o.trace.map((r) => ({ power: r.power, hits: r.hits, shots: r.shots })),\n"
         "    { hits: o.ordinary.hits, shots: o.ordinary.shots }, o.monte_carlo);\n"
         "  return { again, computed: M.computeRun(i, p.shots) };\n"
         "})));")
-    for preset, found in zip(PRICE, got):
+    for preset, found in zip(PRICE + RISK, got):
         run, again = preset["ideal"], found["again"]
         for key in ("estimate", "exact", "error"):
             assert again[key] == pytest.approx(run[key], abs=1e-12), key
@@ -182,8 +183,9 @@ def test_the_notebooks_option_is_priced_at_100_over_7():
 
 
 def test_the_server_works_out_the_options_inputs_as_the_page_and_the_recorder_do(monkeypatch):
-    """The page sends its option; the server (pages.py) turns it into the workload's inputs. The recorder's inputs(),
-    which model.js is held to above, and the server's option_inputs() agree on every option the page can make."""
+    """The page sends its option; the server (pages.py) turns it into the workload's inputs. The recorder's
+    price_inputs(), which model.js is held to above, and the server's option_inputs() agree on every option the page
+    can make."""
     import sys
 
     pytest.importorskip("fastapi")
@@ -199,4 +201,52 @@ def test_the_server_works_out_the_options_inputs_as_the_page_and_the_recorder_do
                     continue
                 for strike in range(50, 205, 25):
                     option = {"down": down, "up": up, "rate": rate, "strike": strike}
-                    assert pages.option_inputs(option) == record.inputs(option), option
+                    assert pages.option_inputs(option) == record.price_inputs(option), option
+
+
+
+# ------------------------------------------------------------------ the Risk page
+def loan_grid():
+    """Loans the Risk page can make: its steps of 1% default, 0.1 dependence, 10% LGD and $10 threshold."""
+    for pd in (1, 5, 10, 17, 30):
+        for rho in (0, 0.1, 0.3, 0.5, 0.8, 0.9, 1):
+            for lgd1, lgd2 in ((10, 100), (40, 60), (70, 30), (100, 100)):
+                for threshold in (0, 50, 80, 130, 190):
+                    for measure in ("tail", "expected"):
+                        yield {"pd": pd, "lgd1": lgd1, "lgd2": lgd2, "rho": rho, "threshold": threshold,
+                               "measure": measure}
+
+
+def test_risk_presets_are_the_recorders_and_the_notebooks_loans():
+    record = recorder()
+    assert [(p["key"], p["name"], p["model"], p["inputs"]) for p in RISK] == [
+        (k, n, m, record.risk_inputs(m)) for k, n, m in record.RISK_PRESETS]
+    by_key = {p["key"]: p for p in RISK}
+    assert by_key["rho0"]["inputs"]["probabilities"] == [0.81, 0.09, 0.09, 0.01]           # the notebook's table
+    assert by_key["rho8"]["inputs"]["probabilities"] == [0.882, 0.018, 0.018, 0.082]
+    assert by_key["rho0"]["ideal"]["exact"] == pytest.approx(0.01) and by_key["rho8"]["ideal"]["exact"] == pytest.approx(0.082)
+    assert by_key["el8"]["ideal"]["exact"] == pytest.approx(10)                            # the expected loss, unchanged
+
+
+@needs_node
+def test_page_works_out_the_loans_inputs_as_the_recorder_does():
+    record = recorder()
+    grid = list(loan_grid())
+    got = node(f"console.log(JSON.stringify({json.dumps(grid)}.map((m) => M.loans(m))));")
+    for loans, found in zip(grid, got):
+        assert found == record.risk_inputs(loans), loans
+    with pytest.raises(AssertionError, match="chance of default is 1% to 30%"):
+        node("console.log(JSON.stringify(M.loans({ pd: 40, lgd1: 40, lgd2: 60, rho: 0, threshold: 80, measure: 'tail' })));")
+
+
+def test_the_server_works_out_the_loans_inputs_as_the_page_and_the_recorder_do(monkeypatch):
+    import sys
+
+    pytest.importorskip("fastapi")
+    spec = importlib.util.spec_from_file_location("finance_pages", DEMO / "server" / "finance_landscape_demo" / "pages.py")
+    pages = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "finance_pages", pages)          # its dataclass looks itself up there
+    spec.loader.exec_module(pages)
+    record = recorder()
+    for loans in loan_grid():
+        assert pages.loans_inputs(loans) == record.risk_inputs(loans), loans

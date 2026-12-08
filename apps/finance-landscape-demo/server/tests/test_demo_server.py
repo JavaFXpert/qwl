@@ -22,7 +22,7 @@ ENTRY = passphrase.hash_passphrase(PASS)
 TEMPLATE = "abcdef012345"
 TEMPLATES = {"amplitude-estimation": TEMPLATE}
 OPTION = {"down": 80, "up": 130, "rate": 0.05, "strike": 100}                # the course notebook's
-BODY = {"option": OPTION, "shots": 256}
+BODY = {"model": OPTION, "shots": 256}
 INPUTS = {"scenario_qubits": 1, "probabilities": [0.5, 0.5], "payoffs": [0, 30], "bound": 40, "discount": 1.05,
           "shots": 256}
 OUTPUTS = {"estimate": 14.37, "exact": 14.2857, "error": 0.08, "amplitude": {"estimated": 0.3772, "exact": 0.375},
@@ -34,6 +34,7 @@ OUTPUTS = {"estimate": 14.37, "exact": 14.2857, "error": 0.08, "amplitude": {"es
 MACHINES = [   # as the service's GET /backends gives them: ready ones first, least busy first
     {"name": "ibm_tiny", "qubits": 1, "operational": True, "pending_jobs": 0, "status": "active", "ready": True},
     {"name": "ibm_fez", "qubits": 156, "operational": True, "pending_jobs": 3, "status": "active", "ready": True},
+    {"name": "ibm_pair", "qubits": 2, "operational": True, "pending_jobs": 4, "status": "active", "ready": True},
     {"name": "ibm_torino", "qubits": 133, "operational": True, "pending_jobs": 5, "status": "active", "ready": True},
     {"name": "ibm_kingston", "qubits": 156, "operational": True, "pending_jobs": 12, "status": "active", "ready": True},
     {"name": "ibm_marrakesh", "qubits": 156, "operational": True, "pending_jobs": 0, "status": "maintenance",
@@ -191,18 +192,18 @@ def test_a_page_follows_only_the_runs_this_server_started(make):
 
 
 @pytest.mark.parametrize("body, said", [
-    ({**BODY, "option": {**OPTION, "down": 30}}, "the down price is $40 to $195"),
-    ({**BODY, "option": {**OPTION, "up": 250}}, "the up price $45 to $200"),
-    ({**BODY, "option": {**OPTION, "strike": 40}}, "the strike $50 to $200"),
-    ({**BODY, "option": {**OPTION, "rate": 0.2}}, "the rate 0 to 10%"),
-    ({**BODY, "option": {**OPTION, "rate": -0.01}}, "the rate 0 to 10%"),
-    ({**BODY, "option": {**OPTION, "down": 110}}, "no free money"),
-    ({**BODY, "option": {**OPTION, "up": 100}}, "no free money"),
-    ({**BODY, "option": {**OPTION, "strike": "100"}}, None),
-    ({**BODY, "option": {**OPTION, "strike": True}}, None),
-    ({**BODY, "option": {**OPTION, "strike": float("nan")}}, None),
-    ({**BODY, "option": {k: v for k, v in OPTION.items() if k != "rate"}}, None),
-    ({**BODY, "option": {**OPTION, "bound": 1}}, None),
+    ({**BODY, "model": {**OPTION, "down": 30}}, "the down price is $40 to $195"),
+    ({**BODY, "model": {**OPTION, "up": 250}}, "the up price $45 to $200"),
+    ({**BODY, "model": {**OPTION, "strike": 40}}, "the strike $50 to $200"),
+    ({**BODY, "model": {**OPTION, "rate": 0.2}}, "the rate 0 to 10%"),
+    ({**BODY, "model": {**OPTION, "rate": -0.01}}, "the rate 0 to 10%"),
+    ({**BODY, "model": {**OPTION, "down": 110}}, "no free money"),
+    ({**BODY, "model": {**OPTION, "up": 100}}, "no free money"),
+    ({**BODY, "model": {**OPTION, "strike": "100"}}, None),
+    ({**BODY, "model": {**OPTION, "strike": True}}, None),
+    ({**BODY, "model": {**OPTION, "strike": float("nan")}}, None),
+    ({**BODY, "model": {k: v for k, v in OPTION.items() if k != "rate"}}, None),
+    ({**BODY, "model": {**OPTION, "bound": 1}}, None),
     ({**BODY, "shots": 100}, "one of 64, 128, 256, 512, 1024"),
     ({**BODY, "shots": 256.0}, None),
     ({**BODY, "backend": "ibm_fez"}, None),                     # only a hardware run names a machine
@@ -221,7 +222,7 @@ def test_a_request_outside_the_pages_bounds_never_reaches_the_service(make, body
 
 def test_a_request_without_shots_gets_the_pages_default(make):
     client, service = make()
-    assert client.post("/api/price/simulations", json={"option": OPTION}).status_code == 202
+    assert client.post("/api/price/simulations", json={"model": OPTION}).status_code == 202
     assert service.asked[0][2] == {"inputs": INPUTS}
 
 
@@ -270,7 +271,7 @@ def test_hardware_is_for_the_presenter_alone(make):
     assert client.get("/api/price/hardware-runs/current").status_code == 403
     assert service.asked == []
     signed_in(client)
-    assert client.get("/api/session").json() == {"live": True, "presenter": True, "hardware": ["price"]}
+    assert client.get("/api/session").json() == {"live": True, "presenter": True, "hardware": ["price", "risk"]}
     r = client.post("/api/price/hardware-runs", json=BODY)
     assert r.status_code == 202, r.text
     no_secret_in(r)
@@ -296,7 +297,7 @@ def test_the_presenter_chooses_a_machine_or_the_least_busy(make):
     signed_in(client)
     found = client.get("/api/price/machines").json()
     # Ready machines with room for the page's two qubits, least busy first: not one in maintenance, not one too small.
-    assert [m["name"] for m in found["machines"]] == ["ibm_fez", "ibm_torino", "ibm_kingston"]
+    assert [m["name"] for m in found["machines"]] == ["ibm_fez", "ibm_pair", "ibm_torino", "ibm_kingston"]
     assert found["least_busy"] == "ibm_fez" and found["machines"][0] == {"name": "ibm_fez", "pending_jobs": 3,
                                                                          "qubits": 156}
     client.get("/api/price/machines")
@@ -308,7 +309,7 @@ def test_the_presenter_chooses_a_machine_or_the_least_busy(make):
     service.runs.clear()
     service.machines[1]["pending_jobs"] = 40                                  # fez is busy now
     r = client.post("/api/price/hardware-runs", json={**BODY, "backend": "least_busy"})
-    assert r.json()["backend"] == "ibm_torino" and service.asked[-1][2]["backend"] == "ibm_torino"   # asked again
+    assert r.json()["backend"] == "ibm_pair" and service.asked[-1][2]["backend"] == "ibm_pair"   # asked again
     assert not any(a[2] and a[2].get("backend") == "least_busy" for a in service.asked)   # never sent on
 
 
@@ -458,7 +459,7 @@ def test_a_hardware_run_the_service_takes_long_to_start_is_found_not_lost(make):
     client, service = make()
     signed_in(client)
     real = service.answer_as_usual
-    edited = {"option": {"down": 70, "up": 150, "rate": 0.02, "strike": 105}, "shots": 512}
+    edited = {"model": {"down": 70, "up": 150, "rate": 0.02, "strike": 105}, "shots": 512}
 
     def slow(request):
         if request.method == "POST" and request.url.path.endswith("/runs"):
@@ -473,7 +474,7 @@ def test_a_hardware_run_the_service_takes_long_to_start_is_found_not_lost(make):
     assert client.get(f"/api/runs/{r.json()['run']}").json()["jobs"] == ["d1job"]
     found = client.get("/api/price/hardware-runs/current")     # a page that lost it, or was reloaded, finds it again
     assert found.status_code == 200 and found.json()["run"] == r.json()["run"]
-    assert found.json()["model"] == edited["option"] and found.json()["shots"] == 512
+    assert found.json()["model"] == edited["model"] and found.json()["shots"] == 512
 
 
 def test_after_a_restart_a_running_presets_option_is_found_from_the_recordings(make):
@@ -502,3 +503,72 @@ def test_a_run_of_another_page_with_the_same_workload_is_not_this_pages(make):
             "scenario_qubits": 2, "probabilities": [0.882, 0.018, 0.018, 0.082], "payoffs": [0, 0, 0, 1], "bound": 1,
             "discount": 1, "shots": 256}})
     assert client.get("/api/price/hardware-runs/current").status_code == 404
+
+
+# ---------------------------------------------------------------- the Risk page
+LOANS = {"pd": 10, "lgd1": 40, "lgd2": 60, "rho": 0.8, "threshold": 80, "measure": "tail"}   # the course notebook's
+RISK = {"model": LOANS, "shots": 256}
+RISK_INPUTS = {"scenario_qubits": 2, "probabilities": [0.882, 0.018, 0.018, 0.082], "payoffs": [0, 0, 0, 1],
+               "bound": 1, "discount": 1, "shots": 256}
+
+
+def test_the_risk_page_sends_the_loans_and_the_server_works_out_the_inputs(make):
+    client, service = make()
+    r = client.post("/api/risk/simulations", json=RISK)
+    assert r.status_code == 202, r.text
+    assert service.asked[0][1:3] == ("/workloads/amplitude-estimation/simulations", {"inputs": RISK_INPUTS})
+    assert r.json()["run"].split(".")[1] == "risk"
+    view = client.get(f"/api/runs/{r.json()['run']}").json()
+    assert view["outputs"] == OUTPUTS
+    client.post("/api/risk/simulations", json={**RISK, "model": {**LOANS, "measure": "expected"}})
+    assert service.asked[-1][2]["inputs"] == {**RISK_INPUTS, "payoffs": [0, 40, 60, 100], "bound": 100}
+    client.post("/api/risk/simulations", json={**RISK, "model": {**LOANS, "rho": 0}})
+    assert service.asked[-1][2]["inputs"]["probabilities"] == [0.81, 0.09, 0.09, 0.01]      # the notebook's table
+
+
+@pytest.mark.parametrize("change, said", [
+    ({"pd": 0}, "the chance of default is 1% to 30%"),
+    ({"pd": 31}, "the chance of default is 1% to 30%"),
+    ({"lgd1": 5}, "each loss given default 10% to 100%"),
+    ({"lgd2": 110}, "each loss given default 10% to 100%"),
+    ({"rho": 1.1}, "the dependence 0 to 1"),
+    ({"threshold": 200}, "the threshold $0 to $190"),
+    ({"measure": "worst"}, None),
+    ({"rho": "0.8"}, None),
+    ({"extra": 1}, None),
+])
+def test_loans_outside_the_pages_bounds_never_reach_the_service(make, change, said):
+    client, service = make()
+    r = client.post("/api/risk/simulations", json={**RISK, "model": {**LOANS, **change}})
+    assert r.status_code == 422, r.text
+    if said:
+        assert said in r.json()["detail"]
+    assert service.asked == []
+    assert client.post("/api/risk/simulations", json=BODY).status_code == 422      # the Price page's model is not one
+    assert client.post("/api/price/simulations", json=RISK).status_code == 422      # nor the other way round
+
+
+def test_a_risk_run_needs_a_machine_with_three_qubits(make):
+    client, service = make()
+    signed_in(client)
+    assert client.get("/api/session").json()["hardware"] == ["price", "risk"]      # one template covers both
+    assert [m["name"] for m in client.get("/api/risk/machines").json()["machines"]] == ["ibm_fez", "ibm_torino",
+                                                                                      "ibm_kingston"]
+    r = client.post("/api/risk/hardware-runs", json={**RISK, "backend": "ibm_pair"})
+    assert r.status_code == 409 and asked_for(service, "/workloads/amplitude-estimation/runs") == []
+    r = client.post("/api/risk/hardware-runs", json=RISK)
+    assert r.status_code == 202 and service.asked[-1][2] == {"template": TEMPLATE, "backend": "ibm_fez",
+                                                             "inputs": RISK_INPUTS}
+    assert client.get("/api/risk/budget").json()["per_run_seconds"] == 300
+
+
+def test_each_page_follows_only_its_own_hardware_run(make):
+    """Price and Risk share a workload and a template; the service runs one hardware run at a time. A reloaded page
+    follows the run only if it is its own, and gets back the model it was started from."""
+    client, service = make()
+    signed_in(client)
+    r = client.post("/api/risk/hardware-runs", json=RISK)
+    assert r.status_code == 202
+    assert client.get("/api/price/hardware-runs/current").status_code == 404
+    found = client.get("/api/risk/hardware-runs/current").json()
+    assert found["run"] == r.json()["run"] and found["model"] == LOANS and found["shots"] == 256

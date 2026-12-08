@@ -151,7 +151,8 @@ def test_the_presenter_chooses_the_machine_a_hardware_run_uses(serve):
     found = node(CHOOSE, url, PASS, "ibm_torino")
     assert found["before"] is False                                           # not before signing in
     assert found["options"] == [["least_busy", "Least busy (ibm_fez)"], ["ibm_fez", "ibm_fez · 3 waiting"],
-                                ["ibm_torino", "ibm_torino · 5 waiting"], ["ibm_kingston", "ibm_kingston · 12 waiting"]]
+                                ["ibm_pair", "ibm_pair · 4 waiting"], ["ibm_torino", "ibm_torino · 5 waiting"],
+                                ["ibm_kingston", "ibm_kingston · 12 waiting"]]
     posted = [a[2] for a in service.asked if a[1] == "/workloads/amplitude-estimation/runs"]
     assert posted == [{"template": "abcdef012345", "backend": "ibm_torino", "inputs": INPUTS}]
     assert found["lane"].startswith("Fig. 5 — One job on ibm_torino")
@@ -194,3 +195,40 @@ def test_a_visitor_simulates_an_edited_option_through_the_server(serve):
                                  "discount": 1.05, "shots": 512}}           # strike $105, 512 shots a circuit
     assert found["step"] == "All four methods" and "Qiskit simulator" in found["target"]
     assert "Run just now on a Qiskit simulator" in found["lane"]
+
+
+RISK = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url] = process.argv.slice(1);
+  const b = await chromium.launch(); const pg = await b.newPage(); const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.goto(url); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+  const opened = await pg.inputValue('#preset');
+  await pg.selectOption('#preset', 'rho0');
+  await pg.click('#open-edit');
+  await pg.click('[data-knob="rho"][data-by="0.1"]');
+  await pg.click('[data-knob="measure"][data-value="expected"]');
+  await pg.click('#done-edit');
+  await pg.click('#simulate');
+  await pg.waitForFunction(() => /All four methods/.test(document.getElementById('step-out').textContent), null, { timeout: 30000 });
+  await pg.click('#tab-backend');
+  const out = { opened, preset: await pg.inputValue('#preset'), meta: (await pg.textContent('#p-meta')).trim(),
+                target: (await pg.textContent('#target')).replace(/\s+/g, ' '), pages: await pg.$$eval('.pages a', (as) => as.map((a) => a.textContent)), errors };
+  console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_a_visitor_simulates_edited_loans_on_the_risk_page(serve):
+    """The Risk page posts its loans and shots; the server sends the four joint outcomes and the losses."""
+    from test_demo_server import Service
+
+    service = Service()
+    url = serve(service_url="http://service.test", service_key="qwl_stand-in", transport=httpx.MockTransport(service))
+    found = node(RISK, url.replace("price.html", "risk.html"))
+    assert found["opened"] == "rho8" and found["preset"] == "custom" and found["pages"] == ["Price", "Risk"]
+    (posted,) = [a[2] for a in service.asked if a[1] == "/workloads/amplitude-estimation/simulations"]
+    assert posted == {"inputs": {"scenario_qubits": 2, "probabilities": [0.819, 0.081, 0.081, 0.019],
+                                 "payoffs": [0, 40, 60, 100], "bound": 100, "discount": 1, "shots": 256}}
+    assert found["meta"].startswith("expected loss · dependence 0.1") and "4 × 3 qubits" in found["target"]

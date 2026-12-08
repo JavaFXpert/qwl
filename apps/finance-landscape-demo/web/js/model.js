@@ -38,6 +38,35 @@ export function option(o) {
 const round12 = (v) => Math.round(v * 1e12) / 1e12;
 const round2 = (v) => Math.round(v * 100) / 100;
 
+// ------------------------------------------------------------------------------------------ the loans
+// The course notebook's section 1.4: two loans of $100, each defaulting with probability pd% in a year and losing lgd%
+// of its $100 when it does (so its loss in dollars is its lgd). Their dependence rho mixes two kinds of year: with
+// probability 1 - rho an ordinary one, where each defaults on its own; with probability rho a shared-fate one, where
+// both default (with probability pd%) or neither does. Each loan's own chance of default stays pd% whatever rho.
+// Scenario k: bit 0 is loan 1 defaulting, bit 1 loan 2 (neither, loan 1 only, loan 2 only, both).
+// The quantity estimated is the chance of losing more than `threshold` dollars ('tail'), or the expected loss.
+export const LOAN_LIMITS = { pd: [1, 30], lgd1: [10, 100], lgd2: [10, 100], rho: [0, 1], threshold: [0, 190] };
+export function checkLoans(m) {
+  for (const [name, [lo, hi]] of Object.entries(LOAN_LIMITS)) {
+    if (typeof m[name] !== 'number' || !Number.isFinite(m[name]) || m[name] < lo - 1e-9 || m[name] > hi + 1e-9) {
+      throw new Error(`The chance of default is 1% to 30%, each loss given default 10% to 100%, the dependence 0 to 1, and the threshold $0 to $190.`);
+    }
+  }
+  if (m.measure !== 'tail' && m.measure !== 'expected') throw new Error('Estimate the chance of a severe loss, or the expected loss.');
+}
+export function joint(m) {                     // [neither, loan 1 only, loan 2 only, both]: probabilities and losses
+  const p = m.pd / 100, r = m.rho, q = 1 - p;
+  return { probabilities: [(1 - r) * q * q + r * q, (1 - r) * p * q, (1 - r) * p * q, (1 - r) * p * p + r * p].map(round12),
+    losses: [0, m.lgd1, m.lgd2, m.lgd1 + m.lgd2] };
+}
+export function loans(m) {
+  checkLoans(m);
+  const { probabilities, losses } = joint(m);
+  return m.measure === 'tail'
+    ? { scenario_qubits: 2, probabilities, payoffs: losses.map((l) => (l > m.threshold ? 1 : 0)), bound: 1, discount: 1 }
+    : { scenario_qubits: 2, probabilities, payoffs: losses, bound: m.lgd1 + m.lgd2, discount: 1 };
+}
+
 // ------------------------------------------------------------------------------------------ the model
 const number = (v) => typeof v === 'number' && Number.isFinite(v);
 export function model(n, probabilities, payoffs, bound, discount) {

@@ -161,7 +161,7 @@ dialog .err { color: var(--cut); }
 .pages a { font: 600 12px var(--mono); text-transform: var(--label-case); letter-spacing: var(--label-track); color: var(--muted); text-decoration: none; padding: 6px 10px; border: 1px solid var(--hair); border-radius: var(--radius); }
 .pages a[aria-current="page"] { color: var(--paper); background: var(--ink); border-color: var(--ink); }
 .edit-tools { align-items: flex-start; }
-.knobs { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 14px; }
+.knobs { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 14px; align-items: center; }
 .knobs .stepper .label { min-width: 5ch; }
 .knobs output { font-family: var(--mono); font-size: 14px; min-width: 6ch; text-align: center; }
 .part .fig { flex: 1 1 120px; min-height: 110px; }
@@ -169,8 +169,13 @@ dialog .err { color: var(--cut); }
 .part .payoff-fig { flex: 1 1 110px; min-height: 100px; max-height: 190px; }
 .noise-fig { flex: 1 1 120px; min-height: 130px; }
 .part svg text, .noise-fig svg text { font-family: var(--mono); }
-.scen-rows, .amp-rows { grid-template-columns: max-content repeat(3, max-content); gap: 3px 16px; font-size: 13px; justify-content: start; }
-.scen-rows .head, .amp-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
+.scen-rows, .amp-rows, .joint-rows { grid-template-columns: max-content repeat(3, max-content); gap: 3px 16px; font-size: 13px; justify-content: start; }
+.loan-rows { grid-template-columns: max-content repeat(4, max-content); gap: 3px 16px; font-size: 13px; justify-content: start; }
+.part .joint-fig { flex: 1 1 140px; min-height: 140px; max-height: 220px; }
+.part .risk-circuit { height: 112px; }
+.greek { text-transform: none; }
+.knobs .seg .btn { min-width: 0; padding: 0 10px; font-size: 12px; }
+.scen-rows .head, .amp-rows .head, .joint-rows .head, .loan-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
 .steps div, .methods div { padding: 6px 10px; }
 .spec small { display: block; font-size: 12px; line-height: 1.3; color: var(--muted); margin-top: 2px; }
 .about summary { cursor: pointer; font-size: 13px; color: var(--muted); }
