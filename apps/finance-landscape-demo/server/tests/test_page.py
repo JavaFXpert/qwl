@@ -171,7 +171,7 @@ const { chromium } = require('playwright');
   await pg.click('[data-knob="strike"][data-by="5"]');
   await pg.click('#done-edit');
   await pg.click('#tab-backend');
-  await pg.selectOption('#shots', '512');
+  await pg.selectOption('#setting', '512');
   await pg.click('#simulate');
   await pg.waitForFunction(() => /All four methods/.test(document.getElementById('step-out').textContent), null, { timeout: 30000 });
   const out = { step: (await pg.textContent('#step-out')).trim(), target: (await pg.textContent('#target')).replace(/\s+/g, ' '),
@@ -227,8 +227,57 @@ def test_a_visitor_simulates_edited_loans_on_the_risk_page(serve):
     service = Service()
     url = serve(service_url="http://service.test", service_key="qwl_stand-in", transport=httpx.MockTransport(service))
     found = node(RISK, url.replace("price.html", "risk.html"))
-    assert found["opened"] == "rho8" and found["preset"] == "custom" and found["pages"] == ["Price", "Risk"]
+    assert found["opened"] == "rho8" and found["preset"] == "custom" and found["pages"] == ["Price", "Risk", "Learn"]
     (posted,) = [a[2] for a in service.asked if a[1] == "/workloads/amplitude-estimation/simulations"]
     assert posted == {"inputs": {"scenario_qubits": 2, "probabilities": [0.819, 0.081, 0.081, 0.019],
                                  "payoffs": [0, 40, 60, 100], "bound": 100, "discount": 1, "shots": 256}}
     assert found["meta"].startswith("expected loss · dependence 0.1") and "4 × 3 qubits" in found["target"]
+
+
+LEARN = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url] = process.argv.slice(1);
+  const b = await chromium.launch(); const pg = await b.newPage(); const errors = [];
+  pg.on('pageerror', (e) => errors.push(e.message));
+  await pg.goto(url); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+  await pg.selectOption('#preset', 'circles');
+  await pg.click('#tab-backend');
+  await pg.selectOption('#setting', '0.1');
+  await pg.click('#simulate');
+  await pg.waitForFunction(() => /Test log loss/.test(document.getElementById('hint').textContent), null, { timeout: 30000 });
+  const out = { hint: (await pg.textContent('#hint')).trim(), target: (await pg.textContent('#target')).replace(/\s+/g, ' '),
+                edit: await pg.isVisible('#open-edit'), errors };
+  console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_a_visitor_compares_the_features_of_a_dataset_on_the_learn_page(serve):
+    """The Learn page posts its dataset and the precision; the server sends them on as the workload's inputs."""
+    import httpx
+
+    from test_demo_server import Service
+
+    service = Service()
+    learned = {"results": [{"representation": n, "dimensions": d, "C": 1.0, "validation_log_loss": 0.1, "scaler": {"mean": [0] * d, "scale": [1] * d},
+                            "weights": [0.0] * d, "intercept": 0.0, "test_log_loss": v, "test_brier": 0.1, "test_accuracy": 0.9}
+                           for n, d, v in (("original", 2, 0.72), ("quadratic", 5, 0.03), ("quantum", 5, 0.05))]
+               + [{"representation": "constant", "dimensions": 0, "probability": 0.5, "test_log_loss": 0.693, "test_brier": 0.25, "test_accuracy": 0.5}],
+               "quantum_log_loss": 0.05, "constant_log_loss": 0.693, "exact_quantum_log_loss": 0.026, "feature_error": 0.0,
+               "sizes": {"train": 144, "validation": 48, "test": 48}}
+    real = service.answer_as_usual
+
+    def features(request):
+        answer = real(request)
+        if request.url.path.endswith("/simulations"):
+            for run in service.runs.values():
+                run["outputs"] = learned
+        return answer
+
+    service.handler = features
+    url = serve(service_url="http://service.test", service_key="qwl_stand-in", transport=httpx.MockTransport(service))
+    found = node(LEARN, url.replace("price.html", "learn.html"))
+    (posted,) = [a[2] for a in service.asked if a[1] == "/workloads/quantum-features/simulations"]
+    assert posted == {"inputs": {"dataset": "circles", "precision": 0.1}}
+    assert "quantum 0.050" in found["hint"] and "Qiskit simulator" in found["target"] and found["edit"] is False

@@ -1,13 +1,19 @@
 # Finance landscape demo
 
 Web pages for unit 1 of the course, *Where Quantum Computing Fits in Finance*: one page per example the unit works
-through. So far there are two, both by amplitude estimation (Suzuki et al., arXiv:1904.10246), each compared with
-the exact sum, classical Monte Carlo and ordinary sampling of a quantum circuit:
+through. So far there are three. Two are by amplitude estimation (Suzuki et al., arXiv:1904.10246), each compared
+with the exact sum, classical Monte Carlo and ordinary sampling of a quantum circuit:
 
 * **Price** (`price.html`): the unit's option (its section 1.3). Pick or edit the option, press Simulate, and watch each
   amplified circuit's counts narrow down the price.
 * **Risk** (`risk.html`): the unit's two loans (its section 1.4). Move their dependence and watch the chance of a
   severe loss change while the expected loss stays put; estimate either.
+
+The third is a fair comparison of features for a classifier:
+
+* **Learn** (`learn.html`): the unit's quantum features (its section 1.5). A two-qubit circuit's five expectation
+  values become an observation's features, and a logistic regression on them is compared with one on the original
+  features, one on a quadratic map, and a constant, on the same rows, with the test rows used once.
 
 A row of links under the title moves between the pages.
 
@@ -19,17 +25,24 @@ A row of links under the title moves between the pages.
     and the estimate. A test holds the two to the same numbers, and the simulator to Qiskit's statevector. It also
     turns a page's model into the workload's inputs: an option into the risk-neutral weights, the payoffs, the bound
     and the discount; the loans into the four joint outcomes' probabilities and what each counts.
-  * `js/estimation.js` is what the two pages share: the run (recorded, computed here or on the server), the
-    presenter, the machines and the budget, Fig. 1, the amplification and estimate parts, and the Backend tab. A page
-    gives it its model, how the model is edited, its units, its own parts and its words.
-  * `js/price.js` and `js/risk.js` are the two pages' own pieces.
+  * `js/page.js` is what every page shares: the run (recorded, computed here or on the server), the presenter, the
+    machines and the budget, the setting a run is made with (shots, or a precision), edit mode, and the Backend tab's
+    frame. A page gives it its model, how the run is computed and drawn, its own parts and its words.
+  * `js/estimation.js` is what the two estimation pages add to it: Fig. 1, the amplification and estimate parts, and
+    their Backend tab. `js/price.js` and `js/risk.js` are the two pages' own pieces.
+  * `js/learning.js` holds the Learn page's mathematics, line for line the workload's own module
+    (`examples/lib/quantum_features.py`): the scaling and the angles, the exact features, the quadratic map, the
+    logistic regression (by Newton's method, as scikit-learn's), the choice of C on validation rows and the scores. A
+    test holds the two to the same numbers. `js/learn.js` is the page's own pieces.
   * `css/looks.css` holds three looks (Drafting sheet, Bench instrument, Technical datasheet), copied unchanged from
     the MaxCut demo; the footer's Look menu switches between them.
 * `web/data/price.json` and `web/data/risk.json` hold runs of `examples/17-amplitude-estimation.qwl.yaml` on the
   ideal simulator, one for each preset: the notebook's call at a strike of $100, and at $110, $120 and $90; the
-  notebook's loans at a dependence of 0, 0.8 and 1, and their expected loss at 0.8. `tools/record.py` makes them
-  (`python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data [price|risk]`); it runs
-  locally and contacts nothing.
+  notebook's loans at a dependence of 0, 0.8 and 1, and their expected loss at 0.8. `web/data/learn.json` holds runs
+  of `examples/18-quantum-features.qwl.yaml` on the ideal simulator, one for each of its datasets (the notebook's two
+  moons, two circles and a checkerboard), with the observations for the page to draw. `tools/record.py` makes them
+  (`python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data [price|risk|learn]`); it
+  runs locally and contacts nothing.
 
 Code is copied from the portfolio-selection demo, not shared with it: the apps are distinct.
 
@@ -58,7 +71,8 @@ with the shots drawn there. The page says so. "Run on IBM Quantum" (after the mo
 at a hardware job's pace, with example budget figures.
 
 The page never names the workload language or where its service runs (a test checks this); Qiskit, amplitude
-estimation and IBM Quantum are named. It claims no quantum advantage: with two scenarios the exact sum is trivial.
+estimation and IBM Quantum are named. It claims no quantum advantage: with two scenarios the exact sum is trivial,
+and the Learn page's circuit is easy to simulate.
 
 ## The Risk page
 
@@ -75,6 +89,23 @@ estimation and IBM Quantum are named. It claims no quantum advantage: with two s
   colleagues' work on noisy hardware.
 * **Backend:** as the Price page's, with four circuits on three qubits.
 
+## The Learn page
+
+* **Fig. 1:** the observations of the dataset, drawn as the sets they belong to (training dots, validation squares,
+  test rings), on a grid shaded by what the chosen classifier predicts. A switch above it picks the original, the
+  quadratic or the quantum features; the line under it gives each one's test log loss and the constant's.
+* **No edit mode yet:** a visitor picks one of the workload's three datasets. The page needs its observations, which
+  the workload holds.
+* **Algorithm**, in five parts, after the notebook's section 1.5: features, a label and a prediction (with a bond
+  request that fills or not as the picture, the squared error worked through, and data leakage); another
+  representation (the circuit, drawn, and one observation's five features); a fair test (the same rows, C chosen on
+  validation, scalers fitted on training rows alone, the test rows used once); the results (each representation's
+  C, test log loss, Brier score and accuracy against the constant); and what it shows and doesn't.
+* **Backend:** the precision of each expectation value on hardware (±0.05 or ±0.1), one job of the circuit at every
+  observation, and a chart of the test log loss of the measured quantum features against exact ones. On the
+  simulator the features are exact, whatever the precision; a precision with no recorded run is computed in the
+  browser.
+
 ## With its server
 
 `server/` is the pages' server (FastAPI, no Qiskit). It serves the pages and runs their models through the QWL
@@ -88,20 +119,23 @@ environment; the pages never see it.
   workload's inputs (the risk-neutral weights, the payoffs, the bound and the discount) as the page's `model.js` and
   the recorder do; the Risk page sends its loans, and the server works out the four joint outcomes. Tests hold the
   three to the same numbers. Price and Risk share the workload and its template; each page follows only its own runs.
+  The Learn page sends a dataset and the precision, which the server passes on as they are.
 * **Anyone** can simulate. For the Price page the server checks the option before the service sees it (a down price
   of $40 to $195, an up price of $45 to $200, a strike of $50 to $200, a rate of 0 to 10%, and no free money: down <
   $100 × (1 + rate) < up; 64, 128, 256, 512 or 1024 shots per circuit), and for the Risk page the loans (a chance of
   default of 1% to 30%, each loss given default 10% to 100%, a dependence of 0 to 1, a threshold of $0 to $190, and
-  the chance of a severe loss or the expected loss). It allows 20 simulations per visitor's
+  the chance of a severe loss or the expected loss), and for the Learn page a dataset (moons, circles or xor) and a
+  precision of 0.05 or 0.1. It allows 20 simulations per visitor's
   address every 10 minutes, all pages together (`FINANCE_LANDSCAPE_DEMO_SIMULATIONS`). The page follows the run, then
   replays it power by power.
 * **The presenter** signs in with a passphrase and can also run on IBM hardware. A run goes under the approval
   template of the page's workload, which a person approved at a terminal on the service (for the Price and Risk pages,
-  `service/workloads/amplitude-estimation.template.yaml`). The service and QWL check the template, its machines, its
+  `service/workloads/amplitude-estimation.template.yaml`; for the Learn page,
+  `service/workloads/quantum-features.template.yaml`). The service and QWL check the template, its machines, its
   inputs and its budget before anything reaches IBM; the server adds no way round them. A run is one job.
 * **The machine.** Beside "Run on IBM Quantum", the presenter's Machine menu offers "Least busy" (the default) and each
   machine the template allows that is taking jobs now, with its queue: the machines IBM says will run a job now, with
-  room for the page's qubits (two for Price, three for Risk), least busy first (`GET /api/PAGE/machines`, from the service's `GET /backends`, asked
+  room for the page's qubits (two for Price and Learn, three for Risk), least busy first (`GET /api/PAGE/machines`, from the service's `GET /backends`, asked
   again after a minute). "Least busy" becomes a machine when the run starts, and the run names it: the service never
   sees `least_busy`. A machine that stops taking jobs is refused before anything is sent.
 * The service answers a hardware run only once it has been submitted; the server waits up to 5 minutes, and if the
@@ -121,6 +155,7 @@ environment; the pages never see it.
 | `FINANCE_LANDSCAPE_DEMO_SERVICE_KEY` | A planner key of the service, for this demo alone (secret) |
 | `FINANCE_LANDSCAPE_DEMO_PRESENTER` | The passphrase's hash, from `python -m finance_landscape_demo passphrase` (secret) |
 | `FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE` | The code of the amplitude-estimation template approved on the service (the Price and Risk pages') |
+| `FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE` | The code of the quantum-features template approved on the service (the Learn page's) |
 | `FINANCE_LANDSCAPE_DEMO_SECRET` | Signs the cookie and the run tokens. Without it, a restart signs the presenter out |
 | `FINANCE_LANDSCAPE_DEMO_BEHIND_PROXY` | `1` on a host's proxy: a visitor's address is the last one in `X-Forwarded-For` |
 | `FINANCE_LANDSCAPE_DEMO_SECURE_COOKIES` | Default `1`. `0` only to sign in over plain HTTP on your own machine |
@@ -146,6 +181,10 @@ blueprint). On your Mac:
    template's plan can say a simulation passed its expectations. Then, in the qwl-service shell, approve the template:
    `cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/amplitude-estimation.template.yaml`. Put
    its code in `FINANCE_LANDSCAPE_DEMO_ESTIMATION_TEMPLATE`.
+4. The same for the Learn page's workload: `qwl-remote simulate quantum-features`, then in the qwl-service shell
+   `cd /var/qwl && qwl-service-entrypoint qwl template approve /app/workloads/quantum-features.template.yaml`. Put its
+   code in `FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE`. Without it, the Learn page offers no hardware runs; the other
+   pages are not affected.
 
 After the first deploy, check the visitor-address setting as for the other demos: the log line "simulations limited
 for ADDRESS" should show a visitor's address, not the host's.
@@ -166,12 +205,15 @@ http://127.0.0.1:8765/.
 * `tests/test_finance_landscape_demo.py` (the repository's suite): the presets are the recorder's, every recording
   agrees with the workload's mathematics, `model.js`, the recorder and the server turn an option, and the loans, into
   the same inputs,
-  `model.js` works out the angles, circuits, likelihood and estimate exactly as the workload's module does, the pages
-  name neither the workload language nor the host, and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (71 tests): what the server passes on and keeps back, the requests
+  `model.js` works out the angles, circuits, likelihood and estimate exactly as the workload's module does, the Learn
+  recordings are the workload's fit of the exact features, `learning.js` makes the whole comparison as the workload's
+  module does (from exact features and from noisy ones), the pages name neither the workload language nor the host,
+  and their looks are the MaxCut demo's.
+* `cd apps/finance-landscape-demo/server && pytest` (75 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
-  MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, real
-  simulations of both pages through the real service over HTTP, and the pages in a browser with their server (sign-in,
-  a hardware run followed after sign-in, the choice of machine, a visitor's edited option and edited loans simulated),
+  MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the
+  Learn page's own template, real simulations of the three pages through the real service over HTTP, and the pages in
+  a browser with their server (sign-in, a hardware run followed after sign-in, the choice of machine, a visitor's
+  edited option and edited loans simulated, a dataset compared at another precision),
   where Node's Playwright is installed. Nothing reaches IBM or the deployed service.

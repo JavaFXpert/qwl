@@ -5,6 +5,28 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: its Learn page
+
+* `apps/finance-landscape-demo/web/learn.html`: the course notebook's quantum features (unit 1, section 1.5) in a
+  fair comparison. Fig. 1 draws a dataset's observations by set (training, validation, test) on a grid shaded by
+  what the chosen classifier predicts; a switch picks the original, quadratic or quantum features. The Algorithm tab
+  has five parts (features and a label, another representation with the circuit, a fair test, the results, and what
+  it shows and doesn't); the Backend tab sets the precision of each expectation value (±0.05 or ±0.1) and compares
+  the test log loss of the measured features with exact ones. A visitor picks one of the workload's three datasets;
+  the page has no edit mode yet.
+* `js/learning.js` is the workload's module (`examples/lib/quantum_features.py`) line for line, so the page can make
+  the comparison itself; a test holds it to the module's numbers, from exact and from noisy features.
+  `web/data/learn.json` holds a run of `examples/18-quantum-features.qwl.yaml` on the ideal simulator for each
+  dataset (`tools/record.py ... learn`); a test holds each to the module's fit of the exact features.
+* What the pages share moved from `js/estimation.js` to `js/page.js`, which takes the setting a run is made with
+  (shots, or a precision) from the page; `estimation.js` keeps what Price and Risk add. Their Backend tab's setting
+  menu is `#setting`.
+* The server has the Learn page (`/api/learn/...`): a dataset of moons, circles or xor and a precision of 0.05 or
+  0.1, sent on as the workload's inputs. Its hardware runs go under the quantum-features template, whose code is
+  `FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE` (in `render.yaml`, not synced); without it the Learn page offers no
+  hardware runs and the others are unaffected. A reloaded page gets back its run's precision. The server has 75
+  tests; the README states 492.
+
 ### An estimate runs on a large fake machine
 
 * `qwl run W --simulator FakeKingston` (or any fake machine of 156 qubits) failed for every workload with an

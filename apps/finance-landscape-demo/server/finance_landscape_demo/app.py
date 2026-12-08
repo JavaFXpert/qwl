@@ -295,7 +295,7 @@ def create_app(config: Config | None = None, transport: httpx.AsyncBaseTransport
         inputs = run.get("inputs") if isinstance(run.get("inputs"), dict) else {}
         model = models.get(run["run_id"]) or recorded_model(page, config.web, inputs)
         return {"run": token(run["run_id"], page, True), "status": run.get("status"), "backend": run.get("backend"),
-                "shots": inputs.get("shots"), "model": model}
+                page.setting: inputs.get(page.setting), "model": model}
 
     async def machines(page: Page, fresh: bool = False) -> list:
         """The machines a hardware run of the page may use now, least busy first: those its template allows (its list,

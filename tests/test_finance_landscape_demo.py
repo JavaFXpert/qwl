@@ -250,3 +250,82 @@ def test_the_server_works_out_the_loans_inputs_as_the_page_and_the_recorder_do(m
     record = recorder()
     for loans in loan_grid():
         assert pages.loans_inputs(loans) == record.risk_inputs(loans), loans
+
+
+# ---------------------------------------------------------------------------------------------------- Learn
+LEARN = json.loads((WEB / "data" / "learn.json").read_text())
+LEARNING = (WEB / "js" / "learning.js").as_uri()
+
+
+@pytest.fixture
+def qf(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "examples"))
+    import lib.quantum_features
+
+    return lib.quantum_features
+
+
+def test_learn_presets_are_the_recorders_and_the_workloads_datasets():
+    record = recorder()
+    data = json.loads(record.FEATURE_DATA.read_text())
+    assert [(p["key"], p["name"], p["model"], p["inputs"]) for p in LEARN] == [
+        (k, n, m, record.learn_inputs(m)) for k, n, m in record.LEARN_PRESETS]
+    assert [p["model"]["dataset"] for p in LEARN] == ["moons", "circles", "xor"]          # the workload's, the notebook's first
+    for preset in LEARN:
+        assert preset["precision"] == 0.05 and preset["points"] == data[preset["model"]["dataset"]]
+    assert list(record.PAGES) == ["price", "risk", "learn"]
+    assert record.PAGES["learn"][2:] == ("18-quantum-features.qwl.yaml", "precision", 0.05, record.LEARN_KEEP)
+
+
+@needs_qiskit
+@pytest.mark.parametrize("preset", LEARN, ids=[p["key"] for p in LEARN])
+def test_recorded_comparison_is_the_workloads_fit_of_the_exact_features(qf, preset):
+    """On the ideal simulator the measured features are the exact ones, so the recording is the module's fit of them."""
+    prepared = qf.prepare(preset["model"]["dataset"])
+    exact = qf.exact_features(np.array(prepared["angles"]))
+    want = qf.fit({name: exact[:, j] for j, name in enumerate(qf.OBSERVABLES)}, prepared)
+    run = preset["ideal"]
+    assert run["feature_error"] < 1e-9 and run["sizes"] == want["sizes"] == {"train": 144, "validation": 48, "test": 48}
+    for got, expected in zip(run["results"], want["results"]):
+        assert got["representation"] == expected["representation"] and got.get("C") == expected.get("C")
+        for key in ("test_log_loss", "test_brier", "test_accuracy"):
+            assert got[key] == pytest.approx(expected[key], abs=1e-9), (got["representation"], key)
+    for key in ("quantum_log_loss", "constant_log_loss", "exact_quantum_log_loss"):
+        assert run[key] == pytest.approx(want[key], abs=1e-9), key
+
+
+@needs_qiskit
+@needs_node
+@pytest.mark.parametrize("name", ["moons", "circles", "xor"])
+def test_learning_js_is_the_workloads_module(qf, name):
+    """learning.js: the angles, the exact features, and the whole comparison, from exact features and from features
+    with the noise a device adds, give the module's numbers."""
+    prepared = qf.prepare(name)
+    exact = qf.exact_features(np.array(prepared["angles"]))
+    noisy = np.clip(exact + np.random.default_rng(5).normal(0, 0.08, exact.shape), -1, 1)
+    points = json.loads((ROOT / "examples" / "lib" / "feature_data.json").read_text())[name]
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e",
+         f"import * as L from {json.dumps(LEARNING)};\nconst points = {json.dumps(points)}, noisy = {json.dumps(noisy.tolist())};\n"
+         "const p = L.prepare(points);\n"
+         "console.log(JSON.stringify({ angles: p.angles, exact: p.angles.map(L.exactFeatures), "
+         "ideal: L.computeRun(points), noisy: L.fit(points, noisy) }));"],
+        capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    assert np.allclose(got["angles"], prepared["angles"], rtol=0, atol=1e-12)
+    assert np.allclose(got["exact"], exact, rtol=0, atol=1e-12)
+    for found, measured in ((got["ideal"], exact), (got["noisy"], noisy)):
+        want = qf.fit({o: measured[:, j] for j, o in enumerate(qf.OBSERVABLES)}, prepared)
+        assert found["sizes"] == want["sizes"]
+        for key in ("quantum_log_loss", "constant_log_loss", "exact_quantum_log_loss", "feature_error"):
+            assert found[key] == pytest.approx(want[key], abs=1e-8), key
+        for a, b in zip(found["results"], want["results"]):
+            assert a["representation"] == b["representation"] and a["dimensions"] == b["dimensions"]
+            assert a.get("C") == b.get("C")
+            for key in ("test_log_loss", "test_brier", "test_accuracy", "validation_log_loss", "intercept", "probability"):
+                if key in b:
+                    assert a[key] == pytest.approx(b[key], abs=1e-7), (a["representation"], key)
+            if "weights" in b:
+                assert np.allclose(a["weights"], b["weights"], rtol=0, atol=1e-7)
+                assert np.allclose(a["scaler"]["mean"], b["scaler"]["mean"], rtol=0, atol=1e-12)

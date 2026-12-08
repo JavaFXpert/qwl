@@ -1,7 +1,7 @@
-"""Record real runs of the amplitude-estimation workload on the ideal simulator, one for each preset of the demo's
-estimation pages: the outputs a page replays, and how long the run took. Runs locally and contacts nothing.
+"""Record real runs of the demo's workloads on the ideal simulator, one for each preset of each page: the outputs a
+page replays, and how long the run took. Runs locally and contacts nothing.
 
-    python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data            both pages
+    python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data            every page
     python apps/finance-landscape-demo/tools/record.py apps/finance-landscape-demo/web/data risk       one of them
 
 Price (the course notebook's section 1.3): an asset worth $100 today and $80 or $130 on the payoff date, money growing
@@ -11,6 +11,10 @@ Price (the course notebook's section 1.3): an asset worth $100 today and $80 or 
 Risk (its section 1.4): two loans of $100, each defaulting with probability 10%, losing 40% and 60% when they do, the
 chance of losing more than $80 at a dependence of 0 and 0.8 (the notebook's) and 1 (its "also try 1"), and the
 expected loss at 0.8.
+
+Learn (its section 1.5): examples/18-quantum-features.qwl.yaml on each of its datasets (the notebook's moons, circles
+and xor), at a precision of 0.05; the recording carries the observations too, for the page to draw. On the ideal
+simulator the features are exact, whatever the precision.
 
 The workload's inputs are worked out from a page's model as the page's model.js and the demo's server work them out
 (tests hold the three to the same numbers)."""
@@ -27,6 +31,8 @@ EXAMPLES = pathlib.Path(__file__).resolve().parents[3] / "examples"
 TODAY = 100
 SHOTS = 256
 KEEP = ("estimate", "exact", "error", "amplitude", "trace", "ordinary", "monte_carlo", "work")
+LEARN_KEEP = ("results", "quantum_log_loss", "constant_log_loss", "exact_quantum_log_loss", "feature_error", "sizes")
+FEATURE_DATA = EXAMPLES / "lib" / "feature_data.json"
 
 NOTEBOOK_OPTION = {"down": 80, "up": 130, "rate": 0.05}
 PRICE_PRESETS = [
@@ -69,32 +75,53 @@ def risk_inputs(loans):
             "bound": loans["lgd1"] + loans["lgd2"], "discount": 1}
 
 
-PAGES = {"price": (PRICE_PRESETS, price_inputs), "risk": (RISK_PRESETS, risk_inputs)}
+LEARN_PRESETS = [
+    ("moons", "The notebook's two moons", {"dataset": "moons"}),
+    ("circles", "Two circles", {"dataset": "circles"}),
+    ("xor", "A checkerboard (xor)", {"dataset": "xor"}),
+]
 
 
-def record(given):
-    sets = [a for k, v in given.items() for a in ("--set", f"{k}={json.dumps(v)}")] + ["--set", f"shots={SHOTS}"]
+def learn_inputs(model):
+    """The workload's inputs for the Learn page: its dataset (the precision is the page's setting)."""
+    return {"dataset": model["dataset"]}
+
+
+# page: (presets, the model's inputs, the workload, the page's setting and its value when recorded, outputs kept)
+PAGES = {"price": (PRICE_PRESETS, price_inputs, "17-amplitude-estimation.qwl.yaml", "shots", SHOTS, KEEP),
+         "risk": (RISK_PRESETS, risk_inputs, "17-amplitude-estimation.qwl.yaml", "shots", SHOTS, KEEP),
+         "learn": (LEARN_PRESETS, learn_inputs, "18-quantum-features.qwl.yaml", "precision", 0.05, LEARN_KEEP)}
+
+
+def record(given, workload="17-amplitude-estimation.qwl.yaml", setting="shots", value=SHOTS, keep=KEEP):
+    sets = [a for k, v in given.items() for a in ("--set", f"{k}={json.dumps(v) if not isinstance(v, str) else v}")]
+    sets += ["--set", f"{setting}={value}"]
     with tempfile.TemporaryDirectory() as home:
         start = time.monotonic()
-        done = subprocess.run(["qwl", "run", "17-amplitude-estimation.qwl.yaml", *sets, "--json", "-q"], cwd=EXAMPLES,
+        done = subprocess.run(["qwl", "run", workload, *sets, "--json", "-q"], cwd=EXAMPLES,
                               capture_output=True, text=True, env={**os.environ, "QWL_HOME": home,
                                                                    "QWL_STATE_DIR": str(pathlib.Path(home) / "run")})
         seconds = time.monotonic() - start
     if done.returncode != 0:
         sys.exit(done.stderr[-2000:])
     out = json.loads(done.stdout)
-    return {k: out[k] for k in KEEP} | {"seconds": round(seconds, 2)}
+    return {k: out[k] for k in keep} | {"seconds": round(seconds, 2)}
 
 
 def main(folder, *pages):
     for page in pages or PAGES:
-        presets, inputs = PAGES[page]
+        presets, inputs, workload, setting, value, keep = PAGES[page]
         found = []
         for key, name, model in presets:
             given = inputs(model)
-            run = record(given)
-            found.append({"key": key, "name": name, "model": model, "inputs": given, "shots": SHOTS, "ideal": run})
-            print(page, key, round(run["estimate"], 4), round(run["exact"], 4), run["seconds"], "s", flush=True)
+            run = record(given, workload, setting, value, keep)
+            entry = {"key": key, "name": name, "model": model, "inputs": given, setting: value, "ideal": run}
+            if page == "learn":
+                entry["points"] = json.loads(FEATURE_DATA.read_text())[model["dataset"]]
+                print(page, key, round(run["quantum_log_loss"], 3), run["seconds"], "s", flush=True)
+            else:
+                print(page, key, round(run["estimate"], 4), round(run["exact"], 4), run["seconds"], "s", flush=True)
+            found.append(entry)
         path = pathlib.Path(folder) / f"{page}.json"
         path.write_text(json.dumps(found, separators=(",", ":")))
         print("written", path)

@@ -27,6 +27,7 @@ class Page:
     inputs: Callable           # request -> (the workload's inputs, the page's model, kept to give back to the page)
     belongs: Callable          # a run's inputs -> whether it is a run of this page (pages may share a workload)
     outputs: tuple             # the outputs the page is shown
+    setting: str = "shots"     # what the page sets besides its model, an input of the workload: given back with a run
 
 
 # ---------------------------------------------------------------------------------------------- Price
@@ -132,12 +133,41 @@ def risk_inputs(body: RiskRequest) -> tuple[dict, dict]:
     return {**loans_inputs(loans), "shots": body.shots}, loans
 
 
+# ---------------------------------------------------------------------------------------------- Learn
+# The course notebook's quantum features (unit 1, section 1.5): the page picks one of the workload's datasets, and
+# the estimator's precision.
+DATASETS = ("moons", "circles", "xor")
+PRECISIONS = (0.05, 0.1)
+
+
+class Dataset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset: Literal["moons", "circles", "xor"]
+
+
+class LearnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: Dataset
+    precision: StrictFloat = 0.05
+
+
+def learn_inputs(body: LearnRequest) -> tuple[dict, dict]:
+    """One of the workload's datasets, and a precision of 0.05 or 0.1."""
+    if body.precision not in PRECISIONS:
+        raise HTTPException(422, "the precision is 0.05 or 0.1")
+    model = body.model.model_dump()
+    return {"dataset": model["dataset"], "precision": body.precision}, model
+
+
 ESTIMATES = ("estimate", "exact", "error", "amplitude", "trace", "ordinary", "monte_carlo", "work")
+COMPARISON = ("results", "quantum_log_loss", "constant_log_loss", "exact_quantum_log_loss", "feature_error", "sizes")
 PAGES = {page.name: page for page in [
     Page(name="price", workload="amplitude-estimation", qubits=2, request=PriceRequest, inputs=price_inputs,
          belongs=lambda inputs: isinstance(inputs, dict) and inputs.get("scenario_qubits", 1) == 1, outputs=ESTIMATES),
     Page(name="risk", workload="amplitude-estimation", qubits=3, request=RiskRequest, inputs=risk_inputs,
          belongs=lambda inputs: isinstance(inputs, dict) and inputs.get("scenario_qubits") == 2, outputs=ESTIMATES),
+    Page(name="learn", workload="quantum-features", qubits=2, request=LearnRequest, inputs=learn_inputs,
+         belongs=lambda inputs: isinstance(inputs, dict), outputs=COMPARISON, setting="precision"),
 ]}
 
 
@@ -148,7 +178,7 @@ def recorded_model(page: Page, web, inputs: dict) -> dict | None:
         presets = json.loads((web / "data" / f"{page.name}.json").read_text())
     except (OSError, ValueError):
         return None
-    given = {k: v for k, v in (inputs or {}).items() if k != "shots"}
+    given = {k: v for k, v in (inputs or {}).items() if k != page.setting}
     for preset in presets:
         if isinstance(preset, dict) and preset.get("inputs") == given:
             return preset.get("model")

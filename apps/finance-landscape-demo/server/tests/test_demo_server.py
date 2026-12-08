@@ -551,7 +551,8 @@ def test_loans_outside_the_pages_bounds_never_reach_the_service(make, change, sa
 def test_a_risk_run_needs_a_machine_with_three_qubits(make):
     client, service = make()
     signed_in(client)
-    assert client.get("/api/session").json()["hardware"] == ["price", "risk"]      # one template covers both
+    assert client.get("/api/session").json()["hardware"] == ["price", "risk"]      # one template covers both;
+    # the Learn page's is another (FINANCE_LANDSCAPE_DEMO_FEATURES_TEMPLATE), not set here
     assert [m["name"] for m in client.get("/api/risk/machines").json()["machines"]] == ["ibm_fez", "ibm_torino",
                                                                                       "ibm_kingston"]
     r = client.post("/api/risk/hardware-runs", json={**RISK, "backend": "ibm_pair"})
@@ -572,3 +573,32 @@ def test_each_page_follows_only_its_own_hardware_run(make):
     assert client.get("/api/price/hardware-runs/current").status_code == 404
     found = client.get("/api/risk/hardware-runs/current").json()
     assert found["run"] == r.json()["run"] and found["model"] == LOANS and found["shots"] == 256
+
+
+# ---------------------------------------------------------------- the Learn page
+def test_the_learn_page_sends_a_dataset_and_a_precision(make):
+    client, service = make(templates={**TEMPLATES, "quantum-features": "fedcba543210"})
+    r = client.post("/api/learn/simulations", json={"model": {"dataset": "moons"}, "precision": 0.05})
+    assert r.status_code == 202, r.text
+    assert service.asked[0][1:3] == ("/workloads/quantum-features/simulations",
+                                     {"inputs": {"dataset": "moons", "precision": 0.05}})
+    for bad in ({"model": {"dataset": "spirals"}}, {"model": {"dataset": "moons"}, "precision": 0.2},
+                {"model": {"dataset": "moons"}, "shots": 256}, {"model": {"dataset": "moons", "points": []}}):
+        assert client.post("/api/learn/simulations", json=bad).status_code == 422, bad
+    assert len(service.asked) == 1
+    signed_in(client)
+    assert client.get("/api/session").json()["hardware"] == ["price", "risk", "learn"]
+    r = client.post("/api/learn/hardware-runs", json={"model": {"dataset": "xor"}, "precision": 0.1})
+    assert r.status_code == 202 and service.asked[-1][2] == {"template": "fedcba543210", "backend": "ibm_fez",
+                                                             "inputs": {"dataset": "xor", "precision": 0.1}}
+    found = client.get("/api/learn/hardware-runs/current").json()                   # a reloaded page gets back its setting
+    assert found["model"] == {"dataset": "xor"} and found["precision"] == 0.1 and "shots" not in found
+    assert client.get("/api/price/hardware-runs/current").status_code == 404       # another workload's run
+
+
+def test_without_its_own_template_the_learn_page_has_no_hardware(make):
+    client, service = make()                                       # only the estimation template is set
+    signed_in(client)
+    assert "learn" not in client.get("/api/session").json()["hardware"]
+    assert client.post("/api/learn/hardware-runs", json={"model": {"dataset": "moons"}}).status_code == 503
+    assert service.asked == []
