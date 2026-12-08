@@ -5,6 +5,25 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: its Price page
+
+* `apps/finance-landscape-demo` starts the demo of unit 1 of the course notebooks (*Where Quantum Computing Fits in
+  Finance*): one app, a page per example. Its first page, `price.html`, is the unit's option (section 1.3), priced
+  exactly, by classical Monte Carlo, by ordinary sampling and by amplitude estimation, from runs of
+  `examples/17-amplitude-estimation.qwl.yaml`. `index.html` sends a visitor there for now.
+* Fig. 1 replays a run power by power: the likelihood of every price given the counts so far, narrowing as A alone
+  and then 1, 2 and 4 steps of amplification come in, with each method's estimate and interval under it and the
+  exact price as the answer key. Edit mode changes the strike, the two prices and the rate; the risk-neutral weights
+  follow, and a model offering free money is refused with the reason.
+* Six parts after the notebook: the contract, the exact price step by step, the payoff as the ancilla's probability
+  with the circuit drawn, amplification against the run's frequencies, the four methods and the work each counted,
+  and what it shows and doesn't. The Backend tab has the shots (64 to 1024 per circuit), the job, and a noise chart.
+* `web/js/model.js` is the workload's module in JavaScript, with a small exact simulator of its circuits; a test holds
+  it to the module and to Qiskit's statevector. `tools/record.py` records the four presets (strikes $100, $110, $120,
+  $90) on the ideal simulator. Code is copied from the portfolio-selection demo, not shared.
+* No server yet: the page replays the recorded runs, and computes a changed option in the browser. The README states
+  461 tests.
+
 ### The service runs the amplitude-estimation example, and has a template for it
 
 * The image registers `amplitude-estimation` (`examples/17-amplitude-estimation.qwl.yaml` with its module), beside
