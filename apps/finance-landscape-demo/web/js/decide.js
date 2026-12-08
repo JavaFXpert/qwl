@@ -125,11 +125,15 @@ run({
     const cols = Math.max(1, Math.min(N, Math.round(Math.sqrt(N * aspect)))), rows = Math.ceil(N / cols);
     const cw = (w - pad.l - pad.r) / cols, ch = (h - pad.t - pad.b) / rows, big = cw > 46 && ch > 30;
     let out = '';
+    // the setting, drawn: at the replay's strength, the batch of lowest score (◆), which the circuit favours
+    const atStrength = o && !all && S.frame >= 0 ? T.STRENGTHS[Math.min(S.frame, T.STRENGTHS.length - 1)] : null;
+    const lowest = atStrength === null ? null : (() => { const sc = T.scores(L, atStrength); let k = 0; for (let j = 1; j < N; j++) if (sc[j] < sc[k]) k = j; return k; })();
     order(L).forEach((k, i) => {
       const x = pad.l + (i % cols) * cw, y = pad.t + Math.floor(i / cols) * ch, ok = !!L.feasible[k], n = seenNow ? seenNow.get(k) || 0 : 0;
       const fill = n ? `fill="var(--accent)" fill-opacity="${(0.1 + 0.07 * n).toFixed(2)}"` : `fill="${ok ? 'var(--sheet)' : 'var(--paper)'}"`;
       const stroke = k === chosen ? 'stroke="var(--accent)" stroke-width="3"' : ok ? 'stroke="var(--ink)" stroke-width="1.2"' : 'stroke="var(--muted)" stroke-dasharray="3 2"';
       out += `<g data-batch="${k}" style="cursor:pointer"><rect x="${(x + 2).toFixed(1)}" y="${(y + 2).toFixed(1)}" width="${(cw - 4).toFixed(1)}" height="${(ch - 4).toFixed(1)}" ${fill} ${stroke}/>`;
+      if (k === lowest) out += `<text data-lowest="${k}" x="${(x + cw - 7).toFixed(1)}" y="${(y + 15).toFixed(1)}" font-size="13" text-anchor="end" fill="var(--accent)">◆</text>`;
       if (k === trace) out += `<rect x="${(x + 5).toFixed(1)}" y="${(y + 5).toFixed(1)}" width="${(cw - 10).toFixed(1)}" height="${(ch - 10).toFixed(1)}" fill="none" stroke="var(--ink)" stroke-width="1" stroke-dasharray="1 2"/>`;
       if (big) {
         const fs = Math.min(13, cw / (L.n * 0.8 + 1));
@@ -142,7 +146,7 @@ run({
     const narrow = w < 560;                    // a phone: the same, in fewer words
     out += tag(pad.l + 2, 16, !o ? `${N} batches, highest priority first · ${settles} settle · ★ the best`
       : all ? (narrow ? `${o.batches.proposed}/${N} proposed · highest priority first · ★ best` : `${o.batches.proposed} of ${N} proposed, shaded · highest priority first · ★ the best · outlined: the choice`)
-        : (narrow ? `Strength ${T.STRENGTHS[Math.max(0, S.frame)]} · highest priority first` : `Strength ${T.STRENGTHS[Math.max(0, S.frame)]}: proposed so far, shaded · highest priority first`), 'start');
+        : (narrow ? `Strength ${T.STRENGTHS[Math.max(0, S.frame)]} · ◆ lowest score` : `Strength ${T.STRENGTHS[Math.max(0, S.frame)]}: ◆ its lowest score; proposed so far, shaded · highest priority first`), 'start');
     return { html: out, label: `${N} batches of ${L.n} trades, highest priority first: ${settles} settle${o ? `; ${o.batches.proposed} were proposed` : ''}` };
   },
 

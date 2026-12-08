@@ -10,6 +10,7 @@ import { showCard } from './card.js';
 const SHOTS = [64, 128, 256, 512, 1024];        // per circuit point; the job has seven
 const POINTS = M.POWERS.length + 3;             // A alone at four points, and three amplified circuits
 const LAST = M.POWERS.length;                   // frames 0 .. LAST - 1 add a power's counts; frame LAST adds the rest
+const POINTS_A = 4;                              // ordinary sampling reads A alone at four of the seven circuit points
 const ROWS = [['amplified', 'Amplitude estimation'], ['ordinary', 'Ordinary sampling'], ['monte_carlo', 'Monte Carlo']];
 
 const seen = ({ S, done }) => (done() ? S.run.outputs.trace : []).slice(0, Math.min(S.frame, LAST - 1) + 1);
@@ -65,6 +66,13 @@ function figure(ctx) {
   out += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${base}" y2="${base}" stroke="var(--ink)"/><line x1="${pad.l}" x2="${w - pad.r}" y1="${h - pad.b}" y2="${h - pad.b}" stroke="var(--ink)"/>`;
   out += `<text x="${(pad.l + w - pad.r) / 2}" y="${h - 4}" font-size="10" text-anchor="middle" fill="var(--muted)">${U.axis}</text>`;
   out += `<text x="${pad.l + 2}" y="${pad.t - 10}" font-size="10" fill="var(--muted)">${U.explains}</text>`;
+  // the setting, drawn: how far ordinary sampling's 95% interval reaches from the exact answer at these shots
+  const shots = POINTS_A * ((S.run && S.run.value) || S.value), a = P.a_exact;
+  const half = 1.96 * Math.sqrt(Math.max(a * (1 - a), 0) / shots) * (P.bound / P.discount);
+  const bx0 = X(Math.max(lo, P.exact - half)), bx1 = X(Math.min(hi, P.exact + half));
+  out += `<g data-band="ordinary"><rect x="${bx0}" y="${pad.t}" width="${Math.max(1, bx1 - bx0)}" height="${base - pad.t}" fill="var(--accent)" fill-opacity="0.07"/>`;
+  out += `<line x1="${bx0}" x2="${bx0}" y1="${pad.t}" y2="${base}" stroke="var(--accent)" stroke-opacity="0.5" stroke-dasharray="2 3"/><line x1="${bx1}" x2="${bx1}" y1="${pad.t}" y2="${base}" stroke="var(--accent)" stroke-opacity="0.5" stroke-dasharray="2 3"/>`;
+  out += `<text x="${bx1 + 4 < w - 150 ? bx1 + 4 : bx0 - 4}" y="${base - 6}" font-size="9" text-anchor="${bx1 + 4 < w - 150 ? 'start' : 'end'}" fill="var(--accent)">± ${U.fmt(half)}: ordinary sampling at ${shots.toLocaleString()} shots</text></g>`;
   const rows = seen(ctx), estimates = {};
   if (rows.length) {
     if (rows.length > 1) out += `<polyline points="${curve(P, rows.slice(0, -1), X, Y, lo, hi)}" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3"/>`;

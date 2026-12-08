@@ -5,6 +5,15 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: what each setting means, drawn
+
+* The fourth kind of teaching. Decide's Fig. 1 marks, as the replay reaches each strength, that strength's
+  lowest-scoring batch (◆). Price's and Risk's Fig. 1 draw a band around the exact answer: how far ordinary
+  sampling's 95% interval reaches at the shots chosen (±$2.26 at 64 shots a circuit, ±$0.56 at 1,024 on the
+  notebook's option). Learn's precision acts only on hardware, so its Backend tab gains Fig. 7: the precision set for
+  each feature against the run's feature error.
+* A browser test checks all three. The server has 98 tests.
+
 ### The finance-landscape demo: tap an item in Fig. 1 for a card
 
 * The third kind of teaching. A tap in each page's Fig. 1 opens a card saying what was tapped and how it compares:
