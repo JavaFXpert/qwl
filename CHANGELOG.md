@@ -5,6 +5,16 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### The finance-landscape demo: each page shows its model
+
+* The second kind of teaching. Decide's Penalty part names the QUBO, score(x) = xᵀ Q x + c, and draws Q (Fig. 3) at
+  a strength picked from the five: the diagonal each trade's own terms, the rest its pairs, negative in the accent;
+  with the lowest-scoring batch at that strength and whether it settles (1111 at 0.25, 1110 from 1). Price's and
+  Risk's circuit part shows the model amplitude estimation works on, with this model's numbers: a = sin²θ, the chance
+  of reading 1 after k steps, and the likelihood. Learn shows its feature map and classifier as formulas, and after a
+  run each representation's fitted weights.
+* A browser test checks all four. The server has 96 tests.
+
 ### The finance-landscape demo: every figure and control says what it means
 
 * The first of eight kinds of teaching the portfolio-selection page carries, here for all four pages. Each shared

@@ -126,6 +126,17 @@ function wave(ctx, words) {
   s.innerHTML = out;
 }
 
+// The model amplitude estimation works on, in symbols, with this model's numbers
+function modelBox({ $, cur, fmt }, U) {
+  const P = cur().prepared, a = P.a_exact, theta = Math.asin(Math.sqrt(a));
+  const after = M.POWERS.map((k) => `k = ${k}: ${fmt(Math.sin((2 * k + 1) * theta) ** 2, 3)}`).join(' · ');
+  $('model-box').innerHTML = `<p class="label">The model amplitude estimation works on</p>
+    <p class="math">a = Σᵢ pᵢ · payoffᵢ / bound = ${fmt(a, 4)} = sin²θ, so θ = ${fmt(theta, 4)}</p>
+    <p class="math">after k steps, P(ancilla reads 1) = sin²((2k + 1)θ): ${after}</p>
+    <p class="math">L(θ) = Πₖ sin²((2k + 1)θ)<sup>hₖ</sup> · cos²((2k + 1)θ)<sup>nₖ − hₖ</sup></p>
+    <p class="note">pᵢ: each scenario’s weight; hₖ of nₖ shots read 1 after k steps. The estimate is the θ that makes L largest; then ${U.name} = bound · sin²θ${P.discount !== 1 ? ' / discount' : ''} = ${U.fmt(P.exact)} exactly. The circuit never sees a, only each scenario’s angle.</p>`;
+}
+
 // Estimate: the four methods, and the work each took
 function methods(ctx, words) {
   const { $, S, cur, done, unit } = ctx;
@@ -208,6 +219,7 @@ export function run(spec) {
     backendRows, lanes, noise,
     ...spec,
     words,
-    shows: { amplify: (ctx) => wave(ctx, words), estimate: (ctx) => methods(ctx, words), ...spec.shows },
+    shows: { amplify: (ctx) => wave(ctx, words), estimate: (ctx) => methods(ctx, words), ...spec.shows,
+      circuit: (ctx) => { if (spec.shows.circuit) spec.shows.circuit(ctx); modelBox(ctx, spec.unit(ctx.S.model)); } },
   });
 }

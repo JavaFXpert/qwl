@@ -126,6 +126,11 @@ The pages carry the course notebook's teaching the way the portfolio-selection p
   says what each of its numbers means; the axes say what they measure (Learn's two features, low to high; Fig. 4's
   chance of reading 1; Decide's share of samples that settle against strength), and Decide's batches say they run
   highest priority first.
+* **The model each algorithm works on is named and shown.** Decide: the QUBO, score(x) = xᵀ Q x + c, and Fig. 3, Q
+  itself at a strength picked from the five, with the lowest-scoring batch at that strength and whether it settles.
+  Price and Risk: a = Σ pᵢ · payoffᵢ / bound = sin²θ with this model's numbers, the chance of reading 1 after k
+  steps, and the likelihood the estimate maximises. Learn: the feature map (the angles, the circuit's state and its
+  five expectation values) and the classifier, p = σ(w · z + w₀); after a run, each representation's fitted weights.
 
 ## The Decide page
 
@@ -278,7 +283,7 @@ http://127.0.0.1:8765/.
   server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (95 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (96 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the
