@@ -157,3 +157,50 @@ def test_tapping_an_item_in_fig_1_opens_a_card_saying_what_it_is_and_how_it_comp
     assert "x₁ = 1.23, x₂ = −0.75" in found["learn"] and "test: scored once" in found["learn"]
     assert "originalp = " in found["learn"] and found["ring"] == 1                 # textContent: no space between cells
     assert found["learnClosed"] is None and found["ringAfter"] == 0        # closing the card unmarks the point
+
+
+# ------------------------------------------------------------------------- what a setting means, drawn
+SETTINGS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [base] = process.argv.slice(1);
+  const b = await chromium.launch(); const errors = []; const out = {};
+  const open = async (page) => {
+    const pg = await b.newPage({ viewport: { width: 1366, height: 800 } });
+    pg.on('pageerror', (e) => errors.push(`${page}: ${e.message}`));
+    await pg.goto(base + page + '.html'); await pg.waitForFunction(() => document.getElementById('preset').options.length > 1);
+    return pg;
+  };
+  let pg = await open('price');
+  await pg.click('#tab-backend');
+  for (const shots of ['64', '1024']) {
+    await pg.selectOption('#setting', shots); await pg.waitForTimeout(200);
+    out['price' + shots] = { text: await pg.$eval('[data-band] text', (t) => t.textContent), width: await pg.$eval('[data-band] rect', (r) => +r.getAttribute('width')) };
+  }
+  await pg.close();
+  pg = await open('decide');
+  await pg.click('#simulate');
+  out.decide = {};
+  for (const [frame, strength] of [[0, '0.25'], [1, '0.5'], [2, '1']]) {
+    await pg.waitForFunction((s) => document.getElementById('step-out').textContent.startsWith(`Strength ${s} `), strength, { timeout: 30000 });
+    out.decide[strength] = await pg.$$eval('[data-lowest]', (t) => t.map((x) => +x.getAttribute('data-lowest')));
+  }
+  await pg.waitForFunction(() => /Every strength/.test(document.getElementById('step-out').textContent), null, { timeout: 30000 });
+  out.decideEnd = await pg.$$eval('[data-lowest]', (t) => t.length);
+  await pg.close();
+  pg = await open('learn');
+  await pg.click('#tab-backend'); await pg.selectOption('#setting', '0.1'); await pg.waitForTimeout(200);
+  out.learn = { bars: await pg.$eval('#prec', (s) => s.textContent), note: await pg.textContent('#prec-note') };
+  out.errors = errors; console.log(JSON.stringify(out)); await b.close();
+})();
+"""
+
+
+def test_what_each_setting_means_is_drawn(serve):
+    found = node(SETTINGS, serve().replace("price.html", ""))
+    few, many = found["price64"], found["price1024"]
+    assert few["text"] == "± $2.26: ordinary sampling at 256 shots" and many["text"].endswith("at 4,096 shots")
+    assert many["width"] < few["width"]                                     # more shots, a narrower band (±$2.26 to ±$0.56)
+    # the lowest score at each strength, as the replay reaches it: 1111, then 0011, then the notebook's 1110
+    assert found["decide"] == {"0.25": [15], "0.5": [12], "1": [7]} and found["decideEnd"] == 0
+    assert "± 0.100" in found["learn"]["bars"] and "about ±0.1: about 100 shots a basis" in found["learn"]["note"]

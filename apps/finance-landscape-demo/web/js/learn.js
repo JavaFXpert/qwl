@@ -192,6 +192,7 @@ run({
       `<div class="lane"><span>compare</span><div class="track"><i class="sample${jobDone ? ' done' : ''}"></i></div><span class="num">classical</span></div>`,
   }),
   noise({ $, S, done, say }) {
+    precision($, S, done);
     const s = $('noise');
     if (!s.clientWidth) return;
     const o = done() ? S.run.outputs : null;
@@ -240,6 +241,27 @@ document.getElementById('plane').addEventListener('click', (ev) => {
 });
 
 document.addEventListener('card-closed', () => { if (chosen !== null) { chosen = null; if (engine) engine.refresh(); } });
+
+// Fig. 7: the setting, drawn: the precision each feature is estimated to on hardware, against this run's feature error
+function precision($, S, done) {
+  const s = $('prec');
+  if (!s || !s.clientWidth) return;
+  const value = (S.run && S.run.value) || S.value, o = done() ? S.run.outputs : null;
+  const bars = [['precision set', value, 'var(--accent)', 0.45], ['this run’s error', o ? o.feature_error : null, 'var(--accent)', 1]];
+  const w = s.clientWidth, h = s.clientHeight, pad = { l: 110, r: 50, t: 8, b: 18 }, top = 0.12, rowH = (h - pad.t - pad.b) / 2;
+  const X = (v) => pad.l + (Math.min(v, top) / top) * (w - pad.l - pad.r);
+  let out = `<line x1="${pad.l}" x2="${pad.l}" y1="${pad.t}" y2="${h - pad.b}" stroke="var(--ink)"/>`;
+  [0, 0.05, 0.1].forEach((v) => { out += `<text x="${X(v)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="var(--muted)">${v}</text>`; });
+  bars.forEach(([name, v, colour, op], i) => {
+    const y = pad.t + i * rowH, bh = Math.min(14, rowH * 0.6);
+    out += `<text x="${pad.l - 6}" y="${y + rowH / 2 + 3}" font-size="10" text-anchor="end" fill="var(--muted)">${name}</text>`;
+    if (v == null) { out += `<text x="${pad.l + 6}" y="${y + rowH / 2 + 3}" font-size="10" fill="var(--muted)">run it</text>`; return; }
+    out += `<rect x="${pad.l}" y="${y + (rowH - bh) / 2}" width="${Math.max(1, X(v) - pad.l)}" height="${bh}" fill="${colour}" opacity="${op}"/>`;
+    out += `<text x="${X(v) + 4}" y="${y + rowH / 2 + 3}" font-size="10" fill="var(--ink)">${v < 1e-9 ? '0 (exact)' : `± ${v.toFixed(3)}`}</text>`;
+  });
+  s.innerHTML = out;
+  $('prec-note').textContent = `Each feature is an expectation value between −1 and 1. On hardware the estimator measures it to about ±${value}: about ${Math.round(1 / value / value)} shots a basis, more for a finer precision. ${o && S.run.kind === 'hardware' && S.run.source === 'live' ? 'This run’s features sat this far from the exact ones on average, noise included.' : 'On the simulator the features are exact, whatever the precision; on hardware, shots and noise both add error.'}`;
+}
 
 // The representation the figure shades
 function syncRep() { document.querySelectorAll('#rep [data-rep]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rep === rep))); }

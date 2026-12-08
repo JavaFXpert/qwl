@@ -251,6 +251,7 @@ dialog.fits[open] { display: flex; flex-direction: column; }
 .weight-rows span:nth-child(3n) { white-space: normal; }
 .weight-rows .head { color: var(--muted); font-size: 11px; text-transform: var(--label-case); letter-spacing: var(--label-track); }
 .weight-rows .muted { color: var(--muted); }
+.prec-fig { flex: none; height: 64px; }
 /* The card for what was tapped in Fig. 1 */
 .card { position: absolute; top: 8px; right: 8px; z-index: 4; width: min(300px, calc(100% - 16px)); background: var(--paper); border: 1.5px solid var(--ink); border-radius: var(--radius); padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 .card[hidden] { display: none; }

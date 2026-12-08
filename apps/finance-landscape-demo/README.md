@@ -137,6 +137,12 @@ The pages carry the course notebook's teaching the way the portfolio-selection p
   estimate, its error, its 95% interval and the work it took, and where it ranks among the estimates so far; or the
   exact answer, the key that grades them. Learn: the observation nearest the tap, its features, label and set, and
   each classifier's prediction and squared error there, ringed until the card closes.
+* **What a setting means is drawn.** Decide: as the replay reaches each strength of the penalty, ◆ marks that
+  strength's lowest-scoring batch, the one its circuit favours (1111 at 0.25, 0011 at 0.5, the notebook's 1110 from
+  1). Price and Risk: a band around the exact answer shows how far ordinary sampling's 95% interval reaches at the
+  shots chosen, before any run; more shots, a narrower band. Learn: its precision does nothing on the simulator, so
+  it is drawn where it acts, in the Backend tab (Fig. 7): the precision set for each feature, against the run's own
+  feature error.
 
 ## The Decide page
 
@@ -289,7 +295,7 @@ http://127.0.0.1:8765/.
   server turn a ledger into the same inputs, each page carries its checks with the answers hidden says where it fits and audits its run, the glossary's terms are the pages' own, the pages name
   neither the workload language nor the host,
   and their looks are the MaxCut demo's.
-* `cd apps/finance-landscape-demo/server && pytest` (97 tests): what the server passes on and keeps back, the requests
+* `cd apps/finance-landscape-demo/server && pytest` (98 tests): what the server passes on and keeps back, the requests
   it refuses, who may run on hardware, the passphrase, the limits, the choice of machine, a run slow to start found
   and not lost, a reloaded page given its run's option, the blueprint entry, the passphrase code the same as the
   MaxCut demo's, each page following only its own hardware run, a machine with too few qubits for the Risk page, the
