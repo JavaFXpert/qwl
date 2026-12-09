@@ -1,0 +1,15 @@
+<section id="demo-app">
+<p class="eyebrow rise" style="--i:0">04 · Where it runs</p>
+<h2 class="title rise" style="--i:1; margin-bottom:40px;">The application tier, live: MaxCut by VQE</h2>
+<div class="demo">
+<img class="shot rise" style="--i:2;" src="/_blob/1aaf5891a44ae0791a9d88bbb775e57a" alt="The MaxCut demo page: a seven-node graph split by a dashed line into side 0 and side 1, the readout's bitstrings with cut 12 marked, and Simulate and Run on IBM Quantum buttons">
+<div class="side rise" style="--i:3;">
+<p class="pt"><b>A web page, not a terminal.</b> Draw a graph or pick a preset; each run sends it to the QWL service as the workload’s input.</p>
+<p class="pt"><b>Simulate</b> answers at once. <b>Run on IBM Quantum</b> goes to hardware only when the signed-in presenter starts it.</p>
+<p class="pt"><b>Five steps</b> explain the answer: energy, circuit, search, readout, and the cut.</p>
+<p class="go">Try it: <a href="https://maxcut-demo.onrender.com/">maxcut-demo.onrender.com</a></p>
+</div>
+</div>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>This is the application tier from the last slide, live. The MaxCut demo is an ordinary web page; behind it, the small QWL service holds the MaxCut workload, and each click sends the graph on the page as that workload’s input, so the workload file never changes. Simulate runs it on a simulator straight away. Run on IBM Quantum sends it to a real machine, but only when the signed-in presenter starts it, under an approval that a person gave. The tabs walk through the energy, the circuit, the optimizer’s search, the readout, and the answer: here the readout puts 52.8% of the shots on a cut of 12, the largest for this graph. Click the link to open it.</aside>
+</section>

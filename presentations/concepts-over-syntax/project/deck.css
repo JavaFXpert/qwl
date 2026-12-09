@@ -1,0 +1,348 @@
+/* After ibm.com: Carbon White theme with Gray 10 bands, IBM Plex, square corners,
+   bordered cards with gaps, blue 60 and purple 60 accents. Code panels are light; terminal output stays dark (Gray 100). */
+:root {
+  --bg: #ffffff;        /* background */
+  --band: #f4f4f4;      /* gray 10: bands, steps, card footers */
+  --border: #c6c6c6;    /* gray 30: card borders */
+  --text: #161616;      /* text primary */
+  --text2: #525252;     /* text secondary */
+  --helper: #6f6f6f;    /* text helper */
+  --blue: #0f62fe;      /* blue 60: links, eyebrows, primary */
+  --purple: #8a3ffc;    /* purple 60 */
+  --green: #198038;     /* green 60 */
+  --blue60: #0f62fe;    /* statement band */
+  --code-bg: #161616;   /* gray 100 */
+  --code-head: #262626; /* gray 90 */
+  --sans: 'IBM Plex Sans', Arial, sans-serif;
+  --mono: 'IBM Plex Mono', 'Courier New', monospace;
+}
+
+section {
+  counter-increment: page;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  padding: 128px 128px 160px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- type scale: 120 / 64 / 40 / 28 / 24 ---- */
+.eyebrow {
+  font-family: var(--sans);
+  font-size: 24px;
+  font-weight: 400;
+  color: var(--blue);
+  margin: 0 0 24px;
+}
+.title {
+  font-family: var(--sans);
+  font-size: 64px;
+  font-weight: 300;
+  line-height: 1.15;
+  color: var(--text);
+  margin: 0 0 56px;
+  max-width: 1560px;
+}
+.lede {
+  font-size: 32px;
+  font-weight: 300;
+  line-height: 1.4;
+  color: var(--text);
+  margin: 0;
+}
+.body {
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text2);
+  margin: 0;
+}
+.small {
+  font-size: 24px;
+  line-height: 1.45;
+  color: var(--helper);
+  margin: 0;
+}
+.mono { font-family: var(--mono); }
+.hl { color: var(--blue); }
+.hp { color: var(--purple); }
+.hg { color: var(--green); }
+
+/* ---- footer band ---- */
+.foot {
+  position: absolute;
+  left: 128px;
+  bottom: 64px;
+  width: 1664px;
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 24px;
+  color: var(--helper);
+  display: flex;
+  justify-content: space-between;
+}
+.pg::after { content: counter(page); }
+
+/* ---- cards, as on ibm.com: white, thin border, square, with gaps ---- */
+.tiles { display: grid; gap: 16px; }
+.cols-2 { grid-template-columns: 1fr 1fr; }
+.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+.cols-4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
+.cols-5 { grid-template-columns: 1fr 1fr 1fr 1fr 1fr; }
+.tile {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 32px 36px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tile h3 {
+  font-family: var(--sans);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--text);
+  margin: 0;
+}
+.tile .tag {
+  font-family: var(--mono);
+  font-size: 24px;
+  color: var(--blue);
+  margin: 0;
+}
+.tile .tag.p { color: var(--purple); }
+.tile p.body { font-size: 24px; }
+.tile .go { font-size: 32px; color: var(--blue); margin: auto 0 0; text-align: right; }
+
+/* ---- code panels: light, like a code block in the docs; terminal panels stay dark ---- */
+.panel {
+  background: #ffffff;
+  border: 1px solid #e0e0e0;
+  display: flex;
+  flex-direction: column;
+}
+.panel-head {
+  font-family: var(--mono);
+  font-size: 24px;
+  color: var(--text2);
+  background: var(--band);
+  border-bottom: 1px solid #e0e0e0;
+  margin: 0;
+  padding: 14px 32px;
+}
+.code {
+  font-family: var(--mono);
+  font-size: 24px;
+  line-height: 1.42;
+  color: var(--text);
+  margin: 0;
+  padding: 24px 32px 28px;
+  white-space: nowrap;
+}
+.code .k { color: #a2191f; }
+.code .s { color: #198038; }
+.code .n { color: #007d79; }
+.code .c { color: #6f6f6f; }
+.code .g { color: #198038; }
+.panel .hg { color: #198038; }
+
+.panel.term { background: var(--code-bg); border: none; }
+.term .panel-head { color: #a8a8a8; background: var(--code-head); border-bottom: none; }
+.term .code { color: #e0e0e0; }
+.term .code .k { color: #78a9ff; }
+.term .code .s { color: #be95ff; }
+.term .code .n { color: #3ddbd9; }
+.term .code .c { color: #8d8d8d; }
+.term .code .g, .term .hg { color: #42be65; }
+.term .small { color: #a8a8a8; }
+
+/* ---- statement slide (blue 60) ---- */
+section.statement { background: var(--blue60); color: #ffffff; justify-content: center; }
+section.statement .eyebrow { color: #ffffff; }
+.big {
+  font-size: 120px;
+  font-weight: 300;
+  line-height: 1.05;
+  margin: 0 0 56px;
+  color: #ffffff;
+}
+section.statement .lede { color: #ffffff; }
+
+/* ---- numbered steps (demo cue cards) ---- */
+.steps { display: flex; flex-direction: column; gap: 2px; }
+.step {
+  background: var(--band);
+  padding: 20px 28px;
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+}
+.step .n {
+  font-family: var(--mono);
+  font-size: 24px;
+  color: var(--blue);
+  margin: 0;
+  min-width: 40px;
+}
+.step .what { font-size: 24px; line-height: 1.4; color: var(--text2); margin: 0; }
+.step .cmd { font-family: var(--mono); font-size: 24px; color: var(--text); margin: 0 0 4px; }
+
+/* ---- arrival motion ---- */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadein {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.rise { animation: rise 520ms cubic-bezier(0.2, 0, 0.38, 0.9) both; animation-delay: calc(var(--i, 0) * 110ms); }
+.fade { animation: fadein 700ms ease-out both; animation-delay: calc(var(--i, 0) * 110ms); }
+
+/* ---- cover ---- */
+.cover-name {
+  font-size: 200px;
+  font-weight: 300;
+  line-height: 1;
+  margin: 0 0 16px;
+  color: var(--blue);
+  letter-spacing: -4px;
+}
+.cover-sub {
+  font-size: 72px;
+  font-weight: 300;
+  line-height: 1.12;
+  margin: 0 0 48px;
+  color: var(--purple);
+}
+.lattice { position: absolute; left: 1072px; top: 176px; width: 720px; height: 760px; }
+.btns { display: flex; gap: 24px; margin-top: 56px; }
+.btn {
+  padding: 22px 28px 22px 32px;
+  min-width: 340px;
+  display: flex;
+  justify-content: space-between;
+  gap: 48px;
+}
+.btn p { font-size: 28px; margin: 0; }
+.btn.primary { background: var(--blue); }
+.btn.primary p, .btn.primary a { color: #ffffff; }
+.btn.ghost { border: 1px solid var(--blue); }
+.btn.ghost p { color: var(--blue); }
+
+/* ---- histogram rows ---- */
+.hist { display: flex; flex-direction: column; gap: 10px; padding: 24px 32px 28px; }
+.hrow { display: flex; align-items: center; gap: 20px; }
+.hkey { font-family: var(--mono); font-size: 24px; color: var(--text); margin: 0; width: 72px; }
+.hbar { height: 22px; background: var(--blue); }
+.hbar.p { background: var(--purple); }
+.hval { font-family: var(--mono); font-size: 24px; color: var(--text2); margin: 0; white-space: nowrap; }
+.term .hkey { color: #f4f4f4; }
+.term .hval { color: #c6c6c6; }
+.term .hbar { background: #78a9ff; }
+.label {
+  font-family: var(--sans);
+  font-size: 24px;
+  font-weight: 600;
+  margin: 0 0 16px;
+  color: var(--text);
+}
+.label.b { color: var(--text); }
+
+/* ---- command list rows ---- */
+.cmds { display: flex; flex-direction: column; gap: 14px; }
+.crow { display: flex; gap: 16px; align-items: baseline; }
+.cname { font-family: var(--mono); font-size: 24px; color: var(--blue); margin: 0; width: 230px; min-width: 230px; }
+.cdesc { font-size: 24px; line-height: 1.35; color: var(--text2); margin: 0; }
+.tile .cmdline { font-family: var(--mono); font-size: 24px; line-height: 1.4; color: var(--text); margin: 0; }
+
+/* ---- flow row of boxes with arrows ---- */
+.flow { display: flex; align-items: stretch; }
+.fbox {
+  background: var(--band);
+  border-top: 4px solid var(--blue);
+  padding: 24px 24px 28px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fbox.p { border-top-color: var(--purple); }
+.fbox.g { border-top-color: var(--green); }
+.fbox .n { font-family: var(--mono); font-size: 24px; color: var(--helper); margin: 0; }
+.fbox h3 { font-size: 28px; font-weight: 400; line-height: 1.25; color: var(--text); margin: 0; }
+.fbox .m { font-family: var(--mono); font-size: 24px; line-height: 1.35; color: var(--blue); margin: 0; }
+.fbox.p .m { color: var(--purple); }
+.arrow { width: 56px; min-width: 56px; align-self: center; color: var(--blue); border-width: 2px; }
+
+/* ---- plain lists inside cards ---- */
+.tile ul { margin: 0; padding-left: 28px; font-size: 24px; line-height: 1.4; color: var(--text2); }
+.tile li { margin: 0 0 12px; }
+
+/* ---- prompts, as typed to the agent ---- */
+.prompt {
+  font-size: 28px;
+  line-height: 1.45;
+  color: var(--text);
+  margin: 0;
+  border-left: 4px solid var(--blue);
+  padding: 4px 0 4px 24px;
+}
+.prompt.p { border-left-color: var(--purple); }
+.prompt.muted { border-left-color: var(--border); color: var(--text2); }
+.callout {
+  border-left: 4px solid var(--purple);
+  padding: 4px 0 4px 40px;
+  margin: 0;
+}
+.callout p { font-size: 40px; font-weight: 300; line-height: 1.3; color: var(--text); margin: 0; }
+.mapt { font-size: 24px; color: var(--text); width: 100%; }
+
+/* ---- stat tiles: one figure and what it means ---- */
+.tile.stat { padding: 24px 28px 28px; gap: 4px; }
+.stat .num { font-size: 48px; font-weight: 300; line-height: 1.15; color: var(--blue); margin: 0; }
+.stat .num.p { color: var(--purple); }
+.stat p.body { font-size: 24px; line-height: 1.35; color: var(--text2); margin: 0; }
+
+/* ---- hardware slide: the whole workload beside the run's figures ---- */
+.ask { font-size: 26px; line-height: 1.4; color: var(--text2); margin: 0 0 24px; }
+.ask b { color: var(--text); }
+.hw { display: grid; grid-template-columns: 1fr 300px; gap: 32px; }
+.hw .panel-head { font-size: 20px; padding: 10px 24px; }
+.code-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.code.sm { font-size: 17px; line-height: 1.36; padding: 16px 24px 18px; }
+.stats { display: flex; flex-direction: column; }
+.stats .label { margin: 0 0 4px; }
+.si { border-top: 1px solid var(--border); padding: 14px 0 16px; }
+.si .num { font-size: 40px; font-weight: 300; line-height: 1.15; color: var(--blue); margin: 0; }
+.si .num.p { color: var(--purple); }
+.si .body { font-size: 22px; line-height: 1.35; color: var(--text2); margin: 0; }
+
+/* ---- highlighted names, and the Python and cut slide ---- */
+.code .hl, .panel-head .hl { color: var(--blue); font-weight: 600; text-decoration: underline; }
+.pycut { display: grid; grid-template-columns: 960px 1fr; gap: 40px; }
+.code.py { font-size: 16px; line-height: 1.38; padding: 16px 24px 20px; }
+.pycut .panel-head { font-size: 20px; padding: 10px 24px; }
+.cutfig { display: flex; flex-direction: column; align-items: center; }
+.cutfig .legend { font-size: 22px; line-height: 1.4; color: var(--text2); margin: 4px 0 0; align-self: stretch; }
+.cutfig .legend b { color: var(--text); }
+
+/* ---- where it runs: six tiles ---- */
+.where .tile { padding: 24px 28px 26px; gap: 8px; }
+.where .tile .tag { font-size: 20px; }
+.where .tile h3 { font-size: 30px; }
+.where .tile p.body { font-size: 22px; line-height: 1.38; color: var(--text2); margin: 0; }
+.where .tile .cmdline { font-size: 20px; color: var(--text); margin: auto 0 0; }
+.where .st { font-size: 20px; line-height: 1.35; color: var(--helper); margin: 0; }
+.where .st.ok { color: var(--green); }
+
+/* ---- slide 8: the demo app ---- */
+.demo { display: grid; grid-template-columns: 960px 1fr; gap: 56px; align-items: start; }
+.demo .shot { display: block; width: 960px; height: 611px; object-fit: contain; border: 1px solid var(--border); background: var(--band); }
+.demo .side { display: flex; flex-direction: column; gap: 24px; }
+.demo .pt { font-size: 26px; line-height: 1.4; color: var(--text2); margin: 0; }
+.demo .pt b { color: var(--text); font-weight: 600; }
+.demo .go { font-size: 28px; line-height: 1.35; margin: 8px 0 0; padding: 20px 24px; background: var(--band); border-left: 4px solid var(--blue); color: var(--text); }
+.demo .go a { color: var(--blue); }
