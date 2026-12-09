@@ -402,3 +402,7 @@ section.statement .lede { color: #ffffff; }
 .rule .rn { font-family: var(--mono); font-size: 20px; line-height: 1.35; color: var(--purple); margin: 0; width: 20px; min-width: 20px; }
 .rule .rt { font-size: 21px; line-height: 1.35; color: var(--text2); margin: 0; }
 .rule .rt b { color: var(--text); font-weight: 600; }
+
+/* ---- maxcut-arch: the MaxCut demo at runtime ---- */
+.archsvg { display: block; width: 1664px; height: 580px; }
+.archcap { font-size: 26px; line-height: 1.3; color: var(--text2); margin: 16px 0 0; }
