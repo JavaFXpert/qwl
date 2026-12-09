@@ -24,10 +24,12 @@ Each slide has speaker notes.
   slides; the speaker notes are hidden there.
 - `concepts-over-syntax.html`: the same page as one file, with the styles and the
   screenshot inside it, to download, open or send on its own.
+- `concepts-over-syntax.pdf`: the deck as a PDF, one 16:9 slide per page, with
+  its fonts embedded and its links clickable. No speaker notes.
 - `project/`: the deck's source, as the Claude Slides artifact stores it:
   `deck.json` (order, sections, fonts), `deck.css` (the shared look) and one
   file per slide in `slides/`, with the speaker notes in each `<aside>`.
-- `images/maxcut-demo.webp`: the screenshot on slide 8. In `project/` the slide
+- `images/maxcut-demo.webp`: the screenshot on slide 9. In `project/` the slide
   points to it by its uploaded address, `/_blob/1aaf5891a44ae0791a9d88bbb775e57a`.
 - `build_preview.py`: rebuilds `preview.html` and `concepts-over-syntax.html`
   from `project/`:
@@ -36,5 +38,12 @@ Each slide has speaker notes.
   python3 build_preview.py .
   ```
 
-The figures on slides 5 and 6 are from the run on record: plan c62167e8e1d1,
+- `build_pdf.js`: prints `preview.html` to the PDF with Playwright's Chromium,
+  after `build_preview.py`:
+
+  ```bash
+  node build_pdf.js "$PWD/preview.html" concepts-over-syntax.pdf
+  ```
+
+The figures on slides 6 and 7 are from the run on record: plan c62167e8e1d1,
 run maxcut-vqe-20261209-042225-2cbb, 31 jobs in one session on ibm_kingston.
