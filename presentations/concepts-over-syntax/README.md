@@ -10,7 +10,7 @@ in a file they can read.
 | 2 | More prompting, less typing | The shift from typing code to describing experiments |
 | 3 | A prompt is only as good as the concepts behind it | The same request with and without the concepts |
 | 4 | QWL in one file: a Bell pair | The file the agent writes and the result it gets |
-| 5 | QWL, the Quantum Workload Language, on one slide | A one-page reference: the file's sections, circuits and observables, the verbs and their outputs, references, and the order a run follows |
+| 5 | QWL, the Quantum Workload Language, on one slide | A one-page reference, colour-coded by what each piece is (keyword, your value, output, description): the file's sections and targets, circuits and observables, and the verbs with what each gives back |
 | 6 | A real workload on a real machine, in one session | MaxCut by VQE on an envelope graph, on ibm_kingston, 9 December 2026 |
 | 7 | The Python the workload calls, and the cut it found | `cost` and `best_cut` from `examples/lib/maxcut.py`, and the cut drawn |
 | 8 | One workload file, six places to run it | Simulator, simulated device, IBM hardware, managed workflow, Slurm, an application tier |
