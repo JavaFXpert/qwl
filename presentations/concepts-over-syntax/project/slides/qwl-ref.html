@@ -1,0 +1,92 @@
+<section id="qwl-ref">
+<div class="refhead">
+<p class="eyebrow rise" style="--i:0; margin:0;">02 · How it works</p>
+<div class="legend rise" style="--i:2;">
+<div class="lg"><p class="kw">keyword</p><p class="ds">typed as shown</p></div>
+<div class="lg"><p class="uv">‹value›</p><p class="ds">yours to choose</p></div>
+<div class="lg"><p class="out">output</p><p class="ds">what a task gives back</p></div>
+<div class="lg"><p class="ds">plain text: what it means</p></div>
+</div>
+</div>
+<h2 class="title rise" style="--i:1; font-size:50px; margin-bottom:12px;">QWL, the Quantum Workload Language, on one slide</h2>
+<div class="ref">
+
+<div class="panel rise" style="--i:3;">
+<p class="panel-head">The file: one YAML document</p>
+<div class="bd">
+<p class="cat">SECTIONS</p>
+<div class="row"><p class="kw k">qwl</p><p class="uv">"0.3"</p><p class="ds">required</p></div>
+<div class="row"><p class="kw k">name</p><p class="uv">‹my-workload›</p><p class="ds">required</p></div>
+<div class="row"><p class="kw k">inputs</p><p class="ds">values a run can set</p></div>
+<div class="row"><p class="kw k">target</p><p class="ds">where quantum tasks run</p></div>
+<div class="row"><p class="kw k">circuits</p><p class="ds">‹name› → a circuit</p></div>
+<div class="row"><p class="kw k">observables</p><p class="ds">‹name› → an operator</p></div>
+<div class="row"><p class="kw k">defaults</p><p class="ds">settings per verb</p></div>
+<div class="row"><p class="kw k">tasks</p><p class="ds">‹name› → a task, one verb</p></div>
+<div class="row"><p class="kw k">outputs</p><p class="ds">the answer, by reference</p></div>
+<div class="row"><p class="kw k">expect</p><p class="ds">checks on the answer</p></div>
+<div class="row"><p class="kw k">runtime</p><p class="ds">where classical code runs</p></div>
+<div class="row"><p class="kw k">requires</p><p class="ds">extra packages</p></div>
+<p class="cat">TARGET</p>
+<div class="row"><p class="ds k">(left out)</p><p class="ds">the ideal simulator</p></div>
+<div class="row"><p class="kw k">simulator</p><p class="uv">‹FakeManilaV2›</p></div>
+<div class="row"><p class="kw k">backend</p><p class="uv">‹ibm_kingston›</p></div>
+<div class="row"><p class="kw k">mode</p><p class="kw lt">job · batch · session</p></div>
+<div class="row"><p class="kw k">seed</p><p class="uv">‹7›</p><p class="ds">repeats a run</p></div>
+<p class="cat">USING AN OUTPUT</p>
+<p class="ex">${<span class="kc">tasks</span>.<span class="vc">‹task›</span>.<span class="out">‹output›</span>}</p>
+</div>
+</div>
+
+<div class="panel rise" style="--i:4;">
+<p class="panel-head">Circuits and observables</p>
+<div class="bd">
+<p class="cat">A CIRCUIT HAS ONE SOURCE</p>
+<p class="kw lt">ops · qasm3 · qasm_file</p>
+<p class="kw lt">qpy_file · library · python</p>
+<p class="cat">CIRCUIT KEYS</p>
+<div class="row"><p class="kw c2">qubits</p><p class="uv">‹n›</p><p class="ds">how many qubits</p></div>
+<div class="row"><p class="kw c2">parameters</p><p class="ex">[<span class="vc">‹theta›</span>]</p><p class="ds">angles set when it runs</p></div>
+<div class="row"><p class="kw c2">ops</p><p class="ds">the operations, in order</p></div>
+<p class="cat">OP FORMS</p>
+<div class="row"><p class="ex c3">- <span class="kc">h</span>: <span class="vc">‹q›</span></p><p class="ds">a gate on a qubit</p></div>
+<div class="row"><p class="ex c3">- <span class="kc">cx</span>: [<span class="vc">‹q›</span>, <span class="vc">‹q›</span>]</p><p class="ds">a gate on two qubits</p></div>
+<div class="row"><p class="ex c3">- <span class="kc">rz</span>(<span class="vc">‹angle›</span>): <span class="vc">‹q›</span></p><p class="ds">a gate with an angle</p></div>
+<div class="row"><p class="ex c3">- <span class="kc">measure</span>: {<span class="vc">‹q›</span>: <span class="vc">‹bit›</span>}</p><p class="ds">a qubit into a bit</p></div>
+<p class="cat">MORE OPS AND THE GATES</p>
+<p class="kw lt">measure_all · reset · barrier · delay · box</p>
+<p class="kw lt">if/then/else · for/do · while/do</p>
+<p class="kw lt">h x y z s sdg t tdg sx id · rx ry rz p u</p>
+<p class="kw lt">cx cy cz ch swap iswap ecr · cp crx cry crz</p>
+<p class="kw lt">rxx ryy rzz rzx · ccx ccz cswap</p>
+<p class="cat">OBSERVABLES</p>
+<p class="ex"><span class="vc">‹zz›</span>: {<span class="kc">paulis</span>: {<span class="vc">ZZ: 1.0</span>}}</p>
+<div class="row"><p class="kw lt">sparse · file · python</p><p class="ds">other forms</p></div>
+</div>
+</div>
+
+<div class="panel rise" style="--i:5;">
+<p class="panel-head">Tasks: one verb each, and what it gives</p>
+<div class="bd">
+<p class="cat">VERBS</p>
+<div class="verb"><p class="ex"><span class="kc">sample</span>: <span class="vc">‹circuit›</span>, <span class="kc">shots</span>: <span class="vc">‹n›</span></p><p class="out ind">→ counts · samples · registers</p></div>
+<div class="verb"><p class="ex"><span class="kc">estimate</span>: <span class="vc">‹circuit›</span>, <span class="kc">observables</span>: <span class="vc">‹obs›</span></p><p class="out ind">→ values.‹obs› · std_errors.‹obs›</p></div>
+<div class="verb"><p class="ex"><span class="kc">minimize</span>: <span class="vc">‹obs›</span>, <span class="kc">circuit</span>: <span class="vc">‹ansatz›</span></p><p class="out ind">→ parameters · value · evaluations</p></div>
+<div class="verb"><p class="ex"><span class="kc">compute</span>: {<span class="kc">python</span>: <span class="vc">‹module:function›</span>}</p><p class="out ind">→ result</p></div>
+<div class="verb"><p class="ex"><span class="kc">launch</span>: [<span class="vc">‹program›</span>, <span class="vc">‹args›</span>]</p><p class="out ind">→ result</p></div>
+<div class="verb"><p class="ex"><span class="kc">repeat</span>: {<span class="vc">‹tasks›</span>}, <span class="kc">max_iterations</span>: <span class="vc">‹n›</span></p><p class="out ind">→ iterations · state · converged</p></div>
+<div class="row"><p class="ds">Also:</p><p class="kw lt">execute · learn_noise · calibrate · invoke</p></div>
+<p class="cat">BINDING PARAMETERS</p>
+<div class="row"><p class="ex"><span class="kc">bind</span>: {<span class="vc">theta: 0.5</span>}</p><p class="ds">one value</p></div>
+<div class="row"><p class="ex"><span class="kc">bind</span>: {<span class="vc">theta: [0, pi/2, pi]</span>}</p><p class="ds">a sweep</p></div>
+<div class="row"><p class="ex"><span class="kc">sweep</span>: <span class="kc">grid</span></p><p class="ds">every combination</p></div>
+<p class="cat">EXPECT: ONE CHECK PER ENTRY</p>
+<p class="ex">- {<span class="kc">value</span>: <span class="vc">‹reference›</span>, <span class="kc">at_least</span>: <span class="vc">‹x›</span>}</p>
+<p class="kw lt">below · at_most · above · equals · only_keys</p>
+</div>
+</div>
+
+</div>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>This is QWL, the Quantum Workload Language, on one slide: something to keep beside you, not to read aloud. The colours say what each piece is: red bold words are keywords, typed exactly as shown; teal words in angle brackets are yours to choose, such as a circuit's name or a number; blue words are the outputs a task gives back; plain grey text says what something means. Left to right. The file is one YAML document; only qwl and name are required, and tasks is where the work is. Leave target out and it runs on the ideal simulator; the same file moves to a simulated device or a real IBM backend from the command line, without being edited. A circuit has exactly one source, often inline ops, where the roles are written rather than positional: parameters in the gate's parentheses, qubits after the colon. Every task has exactly one verb, and each verb gives back plain-named outputs: counts, values, parameters, result. Another task or the outputs section uses one by reference, tasks dot the task's name dot the output, and that reference is also what orders the tasks: a task runs after the tasks it refers to. A list in bind is a sweep, and the results take its shape. Expect says what a right answer looks like, and every run checks it.</aside>
+</section>

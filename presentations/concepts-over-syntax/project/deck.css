@@ -297,7 +297,7 @@ section.statement .lede { color: #ffffff; }
   padding: 4px 0 4px 40px;
   margin: 0;
 }
-.callout p { font-size: 40px; font-weight: 300; line-height: 1.3; color: var(--text); margin: 0; }
+.callout p { font-size: 40px; font-weight: 300; line-height: 1.28; color: var(--text); margin: 0; }
 .mapt { font-size: 24px; color: var(--text); width: 100%; }
 
 /* ---- stat tiles: one figure and what it means ---- */
@@ -346,3 +346,28 @@ section.statement .lede { color: #ffffff; }
 .demo .pt b { color: var(--text); font-weight: 600; }
 .demo .go { font-size: 28px; line-height: 1.35; margin: 8px 0 0; padding: 20px 24px; background: var(--band); border-left: 4px solid var(--blue); color: var(--text); }
 .demo .go a { color: var(--blue); }
+
+/* ---- one-slide QWL reference: colour says what a piece is ---- */
+.refhead { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; }
+.legend { display: flex; gap: 32px; align-items: baseline; }
+.lg { display: flex; gap: 10px; align-items: baseline; }
+.lg .ds { font-size: 20px; }
+.ref { display: grid; grid-template-columns: 440px 570px 622px; gap: 16px; }
+.ref .panel-head { font-family: var(--sans); font-size: 24px; font-weight: 600; color: var(--text); padding: 10px 22px; }
+.ref .bd { padding: 4px 22px 12px; display: flex; flex-direction: column; gap: 2px; }
+.ref .cat { font-family: var(--sans); font-size: 18px; font-weight: 600; letter-spacing: 1px; color: var(--purple); margin: 8px 0 3px; padding: 0 0 2px; border-bottom: 1px solid #e0e0e0; }
+.ref .row { display: flex; gap: 14px; align-items: baseline; }
+.kw { font-family: var(--mono); font-size: 20px; line-height: 1.3; font-weight: 600; color: #a2191f; margin: 0; white-space: nowrap; }
+.kw.lt { font-weight: 400; }
+.uv { font-family: var(--mono); font-size: 20px; line-height: 1.3; color: #007d79; margin: 0; white-space: nowrap; }
+.out { font-family: var(--mono); font-size: 20px; line-height: 1.3; color: var(--blue); margin: 0; white-space: nowrap; }
+.ds { font-family: var(--sans); font-size: 20px; line-height: 1.3; color: var(--text2); margin: 0; }
+.ref .k { width: 140px; min-width: 140px; }
+.ex { font-family: var(--mono); font-size: 20px; line-height: 1.3; color: var(--text); margin: 0; white-space: nowrap; }
+.ex .kc { color: #a2191f; font-weight: 600; }
+.ex .vc { color: #007d79; }
+.ref .exb { background: var(--band); padding: 8px 14px; display: flex; flex-direction: column; gap: 1px; }
+.ref .out.ind { padding-left: 22px; }
+.ref .verb { display: flex; flex-direction: column; gap: 0; margin: 0 0 4px; }
+.ref .c2 { width: 150px; min-width: 150px; }
+.ref .c3 { width: 292px; min-width: 292px; }
