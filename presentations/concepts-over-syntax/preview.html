@@ -127,19 +127,17 @@ addEventListener('resize',fit);fit();
 <p class="cat">A CIRCUIT HAS ONE SOURCE</p>
 <p class="kw lt">ops · qasm3 · qasm_file</p>
 <p class="kw lt">qpy_file · library · python</p>
-<p class="cat">INLINE OPS, AN EXAMPLE</p>
-<div class="exb">
-<p class="ex"><span class="vc">‹ansatz›</span>:</p>
-<p class="ex i1"><span class="kc">qubits</span>: <span class="vc">2</span></p>
-<p class="ex i1"><span class="kc">parameters</span>: [<span class="vc">theta</span>]</p>
-<p class="ex i1"><span class="kc">ops</span>:</p>
-<p class="ex i2">- <span class="kc">h</span>: <span class="vc">0</span></p>
-<p class="ex i2">- <span class="kc">cx</span>: [<span class="vc">0</span>, <span class="vc">1</span>]</p>
-<p class="ex i2">- <span class="kc">rz</span>(<span class="vc">theta/2</span>): <span class="vc">1</span></p>
-<p class="ex i2">- <span class="kc">measure_all</span></p>
-</div>
-<p class="cat">OTHER OPS AND THE GATES</p>
-<p class="kw lt">measure · reset · barrier · delay · box</p>
+<p class="cat">CIRCUIT KEYS</p>
+<div class="row"><p class="kw c2">qubits</p><p class="uv">‹n›</p><p class="ds">how many qubits</p></div>
+<div class="row"><p class="kw c2">parameters</p><p class="ex">[<span class="vc">‹theta›</span>]</p><p class="ds">angles set when it runs</p></div>
+<div class="row"><p class="kw c2">ops</p><p class="ds">the operations, in order</p></div>
+<p class="cat">OP FORMS</p>
+<div class="row"><p class="ex c3">- <span class="kc">h</span>: <span class="vc">‹q›</span></p><p class="ds">a gate on a qubit</p></div>
+<div class="row"><p class="ex c3">- <span class="kc">cx</span>: [<span class="vc">‹q›</span>, <span class="vc">‹q›</span>]</p><p class="ds">a gate on two qubits</p></div>
+<div class="row"><p class="ex c3">- <span class="kc">rz</span>(<span class="vc">‹angle›</span>): <span class="vc">‹q›</span></p><p class="ds">a gate with an angle</p></div>
+<div class="row"><p class="ex c3">- <span class="kc">measure</span>: {<span class="vc">‹q›</span>: <span class="vc">‹bit›</span>}</p><p class="ds">a qubit into a bit</p></div>
+<p class="cat">MORE OPS AND THE GATES</p>
+<p class="kw lt">measure_all · reset · barrier · delay · box</p>
 <p class="kw lt">if/then/else · for/do · while/do</p>
 <p class="kw lt">h x y z s sdg t tdg sx id · rx ry rz p u</p>
 <p class="kw lt">cx cy cz ch swap iswap ecr · cp crx cry crz</p>
