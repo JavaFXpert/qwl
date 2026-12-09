@@ -1,6 +1,6 @@
 # Concepts over syntax: learning Qiskit with an AI coding agent and QWL
 
-A nine-slide talk for developers: as learners prompt more and type less, what
+A ten-slide talk for developers: as learners prompt more and type less, what
 they need to know moves from syntax to concepts, and QWL keeps those concepts
 in a file they can read.
 
@@ -11,10 +11,11 @@ in a file they can read.
 | 3 | A prompt is only as good as the concepts behind it | The same request with and without the concepts |
 | 4 | QWL in one file: a Bell pair | The file the agent writes and the result it gets |
 | 5 | QWL, the Quantum Workload Language, on one slide | A one-page reference, colour-coded by what each piece is (keyword, your value, output, description): the file's sections and targets, circuits and observables, and the verbs with what each gives back |
-| 6 | A real workload on a real machine, in one session | MaxCut by VQE on an envelope graph, on ibm_kingston, 9 December 2026 |
-| 7 | The Python the workload calls, and the cut it found | `cost` and `best_cut` from `examples/lib/maxcut.py`, and the cut drawn |
-| 8 | One workload file, six places to run it | Simulator, simulated device, IBM hardware, managed workflow, Slurm, an application tier |
-| 9 | The application tier, live: MaxCut by VQE | The [MaxCut demo](https://maxcut-demo.onrender.com/) |
+| 6 | How the agent reaches QWL, and QWL reaches IBM | The MCP tools, the command line and the HTTP service; the one package behind them; which is used when, and that the command line is a fallback, never a way around a tool |
+| 7 | A real workload on a real machine, in one session | MaxCut by VQE on an envelope graph, on ibm_kingston, 9 December 2026 |
+| 8 | The Python the workload calls, and the cut it found | `cost` and `best_cut` from `examples/lib/maxcut.py`, and the cut drawn |
+| 9 | One workload file, six places to run it | Simulator, simulated device, IBM hardware, managed workflow, Slurm, an application tier |
+| 10 | The application tier, live: MaxCut by VQE | The [MaxCut demo](https://maxcut-demo.onrender.com/) |
 
 Each slide has speaker notes.
 
@@ -29,7 +30,7 @@ Each slide has speaker notes.
 - `project/`: the deck's source, as the Claude Slides artifact stores it:
   `deck.json` (order, sections, fonts), `deck.css` (the shared look) and one
   file per slide in `slides/`, with the speaker notes in each `<aside>`.
-- `images/maxcut-demo.webp`: the screenshot on slide 9. In `project/` the slide
+- `images/maxcut-demo.webp`: the screenshot on slide 10. In `project/` the slide
   points to it by its uploaded address, `/_blob/1aaf5891a44ae0791a9d88bbb775e57a`.
 - `build_preview.py`: rebuilds `preview.html` and `concepts-over-syntax.html`
   from `project/`:
@@ -45,5 +46,5 @@ Each slide has speaker notes.
   node build_pdf.js "$PWD/preview.html" concepts-over-syntax.pdf
   ```
 
-The figures on slides 6 and 7 are from the run on record: plan c62167e8e1d1,
+The figures on slides 7 and 8 are from the run on record: plan c62167e8e1d1,
 run maxcut-vqe-20261209-042225-2cbb, 31 jobs in one session on ibm_kingston.
