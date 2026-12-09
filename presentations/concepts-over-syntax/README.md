@@ -21,12 +21,15 @@ Each slide has speaker notes.
 
 - `preview.html`: the whole deck on one page. Open it in a browser to read the
   slides; the speaker notes are hidden there.
+- `concepts-over-syntax.html`: the same page as one file, with the styles and the
+  screenshot inside it, to download, open or send on its own.
 - `project/`: the deck's source, as the Claude Slides artifact stores it:
   `deck.json` (order, sections, fonts), `deck.css` (the shared look) and one
   file per slide in `slides/`, with the speaker notes in each `<aside>`.
 - `images/maxcut-demo.webp`: the screenshot on slide 8. In `project/` the slide
   points to it by its uploaded address, `/_blob/1aaf5891a44ae0791a9d88bbb775e57a`.
-- `build_preview.py`: rebuilds `preview.html` from `project/`:
+- `build_preview.py`: rebuilds `preview.html` and `concepts-over-syntax.html`
+  from `project/`:
 
   ```bash
   python3 build_preview.py .
