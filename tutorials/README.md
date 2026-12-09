@@ -43,7 +43,7 @@ are from a real Bot. The Claude quick start has no screenshots yet.
 ## A talk to go with them
 
 [Concepts over syntax: learning Qiskit with an AI coding agent and
-QWL](../presentations/concepts-over-syntax/README.md) is a nine-slide talk for
+QWL](../presentations/concepts-over-syntax/README.md) is a ten-slide talk for
 developers on the idea behind these pages: as learners prompt more and type
 less, what they need to know moves from syntax to concepts. It shows a Bell
 pair in one file, the whole language on one slide, MaxCut by VQE in one
