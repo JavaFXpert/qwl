@@ -11,7 +11,7 @@ in a file they can read.
 | 3 | A prompt is only as good as the concepts behind it | The same request with and without the concepts |
 | 4 | QWL in one file: a Bell pair | The file the agent writes and the result it gets |
 | 5 | QWL, the Quantum Workload Language, on one slide | A one-page reference, colour-coded by what each piece is (keyword, your value, output, description): the file's sections and targets, circuits and observables, and the verbs with what each gives back |
-| 6 | How the agent reaches QWL, and QWL reaches IBM | The MCP tools, the command line and the HTTP service; the one package behind them; which is used when, and that the command line is a fallback, never a way around a tool |
+| 6 | How the agent reaches QWL, and QWL reaches IBM | A diagram: an AI coding agent reaches the qwl package through the MCP tools, or the command line as a fallback; a web app through the HTTP service; the package simulates locally and reaches IBM only for an approved plan or template |
 | 7 | A real workload on a real machine, in one session | MaxCut by VQE on an envelope graph, on ibm_kingston, 9 December 2026 |
 | 8 | The Python the workload calls, and the cut it found | `cost` and `best_cut` from `examples/lib/maxcut.py`, and the cut drawn |
 | 9 | One workload file, six places to run it | Simulator, simulated device, IBM hardware, managed workflow, Slurm, an application tier |
