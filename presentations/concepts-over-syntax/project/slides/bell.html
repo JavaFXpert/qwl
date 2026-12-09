@@ -1,0 +1,23 @@
+<section id="bell">
+<div style="display:grid; grid-template-columns:640px 1fr; gap:64px; flex:1;">
+<div style="display:flex; flex-direction:column;">
+<p class="eyebrow rise" style="--i:0">02 · How it works</p>
+<h2 class="title rise" style="--i:1; margin-bottom:40px;">QWL in one file: a Bell pair</h2>
+<p class="lede rise" style="--i:2; margin-bottom:48px;">The learner asks for a Bell pair. The agent writes this file and runs the command; the learner reads both, and types neither.</p>
+<div class="panel term rise" style="--i:4;">
+<p class="panel-head"><span class="hg">$</span> qwl run bell.qwl.yaml</p>
+<p class="code" style="padding-bottom:0;">histogram</p>
+<div class="hist">
+<div class="hrow"><p class="hkey">00</p><div class="hbar" style="width:320px;"></div><p class="hval">533 (52.1%)</p></div>
+<div class="hrow"><p class="hkey">11</p><div class="hbar" style="width:295px;"></div><p class="hval">491 (47.9%)</p></div>
+</div>
+</div>
+</div>
+<div class="panel rise" style="--i:3; align-self:start;">
+<p class="panel-head">bell.qwl.yaml · written by the agent</p>
+<p class="code"><span class="k">qwl</span>: <span class="s">&quot;0.3&quot;</span><br><span class="k">name</span>: <span class="s">bell</span><br><br><span class="k">circuits</span>:<br>&#160;&#160;<span class="k">bell</span>:<br>&#160;&#160;&#160;&#160;<span class="k">qubits</span>: <span class="n">2</span><br>&#160;&#160;&#160;&#160;<span class="k">ops</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;- <span class="k">h</span>: <span class="n">0</span><br>&#160;&#160;&#160;&#160;&#160;&#160;- <span class="k">cx</span>: [<span class="n">0</span>, <span class="n">1</span>]<br>&#160;&#160;&#160;&#160;&#160;&#160;- <span class="s">measure_all</span><br><br><span class="k">tasks</span>:<br>&#160;&#160;<span class="k">readout</span>:<br>&#160;&#160;&#160;&#160;<span class="k">sample</span>: <span class="s">bell</span><br>&#160;&#160;&#160;&#160;<span class="k">shots</span>: <span class="n">1024</span><br><br><span class="k">outputs</span>:<br>&#160;&#160;<span class="k">histogram</span>: <span class="s">${tasks.readout.counts}</span></p>
+</div>
+</div>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>One thing to be clear about: learners don’t normally type any of this. They ask in plain English, and the agent writes the file and runs qwl. What the learner does is read it, and that’s where the concepts are. Here’s the whole thing for a Bell pair. One circuit with a Hadamard and a CNOT. One task, readout, that samples it 1024 times. One output, histogram, that refers to the task’s counts with a ${...} reference. qwl run prints the run’s directory, the seed it used, and the result. Counts vary run to run; each run prints its seed and --seed repeats it. With target: {seed: 37} in the file you get exactly these numbers every time.</aside>
+</section>
