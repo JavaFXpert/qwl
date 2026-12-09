@@ -1,0 +1,69 @@
+<section id="maxcut-arch">
+<p class="eyebrow rise" style="--i:0; margin-bottom:12px;">04 · Where it runs</p>
+<h2 class="title rise" style="--i:1; font-size:56px; margin-bottom:28px;">The MaxCut demo at runtime</h2>
+<svg class="archsvg rise" style="--i:2;" width="1664" height="580" viewBox="0 0 1664 580" aria-label="Diagram: the page in the browser sends a graph to the demo’s server, which sends inputs and its key to the QWL service. The QWL service holds the workload file and an approved template, and runs qwl run, submit and collect. It simulates on Aer in its own container, and runs on an IBM quantum computer only under the approved template, in one session.">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f62fe"/></marker>
+<marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3ffc"/></marker>
+<marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#198038"/></marker>
+</defs>
+<g font-family="IBM Plex Sans, Arial, sans-serif">
+<text x="0" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">CLIENT</text>
+<text x="350" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">APPLICATION SERVER · ON RENDER</text>
+<text x="1310" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">IBM QUANTUM</text>
+<rect x="0" y="40" width="290" height="540" fill="#f4f4f4"/>
+<rect x="350" y="40" width="900" height="540" fill="#f4f4f4"/>
+<rect x="1310" y="40" width="354" height="540" fill="#f4f4f4"/>
+
+<rect x="25" y="160" width="240" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="25" y="160" width="240" height="4" fill="#525252"/>
+<text x="145" y="218" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">The page</text>
+<text x="145" y="254" font-size="22" fill="#525252" text-anchor="middle">in the browser</text>
+
+<rect x="380" y="160" width="240" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="380" y="160" width="240" height="4" fill="#525252"/>
+<text x="500" y="218" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">Demo server</text>
+<text x="500" y="254" font-size="22" fill="#525252" text-anchor="middle">holds the key</text>
+
+<rect x="760" y="100" width="450" height="280" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="760" y="100" width="450" height="6" fill="#0f62fe"/>
+<text x="785" y="156" font-size="30" font-weight="600" fill="#161616">QWL service</text>
+<rect x="1118" y="130" width="70" height="34" fill="#0f62fe"/>
+<text x="1153" y="154" font-size="20" font-weight="600" fill="#ffffff" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">QWL</text>
+<rect x="785" y="182" width="400" height="50" fill="#f4f4f4"/>
+<text x="805" y="215" font-size="21" fill="#a2191f" font-family="IBM Plex Mono, Courier New, monospace">maxcut-vqe.qwl.yaml</text>
+<rect x="785" y="242" width="400" height="50" fill="#f4f4f4"/>
+<text x="805" y="275" font-size="22" fill="#161616">template, approved by a person</text>
+<rect x="785" y="302" width="400" height="50" fill="#f4f4f4"/>
+<text x="805" y="335" font-size="21" fill="#a2191f" font-family="IBM Plex Mono, Courier New, monospace">qwl run · submit · collect</text>
+
+<rect x="855" y="460" width="260" height="96" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="855" y="460" width="260" height="4" fill="#198038"/>
+<text x="985" y="506" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Aer simulator</text>
+<text x="985" y="538" font-size="21" fill="#525252" text-anchor="middle">same container</text>
+
+<rect x="1326" y="160" width="324" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="1326" y="160" width="324" height="4" fill="#8a3ffc"/>
+<text x="1488" y="214" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">Quantum computer</text>
+<text x="1488" y="250" font-size="22" fill="#525252" text-anchor="middle">such as ibm_kingston</text>
+<text x="1488" y="280" font-size="22" fill="#525252" text-anchor="middle">one session a run</text>
+
+<line x1="265" y1="230" x2="376" y2="230" stroke="#0f62fe" stroke-width="3" marker-end="url(#ah)"/>
+<text x="322" y="214" font-size="21" fill="#161616" text-anchor="middle">graph</text>
+
+<line x1="620" y1="230" x2="756" y2="230" stroke="#0f62fe" stroke-width="3" marker-end="url(#ah)"/>
+<text x="688" y="214" font-size="21" fill="#161616" text-anchor="middle">inputs</text>
+<text x="688" y="262" font-size="21" fill="#161616" text-anchor="middle">+ key</text>
+
+<line x1="1210" y1="230" x2="1322" y2="230" stroke="#8a3ffc" stroke-width="3" marker-end="url(#ahp)"/>
+<text x="1266" y="214" font-size="21" fill="#161616" text-anchor="middle">hardware</text>
+<text x="1266" y="262" font-size="19" fill="#525252" text-anchor="middle">template only</text>
+
+<line x1="985" y1="380" x2="985" y2="456" stroke="#198038" stroke-width="3" marker-end="url(#ahg)"/>
+<text x="1000" y="425" font-size="21" fill="#161616">simulate</text>
+</g>
+</svg>
+<p class="archcap rise" style="--i:3;">QWL lives only in the service: the page and the demo’s server never see the language.</p>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>Here is the MaxCut demo from the next slide, at runtime. On the left, the page in the visitor’s browser. You draw a graph of three to eight nodes. Anyone can press Simulate; only the presenter, signed in, can run it on IBM Quantum. The page holds no key and no Qiskit, and never names the language. It sends the graph to the demo’s own server, a small web server with no Qiskit either. That server checks the graph, limits each visitor to twenty simulations in ten minutes, and holds the key for the QWL service in its own secrets. It passes on only inputs, with its key. The QWL service is where QWL does the work. It holds the workload file, maxcut-vqe.qwl.yaml, and an approval template that a person approved once, at a terminal on the service’s machine; no web request can approve one. A request carries inputs, never YAML or code. A simulation runs with qwl run on Aer, in the same container. A hardware run goes to IBM only under that template: QWL checks that it is active, that the workload hasn’t changed, and that the machine, the inputs and the day’s budget are within it, then qwl submit sends it and qwl collect fetches it. On IBM, one session holds the QPU for the whole search: an estimator job for each optimizer step, then one sample. Results come back the same way, step by step, and the page shows the cut forming.</aside>
+</section>

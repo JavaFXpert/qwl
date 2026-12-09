@@ -1,1 +1,54 @@
-{"v": 5, "createdOnFiles": {"v": 1, "at": "2026-12-08T18:55:48Z"}, "lists": "css", "format": {"v": 1, "shared": ["project/deck.css"]}, "title": "Concepts over syntax: learning Qiskit with an AI coding agent and QWL", "cover": "cover", "order": ["cover", "shift", "prompts", "bell", "qwl-ref", "channels", "hardware", "python", "deploy", "demo-app"], "sections": {"s1": {"description": "The shift: as learners prompt more and type less, concepts matter more than syntax.", "start": "cover"}, "s2": {"description": "How it works: the agent writes QWL, the learner reads it, and a real workload runs on a real machine in one session.", "start": "bell"}, "s3": {"description": "Where it runs: one workload file, six places, from a simulator to an application tier.", "start": "deploy"}}, "faces": {"ibm-plex-sans": {"family": "IBM Plex Sans", "href": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;600&display=swap"}, "ibm-plex-mono": {"family": "IBM Plex Mono", "href": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap"}}, "designSystems": []}
+{
+ "v": 5,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-08T18:55:48Z"
+ },
+ "lists": "css",
+ "format": {
+  "v": 1,
+  "shared": [
+   "project/deck.css"
+  ]
+ },
+ "title": "Concepts over syntax: learning Qiskit with an AI coding agent and QWL",
+ "cover": "cover",
+ "order": [
+  "cover",
+  "shift",
+  "prompts",
+  "bell",
+  "qwl-ref",
+  "channels",
+  "hardware",
+  "python",
+  "deploy",
+  "maxcut-arch",
+  "demo-app"
+ ],
+ "sections": {
+  "s1": {
+   "description": "The shift: as learners prompt more and type less, concepts matter more than syntax.",
+   "start": "cover"
+  },
+  "s2": {
+   "description": "How it works: the agent writes QWL, the learner reads it, and a real workload runs on a real machine in one session.",
+   "start": "bell"
+  },
+  "s3": {
+   "description": "Where it runs: one workload file, six places, from a simulator to an application tier, and the MaxCut demo at runtime.",
+   "start": "deploy"
+  }
+ },
+ "faces": {
+  "ibm-plex-sans": {
+   "family": "IBM Plex Sans",
+   "href": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;600&display=swap"
+  },
+  "ibm-plex-mono": {
+   "family": "IBM Plex Mono",
+   "href": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap"
+  }
+ },
+ "designSystems": []
+}

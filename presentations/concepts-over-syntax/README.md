@@ -1,6 +1,6 @@
 # Concepts over syntax: learning Qiskit with an AI coding agent and QWL
 
-A ten-slide talk for developers: as learners prompt more and type less, what
+An eleven-slide talk for developers: as learners prompt more and type less, what
 they need to know moves from syntax to concepts, and QWL keeps those concepts
 in a file they can read.
 
@@ -15,7 +15,8 @@ in a file they can read.
 | 7 | A real workload on a real machine, in one session | MaxCut by VQE on an envelope graph, on ibm_kingston, 9 December 2026 |
 | 8 | The Python the workload calls, and the cut it found | `cost` and `best_cut` from `examples/lib/maxcut.py`, and the cut drawn |
 | 9 | One workload file, six places to run it | Simulator, simulated device, IBM hardware, managed workflow, Slurm, an application tier |
-| 10 | The application tier, live: MaxCut by VQE | The [MaxCut demo](https://maxcut-demo.onrender.com/) |
+| 10 | The MaxCut demo at runtime | A diagram: the page, the demo's server, the QWL service (with Aer) and an IBM quantum computer, and where QWL sits |
+| 11 | The application tier, live: MaxCut by VQE | The [MaxCut demo](https://maxcut-demo.onrender.com/) |
 
 Each slide has speaker notes.
 
@@ -30,7 +31,7 @@ Each slide has speaker notes.
 - `project/`: the deck's source, as the Claude Slides artifact stores it:
   `deck.json` (order, sections, fonts), `deck.css` (the shared look) and one
   file per slide in `slides/`, with the speaker notes in each `<aside>`.
-- `images/maxcut-demo.webp`: the screenshot on slide 10. In `project/` the slide
+- `images/maxcut-demo.webp`: the screenshot on slide 11. In `project/` the slide
   points to it by its uploaded address, `/_blob/1aaf5891a44ae0791a9d88bbb775e57a`.
 - `build_preview.py`: rebuilds `preview.html` and `concepts-over-syntax.html`
   from `project/`:
