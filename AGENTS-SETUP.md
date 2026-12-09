@@ -679,7 +679,11 @@ parts: the environment, the session, the package's modules, the bench and IBM.
 
 To use the eleven tools instead of the command line, commit an `.mcp.json` that
 starts `qwl mcp` to the repository; a session with one repository loads it.
-That has not been tried.
+On 9 December 2026 the owner set this up in a project of their own, and Claude
+Code called `qwl_status` through it. The tool reported QWL 0.3.0, simulation
+available, the IBM credentials set and usable, and submission turned on (the
+server started with `--allow-submit`). That check does not contact IBM: no
+plan, submission or collection has run through the tools from Claude Code yet.
 
 **The machine does not stay awake.** It pauses after a few minutes without
 activity and background programs are stopped, so nothing there can sit and

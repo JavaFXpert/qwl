@@ -372,37 +372,6 @@ section.statement .lede { color: #ffffff; }
 .ref .c2 { width: 150px; min-width: 150px; }
 .ref .c3 { width: 292px; min-width: 292px; }
 
-/* ---- how the agent reaches QWL, and QWL reaches IBM ---- */
-.via { display: grid; grid-template-columns: 660px 56px 1fr 56px 340px; align-items: stretch; margin: 0 0 20px; }
-.entries { display: flex; flex-direction: column; gap: 10px; }
-.entry { border: 1px solid var(--border); border-left: 4px solid var(--blue); padding: 10px 20px 12px; display: flex; flex-direction: column; gap: 2px; }
-.entry.cl { border-left-color: var(--purple); }
-.entry.sv { border-left-color: var(--green); }
-.entry .top { display: flex; gap: 16px; align-items: baseline; }
-.entry .nm { font-size: 26px; font-weight: 600; line-height: 1.25; color: var(--text); margin: 0; }
-.entry .cmd { font-family: var(--mono); font-size: 20px; line-height: 1.25; color: #a2191f; margin: 0; white-space: nowrap; }
-.entry .d { font-size: 21px; line-height: 1.3; color: var(--text2); margin: 0; }
-.entry .who { font-size: 19px; line-height: 1.3; color: var(--helper); margin: 0; }
-.arr { font-size: 48px; line-height: 1; color: var(--blue); margin: 0; align-self: center; text-align: center; }
-.core { background: var(--band); border-top: 4px solid var(--blue); padding: 18px 24px; display: flex; flex-direction: column; gap: 8px; }
-.core .nm, .ibm .nm { font-size: 28px; font-weight: 600; line-height: 1.25; color: var(--text); margin: 0; }
-.core .st { font-family: var(--mono); font-size: 21px; line-height: 1.35; color: var(--text); margin: 0; white-space: nowrap; }
-.core .d, .ibm .d { font-size: 21px; line-height: 1.35; color: var(--text2); margin: 0; }
-.ibm { border: 1px solid var(--border); border-top: 4px solid var(--purple); padding: 18px 24px; display: flex; flex-direction: column; gap: 10px; }
-.ibm .d b { color: var(--text); font-weight: 600; }
-.twoway { display: grid; grid-template-columns: 700px 1fr; gap: 16px; }
-.twoway .panel-head { font-family: var(--sans); font-size: 22px; font-weight: 600; color: var(--text); padding: 10px 22px; }
-.twoway .bd { padding: 10px 22px 12px; display: flex; flex-direction: column; gap: 4px; }
-.pair { display: flex; gap: 12px; align-items: baseline; }
-.pair .t { font-family: var(--mono); font-size: 20px; line-height: 1.3; color: var(--blue); margin: 0; width: 200px; min-width: 200px; }
-.pair .eq { font-size: 20px; line-height: 1.3; color: var(--helper); margin: 0; width: 24px; min-width: 24px; }
-.pair .c { font-family: var(--mono); font-size: 20px; line-height: 1.3; color: var(--purple); margin: 0; white-space: nowrap; }
-.pair.h .t, .pair.h .c { font-family: var(--sans); font-weight: 600; color: var(--text); }
-.rule { display: flex; gap: 12px; align-items: baseline; }
-.rule .rn { font-family: var(--mono); font-size: 20px; line-height: 1.35; color: var(--purple); margin: 0; width: 20px; min-width: 20px; }
-.rule .rt { font-size: 21px; line-height: 1.35; color: var(--text2); margin: 0; }
-.rule .rt b { color: var(--text); font-weight: 600; }
-
 /* ---- maxcut-arch: the MaxCut demo at runtime ---- */
 .archsvg { display: block; width: 1664px; height: 580px; }
 .archcap { font-size: 26px; line-height: 1.3; color: var(--text2); margin: 16px 0 0; }

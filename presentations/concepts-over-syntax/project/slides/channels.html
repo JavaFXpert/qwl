@@ -1,53 +1,82 @@
 <section id="channels">
 <p class="eyebrow rise" style="--i:0; margin-bottom:12px;">02 · How it works</p>
-<h2 class="title rise" style="--i:1; font-size:56px; margin-bottom:24px;">How the agent reaches QWL, and QWL reaches IBM</h2>
-<div class="via">
-<div class="entries">
-<div class="entry rise" style="--i:2;"><div class="top"><p class="nm">MCP tools</p><p class="cmd">qwl mcp</p></div><p class="d">Eleven tools the agent calls directly. The first choice.</p><p class="who">Tried with a Grok Bot, through to IBM hardware</p></div>
-<div class="entry cl rise" style="--i:3;"><div class="top"><p class="nm">Command line</p><p class="cmd">qwl … --json</p></div><p class="d">The fallback, for an agent with a terminal but no tools.</p><p class="who">Tried with Claude Code in the cloud, through to IBM hardware</p></div>
-<div class="entry sv rise" style="--i:4;"><div class="top"><p class="nm">HTTP service</p><p class="cmd">POST /workloads/{name}/runs</p></div><p class="d">For apps, not agents. It calls the command line.</p><p class="who">Behind the MaxCut demo</p></div>
-</div>
-<p class="arr rise" style="--i:5;">→</p>
-<div class="core rise" style="--i:5;">
-<p class="nm">The qwl package</p>
-<p class="d">One engine behind every way in, with the same checks.</p>
-<p class="st">validate</p>
-<p class="st">compile to Qiskit</p>
-<p class="st">simulate, on this machine</p>
-<p class="st">plan → approval code</p>
-<p class="st">submit · collect</p>
-</div>
-<p class="arr rise" style="--i:6;">→</p>
-<div class="ibm rise" style="--i:6;">
-<p class="nm">IBM Quantum</p>
-<p class="d">Through Qiskit’s runtime client: jobs, batches and sessions.</p>
-<p class="d"><b>Only for an approved plan</b>, or a template a person approved.</p>
-<p class="d">Simulations never reach IBM.</p>
-</div>
-</div>
-<div class="twoway">
-<div class="panel rise" style="--i:7;">
-<p class="panel-head">The same operations, two spellings</p>
-<div class="bd">
-<div class="pair h"><p class="t">MCP tool</p><p class="eq"></p><p class="c">Command</p></div>
-<div class="pair"><p class="t">qwl_validate</p><p class="eq">=</p><p class="c">qwl validate</p></div>
-<div class="pair"><p class="t">qwl_simulate</p><p class="eq">=</p><p class="c">qwl run</p></div>
-<div class="pair"><p class="t">qwl_plan</p><p class="eq">=</p><p class="c">qwl plan --backend NAME</p></div>
-<div class="pair"><p class="t">qwl_submit</p><p class="eq">=</p><p class="c">qwl submit --approve CODE</p></div>
-<div class="pair"><p class="t">qwl_collect</p><p class="eq">=</p><p class="c">qwl collect RUN_ID</p></div>
-</div>
-</div>
-<div class="panel rise" style="--i:8;">
-<p class="panel-head">Which one, and does one fall back to the other?</p>
-<div class="bd">
-<div class="rule"><p class="rn">1</p><p class="rt"><b>Tools first.</b> When the agent has the MCP tools, it uses them.</p></div>
-<div class="rule"><p class="rn">2</p><p class="rt"><b>The command line only when there are no tools</b>, and a terminal has qwl.</p></div>
-<div class="rule"><p class="rn">3</p><p class="rt"><b>Never a way around.</b> If a tool errors or refuses, the agent reports it and stops.</p></div>
-<div class="rule"><p class="rn">4</p><p class="rt"><b>Neither?</b> The agent says so. It doesn’t write Qiskit by hand instead.</p></div>
-<div class="rule"><p class="rn">5</p><p class="rt"><b>Hardware needs the plan’s approval code</b> either way; qwl_submit is off unless the server starts with --allow-submit.</p></div>
-</div>
-</div>
-</div>
+<h2 class="title rise" style="--i:1; font-size:56px; margin-bottom:28px;">How the agent reaches QWL, and QWL reaches IBM</h2>
+<svg class="archsvg rise" style="--i:2;" width="1664" height="580" viewBox="0 0 1664 580" aria-label="Diagram: an AI coding agent, such as Claude Code, reaches the qwl package through MCP tools, with qwl mcp, its first choice, or through the command line, qwl with --json, as a fallback when it has no tools. A web app reaches it through the HTTP service, which calls the command line. The qwl package validates, compiles to Qiskit, simulates, plans with an approval code, and submits and collects. It simulates on the same machine, and reaches IBM Quantum only for an approved plan or template.">
+<defs>
+<marker id="ch-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f62fe"/></marker>
+<marker id="ch-ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3ffc"/></marker>
+<marker id="ch-ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#198038"/></marker>
+</defs>
+<g font-family="IBM Plex Sans, Arial, sans-serif">
+<text x="0" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">WHO ASKS</text>
+<text x="400" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">THE WAY IN</text>
+<text x="860" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">ONE ENGINE</text>
+<text x="1290" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">WHERE IT RUNS</text>
+<rect x="0" y="40" width="360" height="540" fill="#f4f4f4"/>
+<rect x="860" y="40" width="340" height="540" fill="#f4f4f4"/>
+<rect x="1290" y="40" width="374" height="540" fill="#f4f4f4"/>
+
+<rect x="20" y="70" width="320" height="300" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="20" y="70" width="320" height="4" fill="#525252"/>
+<text x="180" y="212" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">AI coding agent</text>
+<text x="180" y="246" font-size="21" fill="#525252" text-anchor="middle">such as Claude Code</text>
+
+<rect x="20" y="430" width="320" height="120" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="20" y="430" width="320" height="4" fill="#525252"/>
+<text x="180" y="482" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Web app</text>
+<text x="180" y="516" font-size="21" fill="#525252" text-anchor="middle">such as the MaxCut demo</text>
+
+<line x1="340" y1="130" x2="876" y2="130" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
+<text x="608" y="114" font-size="22" font-weight="600" fill="#161616" text-anchor="middle">MCP tools</text>
+<text x="608" y="162" font-size="20" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl mcp</text>
+<text x="608" y="190" font-size="19" fill="#525252" text-anchor="middle">first choice, once it’s set up</text>
+
+<line x1="340" y1="310" x2="876" y2="310" stroke="#0f62fe" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#ch-ah)"/>
+<text x="608" y="294" font-size="22" font-weight="600" fill="#161616" text-anchor="middle">Command line</text>
+<text x="608" y="342" font-size="20" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl … --json</text>
+<text x="608" y="370" font-size="19" fill="#525252" text-anchor="middle">fallback, when there are no tools</text>
+
+<line x1="340" y1="490" x2="446" y2="490" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
+<text x="393" y="474" font-size="20" fill="#161616" text-anchor="middle">HTTP</text>
+<rect x="450" y="430" width="270" height="120" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="450" y="430" width="270" height="4" fill="#525252"/>
+<text x="585" y="482" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">HTTP service</text>
+<text x="585" y="516" font-size="21" fill="#525252" text-anchor="middle">for apps, not agents</text>
+<line x1="720" y1="490" x2="876" y2="490" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
+<text x="798" y="474" font-size="18" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl --json</text>
+
+<rect x="880" y="60" width="300" height="500" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="880" y="60" width="300" height="6" fill="#0f62fe"/>
+<text x="900" y="114" font-size="28" font-weight="600" fill="#161616">The qwl package</text>
+<text x="900" y="146" font-size="20" fill="#525252">the same checks every way</text>
+<rect x="900" y="170" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="206" font-size="22" fill="#161616">validate</text>
+<rect x="900" y="244" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="280" font-size="22" fill="#161616">compile to Qiskit</text>
+<rect x="900" y="318" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="354" font-size="22" fill="#161616">simulate</text>
+<rect x="900" y="392" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="428" font-size="22" fill="#161616">plan → approval code</text>
+<rect x="900" y="466" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="502" font-size="22" fill="#161616">submit · collect</text>
+
+<line x1="1180" y1="190" x2="1306" y2="190" stroke="#198038" stroke-width="3" marker-end="url(#ch-ahg)"/>
+<text x="1243" y="174" font-size="21" fill="#161616" text-anchor="middle">simulate</text>
+<rect x="1310" y="130" width="334" height="120" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="1310" y="130" width="334" height="4" fill="#198038"/>
+<text x="1477" y="182" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Simulator</text>
+<text x="1477" y="216" font-size="21" fill="#525252" text-anchor="middle">on the same machine</text>
+
+<line x1="1180" y1="440" x2="1306" y2="440" stroke="#8a3ffc" stroke-width="3" marker-end="url(#ch-ahp)"/>
+<text x="1243" y="424" font-size="21" fill="#161616" text-anchor="middle">submit</text>
+<rect x="1310" y="370" width="334" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="1310" y="370" width="334" height="4" fill="#8a3ffc"/>
+<text x="1477" y="422" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">IBM Quantum</text>
+<text x="1477" y="456" font-size="21" fill="#525252" text-anchor="middle">only for a plan or template</text>
+<text x="1477" y="486" font-size="21" fill="#525252" text-anchor="middle">a person approved</text>
+</g>
+</svg>
+<p class="archcap rise" style="--i:3;">Tools first. The command line is never a way around a tool that refused, and hardware always needs a person’s approval.</p>
 <p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
-<aside>How does the agent actually talk to QWL, and QWL to IBM? There are three ways in. The first is QWL's MCP server, qwl mcp: eleven tools the agent can call directly, such as qwl_validate, qwl_simulate, qwl_plan, qwl_submit and qwl_collect. A Grok Bot has used them all the way through to a job on IBM hardware. The second is the qwl command line, with --json so the agent can read the answers. Claude Code in a cloud session works this way, and it too has run through to IBM hardware. The third is for applications rather than agents: a small HTTP service that holds registered workloads and runs them with new inputs, and it calls the command line underneath; the MaxCut demo runs on it. All three end up in the same Python package: it validates, compiles to Qiskit, simulates on the local machine, plans and issues the approval code, then submits and collects. Only that last step contacts IBM, through Qiskit's runtime client, and only for a plan a person approved, or a template a person approved for a service. Simulations never reach IBM. The tools and the commands are the same operations under two spellings, as the table shows. So does one fall back to the other? Yes, in one direction only, and the skill the agent follows spells it out. Tools first. The command line only when the tools don't exist and there is a terminal with qwl installed. It is never a way around a tool: if a tool returns an error or refuses, the agent reports that and stops, rather than trying again from the terminal. With neither, it says so instead of writing Qiskit by hand. And hardware is guarded either way: qwl_submit needs the plan's approval code and is switched off unless the server was started with --allow-submit, and on the command line, a run on an IBM backend needs that code too, or a yes typed by a person at a terminal.</aside>
+<aside>How does the agent actually talk to QWL, and QWL to IBM? Two kinds of client, three ways in, one engine. An AI coding agent, such as Claude Code, has two ways in. The first choice is QWL’s MCP server, qwl mcp: eleven tools the agent calls directly, such as qwl_validate, qwl_simulate, qwl_plan, qwl_submit and qwl_collect. Setting it up is a few lines of JSON in the project that start qwl mcp. When an agent has no tools, but has a terminal with qwl installed, it uses the command line instead, with --json so it can read the answers. Both have run through to IBM hardware. The tools and the commands are the same operations under two spellings: qwl_simulate is qwl run, qwl_submit is qwl submit with the approval code. The third way in is for applications, not agents: a small HTTP service that holds registered workloads and runs them with new inputs, and it calls the command line underneath. The MaxCut demo runs on it, as we’ll see later. All three end up in the same Python package, with the same checks: it validates, compiles to Qiskit, simulates on the local machine, plans and issues an approval code, then submits and collects. Simulations never leave the machine. Only submit reaches IBM, through Qiskit’s runtime client, and only for a plan a person approved, or a template a person approved for a service. So does one fall back to the other? Yes, in one direction only, and the skill the agent follows spells it out. Tools first. The command line only when there are no tools and a terminal has qwl. It is never a way around a tool: if a tool errors or refuses, the agent reports that and stops. With neither, it says so rather than writing Qiskit by hand. And hardware is guarded either way: qwl_submit needs the plan’s approval code and is switched off unless the server was started with --allow-submit.</aside>
 </section>
