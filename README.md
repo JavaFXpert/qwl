@@ -252,8 +252,8 @@ status.
   model in the browser. Its server has tests of its own (`cd apps/finance-landscape-demo/server && pytest`).
 * [presentations/concepts-over-syntax/](presentations/concepts-over-syntax/README.md) — an eleven-slide talk for
   developers, "Concepts over syntax: learning Qiskit with an AI coding agent and QWL": a Bell pair in one file,
-  the language on one slide, MaxCut by VQE in one session on ibm_kingston, the six places a workload runs, and the
-  MaxCut demo, with a diagram of how it runs. Open its `preview.html` in a browser to read the slides.
+  MaxCut by VQE in one session on ibm_kingston, the six places a workload runs, the MaxCut demo with a diagram of
+  how it runs, and the language on one slide. Open its `preview.html` in a browser to read the slides.
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```
