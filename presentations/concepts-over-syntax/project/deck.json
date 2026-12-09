@@ -18,13 +18,13 @@
   "shift",
   "prompts",
   "bell",
-  "qwl-ref",
-  "channels",
   "hardware",
   "python",
   "deploy",
+  "channels",
+  "demo-app",
   "maxcut-arch",
-  "demo-app"
+  "qwl-ref"
  ],
  "sections": {
   "s1": {
@@ -36,8 +36,12 @@
    "start": "bell"
   },
   "s3": {
-   "description": "Where it runs: one workload file, six places, from a simulator to an application tier, and the MaxCut demo at runtime.",
+   "description": "Where it runs: one workload file, six places; how agents and apps reach QWL; the MaxCut demo, live and at runtime.",
    "start": "deploy"
+  },
+  "s4": {
+   "description": "Reference: QWL, the Quantum Workload Language, on one slide.",
+   "start": "qwl-ref"
   }
  },
  "faces": {

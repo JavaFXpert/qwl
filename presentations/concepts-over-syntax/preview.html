@@ -81,9 +81,232 @@ addEventListener('resize',fit);fit();
 <aside>One thing to be clear about: learners don’t normally type any of this. They ask in plain English, and the agent writes the file and runs qwl. What the learner does is read it, and that’s where the concepts are. Here’s the whole thing for a Bell pair. One circuit with a Hadamard and a CNOT. One task, readout, that samples it 1024 times. One output, histogram, that refers to the task’s counts with a ${...} reference. qwl run prints the run’s directory, the seed it used, and the result. Counts vary run to run; each run prints its seed and --seed repeats it. With target: {seed: 37} in the file you get exactly these numbers every time.</aside>
 </section>
 
+<section id="hardware">
+<p class="eyebrow rise" style="--i:0">03 · On a real quantum computer</p>
+<h2 class="title rise" style="--i:1; margin-bottom:16px;">A real workload on a real machine, in one session</h2>
+<p class="ask rise" style="--i:2;"><b>Ask:</b> “Find the largest cut of a graph shaped like an envelope, with weights random from 1 to 3, by VQE on ibm_kingston.”</p>
+<div class="hw rise" style="--i:3;">
+<div class="panel">
+<p class="panel-head">maxcut-envelope.qwl.yaml · the whole file · <span class="hl">underlined</span>: Python, on the next slide</p>
+<div class="code-cols"><p class="code sm"><span class="k">qwl</span>: <span class="s">&quot;0.3&quot;</span><br><span class="k">name</span>: <span class="s">maxcut-envelope</span><br><span class="k">target</span>:<br>&#160;&#160;<span class="k">seed</span>: <span class="n">7</span><br>&#160;&#160;<span class="k">mode</span>: <span class="s">session</span><br>&#160;&#160;<span class="k">max_time</span>: <span class="s">30m</span><br><span class="k">circuits</span>:<br>&#160;&#160;<span class="k">ansatz</span>:<br>&#160;&#160;&#160;&#160;<span class="k">python</span>: <span class="s">lib.maxcut:ansatz</span><br>&#160;&#160;&#160;&#160;<span class="k">args</span>: {nodes: <span class="n">5</span>, layers: <span class="n">0</span>}<br>&#160;&#160;&#160;&#160;<span class="k">measure_all</span>: <span class="s">true</span><br><span class="k">observables</span>:<br>&#160;&#160;<span class="k">cost</span>:<br>&#160;&#160;&#160;&#160;<span class="k">python</span>: <span class="hl">lib.maxcut:cost</span><br>&#160;&#160;&#160;&#160;<span class="k">args</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">nodes</span>: <span class="n">5</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">graph</span>: <span class="c">&envelope</span> [[<span class="n">0</span>,<span class="n">1</span>,<span class="n">1</span>], [<span class="n">1</span>,<span class="n">2</span>,<span class="n">2</span>], [<span class="n">2</span>,<span class="n">3</span>,<span class="n">3</span>], [<span class="n">3</span>,<span class="n">0</span>,<span class="n">3</span>],<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;[<span class="n">0</span>,<span class="n">2</span>,<span class="n">3</span>], [<span class="n">1</span>,<span class="n">3</span>,<span class="n">1</span>], [<span class="n">2</span>,<span class="n">4</span>,<span class="n">1</span>], [<span class="n">3</span>,<span class="n">4</span>,<span class="n">3</span>]]<br><span class="k">tasks</span>:<br>&#160;&#160;<span class="k">search</span>:<br>&#160;&#160;&#160;&#160;<span class="k">minimize</span>: <span class="s">cost</span><br>&#160;&#160;&#160;&#160;<span class="k">circuit</span>: <span class="s">ansatz</span><br>&#160;&#160;&#160;&#160;<span class="k">initial</span>: {random: {seed: <span class="n">5</span>, low: <span class="n">1.1</span>, high: <span class="n">2.0</span>}}</p><p class="code sm">&#160;&#160;&#160;&#160;<span class="k">optimizer</span>: {method: <span class="s">COBYLA</span>, max_iterations: <span class="n">30</span>}<br>&#160;&#160;&#160;&#160;<span class="k">precision</span>: <span class="n">0.05</span><br>&#160;&#160;&#160;&#160;<span class="k">options</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">resilience_level</span>: <span class="n">0</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">twirling</span>: {enable_measure: <span class="s">false</span>}<br>&#160;&#160;<span class="k">readout</span>:<br>&#160;&#160;&#160;&#160;<span class="k">sample</span>: <span class="s">ansatz</span><br>&#160;&#160;&#160;&#160;<span class="k">bind</span>: {t: <span class="s">&quot;${tasks.search.parameters}&quot;</span>}<br>&#160;&#160;&#160;&#160;<span class="k">shots</span>: <span class="n">2000</span><br>&#160;&#160;<span class="k">answer</span>:<br>&#160;&#160;&#160;&#160;<span class="k">compute</span>: {python: <span class="hl">&quot;lib.maxcut:best_cut&quot;</span>}<br>&#160;&#160;&#160;&#160;<span class="k">args</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">samples</span>: <span class="s">${tasks.readout.samples}</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">nodes</span>: <span class="n">5</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">graph</span>: <span class="c">*envelope</span><br><span class="k">outputs</span>:<br>&#160;&#160;<span class="k">cut</span>: <span class="s">${tasks.answer.result.cut}</span><br>&#160;&#160;<span class="k">share</span>: <span class="s">${tasks.answer.result.share_on_largest}</span><br><span class="k">expect</span>:<br>&#160;&#160;- <span class="k">name</span>: <span class="s">found_the_largest_cut</span><br>&#160;&#160;&#160;&#160;<span class="k">value</span>: <span class="s">${tasks.answer.result.ratio}</span><br>&#160;&#160;&#160;&#160;<span class="k">at_least</span>: <span class="n">1</span></p></div>
+</div>
+<div class="stats">
+<p class="label">ibm_kingston · 9 December 2026</p>
+<div class="si"><p class="num">13 of 17</p><p class="body">the largest cut, by weight</p></div>
+<div class="si"><p class="num">88.8%</p><p class="body">of shots on a largest cut</p></div>
+<div class="si"><p class="num">31 jobs</p><p class="body">one session, about 6 minutes</p></div>
+<div class="si"><p class="num p">4 min 55 s</p><p class="body">charged for the session (4.92 RUs); the jobs took 63 s</p></div>
+</div>
+</div>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>Now a real workload on a real machine. The ask was for the largest cut of a graph shaped like an envelope, a square with both diagonals and a flap, five nodes and eight edges, with weights drawn at random from 1 to 3. What you see is the whole file the agent writes for it, and every line is a concept: the target and its session, the circuit, the cost observable built from the graph, a minimize task with its optimizer and precision, the runtime options, a readout that samples the best parameters, a classical step that reads the cut, and an expect line that says what success means. Why a session: VQE is a loop. The optimizer sends a circuit, reads the energy, adjusts and sends again, thirty times. As separate jobs, every step would wait in the queue again; in session mode one session holds the QPU for the whole search. QWL planned it first: five qubits, no two-qubit gates, depth five after compiling, zero jobs waiting, and an approval code. Nothing was sent until a person said yes. It ran on ibm_kingston on 9 December: thirty search jobs and one readout in about six minutes. It found the largest cut, 13 of the 17 total weight, sides {2, 3} and {0, 1, 4}, with 88.8% of 2000 shots on a largest cut; both expectations passed. The ideal simulator gave the same cut with 60%. One more concept: a session is charged for the time it holds the machine. The jobs took 63 seconds; IBM charged the session 4 minutes 55 seconds, 4.92 RUs. The run itself used examples/15-maxcut-vqe.qwl.yaml with this graph given as an input; the file on the slide is the same workload with the graph written in, and gives the same answer.</aside>
+</section>
+
+<section id="python">
+<p class="eyebrow rise" style="--i:0">03 · On a real quantum computer</p>
+<h2 class="title rise" style="--i:1; margin-bottom:32px;">The Python the workload calls, and the cut it found</h2>
+<div class="pycut">
+<div class="panel rise" style="--i:2; align-self:start;">
+<p class="panel-head">examples/lib/maxcut.py · cost and best_cut, abridged</p>
+<p class="code py"><span class="k">def</span> <span class="hl">cost</span>(nodes, graph):<br>&#160;&#160;&#160;&#160;<span class="s">&quot;&quot;&quot;weight/2 * Z_i Z_j summed over the edges: lowest at the largest cut.&quot;&quot;&quot;</span><br>&#160;&#160;&#160;&#160;terms = [(<span class="s">&quot;ZZ&quot;</span>, [i, j], weight / <span class="n">2</span>) <span class="k">for</span> i, j, weight <span class="k">in</span> edges_of(graph, nodes)]<br>&#160;&#160;&#160;&#160;<span class="k">return</span> SparsePauliOp.from_sparse_list(terms, num_qubits=nodes).simplify()<br><br><span class="k">def</span> _cut(sides, edges):<br>&#160;&#160;&#160;&#160;<span class="k">return</span> sum(weight <span class="k">for</span> i, j, weight <span class="k">in</span> edges <span class="k">if</span> sides[i] != sides[j])<br><br><span class="k">def</span> <span class="hl">best_cut</span>(samples, nodes, graph):<br>&#160;&#160;&#160;&#160;<span class="s">&quot;&quot;&quot;The best cut among the sampled states, and the largest cut there is.&quot;&quot;&quot;</span><br>&#160;&#160;&#160;&#160;edges = edges_of(graph, nodes)<br>&#160;&#160;&#160;&#160;counts = samples.get_counts()<br>&#160;&#160;&#160;&#160;shots = sum(counts.values())<br>&#160;&#160;&#160;&#160;cuts = {bits: _cut([bits[-<span class="n">1</span> - i] <span class="k">for</span> i <span class="k">in</span> range(nodes)], edges) <span class="k">for</span> bits <span class="k">in</span> counts}<br>&#160;&#160;&#160;&#160;bits = max(cuts, key=<span class="k">lambda</span> b: (cuts[b], counts[b]))<br>&#160;&#160;&#160;&#160;largest = max(_cut((<span class="n">0</span>,) + sides, edges)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">for</span> sides <span class="k">in</span> itertools.product((<span class="n">0</span>, <span class="n">1</span>), repeat=nodes - <span class="n">1</span>))<br>&#160;&#160;&#160;&#160;<span class="k">return</span> {<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="s">&quot;cut&quot;</span>: cuts[bits],<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="s">&quot;ratio&quot;</span>: cuts[bits] / largest,<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="s">&quot;share_on_largest&quot;</span>: sum(counts[b] <span class="k">for</span> b <span class="k">in</span> counts<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">if</span> cuts[b] == largest) / shots,<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="c"># also: partition, mean_cut, largest_cut, ...</span><br>&#160;&#160;&#160;&#160;}</p>
+</div>
+<div class="cutfig rise" style="--i:3;">
+<svg class="graph" aria-label="The envelope graph drawn as two sides of the cut: nodes 2 and 3 on the left, nodes 0, 1 and 4 on the right, with each edge labelled by its weight; six edges cross the dashed cut line, weights 3, 3, 1, 1, 3 and 2, totalling 13" width="650" height="528" viewBox="0 40 640 520" xmlns="http://www.w3.org/2000/svg"><line x1="320" y1="48" x2="320" y2="552" stroke="#161616" stroke-width="3" stroke-dasharray="12 10"/><line x1="560" y1="230" x2="560" y2="370" stroke="#a8a8a8" stroke-width="3"/><line x1="560" y1="370" x2="80" y2="510" stroke="#161616" stroke-width="3"/><line x1="80" y1="510" x2="80" y2="90" stroke="#a8a8a8" stroke-width="3"/><line x1="80" y1="90" x2="560" y2="230" stroke="#161616" stroke-width="3"/><line x1="560" y1="230" x2="80" y2="510" stroke="#161616" stroke-width="3"/><line x1="560" y1="370" x2="80" y2="90" stroke="#161616" stroke-width="3"/><line x1="80" y1="510" x2="560" y2="90" stroke="#161616" stroke-width="3"/><line x1="80" y1="90" x2="560" y2="90" stroke="#161616" stroke-width="3"/><text x="272" y="464" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">2</text><text x="368" y="184" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><text x="368" y="352" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><text x="272" y="212" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">1</text><text x="483" y="167" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">1</text><text x="243" y="100" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><text x="560" y="310" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="400" fill="#6f6f6f" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">1</text><text x="80" y="310" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="400" fill="#6f6f6f" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><circle cx="80" cy="90" r="30" fill="#8a3ffc"/><text x="80" y="100" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">3</text><circle cx="80" cy="510" r="30" fill="#8a3ffc"/><text x="80" y="520" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">2</text><circle cx="560" cy="90" r="30" fill="#0f62fe"/><text x="560" y="100" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">4</text><circle cx="560" cy="230" r="30" fill="#0f62fe"/><text x="560" y="240" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">0</text><circle cx="560" cy="370" r="30" fill="#0f62fe"/><text x="560" y="380" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">1</text></svg>
+<p class="legend"><span style="color:#8a3ffc;">●</span> nodes 2, 3&#160;&#160;┊&#160;&#160;<span style="color:#0f62fe;">●</span> nodes 0, 1, 4</p>
+<p class="legend">88.8% of 2000 shots on ibm_kingston landed on this cut</p>
+</div>
+</div>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>These are the two Python functions the workload names. They live in the repository’s example library, examples/lib/maxcut.py, and the workload calls them by name; the docstrings are shortened here and some None checks left out. cost turns the graph into the observable the Estimator measures: for each edge, weight over two times Z on one end and Z on the other. Two nodes on the same side give plus one, on opposite sides minus one, so the lowest energy belongs to the largest cut; that’s the physics a developer needs to prompt for this. best_cut is ordinary classical post-processing: it reads the counts from the readout, scores every sampled bitstring as a cut, keeps the best, and finds the true largest cut by trying every assignment, which is fine for five nodes. On the right is what came back from ibm_kingston: nodes 2 and 3 on one side, 0, 1 and 4 on the other. The dashed line is the cut: the six black edges cross it, and their weights, 3, 3, 1, 1, 3 and 2, add up to 13 of the graph’s 17; the two grey edges stay on one side. It is the only largest cut of this graph, and 88.8% of the 2000 shots landed on it.</aside>
+</section>
+
+<section id="deploy">
+<p class="eyebrow rise" style="--i:0">04 · Where it runs</p>
+<h2 class="title rise" style="--i:1; margin-bottom:32px;">One workload file, six places to run it</h2>
+<div class="tiles cols-3 where">
+<div class="tile rise" style="--i:2;"><p class="tag">QPU: none · classical: here</p><h3>Ideal simulator</h3><p class="body">Qiskit’s reference primitives and Aer. Exact answers, no noise, no account.</p><p class="cmdline">qwl run w.qwl.yaml</p><p class="st ok">✓ The default: no flag needed</p></div>
+<div class="tile rise" style="--i:3;"><p class="tag">QPU: simulated · classical: here</p><h3>Simulated IBM device</h3><p class="body">A fake backend with a real device’s coupling map and noise model, through the same IBM primitives as hardware.</p><p class="cmdline">--simulator FakeManilaV2</p><p class="st ok">✓ Twirling, mitigation, noise learning</p></div>
+<div class="tile rise" style="--i:4;"><p class="tag">QPU: IBM · classical: here</p><h3>IBM quantum computer</h3><p class="body">A plan first: the compiled circuits, the queue and an approval code. Runs as jobs, a batch or a session.</p><p class="cmdline">--backend ibm_kingston</p><p class="st ok">✓ Run on ibm_kingston, in a session</p></div>
+<div class="tile rise" style="--i:5;"><p class="tag p">QPU: IBM · classical: IBM</p><h3>IBM managed workflow</h3><p class="body">The classical side runs at IBM too. QWL writes the entrypoint and deploy.py, uploads them, and collects the result.</p><p class="cmdline">runtime: managed_workflow</p><p class="st ok">✓ Run at IBM: a Bell pair, MaxCut VQE</p></div>
+<div class="tile rise" style="--i:6;"><p class="tag p">QPU: through QRMI · classical: cluster</p><h3>Slurm cluster with a QPU</h3><p class="body">Generated sbatch files: one allocation for CPUs and QPU, or a chain of jobs, one per task.</p><p class="cmdline">runtime: {type: slurm}</p><p class="st">◐ Slurm stand-in with real QRMI on IBM hardware; no production cluster yet</p></div>
+<div class="tile rise" style="--i:7;"><p class="tag p">QPU: IBM or sim · classical: server</p><h3>Application tier</h3><p class="body">An HTTP service runs registered workloads for apps, with new inputs on each call. Hardware only with a person’s approval.</p><p class="cmdline">POST /workloads/{name}/runs</p><p class="st ok">✓ Deployed behind the MaxCut demo</p></div>
+</div>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>The same workload file runs in six places, and the file itself never changes: a command-line flag or a profile merged over it with -f says where. The ideal simulator is the default: Qiskit’s reference primitives on Aer, exact, with no account. A simulated IBM device, a fake backend such as FakeManilaV2, carries a real machine’s coupling map, gate durations and noise model, and runs through the same IBM Runtime primitives as hardware in local testing mode, so twirling, mitigation and noise learning all work there. On an IBM quantum computer, QWL plans first, the compiled circuits, the queue and an approval code, and runs as separate jobs, a batch, or a session, as we just saw on ibm_kingston. As an IBM managed workflow, the classical side runs at IBM as well: QWL generates the entrypoint and deploy.py, uploads them with qwl deploy, and qwl collect fetches the result; a Bell pair and the MaxCut VQE have run that way on ibm_kingston. On a Slurm cluster with a quantum resource, QWL writes the sbatch files, either one allocation for the CPUs and the QPU or a chain of jobs, one per task, and the jobs reach the QPU through IBM’s Quantum Resource Management Interface, QRMI. To be precise about that one: the generated job files have run with QWL’s stand-in for Slurm, and through the real QRMI library to IBM hardware, but not yet on a production cluster. Finally, an application tier: a small HTTP service holds registered workloads, and a web app calls it with new inputs each time, a new graph for instance. Simulations run on request; hardware runs only under a plan or an approval template that a person approved. That service is what the MaxCut demo page runs on.</aside>
+</section>
+
+<section id="channels">
+<p class="eyebrow rise" style="--i:0; margin-bottom:12px;">04 · Where it runs</p>
+<h2 class="title rise" style="--i:1; font-size:56px; margin-bottom:28px;">How the agent reaches QWL, and QWL reaches IBM</h2>
+<svg class="archsvg rise" style="--i:2;" width="1664" height="580" viewBox="0 0 1664 580" aria-label="Diagram: an AI coding agent, such as Claude Code, reaches the qwl package through MCP tools, with qwl mcp, its first choice, or through the command line, qwl with --json, as a fallback when it has no tools. A web app reaches it through the HTTP service, which calls the command line. The qwl package validates, compiles to Qiskit, simulates, plans with an approval code, and submits and collects. It simulates on the same machine, and reaches IBM Quantum only for an approved plan or template.">
+<defs>
+<marker id="ch-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f62fe"/></marker>
+<marker id="ch-ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3ffc"/></marker>
+<marker id="ch-ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#198038"/></marker>
+</defs>
+<g font-family="IBM Plex Sans, Arial, sans-serif">
+<text x="0" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">WHO ASKS</text>
+<text x="400" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">THE WAY IN</text>
+<text x="860" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">ONE ENGINE</text>
+<text x="1290" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">WHERE IT RUNS</text>
+<rect x="0" y="40" width="360" height="540" fill="#f4f4f4"/>
+<rect x="860" y="40" width="340" height="540" fill="#f4f4f4"/>
+<rect x="1290" y="40" width="374" height="540" fill="#f4f4f4"/>
+
+<rect x="20" y="70" width="320" height="300" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="20" y="70" width="320" height="4" fill="#525252"/>
+<text x="180" y="212" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">AI coding agent</text>
+<text x="180" y="246" font-size="21" fill="#525252" text-anchor="middle">such as Claude Code</text>
+
+<rect x="20" y="430" width="320" height="120" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="20" y="430" width="320" height="4" fill="#525252"/>
+<text x="180" y="482" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Web app</text>
+<text x="180" y="516" font-size="21" fill="#525252" text-anchor="middle">such as the MaxCut demo</text>
+
+<line x1="340" y1="130" x2="876" y2="130" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
+<text x="608" y="114" font-size="22" font-weight="600" fill="#161616" text-anchor="middle">MCP tools</text>
+<text x="608" y="162" font-size="20" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl mcp</text>
+<text x="608" y="190" font-size="19" fill="#525252" text-anchor="middle">first choice, once it’s set up</text>
+
+<line x1="340" y1="310" x2="876" y2="310" stroke="#0f62fe" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#ch-ah)"/>
+<text x="608" y="294" font-size="22" font-weight="600" fill="#161616" text-anchor="middle">Command line</text>
+<text x="608" y="342" font-size="20" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl … --json</text>
+<text x="608" y="370" font-size="19" fill="#525252" text-anchor="middle">fallback, when there are no tools</text>
+
+<line x1="340" y1="490" x2="446" y2="490" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
+<text x="393" y="474" font-size="20" fill="#161616" text-anchor="middle">HTTP</text>
+<rect x="450" y="430" width="270" height="120" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="450" y="430" width="270" height="4" fill="#525252"/>
+<text x="585" y="482" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">HTTP service</text>
+<text x="585" y="516" font-size="21" fill="#525252" text-anchor="middle">for apps, not agents</text>
+<line x1="720" y1="490" x2="876" y2="490" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
+<text x="798" y="474" font-size="18" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl --json</text>
+
+<rect x="880" y="60" width="300" height="500" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="880" y="60" width="300" height="6" fill="#0f62fe"/>
+<text x="900" y="114" font-size="28" font-weight="600" fill="#161616">The qwl package</text>
+<text x="900" y="146" font-size="20" fill="#525252">the same checks every way</text>
+<rect x="900" y="170" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="206" font-size="22" fill="#161616">validate</text>
+<rect x="900" y="244" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="280" font-size="22" fill="#161616">compile to Qiskit</text>
+<rect x="900" y="318" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="354" font-size="22" fill="#161616">simulate</text>
+<rect x="900" y="392" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="428" font-size="22" fill="#161616">plan → approval code</text>
+<rect x="900" y="466" width="260" height="56" fill="#f4f4f4"/>
+<text x="916" y="502" font-size="22" fill="#161616">submit · collect</text>
+
+<line x1="1180" y1="190" x2="1306" y2="190" stroke="#198038" stroke-width="3" marker-end="url(#ch-ahg)"/>
+<text x="1243" y="174" font-size="21" fill="#161616" text-anchor="middle">simulate</text>
+<rect x="1310" y="130" width="334" height="120" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="1310" y="130" width="334" height="4" fill="#198038"/>
+<text x="1477" y="182" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Simulator</text>
+<text x="1477" y="216" font-size="21" fill="#525252" text-anchor="middle">on the same machine</text>
+
+<line x1="1180" y1="440" x2="1306" y2="440" stroke="#8a3ffc" stroke-width="3" marker-end="url(#ch-ahp)"/>
+<text x="1243" y="424" font-size="21" fill="#161616" text-anchor="middle">submit</text>
+<rect x="1310" y="370" width="334" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="1310" y="370" width="334" height="4" fill="#8a3ffc"/>
+<text x="1477" y="422" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">IBM Quantum</text>
+<text x="1477" y="456" font-size="21" fill="#525252" text-anchor="middle">only for a plan or template</text>
+<text x="1477" y="486" font-size="21" fill="#525252" text-anchor="middle">a person approved</text>
+</g>
+</svg>
+<p class="archcap rise" style="--i:3;">Tools first. The command line is never a way around a tool that refused, and hardware always needs a person’s approval.</p>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>How does the agent actually talk to QWL, and QWL to IBM? Two kinds of client, three ways in, one engine. An AI coding agent, such as Claude Code, has two ways in. The first choice is QWL’s MCP server, qwl mcp: eleven tools the agent calls directly, such as qwl_validate, qwl_simulate, qwl_plan, qwl_submit and qwl_collect. Setting it up is a few lines of JSON in the project that start qwl mcp. When an agent has no tools, but has a terminal with qwl installed, it uses the command line instead, with --json so it can read the answers. Both have run through to IBM hardware. The tools and the commands are the same operations under two spellings: qwl_simulate is qwl run, qwl_submit is qwl submit with the approval code. The third way in is for applications, not agents: a small HTTP service that holds registered workloads and runs them with new inputs, and it calls the command line underneath. The MaxCut demo runs on it, as we’ll see next. All three end up in the same Python package, with the same checks: it validates, compiles to Qiskit, simulates on the local machine, plans and issues an approval code, then submits and collects. Simulations never leave the machine. Only submit reaches IBM, through Qiskit’s runtime client, and only for a plan a person approved, or a template a person approved for a service. So does one fall back to the other? Yes, in one direction only, and the skill the agent follows spells it out. Tools first. The command line only when there are no tools and a terminal has qwl. It is never a way around a tool: if a tool errors or refuses, the agent reports that and stops. With neither, it says so rather than writing Qiskit by hand. And hardware is guarded either way: qwl_submit needs the plan’s approval code and is switched off unless the server was started with --allow-submit.</aside>
+</section>
+
+<section id="demo-app">
+<p class="eyebrow rise" style="--i:0">04 · Where it runs</p>
+<h2 class="title rise" style="--i:1; margin-bottom:40px;">The application tier, live: MaxCut by VQE</h2>
+<div class="demo">
+<img class="shot rise" style="--i:2;" src="images/maxcut-demo.webp" alt="The MaxCut demo page: a seven-node graph split by a dashed line into side 0 and side 1, the readout's bitstrings with cut 12 marked, and Simulate and Run on IBM Quantum buttons">
+<div class="side rise" style="--i:3;">
+<p class="pt"><b>A web page, not a terminal.</b> Draw a graph or pick a preset; each run sends it to the QWL service as the workload’s input.</p>
+<p class="pt"><b>Simulate</b> answers at once. <b>Run on IBM Quantum</b> goes to hardware only when the signed-in presenter starts it.</p>
+<p class="pt"><b>Five steps</b> explain the answer: energy, circuit, search, readout, and the cut.</p>
+<p class="go">Try it: <a href="https://maxcut-demo.onrender.com/">maxcut-demo.onrender.com</a></p>
+</div>
+</div>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>This is the application tier, live: the HTTP service from the last slide, in use. The MaxCut demo is an ordinary web page; behind it, the small QWL service holds the MaxCut workload, and each click sends the graph on the page as that workload’s input, so the workload file never changes. Simulate runs it on a simulator straight away. Run on IBM Quantum sends it to a real machine, but only when the signed-in presenter starts it, under an approval that a person gave. The tabs walk through the energy, the circuit, the optimizer’s search, the readout, and the answer: here the readout puts 52.8% of the shots on a cut of 12, the largest for this graph. Click the link to open it.</aside>
+</section>
+
+<section id="maxcut-arch">
+<p class="eyebrow rise" style="--i:0; margin-bottom:12px;">04 · Where it runs</p>
+<h2 class="title rise" style="--i:1; font-size:56px; margin-bottom:28px;">The MaxCut demo at runtime</h2>
+<svg class="archsvg rise" style="--i:2;" width="1664" height="580" viewBox="0 0 1664 580" aria-label="Diagram: the page in the browser sends a graph to the demo’s server, which sends inputs and its key to the QWL service. The QWL service holds the workload file and an approved template, and runs qwl run, submit and collect. It simulates on Aer in its own container, and runs on an IBM quantum computer only under the approved template, in one session.">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f62fe"/></marker>
+<marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3ffc"/></marker>
+<marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#198038"/></marker>
+</defs>
+<g font-family="IBM Plex Sans, Arial, sans-serif">
+<text x="0" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">CLIENT</text>
+<text x="350" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">APPLICATION SERVER · ON RENDER</text>
+<text x="1310" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">IBM QUANTUM</text>
+<rect x="0" y="40" width="290" height="540" fill="#f4f4f4"/>
+<rect x="350" y="40" width="900" height="540" fill="#f4f4f4"/>
+<rect x="1310" y="40" width="354" height="540" fill="#f4f4f4"/>
+
+<rect x="25" y="160" width="240" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="25" y="160" width="240" height="4" fill="#525252"/>
+<text x="145" y="218" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">The page</text>
+<text x="145" y="254" font-size="22" fill="#525252" text-anchor="middle">in the browser</text>
+
+<rect x="380" y="160" width="240" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="380" y="160" width="240" height="4" fill="#525252"/>
+<text x="500" y="218" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">Demo server</text>
+<text x="500" y="254" font-size="22" fill="#525252" text-anchor="middle">holds the key</text>
+
+<rect x="760" y="100" width="450" height="280" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="760" y="100" width="450" height="6" fill="#0f62fe"/>
+<text x="785" y="156" font-size="30" font-weight="600" fill="#161616">QWL service</text>
+<rect x="1118" y="130" width="70" height="34" fill="#0f62fe"/>
+<text x="1153" y="154" font-size="20" font-weight="600" fill="#ffffff" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">QWL</text>
+<rect x="785" y="182" width="400" height="50" fill="#f4f4f4"/>
+<text x="805" y="215" font-size="21" fill="#a2191f" font-family="IBM Plex Mono, Courier New, monospace">maxcut-vqe.qwl.yaml</text>
+<rect x="785" y="242" width="400" height="50" fill="#f4f4f4"/>
+<text x="805" y="275" font-size="22" fill="#161616">template, approved by a person</text>
+<rect x="785" y="302" width="400" height="50" fill="#f4f4f4"/>
+<text x="805" y="335" font-size="21" fill="#a2191f" font-family="IBM Plex Mono, Courier New, monospace">qwl run · submit · collect</text>
+
+<rect x="855" y="460" width="260" height="96" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="855" y="460" width="260" height="4" fill="#198038"/>
+<text x="985" y="506" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Aer simulator</text>
+<text x="985" y="538" font-size="21" fill="#525252" text-anchor="middle">same container</text>
+
+<rect x="1326" y="160" width="324" height="140" fill="#ffffff" stroke="#c6c6c6"/>
+<rect x="1326" y="160" width="324" height="4" fill="#8a3ffc"/>
+<text x="1488" y="214" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">Quantum computer</text>
+<text x="1488" y="250" font-size="22" fill="#525252" text-anchor="middle">such as ibm_kingston</text>
+<text x="1488" y="280" font-size="22" fill="#525252" text-anchor="middle">one session a run</text>
+
+<line x1="265" y1="230" x2="376" y2="230" stroke="#0f62fe" stroke-width="3" marker-end="url(#ah)"/>
+<text x="322" y="214" font-size="21" fill="#161616" text-anchor="middle">graph</text>
+
+<line x1="620" y1="230" x2="756" y2="230" stroke="#0f62fe" stroke-width="3" marker-end="url(#ah)"/>
+<text x="688" y="214" font-size="21" fill="#161616" text-anchor="middle">inputs</text>
+<text x="688" y="262" font-size="21" fill="#161616" text-anchor="middle">+ key</text>
+
+<line x1="1210" y1="230" x2="1322" y2="230" stroke="#8a3ffc" stroke-width="3" marker-end="url(#ahp)"/>
+<text x="1266" y="214" font-size="21" fill="#161616" text-anchor="middle">hardware</text>
+<text x="1266" y="262" font-size="19" fill="#525252" text-anchor="middle">template only</text>
+
+<line x1="985" y1="380" x2="985" y2="456" stroke="#198038" stroke-width="3" marker-end="url(#ahg)"/>
+<text x="1000" y="425" font-size="21" fill="#161616">simulate</text>
+</g>
+</svg>
+<p class="archcap rise" style="--i:3;">QWL lives only in the service: the page and the demo’s server never see the language.</p>
+<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
+<aside>Here is the MaxCut demo you just saw, at runtime. On the left, the page in the visitor’s browser. You draw a graph of three to eight nodes. Anyone can press Simulate; only the presenter, signed in, can run it on IBM Quantum. The page holds no key and no Qiskit, and never names the language. It sends the graph to the demo’s own server, a small web server with no Qiskit either. That server checks the graph, limits each visitor to twenty simulations in ten minutes, and holds the key for the QWL service in its own secrets. It passes on only inputs, with its key. The QWL service is where QWL does the work. It holds the workload file, maxcut-vqe.qwl.yaml, and an approval template that a person approved once, at a terminal on the service’s machine; no web request can approve one. A request carries inputs, never YAML or code. A simulation runs with qwl run on Aer, in the same container. A hardware run goes to IBM only under that template: QWL checks that it is active, that the workload hasn’t changed, and that the machine, the inputs and the day’s budget are within it, then qwl submit sends it and qwl collect fetches it. On IBM, one session holds the QPU for the whole search: an estimator job for each optimizer step, then one sample. Results come back the same way, step by step, and the page shows the cut forming.</aside>
+</section>
+
 <section id="qwl-ref">
 <div class="refhead">
-<p class="eyebrow rise" style="--i:0; margin:0;">02 · How it works</p>
+<p class="eyebrow rise" style="--i:0; margin:0;">Reference</p>
 <div class="legend rise" style="--i:2;">
 <div class="lg"><p class="kw">keyword</p><p class="ds">typed as shown</p></div>
 <div class="lg"><p class="uv">‹value›</p><p class="ds">yours to choose</p></div>
@@ -172,229 +395,6 @@ addEventListener('resize',fit);fit();
 </div>
 <p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
 <aside>This is QWL, the Quantum Workload Language, on one slide: something to keep beside you, not to read aloud. The colours say what each piece is: red bold words are keywords, typed exactly as shown; teal words in angle brackets are yours to choose, such as a circuit's name or a number; blue words are the outputs a task gives back; plain grey text says what something means. Left to right. The file is one YAML document; only qwl and name are required, and tasks is where the work is. Leave target out and it runs on the ideal simulator; the same file moves to a simulated device or a real IBM backend from the command line, without being edited. A circuit has exactly one source, often inline ops, where the roles are written rather than positional: parameters in the gate's parentheses, qubits after the colon. Every task has exactly one verb, and each verb gives back plain-named outputs: counts, values, parameters, result. Another task or the outputs section uses one by reference, tasks dot the task's name dot the output, and that reference is also what orders the tasks: a task runs after the tasks it refers to. A list in bind is a sweep, and the results take its shape. Expect says what a right answer looks like, and every run checks it.</aside>
-</section>
-
-<section id="channels">
-<p class="eyebrow rise" style="--i:0; margin-bottom:12px;">02 · How it works</p>
-<h2 class="title rise" style="--i:1; font-size:56px; margin-bottom:28px;">How the agent reaches QWL, and QWL reaches IBM</h2>
-<svg class="archsvg rise" style="--i:2;" width="1664" height="580" viewBox="0 0 1664 580" aria-label="Diagram: an AI coding agent, such as Claude Code, reaches the qwl package through MCP tools, with qwl mcp, its first choice, or through the command line, qwl with --json, as a fallback when it has no tools. A web app reaches it through the HTTP service, which calls the command line. The qwl package validates, compiles to Qiskit, simulates, plans with an approval code, and submits and collects. It simulates on the same machine, and reaches IBM Quantum only for an approved plan or template.">
-<defs>
-<marker id="ch-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f62fe"/></marker>
-<marker id="ch-ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3ffc"/></marker>
-<marker id="ch-ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#198038"/></marker>
-</defs>
-<g font-family="IBM Plex Sans, Arial, sans-serif">
-<text x="0" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">WHO ASKS</text>
-<text x="400" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">THE WAY IN</text>
-<text x="860" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">ONE ENGINE</text>
-<text x="1290" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">WHERE IT RUNS</text>
-<rect x="0" y="40" width="360" height="540" fill="#f4f4f4"/>
-<rect x="860" y="40" width="340" height="540" fill="#f4f4f4"/>
-<rect x="1290" y="40" width="374" height="540" fill="#f4f4f4"/>
-
-<rect x="20" y="70" width="320" height="300" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="20" y="70" width="320" height="4" fill="#525252"/>
-<text x="180" y="212" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">AI coding agent</text>
-<text x="180" y="246" font-size="21" fill="#525252" text-anchor="middle">such as Claude Code</text>
-
-<rect x="20" y="430" width="320" height="120" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="20" y="430" width="320" height="4" fill="#525252"/>
-<text x="180" y="482" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Web app</text>
-<text x="180" y="516" font-size="21" fill="#525252" text-anchor="middle">such as the MaxCut demo</text>
-
-<line x1="340" y1="130" x2="876" y2="130" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
-<text x="608" y="114" font-size="22" font-weight="600" fill="#161616" text-anchor="middle">MCP tools</text>
-<text x="608" y="162" font-size="20" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl mcp</text>
-<text x="608" y="190" font-size="19" fill="#525252" text-anchor="middle">first choice, once it’s set up</text>
-
-<line x1="340" y1="310" x2="876" y2="310" stroke="#0f62fe" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#ch-ah)"/>
-<text x="608" y="294" font-size="22" font-weight="600" fill="#161616" text-anchor="middle">Command line</text>
-<text x="608" y="342" font-size="20" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl … --json</text>
-<text x="608" y="370" font-size="19" fill="#525252" text-anchor="middle">fallback, when there are no tools</text>
-
-<line x1="340" y1="490" x2="446" y2="490" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
-<text x="393" y="474" font-size="20" fill="#161616" text-anchor="middle">HTTP</text>
-<rect x="450" y="430" width="270" height="120" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="450" y="430" width="270" height="4" fill="#525252"/>
-<text x="585" y="482" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">HTTP service</text>
-<text x="585" y="516" font-size="21" fill="#525252" text-anchor="middle">for apps, not agents</text>
-<line x1="720" y1="490" x2="876" y2="490" stroke="#0f62fe" stroke-width="3" marker-end="url(#ch-ah)"/>
-<text x="798" y="474" font-size="18" fill="#a2191f" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">qwl --json</text>
-
-<rect x="880" y="60" width="300" height="500" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="880" y="60" width="300" height="6" fill="#0f62fe"/>
-<text x="900" y="114" font-size="28" font-weight="600" fill="#161616">The qwl package</text>
-<text x="900" y="146" font-size="20" fill="#525252">the same checks every way</text>
-<rect x="900" y="170" width="260" height="56" fill="#f4f4f4"/>
-<text x="916" y="206" font-size="22" fill="#161616">validate</text>
-<rect x="900" y="244" width="260" height="56" fill="#f4f4f4"/>
-<text x="916" y="280" font-size="22" fill="#161616">compile to Qiskit</text>
-<rect x="900" y="318" width="260" height="56" fill="#f4f4f4"/>
-<text x="916" y="354" font-size="22" fill="#161616">simulate</text>
-<rect x="900" y="392" width="260" height="56" fill="#f4f4f4"/>
-<text x="916" y="428" font-size="22" fill="#161616">plan → approval code</text>
-<rect x="900" y="466" width="260" height="56" fill="#f4f4f4"/>
-<text x="916" y="502" font-size="22" fill="#161616">submit · collect</text>
-
-<line x1="1180" y1="190" x2="1306" y2="190" stroke="#198038" stroke-width="3" marker-end="url(#ch-ahg)"/>
-<text x="1243" y="174" font-size="21" fill="#161616" text-anchor="middle">simulate</text>
-<rect x="1310" y="130" width="334" height="120" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="1310" y="130" width="334" height="4" fill="#198038"/>
-<text x="1477" y="182" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Simulator</text>
-<text x="1477" y="216" font-size="21" fill="#525252" text-anchor="middle">on the same machine</text>
-
-<line x1="1180" y1="440" x2="1306" y2="440" stroke="#8a3ffc" stroke-width="3" marker-end="url(#ch-ahp)"/>
-<text x="1243" y="424" font-size="21" fill="#161616" text-anchor="middle">submit</text>
-<rect x="1310" y="370" width="334" height="140" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="1310" y="370" width="334" height="4" fill="#8a3ffc"/>
-<text x="1477" y="422" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">IBM Quantum</text>
-<text x="1477" y="456" font-size="21" fill="#525252" text-anchor="middle">only for a plan or template</text>
-<text x="1477" y="486" font-size="21" fill="#525252" text-anchor="middle">a person approved</text>
-</g>
-</svg>
-<p class="archcap rise" style="--i:3;">Tools first. The command line is never a way around a tool that refused, and hardware always needs a person’s approval.</p>
-<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
-<aside>How does the agent actually talk to QWL, and QWL to IBM? Two kinds of client, three ways in, one engine. An AI coding agent, such as Claude Code, has two ways in. The first choice is QWL’s MCP server, qwl mcp: eleven tools the agent calls directly, such as qwl_validate, qwl_simulate, qwl_plan, qwl_submit and qwl_collect. Setting it up is a few lines of JSON in the project that start qwl mcp. When an agent has no tools, but has a terminal with qwl installed, it uses the command line instead, with --json so it can read the answers. Both have run through to IBM hardware. The tools and the commands are the same operations under two spellings: qwl_simulate is qwl run, qwl_submit is qwl submit with the approval code. The third way in is for applications, not agents: a small HTTP service that holds registered workloads and runs them with new inputs, and it calls the command line underneath. The MaxCut demo runs on it, as we’ll see later. All three end up in the same Python package, with the same checks: it validates, compiles to Qiskit, simulates on the local machine, plans and issues an approval code, then submits and collects. Simulations never leave the machine. Only submit reaches IBM, through Qiskit’s runtime client, and only for a plan a person approved, or a template a person approved for a service. So does one fall back to the other? Yes, in one direction only, and the skill the agent follows spells it out. Tools first. The command line only when there are no tools and a terminal has qwl. It is never a way around a tool: if a tool errors or refuses, the agent reports that and stops. With neither, it says so rather than writing Qiskit by hand. And hardware is guarded either way: qwl_submit needs the plan’s approval code and is switched off unless the server was started with --allow-submit.</aside>
-</section>
-
-<section id="hardware">
-<p class="eyebrow rise" style="--i:0">03 · On a real quantum computer</p>
-<h2 class="title rise" style="--i:1; margin-bottom:16px;">A real workload on a real machine, in one session</h2>
-<p class="ask rise" style="--i:2;"><b>Ask:</b> “Find the largest cut of a graph shaped like an envelope, with weights random from 1 to 3, by VQE on ibm_kingston.”</p>
-<div class="hw rise" style="--i:3;">
-<div class="panel">
-<p class="panel-head">maxcut-envelope.qwl.yaml · the whole file · <span class="hl">underlined</span>: Python, on the next slide</p>
-<div class="code-cols"><p class="code sm"><span class="k">qwl</span>: <span class="s">&quot;0.3&quot;</span><br><span class="k">name</span>: <span class="s">maxcut-envelope</span><br><span class="k">target</span>:<br>&#160;&#160;<span class="k">seed</span>: <span class="n">7</span><br>&#160;&#160;<span class="k">mode</span>: <span class="s">session</span><br>&#160;&#160;<span class="k">max_time</span>: <span class="s">30m</span><br><span class="k">circuits</span>:<br>&#160;&#160;<span class="k">ansatz</span>:<br>&#160;&#160;&#160;&#160;<span class="k">python</span>: <span class="s">lib.maxcut:ansatz</span><br>&#160;&#160;&#160;&#160;<span class="k">args</span>: {nodes: <span class="n">5</span>, layers: <span class="n">0</span>}<br>&#160;&#160;&#160;&#160;<span class="k">measure_all</span>: <span class="s">true</span><br><span class="k">observables</span>:<br>&#160;&#160;<span class="k">cost</span>:<br>&#160;&#160;&#160;&#160;<span class="k">python</span>: <span class="hl">lib.maxcut:cost</span><br>&#160;&#160;&#160;&#160;<span class="k">args</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">nodes</span>: <span class="n">5</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">graph</span>: <span class="c">&envelope</span> [[<span class="n">0</span>,<span class="n">1</span>,<span class="n">1</span>], [<span class="n">1</span>,<span class="n">2</span>,<span class="n">2</span>], [<span class="n">2</span>,<span class="n">3</span>,<span class="n">3</span>], [<span class="n">3</span>,<span class="n">0</span>,<span class="n">3</span>],<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;[<span class="n">0</span>,<span class="n">2</span>,<span class="n">3</span>], [<span class="n">1</span>,<span class="n">3</span>,<span class="n">1</span>], [<span class="n">2</span>,<span class="n">4</span>,<span class="n">1</span>], [<span class="n">3</span>,<span class="n">4</span>,<span class="n">3</span>]]<br><span class="k">tasks</span>:<br>&#160;&#160;<span class="k">search</span>:<br>&#160;&#160;&#160;&#160;<span class="k">minimize</span>: <span class="s">cost</span><br>&#160;&#160;&#160;&#160;<span class="k">circuit</span>: <span class="s">ansatz</span><br>&#160;&#160;&#160;&#160;<span class="k">initial</span>: {random: {seed: <span class="n">5</span>, low: <span class="n">1.1</span>, high: <span class="n">2.0</span>}}</p><p class="code sm">&#160;&#160;&#160;&#160;<span class="k">optimizer</span>: {method: <span class="s">COBYLA</span>, max_iterations: <span class="n">30</span>}<br>&#160;&#160;&#160;&#160;<span class="k">precision</span>: <span class="n">0.05</span><br>&#160;&#160;&#160;&#160;<span class="k">options</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">resilience_level</span>: <span class="n">0</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">twirling</span>: {enable_measure: <span class="s">false</span>}<br>&#160;&#160;<span class="k">readout</span>:<br>&#160;&#160;&#160;&#160;<span class="k">sample</span>: <span class="s">ansatz</span><br>&#160;&#160;&#160;&#160;<span class="k">bind</span>: {t: <span class="s">&quot;${tasks.search.parameters}&quot;</span>}<br>&#160;&#160;&#160;&#160;<span class="k">shots</span>: <span class="n">2000</span><br>&#160;&#160;<span class="k">answer</span>:<br>&#160;&#160;&#160;&#160;<span class="k">compute</span>: {python: <span class="hl">&quot;lib.maxcut:best_cut&quot;</span>}<br>&#160;&#160;&#160;&#160;<span class="k">args</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">samples</span>: <span class="s">${tasks.readout.samples}</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">nodes</span>: <span class="n">5</span><br>&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">graph</span>: <span class="c">*envelope</span><br><span class="k">outputs</span>:<br>&#160;&#160;<span class="k">cut</span>: <span class="s">${tasks.answer.result.cut}</span><br>&#160;&#160;<span class="k">share</span>: <span class="s">${tasks.answer.result.share_on_largest}</span><br><span class="k">expect</span>:<br>&#160;&#160;- <span class="k">name</span>: <span class="s">found_the_largest_cut</span><br>&#160;&#160;&#160;&#160;<span class="k">value</span>: <span class="s">${tasks.answer.result.ratio}</span><br>&#160;&#160;&#160;&#160;<span class="k">at_least</span>: <span class="n">1</span></p></div>
-</div>
-<div class="stats">
-<p class="label">ibm_kingston · 9 December 2026</p>
-<div class="si"><p class="num">13 of 17</p><p class="body">the largest cut, by weight</p></div>
-<div class="si"><p class="num">88.8%</p><p class="body">of shots on a largest cut</p></div>
-<div class="si"><p class="num">31 jobs</p><p class="body">one session, about 6 minutes</p></div>
-<div class="si"><p class="num p">4 min 55 s</p><p class="body">charged for the session (4.92 RUs); the jobs took 63 s</p></div>
-</div>
-</div>
-<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
-<aside>Now a real workload on a real machine. The ask was for the largest cut of a graph shaped like an envelope, a square with both diagonals and a flap, five nodes and eight edges, with weights drawn at random from 1 to 3. What you see is the whole file the agent writes for it, and every line is a concept: the target and its session, the circuit, the cost observable built from the graph, a minimize task with its optimizer and precision, the runtime options, a readout that samples the best parameters, a classical step that reads the cut, and an expect line that says what success means. Why a session: VQE is a loop. The optimizer sends a circuit, reads the energy, adjusts and sends again, thirty times. As separate jobs, every step would wait in the queue again; in session mode one session holds the QPU for the whole search. QWL planned it first: five qubits, no two-qubit gates, depth five after compiling, zero jobs waiting, and an approval code. Nothing was sent until a person said yes. It ran on ibm_kingston on 9 December: thirty search jobs and one readout in about six minutes. It found the largest cut, 13 of the 17 total weight, sides {2, 3} and {0, 1, 4}, with 88.8% of 2000 shots on a largest cut; both expectations passed. The ideal simulator gave the same cut with 60%. One more concept: a session is charged for the time it holds the machine. The jobs took 63 seconds; IBM charged the session 4 minutes 55 seconds, 4.92 RUs. The run itself used examples/15-maxcut-vqe.qwl.yaml with this graph given as an input; the file on the slide is the same workload with the graph written in, and gives the same answer.</aside>
-</section>
-
-<section id="python">
-<p class="eyebrow rise" style="--i:0">03 · On a real quantum computer</p>
-<h2 class="title rise" style="--i:1; margin-bottom:32px;">The Python the workload calls, and the cut it found</h2>
-<div class="pycut">
-<div class="panel rise" style="--i:2; align-self:start;">
-<p class="panel-head">examples/lib/maxcut.py · cost and best_cut, abridged</p>
-<p class="code py"><span class="k">def</span> <span class="hl">cost</span>(nodes, graph):<br>&#160;&#160;&#160;&#160;<span class="s">&quot;&quot;&quot;weight/2 * Z_i Z_j summed over the edges: lowest at the largest cut.&quot;&quot;&quot;</span><br>&#160;&#160;&#160;&#160;terms = [(<span class="s">&quot;ZZ&quot;</span>, [i, j], weight / <span class="n">2</span>) <span class="k">for</span> i, j, weight <span class="k">in</span> edges_of(graph, nodes)]<br>&#160;&#160;&#160;&#160;<span class="k">return</span> SparsePauliOp.from_sparse_list(terms, num_qubits=nodes).simplify()<br><br><span class="k">def</span> _cut(sides, edges):<br>&#160;&#160;&#160;&#160;<span class="k">return</span> sum(weight <span class="k">for</span> i, j, weight <span class="k">in</span> edges <span class="k">if</span> sides[i] != sides[j])<br><br><span class="k">def</span> <span class="hl">best_cut</span>(samples, nodes, graph):<br>&#160;&#160;&#160;&#160;<span class="s">&quot;&quot;&quot;The best cut among the sampled states, and the largest cut there is.&quot;&quot;&quot;</span><br>&#160;&#160;&#160;&#160;edges = edges_of(graph, nodes)<br>&#160;&#160;&#160;&#160;counts = samples.get_counts()<br>&#160;&#160;&#160;&#160;shots = sum(counts.values())<br>&#160;&#160;&#160;&#160;cuts = {bits: _cut([bits[-<span class="n">1</span> - i] <span class="k">for</span> i <span class="k">in</span> range(nodes)], edges) <span class="k">for</span> bits <span class="k">in</span> counts}<br>&#160;&#160;&#160;&#160;bits = max(cuts, key=<span class="k">lambda</span> b: (cuts[b], counts[b]))<br>&#160;&#160;&#160;&#160;largest = max(_cut((<span class="n">0</span>,) + sides, edges)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">for</span> sides <span class="k">in</span> itertools.product((<span class="n">0</span>, <span class="n">1</span>), repeat=nodes - <span class="n">1</span>))<br>&#160;&#160;&#160;&#160;<span class="k">return</span> {<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="s">&quot;cut&quot;</span>: cuts[bits],<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="s">&quot;ratio&quot;</span>: cuts[bits] / largest,<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="s">&quot;share_on_largest&quot;</span>: sum(counts[b] <span class="k">for</span> b <span class="k">in</span> counts<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="k">if</span> cuts[b] == largest) / shots,<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="c"># also: partition, mean_cut, largest_cut, ...</span><br>&#160;&#160;&#160;&#160;}</p>
-</div>
-<div class="cutfig rise" style="--i:3;">
-<svg class="graph" aria-label="The envelope graph drawn as two sides of the cut: nodes 2 and 3 on the left, nodes 0, 1 and 4 on the right, with each edge labelled by its weight; six edges cross the dashed cut line, weights 3, 3, 1, 1, 3 and 2, totalling 13" width="650" height="528" viewBox="0 40 640 520" xmlns="http://www.w3.org/2000/svg"><line x1="320" y1="48" x2="320" y2="552" stroke="#161616" stroke-width="3" stroke-dasharray="12 10"/><line x1="560" y1="230" x2="560" y2="370" stroke="#a8a8a8" stroke-width="3"/><line x1="560" y1="370" x2="80" y2="510" stroke="#161616" stroke-width="3"/><line x1="80" y1="510" x2="80" y2="90" stroke="#a8a8a8" stroke-width="3"/><line x1="80" y1="90" x2="560" y2="230" stroke="#161616" stroke-width="3"/><line x1="560" y1="230" x2="80" y2="510" stroke="#161616" stroke-width="3"/><line x1="560" y1="370" x2="80" y2="90" stroke="#161616" stroke-width="3"/><line x1="80" y1="510" x2="560" y2="90" stroke="#161616" stroke-width="3"/><line x1="80" y1="90" x2="560" y2="90" stroke="#161616" stroke-width="3"/><text x="272" y="464" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">2</text><text x="368" y="184" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><text x="368" y="352" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><text x="272" y="212" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">1</text><text x="483" y="167" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">1</text><text x="243" y="100" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="600" fill="#161616" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><text x="560" y="310" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="400" fill="#6f6f6f" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">1</text><text x="80" y="310" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="30" font-weight="400" fill="#6f6f6f" stroke="#ffffff" stroke-width="10" stroke-linejoin="round" paint-order="stroke">3</text><circle cx="80" cy="90" r="30" fill="#8a3ffc"/><text x="80" y="100" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">3</text><circle cx="80" cy="510" r="30" fill="#8a3ffc"/><text x="80" y="520" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">2</text><circle cx="560" cy="90" r="30" fill="#0f62fe"/><text x="560" y="100" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">4</text><circle cx="560" cy="230" r="30" fill="#0f62fe"/><text x="560" y="240" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">0</text><circle cx="560" cy="370" r="30" fill="#0f62fe"/><text x="560" y="380" text-anchor="middle" font-family="IBM Plex Sans, Arial, sans-serif" font-size="28" font-weight="600" fill="#ffffff">1</text></svg>
-<p class="legend"><span style="color:#8a3ffc;">●</span> nodes 2, 3&#160;&#160;┊&#160;&#160;<span style="color:#0f62fe;">●</span> nodes 0, 1, 4</p>
-<p class="legend">88.8% of 2000 shots on ibm_kingston landed on this cut</p>
-</div>
-</div>
-<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
-<aside>These are the two Python functions the workload names. They live in the repository’s example library, examples/lib/maxcut.py, and the workload calls them by name; the docstrings are shortened here and some None checks left out. cost turns the graph into the observable the Estimator measures: for each edge, weight over two times Z on one end and Z on the other. Two nodes on the same side give plus one, on opposite sides minus one, so the lowest energy belongs to the largest cut; that’s the physics a developer needs to prompt for this. best_cut is ordinary classical post-processing: it reads the counts from the readout, scores every sampled bitstring as a cut, keeps the best, and finds the true largest cut by trying every assignment, which is fine for five nodes. On the right is what came back from ibm_kingston: nodes 2 and 3 on one side, 0, 1 and 4 on the other. The dashed line is the cut: the six black edges cross it, and their weights, 3, 3, 1, 1, 3 and 2, add up to 13 of the graph’s 17; the two grey edges stay on one side. It is the only largest cut of this graph, and 88.8% of the 2000 shots landed on it.</aside>
-</section>
-
-<section id="deploy">
-<p class="eyebrow rise" style="--i:0">04 · Where it runs</p>
-<h2 class="title rise" style="--i:1; margin-bottom:32px;">One workload file, six places to run it</h2>
-<div class="tiles cols-3 where">
-<div class="tile rise" style="--i:2;"><p class="tag">QPU: none · classical: here</p><h3>Ideal simulator</h3><p class="body">Qiskit’s reference primitives and Aer. Exact answers, no noise, no account.</p><p class="cmdline">qwl run w.qwl.yaml</p><p class="st ok">✓ The default: no flag needed</p></div>
-<div class="tile rise" style="--i:3;"><p class="tag">QPU: simulated · classical: here</p><h3>Simulated IBM device</h3><p class="body">A fake backend with a real device’s coupling map and noise model, through the same IBM primitives as hardware.</p><p class="cmdline">--simulator FakeManilaV2</p><p class="st ok">✓ Twirling, mitigation, noise learning</p></div>
-<div class="tile rise" style="--i:4;"><p class="tag">QPU: IBM · classical: here</p><h3>IBM quantum computer</h3><p class="body">A plan first: the compiled circuits, the queue and an approval code. Runs as jobs, a batch or a session.</p><p class="cmdline">--backend ibm_kingston</p><p class="st ok">✓ Run on ibm_kingston, in a session</p></div>
-<div class="tile rise" style="--i:5;"><p class="tag p">QPU: IBM · classical: IBM</p><h3>IBM managed workflow</h3><p class="body">The classical side runs at IBM too. QWL writes the entrypoint and deploy.py, uploads them, and collects the result.</p><p class="cmdline">runtime: managed_workflow</p><p class="st ok">✓ Run at IBM: a Bell pair, MaxCut VQE</p></div>
-<div class="tile rise" style="--i:6;"><p class="tag p">QPU: through QRMI · classical: cluster</p><h3>Slurm cluster with a QPU</h3><p class="body">Generated sbatch files: one allocation for CPUs and QPU, or a chain of jobs, one per task.</p><p class="cmdline">runtime: {type: slurm}</p><p class="st">◐ Slurm stand-in with real QRMI on IBM hardware; no production cluster yet</p></div>
-<div class="tile rise" style="--i:7;"><p class="tag p">QPU: IBM or sim · classical: server</p><h3>Application tier</h3><p class="body">An HTTP service runs registered workloads for apps, with new inputs on each call. Hardware only with a person’s approval.</p><p class="cmdline">POST /workloads/{name}/runs</p><p class="st ok">✓ Deployed behind the MaxCut demo</p></div>
-</div>
-<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
-<aside>The same workload file runs in six places, and the file itself never changes: a command-line flag or a profile merged over it with -f says where. The ideal simulator is the default: Qiskit’s reference primitives on Aer, exact, with no account. A simulated IBM device, a fake backend such as FakeManilaV2, carries a real machine’s coupling map, gate durations and noise model, and runs through the same IBM Runtime primitives as hardware in local testing mode, so twirling, mitigation and noise learning all work there. On an IBM quantum computer, QWL plans first, the compiled circuits, the queue and an approval code, and runs as separate jobs, a batch, or a session, as we just saw on ibm_kingston. As an IBM managed workflow, the classical side runs at IBM as well: QWL generates the entrypoint and deploy.py, uploads them with qwl deploy, and qwl collect fetches the result; a Bell pair and the MaxCut VQE have run that way on ibm_kingston. On a Slurm cluster with a quantum resource, QWL writes the sbatch files, either one allocation for the CPUs and the QPU or a chain of jobs, one per task, and the jobs reach the QPU through IBM’s Quantum Resource Management Interface, QRMI. To be precise about that one: the generated job files have run with QWL’s stand-in for Slurm, and through the real QRMI library to IBM hardware, but not yet on a production cluster. Finally, an application tier: a small HTTP service holds registered workloads, and a web app calls it with new inputs each time, a new graph for instance. Simulations run on request; hardware runs only under a plan or an approval template that a person approved. That service is what the MaxCut demo page runs on.</aside>
-</section>
-
-<section id="maxcut-arch">
-<p class="eyebrow rise" style="--i:0; margin-bottom:12px;">04 · Where it runs</p>
-<h2 class="title rise" style="--i:1; font-size:56px; margin-bottom:28px;">The MaxCut demo at runtime</h2>
-<svg class="archsvg rise" style="--i:2;" width="1664" height="580" viewBox="0 0 1664 580" aria-label="Diagram: the page in the browser sends a graph to the demo’s server, which sends inputs and its key to the QWL service. The QWL service holds the workload file and an approved template, and runs qwl run, submit and collect. It simulates on Aer in its own container, and runs on an IBM quantum computer only under the approved template, in one session.">
-<defs>
-<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f62fe"/></marker>
-<marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a3ffc"/></marker>
-<marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#198038"/></marker>
-</defs>
-<g font-family="IBM Plex Sans, Arial, sans-serif">
-<text x="0" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">CLIENT</text>
-<text x="350" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">APPLICATION SERVER · ON RENDER</text>
-<text x="1310" y="22" font-size="20" font-weight="600" letter-spacing="1.6" fill="#6f6f6f">IBM QUANTUM</text>
-<rect x="0" y="40" width="290" height="540" fill="#f4f4f4"/>
-<rect x="350" y="40" width="900" height="540" fill="#f4f4f4"/>
-<rect x="1310" y="40" width="354" height="540" fill="#f4f4f4"/>
-
-<rect x="25" y="160" width="240" height="140" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="25" y="160" width="240" height="4" fill="#525252"/>
-<text x="145" y="218" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">The page</text>
-<text x="145" y="254" font-size="22" fill="#525252" text-anchor="middle">in the browser</text>
-
-<rect x="380" y="160" width="240" height="140" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="380" y="160" width="240" height="4" fill="#525252"/>
-<text x="500" y="218" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">Demo server</text>
-<text x="500" y="254" font-size="22" fill="#525252" text-anchor="middle">holds the key</text>
-
-<rect x="760" y="100" width="450" height="280" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="760" y="100" width="450" height="6" fill="#0f62fe"/>
-<text x="785" y="156" font-size="30" font-weight="600" fill="#161616">QWL service</text>
-<rect x="1118" y="130" width="70" height="34" fill="#0f62fe"/>
-<text x="1153" y="154" font-size="20" font-weight="600" fill="#ffffff" text-anchor="middle" font-family="IBM Plex Mono, Courier New, monospace">QWL</text>
-<rect x="785" y="182" width="400" height="50" fill="#f4f4f4"/>
-<text x="805" y="215" font-size="21" fill="#a2191f" font-family="IBM Plex Mono, Courier New, monospace">maxcut-vqe.qwl.yaml</text>
-<rect x="785" y="242" width="400" height="50" fill="#f4f4f4"/>
-<text x="805" y="275" font-size="22" fill="#161616">template, approved by a person</text>
-<rect x="785" y="302" width="400" height="50" fill="#f4f4f4"/>
-<text x="805" y="335" font-size="21" fill="#a2191f" font-family="IBM Plex Mono, Courier New, monospace">qwl run · submit · collect</text>
-
-<rect x="855" y="460" width="260" height="96" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="855" y="460" width="260" height="4" fill="#198038"/>
-<text x="985" y="506" font-size="28" font-weight="600" fill="#161616" text-anchor="middle">Aer simulator</text>
-<text x="985" y="538" font-size="21" fill="#525252" text-anchor="middle">same container</text>
-
-<rect x="1326" y="160" width="324" height="140" fill="#ffffff" stroke="#c6c6c6"/>
-<rect x="1326" y="160" width="324" height="4" fill="#8a3ffc"/>
-<text x="1488" y="214" font-size="30" font-weight="600" fill="#161616" text-anchor="middle">Quantum computer</text>
-<text x="1488" y="250" font-size="22" fill="#525252" text-anchor="middle">such as ibm_kingston</text>
-<text x="1488" y="280" font-size="22" fill="#525252" text-anchor="middle">one session a run</text>
-
-<line x1="265" y1="230" x2="376" y2="230" stroke="#0f62fe" stroke-width="3" marker-end="url(#ah)"/>
-<text x="322" y="214" font-size="21" fill="#161616" text-anchor="middle">graph</text>
-
-<line x1="620" y1="230" x2="756" y2="230" stroke="#0f62fe" stroke-width="3" marker-end="url(#ah)"/>
-<text x="688" y="214" font-size="21" fill="#161616" text-anchor="middle">inputs</text>
-<text x="688" y="262" font-size="21" fill="#161616" text-anchor="middle">+ key</text>
-
-<line x1="1210" y1="230" x2="1322" y2="230" stroke="#8a3ffc" stroke-width="3" marker-end="url(#ahp)"/>
-<text x="1266" y="214" font-size="21" fill="#161616" text-anchor="middle">hardware</text>
-<text x="1266" y="262" font-size="19" fill="#525252" text-anchor="middle">template only</text>
-
-<line x1="985" y1="380" x2="985" y2="456" stroke="#198038" stroke-width="3" marker-end="url(#ahg)"/>
-<text x="1000" y="425" font-size="21" fill="#161616">simulate</text>
-</g>
-</svg>
-<p class="archcap rise" style="--i:3;">QWL lives only in the service: the page and the demo’s server never see the language.</p>
-<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
-<aside>Here is the MaxCut demo from the next slide, at runtime. On the left, the page in the visitor’s browser. You draw a graph of three to eight nodes. Anyone can press Simulate; only the presenter, signed in, can run it on IBM Quantum. The page holds no key and no Qiskit, and never names the language. It sends the graph to the demo’s own server, a small web server with no Qiskit either. That server checks the graph, limits each visitor to twenty simulations in ten minutes, and holds the key for the QWL service in its own secrets. It passes on only inputs, with its key. The QWL service is where QWL does the work. It holds the workload file, maxcut-vqe.qwl.yaml, and an approval template that a person approved once, at a terminal on the service’s machine; no web request can approve one. A request carries inputs, never YAML or code. A simulation runs with qwl run on Aer, in the same container. A hardware run goes to IBM only under that template: QWL checks that it is active, that the workload hasn’t changed, and that the machine, the inputs and the day’s budget are within it, then qwl submit sends it and qwl collect fetches it. On IBM, one session holds the QPU for the whole search: an estimator job for each optimizer step, then one sample. Results come back the same way, step by step, and the page shows the cut forming.</aside>
-</section>
-
-<section id="demo-app">
-<p class="eyebrow rise" style="--i:0">04 · Where it runs</p>
-<h2 class="title rise" style="--i:1; margin-bottom:40px;">The application tier, live: MaxCut by VQE</h2>
-<div class="demo">
-<img class="shot rise" style="--i:2;" src="images/maxcut-demo.webp" alt="The MaxCut demo page: a seven-node graph split by a dashed line into side 0 and side 1, the readout's bitstrings with cut 12 marked, and Simulate and Run on IBM Quantum buttons">
-<div class="side rise" style="--i:3;">
-<p class="pt"><b>A web page, not a terminal.</b> Draw a graph or pick a preset; each run sends it to the QWL service as the workload’s input.</p>
-<p class="pt"><b>Simulate</b> answers at once. <b>Run on IBM Quantum</b> goes to hardware only when the signed-in presenter starts it.</p>
-<p class="pt"><b>Five steps</b> explain the answer: energy, circuit, search, readout, and the cut.</p>
-<p class="go">Try it: <a href="https://maxcut-demo.onrender.com/">maxcut-demo.onrender.com</a></p>
-</div>
-</div>
-<p class="foot"><span>Concepts over syntax · Qiskit with an AI coding agent and QWL</span><span class="pg"></span></p>
-<aside>This is the application tier from the last slide, live. The MaxCut demo is an ordinary web page; behind it, the small QWL service holds the MaxCut workload, and each click sends the graph on the page as that workload’s input, so the workload file never changes. Simulate runs it on a simulator straight away. Run on IBM Quantum sends it to a real machine, but only when the signed-in presenter starts it, under an approval that a person gave. The tabs walk through the energy, the circuit, the optimizer’s search, the readout, and the answer: here the readout puts 52.8% of the shots on a cut of 12, the largest for this graph. Click the link to open it.</aside>
 </section>
 
 </body></html>
