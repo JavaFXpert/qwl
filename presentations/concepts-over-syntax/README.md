@@ -1,6 +1,6 @@
 # Concepts over syntax: learning Qiskit with an AI coding agent and QWL
 
-An eight-slide talk for developers: as learners prompt more and type less, what
+A nine-slide talk for developers: as learners prompt more and type less, what
 they need to know moves from syntax to concepts, and QWL keeps those concepts
 in a file they can read.
 
@@ -10,10 +10,11 @@ in a file they can read.
 | 2 | More prompting, less typing | The shift from typing code to describing experiments |
 | 3 | A prompt is only as good as the concepts behind it | The same request with and without the concepts |
 | 4 | QWL in one file: a Bell pair | The file the agent writes and the result it gets |
-| 5 | A real workload on a real machine, in one session | MaxCut by VQE on an envelope graph, on ibm_kingston, 9 December 2026 |
-| 6 | The Python the workload calls, and the cut it found | `cost` and `best_cut` from `examples/lib/maxcut.py`, and the cut drawn |
-| 7 | One workload file, six places to run it | Simulator, simulated device, IBM hardware, managed workflow, Slurm, an application tier |
-| 8 | The application tier, live: MaxCut by VQE | The [MaxCut demo](https://maxcut-demo.onrender.com/) |
+| 5 | QWL, the Quantum Workload Language, on one slide | A one-page reference: the file's sections, circuits and observables, the verbs and their outputs, references, and the order a run follows |
+| 6 | A real workload on a real machine, in one session | MaxCut by VQE on an envelope graph, on ibm_kingston, 9 December 2026 |
+| 7 | The Python the workload calls, and the cut it found | `cost` and `best_cut` from `examples/lib/maxcut.py`, and the cut drawn |
+| 8 | One workload file, six places to run it | Simulator, simulated device, IBM hardware, managed workflow, Slurm, an application tier |
+| 9 | The application tier, live: MaxCut by VQE | The [MaxCut demo](https://maxcut-demo.onrender.com/) |
 
 Each slide has speaker notes.
 

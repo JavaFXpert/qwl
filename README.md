@@ -250,10 +250,10 @@ status.
   through the service: anyone simulates, and a presenter signed in with a passphrase runs on IBM hardware under the
   approved template of the page's workload. Without the server, the page replays recorded runs and computes a changed
   model in the browser. Its server has tests of its own (`cd apps/finance-landscape-demo/server && pytest`).
-* [presentations/concepts-over-syntax/](presentations/concepts-over-syntax/README.md) — an eight-slide talk for
+* [presentations/concepts-over-syntax/](presentations/concepts-over-syntax/README.md) — a nine-slide talk for
   developers, "Concepts over syntax: learning Qiskit with an AI coding agent and QWL": a Bell pair in one file,
-  MaxCut by VQE in one session on ibm_kingston, the six places a workload runs, and the MaxCut demo. Open its
-  `preview.html` in a browser to read the slides.
+  the language on one slide, MaxCut by VQE in one session on ibm_kingston, the six places a workload runs, and the
+  MaxCut demo. Open its `preview.html` in a browser to read the slides.
 * `schema/qwl-0.3.schema.json` — JSON Schema, for editor completion and validation.
 
 ```
