@@ -33,3 +33,12 @@ addEventListener('resize',fit);fit();
 </body></html>
 """
 open(os.path.join(root, "preview.html"), "w").write(out)
+
+# A copy with the styles and pictures inside it, to open or send as one file.
+import base64
+one = out.replace('<link rel="stylesheet" href="project/deck.css">',
+                  '<style>\n' + open(os.path.join(p, "deck.css")).read() + '\n</style>')
+for path in blobs.values():
+    data = base64.b64encode(open(os.path.join(root, path), "rb").read()).decode()
+    one = one.replace(f'src="{path}"', f'src="data:image/webp;base64,{data}"')
+open(os.path.join(root, "concepts-over-syntax.html"), "w").write(one)
