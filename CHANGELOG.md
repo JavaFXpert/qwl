@@ -12,6 +12,14 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   `png` first. In Claude Code on the web, a PNG sent to be displayed appears in the conversation, while an SVG
   sent the same way appears only as a file card to click. SVG stays available.
 
+### The rules for working with the person reach Claude
+
+* In Claude Code on the web, the server's instructions did not reach Claude (a session asked to quote them had
+  none), so the rules on following up, explaining, resources and formatting were not applied. They now live in
+  one file, `src/qwl/data/working-with-the-person.md`, which the server reads for its instructions, the skill
+  carries as "Working with the person", and `INSTALL.md`'s setup script appends to `~/.claude/CLAUDE.md`, which
+  Claude Code reads at the start of every session. A test keeps the server and the skill word for word the same.
+
 ### Answers formatted to be quick to read
 
 * The server instructions gain a rule on formatting, with Markdown in the conversation: lead with the answer and

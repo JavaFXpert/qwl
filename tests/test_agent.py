@@ -1107,6 +1107,15 @@ def test_a_waiting_run_is_worded_for_the_call_that_found_it():
     assert managed.startswith("Submitted; the workflow's job is at IBM. Check it once now with qwl_collect (qwl collect).")
 
 
+def test_the_rules_for_working_with_the_person_are_one_text_in_the_server_and_the_skill():
+    """A client does not always pass the server's instructions on, so the skill carries the same rules."""
+    rules = mcp_server.WORKING_WITH_THE_PERSON
+    assert rules.startswith("- After qwl_submit") and mcp_server.INSTRUCTIONS.endswith(rules)
+    skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
+    section = skill.split("## Working with the person\n", 1)[1].split("\n## ", 1)[0]
+    assert " ".join(rules.split()) in " ".join(section.split())   # word for word, however it is wrapped
+
+
 def test_the_server_instructions_say_how_to_format_answers():
     text = " ".join(mcp_server.INSTRUCTIONS.split())             # the rule as one line, however it is wrapped
     assert "Format answers so they are quick to read, in the conversation, with Markdown" in text

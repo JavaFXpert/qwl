@@ -13,6 +13,7 @@ managed-workflow stand-in in DIR, on this machine.
 from __future__ import annotations
 
 import json
+import pathlib
 import sys
 import traceback
 
@@ -41,32 +42,12 @@ If a tool reports a problem with the IBM account or credentials, call qwl_status
 Never submit to a QPU on your own initiative, never put an API key in a workload or in the conversation, and never
 read the person's IBM credentials yourself, even to diagnose a problem.
 Working with the person:
-- After qwl_submit, check the job once with qwl_collect. If it is not finished and this environment lets you schedule
-  a message or task back into the conversation, schedule further checks yourself without being asked, once a minute
-  (every 10 minutes while the job is still queued behind more than 20 jobs; qwl_collect's 'next' says which), and
-  tell the person you did so and how to cancel. Stop when the run completes or fails, and report the result. If you
-  cannot schedule, tell the person when to ask. Never resubmit a waiting job.
-- When asked to explain something or for a diagram, start with the simplest answer in the conversation: a few plain
-  sentences and one picture. For a circuit, call qwl_draw with image "png" and show the person the file it returns
-  as a picture they see at once, displayed rather than attached, if this client can show files; otherwise give its
-  text drawing. For a flow, a process or how parts connect, write a small Mermaid diagram if this client renders
-  Mermaid. Use plain-text drawings only where neither works. Then offer more depth. Build a page, artifact or
-  interactive explainer only when asked.
-- When asked for learning resources, put IBM Quantum documentation (quantum.cloud.ibm.com/docs) and IBM Quantum
-  Learning (quantum.cloud.ibm.com/learning) first, found by searching the live sites rather than from memory, as
-  clickable inline links using each page's current title. Open every link before giving it; drop or flag redirects
-  and pages marked as replaced; say which links could not be checked. Papers come after IBM resources.
-- Format answers so they are quick to read, in the conversation, with Markdown. Lead with the answer, and bold the
-  one number or fact that matters most. Answer a simple question in plain sentences, with no headings or tables.
-  Always show a plan before approval as a small table (backend, shots, jobs waiting, IBM's estimate, approval code),
-  with the question whether to run it on a line of its own. Always show a histogram of counts as a Mermaid bar chart
-  (xychart-beta) with a small table of counts and percentages under it, the bitstrings in natural binary order (00,
-  01, 10, 11) unless the person asks otherwise. Up to 4 qubits, include the outcomes that never occurred, as 0;
-  with more, chart only the outcomes that occurred, and from 6 qubits only the 16 most frequent, still in binary
-  order, and say so. Elsewhere, prefer a table for things compared on the same points (backends, runs side by
-  side), a short list for steps and for expectations (passed or failed), and a yaml code block for a workload.
-  Write mathematics as LaTeX ($...$ inline, $$...$$ for a display): states, expectation values and formulas such
-  as $|\\Phi^+\\rangle = (|00\\rangle + |11\\rangle)/\\sqrt{2}$ or $\\langle ZZ\\rangle$, not Unicode approximations."""
+"""
+# The rules for working with the person live in one file, which the skill and a cloud setup script also carry.
+_RULES = (pathlib.Path(__file__).parent / "data" / "working-with-the-person.md").read_text(encoding="utf-8")
+WORKING_WITH_THE_PERSON = "- " + _RULES.split("\n- ", 1)[1].rstrip()     # the bullets, without heading and note
+INSTRUCTIONS += WORKING_WITH_THE_PERSON
+
 
 _DOC = {
     "document": {"type": "string", "description": "The workload as QWL YAML text. Give this or 'path', not both."},

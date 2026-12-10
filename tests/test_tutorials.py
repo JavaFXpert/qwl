@@ -137,6 +137,9 @@ def test_the_install_guide_matches_the_package():
     assert script.count("--allow-submit") == 2                                # both ways of starting the server
     assert "set -e" not in script and script.rstrip().endswith("exit 0")      # a failed step never blocks a session
     assert "skill/quantum-workload/SKILL.md" in script
+    assert "src/qwl/data/working-with-the-person.md" in script and '"$HOME/.claude/CLAUDE.md"' in script
+    assert (ROOT / "src" / "qwl" / "data" / "working-with-the-person.md").read_text().startswith(
+        "# Working with the person (QWL)\n")                     # the heading the script checks for
     for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", guide):
         if not target.startswith("http"):
             assert (ROOT / target).exists(), target
