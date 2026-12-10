@@ -152,7 +152,8 @@ on the [releases page](https://github.com/JavaFXpert/qwl/releases) says what cha
 
 To update:
 
-1. Open your environment's settings, then **Setup script**.
+1. In a session in that environment, click the **⋯** after the conversation's name at the top of the
+   page, choose **Edit environment**, then open **Setup script**.
 2. Change the `QWL_REF` line to the new release's tag, for example `QWL_REF=v0.3.3`. Click **Done**, then
    save the environment.
 3. Start a new session in it. Because the script changed, the setup runs again and installs the new
@@ -193,7 +194,7 @@ message box, to the right of the repository menu.
 | `submit_enabled` still `false` after a fix | The server started before the change | Start a new session; a running server is not restarted |
 | `qwl_*` tools missing | The session started without the QWL server connected (this happens now and then), or the setup script failed | Click **New** in the sidebar, check that the cloud menu shows the same environment, and send the message there. If no session gets the tools, check the session's setup log. Claude can still use the `qwl` command line meanwhile: the skill falls back to it |
 | IBM call blocked by the network proxy | An IBM domain is not in **Allowed domains** | Add the domain `qwl_status` names for that feature to **Allowed domains** (Step 1) |
-| Account or credentials error | Variable missing or malformed | Ask Claude for `qwl_status`; fix the value in **Environment variables** yourself (Step 3). [When IBM rejects the credentials](AGENTS-SETUP.md#when-ibm-rejects-the-credentials) lists the cases |
+| Account or credentials error | Variable missing or malformed | Ask Claude for `qwl_status`; fix the value in **Environment variables** yourself (Step 3; reach it through **⋯** → **Edit environment** at the top of a session). [When IBM rejects the credentials](AGENTS-SETUP.md#when-ibm-rejects-the-credentials) lists the cases |
 | `qwl_dry_run` unavailable | IBM offers dry runs on some plans only, never in session mode | Skip it; the plan still validates against the machine |
 
 ## Where next
