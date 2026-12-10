@@ -1323,6 +1323,9 @@ def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resou
     assert "how to cancel" in text
     assert ("For videos, look first on IBM Quantum Learning (quantum.cloud.ibm.com/learning), then the Qiskit channel "
             "on YouTube (youtube.com/@qiskit)") in " ".join(text.split())
+    assert ("For the top three videos you recommend, download each one's thumbnail (for YouTube, "
+            "https://i.ytimg.com/vi/<video ID>/hqdefault.jpg) and show it as a picture, displayed rather than attached, "
+            "with the video's link right under it") in " ".join(text.split())
     assert "start with the simplest answer in the conversation" in text and "only when asked" in text
     assert "quantum.cloud.ibm.com/docs" in text and "quantum.cloud.ibm.com/learning" in text
     assert "Open every link before giving it" in text
