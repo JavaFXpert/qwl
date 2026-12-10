@@ -71,6 +71,11 @@ claude mcp add --scope user qwl -- "$HOME/.local/bin/qwl" mcp --allow-submit || 
 mkdir -p "$HOME/.claude/skills/quantum-workload"
 curl -fsSL -o "$HOME/.claude/skills/quantum-workload/SKILL.md" \
   "https://raw.githubusercontent.com/JavaFXpert/qwl/$QWL_REF/skill/quantum-workload/SKILL.md" || true
+# QWL's rules for working with you, in the instructions Claude Code reads at the start of every session
+curl -fsSL -o /tmp/qwl-rules.md \
+  "https://raw.githubusercontent.com/JavaFXpert/qwl/$QWL_REF/src/qwl/data/working-with-the-person.md" \
+  && { grep -qx '# Working with the person (QWL)' "$HOME/.claude/CLAUDE.md" 2>/dev/null \
+       || cat /tmp/qwl-rules.md >> "$HOME/.claude/CLAUDE.md"; } || true
 # Give each checked-out repository an untracked .mcp.json for the qwl server
 for d in */; do
   if [ -d "$d.git" ] && [ ! -e "$d.mcp.json" ]; then
@@ -92,6 +97,10 @@ your explicit yes in the conversation.
 The loop writes a `.mcp.json` into each repository and tells git to ignore it, so it is never
 committed. If you change the script, keep both the loop and the `claude mcp add` lines: sessions with
 a repository start QWL only from `.mcp.json`, and sessions without one only from `claude mcp add`.
+
+The `CLAUDE.md` step adds QWL's rules for working with you (following up on runs, explaining, formatting answers)
+to the instructions Claude Code reads at the start of every session, so they apply to any question in this
+environment.
 
 A failed step never stops a session from starting. If GitHub cannot be reached, the session starts
 without QWL, and Step 4 says so.

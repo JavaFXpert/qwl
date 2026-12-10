@@ -306,9 +306,9 @@ def test_circuit_pictures_are_black_and_white_unless_color_is_asked_for(monkeypa
 
 def test_the_draw_tool_offers_a_picture_and_the_instructions_prefer_pictures_to_text():
     tool = next(t for t in mcp_server.TOOLS if t["name"] == "qwl_draw")
-    assert tool["inputSchema"]["properties"]["image"]["enum"] == ["svg", "png"]
-    text = mcp_server.INSTRUCTIONS
-    assert 'call qwl_draw with image "svg" and show the person the file it returns' in text
+    assert tool["inputSchema"]["properties"]["image"]["enum"] == ["png", "svg"]
+    text = " ".join(mcp_server.INSTRUCTIONS.split())             # however the instructions are wrapped
+    assert 'call qwl_draw with image "png" and show the person the file it returns' in text      # PNG shows in place
     assert "displayed rather than attached" in text
     assert "a small Mermaid diagram if this client renders Mermaid" in text
     assert "Use plain-text drawings only where neither works" in text
@@ -356,6 +356,32 @@ def test_an_approved_submission_builds_the_ibm_script_and_starts_it(monkeypatch)
     assert record["command"][-1].endswith("workload.py") and record["approval_code"] == code
     assert "QISKIT_IBM_TOKEN" not in script and "token" not in json.dumps(record)
     assert "stand-in-key-for-this-test" not in script + json.dumps(record) + json.dumps(out)
+    assert "pending_jobs_at_plan" not in record                      # no account here: the queue was not read
+
+
+def test_the_queue_a_plan_saw_travels_with_the_run_and_spaces_its_check_backs(monkeypatch):
+    """The plan's queue length is kept with the plan (outside the approval code) and recorded on the run it approves,
+    so that a run queued behind a long queue is checked every 10 minutes and not every minute."""
+    if not have("qiskit_ibm_runtime"):
+        pytest.skip("qiskit-ibm-runtime not installed")
+    started = []
+    monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
+    unqueued = agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]     # the queue not read
+    monkeypatch.setattr(agent, "_queue", lambda a: ({"checked": True, "backend": "ibm_kingston", "pending_jobs": 450},
+                                                     {"checked": False, "reason": "not asked in this test"}))
+
+    def launch(run_dir, record, extra):
+        record["pid"] = None
+        (run_dir / "run.json").write_text(json.dumps(record))
+        started.append(record)
+    monkeypatch.setattr(agent, "_launch", launch)
+    code = agent.plan(document=BELL, backend="ibm_kingston")["approval_code"]       # 450 jobs waiting
+    assert code == unqueued                                          # the queue is not part of what the code covers
+    plan = json.loads((agent.home() / "plans" / code / "plan.json").read_text())
+    assert plan["pending_jobs"] == 450
+    agent.submit(document=BELL, backend="ibm_kingston", approval_code=code)
+    assert started[0]["pending_jobs_at_plan"] == 450
 
 
 def test_a_run_in_a_session_holds_its_session_until_it_ends(monkeypatch):
@@ -1065,8 +1091,15 @@ def test_a_waiting_run_is_worded_for_the_call_that_found_it():
     began = (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=12, seconds=5)).isoformat()
     later = agent._waiting_next(began, False)
     assert later.startswith("Still waiting (submitted 12 minutes ago). Do not call qwl_collect again in this turn.")
-    assert ("spaced by how long it has waited: under 5 minutes, check again in 3; under 15, in 5; under 30, in 10; "
-            "under an hour, in 20; after that, hourly.") in later and "Never resubmit a waiting job." in later
+    assert later.endswith("schedule the next one in 1 minute. Otherwise tell the person when to ask. "
+                          "Never resubmit a waiting job.")                     # once a minute by default
+    assert "schedule the next one in 1 minute, and tell the person how to cancel" in submitted
+    behind = agent._waiting_next(began, False, job_status="QUEUED", pending=450)     # queued behind a long queue
+    assert "schedule the next one in 10 minutes: it is still queued, and 450 jobs were waiting" in behind
+    assert "Once it is running, check every minute" in behind
+    assert "in 1 minute" in agent._waiting_next(began, False, job_status="RUNNING", pending=450)   # running: every minute
+    assert "in 1 minute" in agent._waiting_next(began, False, job_status="QUEUED", pending=20)     # a short queue
+    assert "in 1 minute" in agent._waiting_next(began, False, job_status="QUEUED", pending=None)   # queue unknown
     one = (datetime.datetime.now().astimezone() - datetime.timedelta(seconds=70)).isoformat()
     assert agent._waiting_next(one, False).startswith("Still waiting (submitted 1 minute ago).")
     assert agent._waiting_next(None, False).startswith("Still waiting. Do not call qwl_collect")
@@ -1074,17 +1107,43 @@ def test_a_waiting_run_is_worded_for_the_call_that_found_it():
     assert managed.startswith("Submitted; the workflow's job is at IBM. Check it once now with qwl_collect (qwl collect).")
 
 
+def test_the_rules_for_working_with_the_person_are_one_text_in_the_server_and_the_skill():
+    """A client does not always pass the server's instructions on, so the skill carries the same rules."""
+    rules = mcp_server.WORKING_WITH_THE_PERSON
+    assert rules.startswith("- After qwl_submit") and mcp_server.INSTRUCTIONS.endswith(rules)
+    skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
+    section = skill.split("## Working with the person\n", 1)[1].split("\n## ", 1)[0]
+    assert " ".join(rules.split()) in " ".join(section.split())   # word for word, however it is wrapped
+
+
+def test_the_server_instructions_say_how_to_format_answers():
+    text = " ".join(mcp_server.INSTRUCTIONS.split())             # the rule as one line, however it is wrapped
+    assert "Format answers so they are quick to read, in the conversation, with Markdown" in text
+    assert "Always show a plan before approval as a small table" in text
+    assert "Always show a histogram of counts as a Mermaid bar chart (xychart-beta)" in text
+    assert "natural binary order (00, 01, 10, 11) unless the person asks otherwise" in text
+    assert "Up to 4 qubits, include the outcomes that never occurred, as 0" in text
+    assert "from 6 qubits only the 16 most frequent" in text
+    assert "Answer a simple question in plain sentences, with no headings or tables" in text
+    assert "Write mathematics as LaTeX ($...$ inline, $$...$$ for a display)" in text
+    assert r"$|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt{2}$ or $\langle ZZ\rangle$" in text   # backslashes kept
+    assert r"Use $...$ only for notation that needs LaTeX (symbols, operators, subscripts)" in text   # $XX$, $(+1, +1)$ fail
+    assert "plain numbers, signs and pairs as ordinary text: eigenvalue +1, signs (+1, +1)" in text
+    skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
+    assert "a histogram as a Mermaid bar chart" in skill
+
+
 def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resources():
     text = mcp_server.INSTRUCTIONS
     assert "schedule further checks yourself without being asked" in text and "Never resubmit a" in text
-    assert "under 5 minutes, check again in 3; under 15, in 5; under 30, in 10; under an hour, in 20; after\n  that, hourly" in text
+    assert "once a minute\n  (every 10 minutes while the job is still queued behind more than 20 jobs" in text
     assert "how to cancel" in text
     assert "start with the simplest answer in the conversation" in text and "only when asked" in text
     assert "quantum.cloud.ibm.com/docs" in text and "quantum.cloud.ibm.com/learning" in text
     assert "Open every link before giving it" in text
     assert "WAIT for their explicit approval" in text and "never" in text    # the existing rules are kept
     skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
-    assert "follow up on your own as the" in skill and "schedule check-backs with backoff" in skill
+    assert "follow up on your own as the" in skill and "once a minute or as `qwl_collect`'s `next` says" in skill
 
 
 def test_the_skill_and_setup_guide_match_the_server():

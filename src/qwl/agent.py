@@ -327,9 +327,10 @@ def _queue(a) -> tuple:
     return out, machine
 
 
-def _save_plan(a, code):
+def _save_plan(a, code, queue=None):
     """Keep the circuits a plan was made from, under its approval code, so that the run it approves is given
-    those circuits and not new ones. Nothing secret is written."""
+    those circuits and not new ones, and how many jobs were waiting on the backend then (``queue``), which spaces
+    the check-backs on the run. Nothing secret is written, and the approval code does not cover the queue."""
     built = build.ensure(a)
     if not built["built"]:
         return None
@@ -340,6 +341,8 @@ def _save_plan(a, code):
                 "made": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                 "circuits": {n: c["sha256"] for n, c in built["circuits"].items()},
                 "file_sha256": built["file_sha256"], "files": report.files_of(a)}
+    if (queue or {}).get("checked") and isinstance(queue.get("pending_jobs"), int):
+        manifest["pending_jobs"] = queue["pending_jobs"]
     (folder / "plan.json").write_text(json.dumps(manifest, indent=2))
     return folder
 
@@ -375,7 +378,8 @@ def approved_circuits(a, code, problem=None) -> dict | None:
                 raise ToolError("the circuits saved with this plan are no longer the ones the plan described "
                                 f"({', '.join(differ)}). Plan again, and approve the new plan.")
             return {"code": code, "file": str(folder / "circuits.pkl"), "sha256": manifest["file_sha256"],
-                    "digests": dict(manifest["circuits"]), "from": f"the plan made {manifest.get('made')}"}
+                    "digests": dict(manifest["circuits"]), "from": f"the plan made {manifest.get('made')}",
+                    "pending_jobs": manifest.get("pending_jobs")}
     if code is None or report.approval_code(a) != code:
         raise ToolError(problem)
     if not a.built or not a.built["built"]:
@@ -420,12 +424,12 @@ def plan_of(a, allow_failed_expect=False) -> dict:
     if "refused" in out:
         out["next"] = out["refused"]
     elif out["uses_qpu"] and a.runtime == "managed_workflow":
-        _save_plan(a, out["approval_code"])
+        _save_plan(a, out["approval_code"], out.get("queue"))
         out["next"] = ("Show this plan to the person, with what would be uploaded, and wait for their explicit "
                        "approval. Only then is the workflow run: 'qwl deploy' with the same workload, inputs and "
                        "backend and --approve with this approval_code. The tools do not deploy managed workflows.")
     elif out["uses_qpu"] and a.runtime in ("client", "slurm"):
-        _save_plan(a, out["approval_code"])
+        _save_plan(a, out["approval_code"], out.get("queue"))
         out["next"] = ("Show this plan to the person and wait for their explicit approval. Only then call "
                        "qwl_submit with the same document, inputs and backend, and this approval_code.")
     return out
@@ -772,6 +776,8 @@ def start(a, circuits=None, code=None, template=None) -> dict:
               "mode": a.doc["target"].get("mode", "job"), "command": _build(a, run_dir)}
     if template:                              # a run under an approval template: which, and what it reserved
         record["template"] = template
+    if isinstance((circuits or {}).get("pending_jobs"), int):   # jobs waiting on the backend when it was planned
+        record["pending_jobs_at_plan"] = circuits["pending_jobs"]
     if circuits and circuits.get("file"):     # the circuits of the approved plan travel with the run
         kept = run_dir / "build" / "circuits.pkl"
         shutil.copyfile(circuits["file"], kept)
@@ -861,13 +867,29 @@ def _managed_step(run_dir, arguments):
         log.write(said)
 
 
-def _waiting_next(started, just_submitted, where="the job is in IBM's queue", tool="qwl_collect") -> str:
+LONG_QUEUE = 20       # more jobs than this waiting when a run was planned: a queued job is checked less often
+
+
+def _check_back(job_status, pending) -> str:
+    """When to look again: in 1 minute, so that a finished job is reported about a minute after it ends; in 10
+    while the job is still queued behind a long queue (more than LONG_QUEUE jobs waiting when it was planned).
+    IBM's client gives no place in the queue and no start time, so the plan's queue length is the only measure."""
+    queued = str(job_status or "").split(":")[0].strip().upper() in ("QUEUED", "INITIALIZING", "SUBMITTED", "")
+    if queued and isinstance(pending, int) and pending > LONG_QUEUE:
+        return (f"in 10 minutes: it is still queued, and {pending} jobs were waiting on the machine when it was "
+                f"planned. Once it is running, check every minute")
+    return "in 1 minute"
+
+
+def _waiting_next(started, just_submitted, where="the job is in IBM's queue", tool="qwl_collect", job_status=None,
+                  pending=None) -> str:
     """What to do about a run that is waiting on a job: worded for the call that just submitted it, or for a check.
-    A check says how long the run has waited, so that the next check-back can be spaced from that."""
+    A check says how long the run has waited; both say when to look again (``_check_back``)."""
+    when = _check_back(job_status, pending)
     if just_submitted:
         return (f"Submitted; {where}. Check it once now with {tool}. If it is still waiting and you can schedule "
-                f"check-backs in this conversation, schedule the next one and tell the person how to cancel; "
-                f"otherwise tell them when to ask. Never resubmit a waiting job.")
+                f"check-backs in this conversation, schedule the next one {when}, and tell the person how to "
+                f"cancel; otherwise tell them when to ask. Never resubmit a waiting job.")
     since = ""
     try:
         began = datetime.datetime.fromisoformat(str(started))
@@ -878,9 +900,7 @@ def _waiting_next(started, just_submitted, where="the job is in IBM's queue", to
     except (TypeError, ValueError):
         pass                                # no start time on record: say nothing about how long
     return (f"Still waiting{since}. Do not call {tool} again in this turn. If you can schedule check-backs, schedule "
-            f"the next one, spaced by how long it has waited: under 5 minutes, check again in 3; under 15, in 5; "
-            f"under 30, in 10; under an hour, in 20; after that, hourly. Otherwise tell the person when to ask. "
-            f"Never resubmit a waiting job.")
+            f"the next one {when}. Otherwise tell the person when to ask. Never resubmit a waiting job.")
 
 
 def _managed_state(run_id, run_dir, record, just_submitted=False) -> dict:
@@ -912,7 +932,7 @@ def _managed_state(run_id, run_dir, record, just_submitted=False) -> dict:
         out.update(status="waiting", waiting_for={"task": "(workflow)", "job_id": job_id,
                                                   "job_status": job_status or "submitted"},
                    next=_waiting_next(record.get("started"), just_submitted, "the workflow's job is at IBM",
-                                      "qwl_collect (qwl collect)"))
+                                      "qwl_collect (qwl collect)", job_status=job_status))
         if told.get("error"):                # the last look did not get the result: it is still there to fetch
             out["error"] = told["error"]
     elif told.get("uploaded") and not record.get("run", True):
@@ -1127,7 +1147,8 @@ def _state(run_id, just_submitted=False) -> dict:
                    waiting_for={k: waiting[-1].get(k) for k in ("task", "job_id", "job_status")},
                    next=(f"The job is in IBM's queue or running. Check it from the directory the run was started in "
                          f"with: qwl run <the workload file> --resume {run_id} --detach") if local else
-                        _waiting_next(record.get("started"), just_submitted))
+                        _waiting_next(record.get("started"), just_submitted, job_status=waiting[-1].get("job_status"),
+                                      pending=record.get("pending_jobs_at_plan")))
     else:
         log = run_dir / "log.txt"
         tail = log.read_text()[-1500:].strip() if log.exists() else (own.get("error") or "")

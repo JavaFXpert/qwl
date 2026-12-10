@@ -13,6 +13,7 @@ managed-workflow stand-in in DIR, on this machine.
 from __future__ import annotations
 
 import json
+import pathlib
 import sys
 import traceback
 
@@ -41,22 +42,12 @@ If a tool reports a problem with the IBM account or credentials, call qwl_status
 Never submit to a QPU on your own initiative, never put an API key in a workload or in the conversation, and never
 read the person's IBM credentials yourself, even to diagnose a problem.
 Working with the person:
-- After qwl_submit, check the job once with qwl_collect. If it is not finished and this environment lets you schedule
-  a message or task back into the conversation, schedule further checks yourself without being asked, spaced by how
-  long it has waited (under 5 minutes, check again in 3; under 15, in 5; under 30, in 10; under an hour, in 20; after
-  that, hourly), and tell the person you did so and how to cancel. Stop when the run
-  completes or fails, and report the result. If you cannot schedule, tell the person when to ask. Never resubmit a
-  waiting job.
-- When asked to explain something or for a diagram, start with the simplest answer in the conversation: a few plain
-  sentences and one picture. For a circuit, call qwl_draw with image "svg" and show the person the file it returns
-  as a picture they see at once, displayed rather than attached, if this client can show files; otherwise give its
-  text drawing. For a flow, a process or how parts connect, write
-  a small Mermaid diagram if this client renders Mermaid. Use plain-text drawings only where neither works. Then
-  offer more depth. Build a page, artifact or interactive explainer only when asked.
-- When asked for learning resources, put IBM Quantum documentation (quantum.cloud.ibm.com/docs) and IBM Quantum
-  Learning (quantum.cloud.ibm.com/learning) first, found by searching the live sites rather than from memory, as
-  clickable inline links using each page's current title. Open every link before giving it; drop or flag redirects
-  and pages marked as replaced; say which links could not be checked. Papers come after IBM resources."""
+"""
+# The rules for working with the person live in one file, which the skill and a cloud setup script also carry.
+_RULES = (pathlib.Path(__file__).parent / "data" / "working-with-the-person.md").read_text(encoding="utf-8")
+WORKING_WITH_THE_PERSON = "- " + _RULES.split("\n- ", 1)[1].rstrip()     # the bullets, without heading and note
+INSTRUCTIONS += WORKING_WITH_THE_PERSON
+
 
 _DOC = {
     "document": {"type": "string", "description": "The workload as QWL YAML text. Give this or 'path', not both."},
@@ -106,8 +97,10 @@ TOOLS = [
                     "where this client can show files, and the text drawing where it cannot.",
      "inputSchema": _schema({**_DOC, "circuit": {"type": "string", "description": "One circuit; default all."},
                              "compiled": {"type": "boolean", "description": "Draw as compiled for the target."},
-                             "image": {"type": "string", "enum": ["svg", "png"],
-                                       "description": "Also save a picture of each circuit in this format."},
+                             "image": {"type": "string", "enum": ["png", "svg"],
+                                       "description": "Also save a picture of each circuit in this format. Use "
+                                                      "png to show it in a conversation: some clients display a "
+                                                      "PNG in place but an SVG only as a file to open."},
                              "style": {"type": "string", "enum": ["bw", "color"],
                                        "description": "The picture's style: black and white (bw, the default) "
                                                       "or color, when the person asks for color."},

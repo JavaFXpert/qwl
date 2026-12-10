@@ -6,7 +6,43 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Circuit pictures as PNG, so they show in the conversation
+
+* The server instructions and the skill's step 5 ask `qwl_draw` for `image: png`, not `svg`, and the tool lists
+  `png` first. In Claude Code on the web, a PNG sent to be displayed appears in the conversation, while an SVG
+  sent the same way appears only as a file card to click. SVG stays available.
+
+### The rules for working with the person reach Claude
+
+* In Claude Code on the web, the server's instructions did not reach Claude (a session asked to quote them had
+  none), so the rules on following up, explaining, resources and formatting were not applied. They now live in
+  one file, `src/qwl/data/working-with-the-person.md`, which the server reads for its instructions, the skill
+  carries as "Working with the person", and `INSTALL.md`'s setup script appends to `~/.claude/CLAUDE.md`, which
+  Claude Code reads at the start of every session. A test keeps the server and the skill word for word the same.
+
+### Answers formatted to be quick to read
+
+* The server instructions gain a rule on formatting, with Markdown in the conversation: lead with the answer and
+  bold the key number; plain sentences for a simple question; always a small table for a plan before approval;
+  always a Mermaid bar chart (`xychart-beta`) with a table of counts for a histogram, bitstrings in natural
+  binary order unless the person asks otherwise (zero-count outcomes shown up to 4 qubits; from 6 qubits the 16
+  most frequent); otherwise tables for comparisons and short lists for steps and expectations. The skill's step 5
+  points to it. Mermaid bar charts were confirmed to render in Claude Code on the web.
+* Mathematics is written as LaTeX (`$...$` inline, `$$...$$` for a display): states, expectation values and
+  formulas, rather than Unicode approximations. Confirmed to render in Claude Code on the web.
+  There, a short inline formula without LaTeX notation (`$XX$`, `$(+1, +1)$`) can be left as text with its dollar
+  signs, so the rule says to use `$...$` only for notation that needs LaTeX, and to write plain numbers, signs and
+  pairs as ordinary text.
+
+### Checking a waiting run every minute
+
+* A waiting run is checked once a minute, so a finished job is reported about a minute after it ends. The one
+  exception: while the job is still queued and more than 20 jobs were waiting on the machine when it was
+  planned, every 10 minutes, then every minute once it runs. IBM's client gives no place in the queue or start
+  time, so the plan's queue length is the measure. This replaces the backing-off spacing (3, 5, 10, 20 minutes,
+  then hourly) in the server instructions and in `qwl_submit`'s and `qwl_collect`'s `next`.
+* A plan keeps the queue length it saw with its saved circuits, and the run it approves records it as
+  `pending_jobs_at_plan`. The approval code does not cover it.
 
 ## 0.3.3 (2026-12-10)
 

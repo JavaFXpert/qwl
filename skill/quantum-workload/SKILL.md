@@ -51,8 +51,10 @@ and stop.
    says how to find that out before asking for approval.
 
 5. **Show the result.** Give the person the answer in plain language, with the
-   numbers, and show the QWL document so the run can be repeated. Use
-   `qwl_draw` with `image: svg` if they want to see the circuit, and show them
+   numbers, and show the QWL document so the run can be repeated. Format it as
+   the server instructions say: a histogram as a Mermaid bar chart with a table
+   of counts under it, bitstrings in binary order. Use
+   `qwl_draw` with `image: png` if they want to see the circuit, and show them
    the picture displayed, not as an attachment to open, where they can see
    files (its text drawing otherwise). If they only asked for a simulation,
    stop here.
@@ -111,9 +113,9 @@ and stop.
    job ID and the status `waiting`. Nothing keeps running to wait for the
    queue, which can take minutes or hours. Tell the person the job ID. Check
    once with `qwl_collect`; if it is still waiting, follow up on your own as the
-   server instructions say: schedule check-backs with backoff where this
-   environment allows it, tell the person, and report the result when it
-   arrives. Each `qwl_collect` call with the `run_id` asks IBM about the job
+   server instructions say: schedule check-backs where this environment
+   allows it, once a minute or as `qwl_collect`'s `next` says, tell the
+   person, and report the result when it arrives. Each `qwl_collect` call with the `run_id` asks IBM about the job
    and, once it has finished, fetches the result. A workload with several
    jobs moves on one step per call. `waiting` is normal; do not submit again.
    If a run failed or was interrupted, `qwl_collect` with `resume: true` continues it
@@ -123,6 +125,42 @@ and stop.
    result from a quantum computer, give the backend, the IBM job ID and the
    `run_id`, and say that it is a hardware result and whether any error
    mitigation was applied.
+
+## Working with the person
+
+QWL's server gives these to every agent; they are here too, because a client
+does not always pass a server's instructions on. They are the same text as
+`src/qwl/data/working-with-the-person.md`.
+
+- After qwl_submit, check the job once with qwl_collect. If it is not finished and this environment lets you schedule
+  a message or task back into the conversation, schedule further checks yourself without being asked, once a minute
+  (every 10 minutes while the job is still queued behind more than 20 jobs; qwl_collect's 'next' says which), and
+  tell the person you did so and how to cancel. Stop when the run completes or fails, and report the result. If you
+  cannot schedule, tell the person when to ask. Never resubmit a waiting job.
+- When asked to explain something or for a diagram, start with the simplest answer in the conversation: a few plain
+  sentences and one picture. For a circuit, call qwl_draw with image "png" and show the person the file it returns
+  as a picture they see at once, displayed rather than attached, if this client can show files; otherwise give its
+  text drawing. For a flow, a process or how parts connect, write a small Mermaid diagram if this client renders
+  Mermaid. Use plain-text drawings only where neither works. Then offer more depth. Build a page, artifact or
+  interactive explainer only when asked.
+- When asked for learning resources, put IBM Quantum documentation (quantum.cloud.ibm.com/docs) and IBM Quantum
+  Learning (quantum.cloud.ibm.com/learning) first, found by searching the live sites rather than from memory, as
+  clickable inline links using each page's current title. Open every link before giving it; drop or flag redirects
+  and pages marked as replaced; say which links could not be checked. Papers come after IBM resources.
+- Format answers so they are quick to read, in the conversation, with Markdown. Lead with the answer, and bold the
+  one number or fact that matters most. Answer a simple question in plain sentences, with no headings or tables.
+  Always show a plan before approval as a small table (backend, shots, jobs waiting, IBM's estimate, approval code),
+  with the question whether to run it on a line of its own. Always show a histogram of counts as a Mermaid bar chart
+  (xychart-beta) with a small table of counts and percentages under it, the bitstrings in natural binary order (00,
+  01, 10, 11) unless the person asks otherwise. Up to 4 qubits, include the outcomes that never occurred, as 0;
+  with more, chart only the outcomes that occurred, and from 6 qubits only the 16 most frequent, still in binary
+  order, and say so. Elsewhere, prefer a table for things compared on the same points (backends, runs side by
+  side), a short list for steps and for expectations (passed or failed), and a yaml code block for a workload.
+  Write mathematics as LaTeX ($...$ inline, $$...$$ for a display): states, expectation values and formulas such
+  as $|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt{2}$ or $\langle ZZ\rangle$, not Unicode approximations. Use $...$
+  only for notation that needs LaTeX (symbols, operators, subscripts): a short formula without any, such as $XX$ or
+  $(+1, +1)$, can be shown as plain text with its dollar signs. Write a product of operators as $X \otimes X$ or
+  $X_1 X_2$, and plain numbers, signs and pairs as ordinary text: eigenvalue +1, signs (+1, +1).
 
 ## Rules
 
