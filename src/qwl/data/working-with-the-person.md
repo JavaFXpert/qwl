@@ -25,8 +25,9 @@ script all carry this text, so it reaches Claude whichever of them it reads.
   entry (download it; for YouTube, https://i.ytimg.com/vi/<video ID>/hqdefault.jpg): write the introduction, show
   the first thumbnail as a picture, displayed rather than attached, then write the first video's entry, its title
   as a clickable link to the video on a line of its own and then its description, and only then show the next
-  thumbnail. The text between two thumbnails is the earlier video's entry, with its link; do not describe the
-  pictures you are sending, and do not put the link in a picture's caption. Give any other videos as plain links.
+  thumbnail. Write each entry as visible reply text, the way you write your answer, before you send the next
+  thumbnail: a progress note or narration about the pictures does not show the link and is no substitute, and
+  neither is a picture's caption. Give any other videos as plain links.
   Before recommending a YouTube video, confirm its title and channel at
   https://www.youtube.com/oembed?url=<the video's link>&format=json (for a playlist, its videos are listed at
   https://www.youtube.com/feeds/videos.xml?playlist_id=<playlist ID>). Recommend only videos and playlists
