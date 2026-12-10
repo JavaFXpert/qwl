@@ -25,6 +25,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * `INSTALL.md`'s Step 1 lists two more domains to allow, `www.ibm.com` and `www.youtube.com`, so that Claude can
   read IBM's Quantum blog and announcements (asked what is new in Qiskit, for instance) and find Qiskit's videos.
   QWL itself still needs only the first four.
+* QWL's rule on learning resources (the server instructions, the skill and `CLAUDE.md`) prefers the Qiskit channel
+  on YouTube for videos.
 
 ## 0.3.5 (2026-12-10)
 

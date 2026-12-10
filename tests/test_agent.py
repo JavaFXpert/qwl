@@ -1321,6 +1321,7 @@ def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resou
     assert "schedule further checks yourself without being asked" in text and "Never resubmit a" in text
     assert "once a minute\n  (every 10 minutes while the job is still queued behind more than 20 jobs" in text
     assert "how to cancel" in text
+    assert "For videos, prefer the Qiskit channel on YouTube (youtube.com/@qiskit)" in " ".join(text.split())
     assert "start with the simplest answer in the conversation" in text and "only when asked" in text
     assert "quantum.cloud.ibm.com/docs" in text and "quantum.cloud.ibm.com/learning" in text
     assert "Open every link before giving it" in text
