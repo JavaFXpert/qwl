@@ -107,11 +107,14 @@ and stop.
 
 8. **Collect.** `qwl_submit` submits the job and returns a `run_id`, the IBM
    job ID and the status `waiting`. Nothing keeps running to wait for the
-   queue, which can take minutes or hours. Tell the person the job ID, and call
-   `qwl_collect` with the `run_id` later: each call asks IBM about the job and,
-   once it has finished, fetches the result. A workload with several jobs moves
-   on one step per call. `waiting` is normal; do not submit again. If a run
-   failed or was interrupted, `qwl_collect` with `resume: true` continues it
+   queue, which can take minutes or hours. Tell the person the job ID. Check
+   once with `qwl_collect`; if it is still waiting, follow up on your own as the
+   server instructions say: schedule check-backs with backoff where this
+   environment allows it, tell the person, and report the result when it
+   arrives. Each `qwl_collect` call with the `run_id` asks IBM about the job
+   and, once it has finished, fetches the result. A workload with several
+   jobs moves on one step per call. `waiting` is normal; do not submit again.
+   If a run failed or was interrupted, `qwl_collect` with `resume: true` continues it
    without resubmitting jobs. A `minimize` task is the exception (step 6):
    while its loop runs the status is `running`, the record lists no job IDs
    for its evaluations, and a resume submits them again. When you report a

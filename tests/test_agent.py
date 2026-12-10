@@ -903,7 +903,9 @@ def test_a_waiting_run_is_checked_on_each_collect_and_never_by_a_listing(monkeyp
     held = agent.collect("bell-waiting")                 # submitting is off here, so the run is not taken further
     assert held["status"] == "waiting" and held["note"].startswith("not checked") and not steps
     assert held["waiting_for"] == {"task": "readout", "job_id": "d1abc", "job_status": "QUEUED"}
-    assert "nothing here is waiting on it" in held["next"]      # an earlier failure does not colour the latest step
+    assert held["next"].startswith("Still waiting. ")            # "then" is no time, so no minutes are claimed
+    assert "Do not call qwl_collect again in this turn" in held["next"]   # a check never invites another at once
+    assert "Never resubmit a waiting job" in held["next"]       # an earlier failure does not colour the latest step
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
     script = run_dir / "workload.py"
     script.write_text('parser.add_argument("--detach", action="store_true")\n')
@@ -1001,6 +1003,38 @@ def test_the_command_line_submits_and_collects_through_the_same_code_as_the_tool
 
 
 # ------------------------------------------------------------ skill and setup guide
+def test_a_waiting_run_is_worded_for_the_call_that_found_it():
+    """Just submitted: check once now. Found waiting by a check: not again this turn, and how long it has waited."""
+    import datetime
+    submitted = agent._waiting_next("2026-12-10T09:00:00+00:00", True)
+    assert submitted.startswith("Submitted; the job is in IBM's queue. Check it once now with qwl_collect.")
+    assert "how to cancel" in submitted and "Never resubmit a waiting job." in submitted
+    assert "Do not call" not in submitted
+    began = (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=12, seconds=5)).isoformat()
+    later = agent._waiting_next(began, False)
+    assert later.startswith("Still waiting (submitted 12 minutes ago). Do not call qwl_collect again in this turn.")
+    assert ("spaced by how long it has waited: under 5 minutes, check again in 3; under 15, in 5; under 30, in 10; "
+            "under an hour, in 20; after that, hourly.") in later and "Never resubmit a waiting job." in later
+    one = (datetime.datetime.now().astimezone() - datetime.timedelta(seconds=70)).isoformat()
+    assert agent._waiting_next(one, False).startswith("Still waiting (submitted 1 minute ago).")
+    assert agent._waiting_next(None, False).startswith("Still waiting. Do not call qwl_collect")
+    managed = agent._waiting_next(began, True, "the workflow's job is at IBM", "qwl_collect (qwl collect)")
+    assert managed.startswith("Submitted; the workflow's job is at IBM. Check it once now with qwl_collect (qwl collect).")
+
+
+def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resources():
+    text = mcp_server.INSTRUCTIONS
+    assert "schedule further checks yourself without being asked" in text and "Never resubmit a" in text
+    assert "under 5 minutes, check again in 3; under 15, in 5; under 30, in 10; under an hour, in 20; after\n  that, hourly" in text
+    assert "how to cancel" in text
+    assert "start with the simplest answer in the conversation" in text and "only when asked" in text
+    assert "quantum.cloud.ibm.com/docs" in text and "quantum.cloud.ibm.com/learning" in text
+    assert "Open every link before giving it" in text
+    assert "WAIT for their explicit approval" in text and "never" in text    # the existing rules are kept
+    skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
+    assert "follow up on your own as the" in skill and "schedule check-backs with backoff" in skill
+
+
 def test_the_skill_and_setup_guide_match_the_server():
     skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
     front = yaml.safe_load(skill.split("---")[1])

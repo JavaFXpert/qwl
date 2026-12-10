@@ -736,7 +736,7 @@ def start(a, circuits=None, code=None, template=None) -> dict:
         record["circuits"] = {"file": str(kept), "sha256": circuits["sha256"], "from": circuits["from"]}
     _launch(run_dir, record, [] if _holds(record) else ["--detach"])
     _settle(record["pid"])                    # long enough to submit; nobody waits here for the queue
-    state = _state(run_dir.name)
+    state = _state(run_dir.name, just_submitted=True)
     state["ok"] = state["status"] != "failed"
     return state
 
@@ -795,7 +795,7 @@ def deploy(a, approval=None, run=True, standin=None) -> dict:
               "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     (run_dir / "run.json").write_text(json.dumps(record, indent=2))
     _managed_step(run_dir, ["--no-wait" if run else "--no-run"])
-    return _state(run_dir.name)
+    return _state(run_dir.name, just_submitted=bool(run))
 
 
 def _managed_step(run_dir, arguments):
@@ -819,7 +819,29 @@ def _managed_step(run_dir, arguments):
         log.write(said)
 
 
-def _managed_state(run_id, run_dir, record) -> dict:
+def _waiting_next(started, just_submitted, where="the job is in IBM's queue", tool="qwl_collect") -> str:
+    """What to do about a run that is waiting on a job: worded for the call that just submitted it, or for a check.
+    A check says how long the run has waited, so that the next check-back can be spaced from that."""
+    if just_submitted:
+        return (f"Submitted; {where}. Check it once now with {tool}. If it is still waiting and you can schedule "
+                f"check-backs in this conversation, schedule the next one and tell the person how to cancel; "
+                f"otherwise tell them when to ask. Never resubmit a waiting job.")
+    since = ""
+    try:
+        began = datetime.datetime.fromisoformat(str(started))
+        if began.tzinfo is None:
+            began = began.astimezone()
+        minutes = max(0, int((datetime.datetime.now().astimezone() - began).total_seconds() // 60))
+        since = f" (submitted {minutes} minute{'' if minutes == 1 else 's'} ago)"
+    except (TypeError, ValueError):
+        pass                                # no start time on record: say nothing about how long
+    return (f"Still waiting{since}. Do not call {tool} again in this turn. If you can schedule check-backs, schedule "
+            f"the next one, spaced by how long it has waited: under 5 minutes, check again in 3; under 15, in 5; "
+            f"under 30, in 10; under an hour, in 20; after that, hourly. Otherwise tell the person when to ask. "
+            f"Never resubmit a waiting job.")
+
+
+def _managed_state(run_id, run_dir, record, just_submitted=False) -> dict:
     """Where a managed workflow run stands, from what deploy.py put on record. Reads files only."""
     try:
         told = json.loads((run_dir / "managed.json").read_text())
@@ -847,9 +869,8 @@ def _managed_state(run_id, run_dir, record) -> dict:
     elif job_id:
         out.update(status="waiting", waiting_for={"task": "(workflow)", "job_id": job_id,
                                                   "job_status": job_status or "submitted"},
-                   next="The workflow's job is at IBM, and nothing here is waiting on it. Call qwl_collect (qwl "
-                        "collect) with this run_id again later: each call asks IBM where the job stands and, once "
-                        "it has ended, downloads the result.")
+                   next=_waiting_next(record.get("started"), just_submitted, "the workflow's job is at IBM",
+                                      "qwl_collect (qwl collect)"))
         if told.get("error"):                # the last look did not get the result: it is still there to fetch
             out["error"] = told["error"]
     elif told.get("uploaded") and not record.get("run", True):
@@ -863,9 +884,9 @@ def _managed_state(run_id, run_dir, record) -> dict:
                                          "stand-in they were submitted from this machine; IBM has the usage of each, "
                                          "by its ID (standin.qpu_jobs).")
         if out.get("status") == "waiting":
-            out["next"] = ("The workflow's job is on the managed-workflow stand-in, on this machine, and nothing here is "
-                           "waiting on it. Call qwl_collect (qwl collect) with this run_id again later: each call asks "
-                           "the stand-in where the job stands and, once it has ended, fetches the result.")
+            out["next"] = _waiting_next(record.get("started"), just_submitted,
+                                        "the workflow's job is on the managed-workflow stand-in, on this machine",
+                                        "qwl_collect (qwl collect)")
     return out
 
 
@@ -1010,11 +1031,12 @@ def steps(run_id) -> dict:
     return found
 
 
-def _state(run_id) -> dict:
-    """Where a run stands, from what it recorded about itself. Reads files only."""
+def _state(run_id, just_submitted=False) -> dict:
+    """Where a run stands, from what it recorded about itself. Reads files only. ``just_submitted``: the caller
+    has just submitted the run (qwl_submit, deploy), which changes what ``next`` says about a waiting job."""
     run_dir, state_dir, record = _locate(run_id)
     if (record or {}).get("kind") == "managed workflow":
-        return _managed_state(run_id, run_dir, record)
+        return _managed_state(run_id, run_dir, record, just_submitted)
     own = _own(state_dir)
     local = record is None                  # made by 'qwl run' in this directory, not started by a tool
     record = record or {"name": own.get("workload"), "backend": (own.get("target") or {}).get("backend"),
@@ -1063,9 +1085,7 @@ def _state(run_id) -> dict:
                    waiting_for={k: waiting[-1].get(k) for k in ("task", "job_id", "job_status")},
                    next=(f"The job is in IBM's queue or running. Check it from the directory the run was started in "
                          f"with: qwl run <the workload file> --resume {run_id} --detach") if local else
-                        "The job is in IBM's queue or running, and nothing here is waiting on it. Call qwl_collect "
-                        "with this run_id again later: each call checks the job and, once it has finished, fetches "
-                        "the result and carries on.")
+                        _waiting_next(record.get("started"), just_submitted))
     else:
         log = run_dir / "log.txt"
         tail = log.read_text()[-1500:].strip() if log.exists() else (own.get("error") or "")
