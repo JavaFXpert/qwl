@@ -51,7 +51,9 @@ and stop.
    says how to find that out before asking for approval.
 
 5. **Show the result.** Give the person the answer in plain language, with the
-   numbers, and show the QWL document so the run can be repeated. Use
+   numbers, and show the QWL document so the run can be repeated. Format it as
+   the server instructions say: a histogram as a Mermaid bar chart with a table
+   of counts under it, bitstrings in binary order. Use
    `qwl_draw` with `image: png` if they want to see the circuit, and show them
    the picture displayed, not as an attachment to open, where they can see
    files (its text drawing otherwise). If they only asked for a simulation,

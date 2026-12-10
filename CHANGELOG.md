@@ -12,6 +12,15 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   `png` first. In Claude Code on the web, a PNG sent to be displayed appears in the conversation, while an SVG
   sent the same way appears only as a file card to click. SVG stays available.
 
+### Answers formatted to be quick to read
+
+* The server instructions gain a rule on formatting, with Markdown in the conversation: lead with the answer and
+  bold the key number; plain sentences for a simple question; always a small table for a plan before approval;
+  always a Mermaid bar chart (`xychart-beta`) with a table of counts for a histogram, bitstrings in natural
+  binary order unless the person asks otherwise (zero-count outcomes shown up to 4 qubits; from 6 qubits the 16
+  most frequent); otherwise tables for comparisons and short lists for steps and expectations. The skill's step 5
+  points to it. Mermaid bar charts were confirmed to render in Claude Code on the web.
+
 ### Checking a waiting run every minute
 
 * A waiting run is checked once a minute, so a finished job is reported about a minute after it ends. The one

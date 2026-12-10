@@ -307,7 +307,7 @@ def test_circuit_pictures_are_black_and_white_unless_color_is_asked_for(monkeypa
 def test_the_draw_tool_offers_a_picture_and_the_instructions_prefer_pictures_to_text():
     tool = next(t for t in mcp_server.TOOLS if t["name"] == "qwl_draw")
     assert tool["inputSchema"]["properties"]["image"]["enum"] == ["png", "svg"]
-    text = mcp_server.INSTRUCTIONS
+    text = " ".join(mcp_server.INSTRUCTIONS.split())             # however the instructions are wrapped
     assert 'call qwl_draw with image "png" and show the person the file it returns' in text      # PNG shows in place
     assert "displayed rather than attached" in text
     assert "a small Mermaid diagram if this client renders Mermaid" in text
@@ -1105,6 +1105,19 @@ def test_a_waiting_run_is_worded_for_the_call_that_found_it():
     assert agent._waiting_next(None, False).startswith("Still waiting. Do not call qwl_collect")
     managed = agent._waiting_next(began, True, "the workflow's job is at IBM", "qwl_collect (qwl collect)")
     assert managed.startswith("Submitted; the workflow's job is at IBM. Check it once now with qwl_collect (qwl collect).")
+
+
+def test_the_server_instructions_say_how_to_format_answers():
+    text = " ".join(mcp_server.INSTRUCTIONS.split())             # the rule as one line, however it is wrapped
+    assert "Format answers so they are quick to read, in the conversation, with Markdown" in text
+    assert "Always show a plan before approval as a small table" in text
+    assert "Always show a histogram of counts as a Mermaid bar chart (xychart-beta)" in text
+    assert "natural binary order (00, 01, 10, 11) unless the person asks otherwise" in text
+    assert "Up to 4 qubits, include the outcomes that never occurred, as 0" in text
+    assert "from 6 qubits only the 16 most frequent" in text
+    assert "Answer a simple question in plain sentences, with no headings or tables" in text
+    skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
+    assert "a histogram as a Mermaid bar chart" in skill
 
 
 def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resources():
