@@ -1323,12 +1323,10 @@ def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resou
     assert "how to cancel" in text
     assert ("For videos, look first on IBM Quantum Learning (quantum.cloud.ibm.com/learning), then the Qiskit channel "
             "on YouTube (youtube.com/@qiskit)") in " ".join(text.split())
-    assert ("For the top three videos you recommend, put each one's thumbnail beside its own entry, not all together: "
-            "write the introduction, then for each video in turn download its thumbnail (for YouTube, "
-            "https://i.ytimg.com/vi/<video ID>/hqdefault.jpg) and show it as a picture, displayed rather than attached; "
-            "directly under it, on a line of its own in your reply's text (not in the picture's caption), write the "
-            "video's title as a clickable link to the video, then its "
-            "description, before the next thumbnail") in " ".join(text.split())
+    assert ("For the top three videos you recommend, put each one's thumbnail directly above its own entry (download "
+            "it; for YouTube, https://i.ytimg.com/vi/<video ID>/hqdefault.jpg)") in " ".join(text.split())
+    assert ("The text between two thumbnails is the earlier video's entry, with its link; do not describe the pictures "
+            "you are sending, and do not put the link in a picture's caption") in " ".join(text.split())
     assert ("Before recommending a YouTube video, confirm its title and channel at "
             "https://www.youtube.com/oembed?url=<the video's link>&format=json") in " ".join(text.split())
     assert ("Recommend only videos and playlists confirmed that way, and leave out any you could not confirm rather "
