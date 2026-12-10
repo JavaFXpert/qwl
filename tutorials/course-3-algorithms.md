@@ -1,4 +1,4 @@
-# Learning quantum computing with your Bot
+# Learning quantum computing with Claude
 
 ## Part 3: Algorithms and accuracy
 
@@ -45,7 +45,7 @@ works uses an entangled pair as a channel:
    first is 1.
 5. The receiver's qubit is now in the message's state.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Build a teleportation circuit on three qubits and run it 1000 times on the simulator.
@@ -158,7 +158,7 @@ are. Ask whether neighbours *agree*, which is lesson 6's ZZ question. Two such
 checks on three qubits locate a single flipped qubit without revealing the
 value the three are storing.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Build a three-qubit bit-flip code on the simulator, 1000 shots, with registers named data
@@ -285,7 +285,7 @@ It has three moves.
    difference in size. Paths to the wanted answer reinforce each other; paths
    to the rest cancel.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Run Grover's search on two qubits for the answer 11, 1000 shots on the simulator.
@@ -415,7 +415,7 @@ last two terms cancel and the first two give +2 or −2. If they differ, the
 first two cancel and the last two give +2 or −2. Every pair scores exactly 2
 or −2, so no mixture of pairs can average more than 2.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Make a Bell pair without measurements. Estimate four observables on the simulator, each
@@ -537,7 +537,7 @@ Three techniques cover most of it.
 
 You do not carry these out yourself. You ask for them with `options`.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 On FakeManilaV2, estimate ZZI, IZZ and XXX for a three-qubit GHZ state twice, to a

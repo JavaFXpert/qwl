@@ -55,7 +55,7 @@ def test_every_document_in_the_tutorials_is_valid():
         if name in on_a_device:
             assert doc["target"] == {"simulator": "FakeManilaV2"} and a.access == "device", name
         else:
-            assert a.access == "ideal" and "target" not in doc, name   # as a Bot writes them: the simulator, no seed
+            assert a.access == "ideal" and "target" not in doc, name   # as an agent writes them: the simulator, no seed
 
 
 @ideal
@@ -126,28 +126,23 @@ def test_the_changes_the_course_suggests_do_what_it_says(tmp_path):
     assert all(sum(counts.values()) == 100 for counts in few)                               # lesson 3: fewer shots
 
 
-def test_the_quick_start_uses_the_setup_guides_prompts_word_for_word():
-    guide = (ROOT / "AGENTS-SETUP.md").read_text()
-    quick = (TUTORIALS / "quickstart-grok-bot.md").read_text()
-    section = guide[guide.index("### Starter prompts for a new Bot"):guide.index("### What has been tried")]
-    prompts = re.findall(r"```\n(.*?)```", section, re.S)
-    assert len(prompts) == 3
-    for prompt in prompts:
-        assert prompt in quick, prompt[:60]
-
-    quick = (TUTORIALS / "quickstart-claude.md").read_text()                  # and the same for Claude's
-    start = guide.index("### Starter prompts for a new session")
-    section = guide[start:guide.index("### What has been tried", start)]
-    prompts = re.findall(r"```\n(.*?)```", section, re.S)
-    assert len(prompts) == 2 and "qwl submit" not in "".join(prompts)       # neither message submits anything
-    for prompt in prompts:
-        assert prompt in quick, prompt[:60]
-    for host in re.findall(r"^  ([a-z.-]+\.ibm\.com)$", quick, re.M):      # the four hosts are the ones qwl status lists
-        assert host in agent.IBM_HOSTS, host
-    assert len(re.findall(r"^  [a-z.-]+\.ibm\.com$", quick, re.M)) == len(agent.IBM_HOSTS) == 4
+def test_the_install_guide_matches_the_package():
+    """INSTALL.md is the one installation guide: its domains, script and release must match the package."""
+    import qwl
+    guide = (ROOT / "INSTALL.md").read_text()
+    domains = re.search(r"```text\n\s*(quantum\.cloud\.ibm\.com.*?)```", guide, re.S).group(1).split()
+    assert domains == list(agent.IBM_HOSTS)                                   # the four hosts qwl status lists
+    script = re.search(r"```bash\n(.*?)```", guide, re.S).group(1)
+    assert re.search(r"^QWL_REF=v(\S+)$", script, re.M).group(1) == qwl.__version__   # installs this release
+    assert script.count("--allow-submit") == 2                                # both ways of starting the server
+    assert "set -e" not in script and script.rstrip().endswith("exit 0")      # a failed step never blocks a session
+    assert "skill/quantum-workload/SKILL.md" in script
+    for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", guide):
+        if not target.startswith("http"):
+            assert (ROOT / target).exists(), target
 
 
-@pytest.mark.parametrize("name", ["quickstart-grok-bot.md", "quickstart-claude.md", "course-1-foundations.md",
+@pytest.mark.parametrize("name", ["course-1-foundations.md",
                                   "course-2-real-machines.md",
                                   "course-3-algorithms.md", "course-4-solving-problems.md", "README.md"])
 def test_links_between_the_documents_lead_somewhere(name):
@@ -265,7 +260,7 @@ def test_the_loop_lesson_quotes_the_examples_as_they_are():
 
 @ideal
 def test_the_supercomputer_lesson_runs_as_jobs_and_shows_the_files_it_prints(tmp_path, monkeypatch):
-    """Lesson 18: the document through the simulate tool, as a Bot would run it, on a machine with no Slurm."""
+    """Lesson 18: the document through the simulate tool, as an agent would run it, on a machine with no Slurm."""
     import shutil
 
     from qwl import agent

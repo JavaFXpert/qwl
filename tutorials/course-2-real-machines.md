@@ -1,4 +1,4 @@
-# Learning quantum computing with your Bot
+# Learning quantum computing with Claude
 
 ## Part 2: Real machines
 
@@ -12,9 +12,9 @@ read results that are a little wrong. This part takes three steps:
 
 Lessons 7 and 9 run on a *simulated device*: a simulation that copies the
 errors of a real IBM machine. It is free and needs no account. Lesson 8 runs
-on a real machine, which needs Part B of the
-[quick start](quickstart-grok-bot.md) and spends about two seconds of machine
-time. You can read lesson 8 without running it.
+on a real machine, which needs the IBM account that [INSTALL.md](../INSTALL.md)
+sets up and spends about two seconds of machine time. You can read lesson 8
+without running it.
 
 The lessons keep the shape of Part 1. Simulated-device numbers were produced by
 running the documents shown, with seed 7. Results from real machines are from
@@ -40,7 +40,7 @@ QWL can run a circuit on a simulation that includes a model of all three, taken
 from a real IBM machine. The one used here is called `FakeManilaV2`: a copy of
 a five-qubit machine, noise included.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Run the Bell pair from lesson 2 on the simulated device FakeManilaV2, 1000 shots.
@@ -166,10 +166,10 @@ called a **backend**, in place of a simulator. Three things are new around it.
 
 * **A queue.** The machine is shared, and jobs wait their turn.
 * **A cost.** Time on the machine is metered, in seconds.
-* **So, an approval.** Your Bot shows you what it will run and what it will
+* **So, an approval.** Claude shows you what it will run and what it will
   cost, and runs it only when you say yes.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 I want to run the Bell pair on a real IBM quantum computer, with 100 shots. List the
@@ -180,20 +180,18 @@ ask me whether to run it.
 
 ### What comes back
 
-On 2 December 2026 the Bot answered with this:
+On 2 December 2026 the answer was a table of seven machines with their qubits
+and jobs waiting, a plan for a 100-shot Bell pair on `ibm_fez` with its approval
+code and IBM's estimate of 2 seconds, and a question: run it now?
 
-![The Bot's reply: a table of seven machines with their qubits and jobs waiting, a plan for a 100-shot Bell pair on ibm_fez with its approval code and IBM's estimate of 2 seconds, and a card asking whether to run it now.](images/bot-plan.png)
-
-After a yes, and one click on the platform's approval card, the job ran on
-`ibm_fez`:
-
-![The result as the Bot showed it: a bar for 00 with 50 shots, 11 with 47, 01 with 2 and 10 with 1, and its remark that 97 of the 100 shots came out correlated.](images/bot-result.png)
+After a yes, the job ran on `ibm_fez`. It came back with 50 shots of `00`, 47 of
+`11`, 2 of `01` and 1 of `10`: 97 of the 100 shots were correlated.
 
 ### Reading it
 
 **The list of machines.** Each has a name, a number of qubits and a count of
-jobs waiting. The Bot picks one that is ready and has a short queue. Queues
-change by the minute, so a careful Bot looks again just before submitting.
+jobs waiting. Claude picks one that is ready and has a short queue. Queues
+change by the minute, so a careful agent looks again just before submitting.
 
 **The plan** is the document restated as what will happen: which machine,
 which tasks, and that the task marked `QPU` uses the real machine. Read it the
@@ -208,8 +206,9 @@ it. It costs nothing, and it does two jobs: it gives the price, here 2
 seconds, and it catches circuits that a simulator accepts and the real
 machine would refuse.
 
-**The card** that appears after your yes comes from the Bot's platform, not
-from the Bot. It is the one step the Bot cannot take for you.
+**Your yes** is the one step Claude cannot take for you. Depending on the
+session's permission mode, Claude Code may also ask you to approve the
+submission itself.
 
 **The result.** Of 100 shots, 97 were `00` or `11`. Here is the same circuit
 on all three kinds of target:
@@ -226,7 +225,7 @@ the same day had 0, 0, 1 and 2 wrong answers.
 
 ### When the queue is long
 
-A job can wait for hours. Nothing has to sit and wait with it. The Bot submits
+A job can wait for hours. Nothing has to sit and wait with it. Claude submits
 the job, keeps its ID, and tells you the run is waiting. Later, in the same
 conversation or a new one, ask:
 
@@ -234,7 +233,7 @@ conversation or a new one, ask:
 Collect my waiting quantum run.
 ```
 
-The Bot asks IBM about the job by its ID and shows the result once it is
+Claude asks IBM about the job by its ID and shows the result once it is
 there. A job is never submitted twice.
 
 ### Try changing
@@ -256,7 +255,7 @@ The circuit is the Bell pair, grown. A **GHZ state** is the same idea on more
 qubits: all of them 0 or all of them 1, each as often as the other. It is made
 by adding one CX per extra qubit.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 On FakeManilaV2, make GHZ states on 2, 3, 4 and 5 qubits: an H gate on qubit 0, then a CX

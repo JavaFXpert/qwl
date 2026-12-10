@@ -48,7 +48,10 @@ The last one uses QPU time, so it shows the plan and asks before submitting.
 
 ## Install
 
-Python 3.10 or newer. Straight from GitHub:
+**With Claude Code on the web**, follow [INSTALL.md](INSTALL.md): one cloud environment gives
+every session the QWL tools, the skill and your IBM account.
+
+**On your own computer**: Python 3.10 or newer. Straight from GitHub:
 
 ```
 pip install "qwl[ideal] @ git+https://github.com/JavaFXpert/qwl"
@@ -99,7 +102,7 @@ qwl run hello.qwl.yaml
 
 QWL is also the step between a request in English and a run on a quantum
 computer. `qwl mcp` serves eleven tools over the Model Context Protocol, so an
-agent such as Grok Bot or Claude can write a workload, have it checked, simulate
+agent such as Claude can write a workload, have it checked, simulate
 it, show you the plan, and submit to a QPU only after you approve.
 
 ```
@@ -110,12 +113,8 @@ qwl mcp --allow-templates  # also submit runs under templates you approved
 
 The server needs nothing beyond this package. Submission is off unless you turn
 it on, and a submission must carry the code of the plan that was shown.
-[tutorials/quickstart-grok-bot.md](tutorials/quickstart-grok-bot.md) gets a
-Grok Bot running a circuit in fifteen minutes, and
-[tutorials/quickstart-claude.md](tutorials/quickstart-claude.md) does the same
-with Claude, which uses the command line instead of the server.
-[AGENTS-SETUP.md](AGENTS-SETUP.md) has the setup for Grok Bot and other agents,
-with starter prompts to paste into a new Bot;
+[INSTALL.md](INSTALL.md) sets it up for Claude Code on the web, and
+[AGENTS-SETUP.md](AGENTS-SETUP.md) for your own computer and other agents;
 `skill/quantum-workload/SKILL.md` is the procedure the agent follows, and
 `qwl card` prints the short language reference it learns from.
 `skill/qwl-socratic-tutor/SKILL.md` builds on it to teach one workload as a
@@ -171,7 +170,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (575 tests) runs every local path on simulators: all examples
+The test suite (573 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -192,8 +191,11 @@ pair and a 7-qubit GHZ state) submitted after approval and collected later.
 A Claude cloud session has done the same through the command line: Bell pairs,
 expectation values with readout mitigation and twirling, and a teleportation
 circuit with mid-circuit measurement and feed-forward, submitted without
-waiting and collected later.
-[AGENTS-SETUP.md](AGENTS-SETUP.md) lists what was tried.
+waiting and collected later. Since then, Claude Code on the web has run the
+same path through the tools, set up by [INSTALL.md](INSTALL.md): a Bell pair
+planned, priced and submitted after a yes.
+[AGENTS-SETUP.md at tag `v0.3.0`](https://github.com/JavaFXpert/qwl/blob/v0.3.0/AGENTS-SETUP.md)
+lists what was tried before that.
 
 That is two verbs, `sample` and `estimate`, in one execution mode. The rest of
 the IBM path (`execute`, other mitigation options, batch and session modes) has
@@ -213,12 +215,14 @@ status.
 
 ## Documents
 
-* [tutorials/](tutorials/README.md) — fifteen-minute quick starts on a Grok Bot and with Claude, and a course
-  that teaches quantum computing by asking a Bot for experiments, in eighteen lessons.
+* [INSTALL.md](INSTALL.md) — the installation guide for Claude Code on the web.
+* [tutorials/](tutorials/README.md) — a course that teaches quantum computing by asking Claude for experiments,
+  in eighteen lessons.
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
 * [DESIGN.md](DESIGN.md) — the design: its rules, how the compiler and the tools are built, and the reasons.
-* [AGENTS-SETUP.md](AGENTS-SETUP.md) — running workloads from an AI agent: Grok Bot, Claude, any MCP client.
+* [AGENTS-SETUP.md](AGENTS-SETUP.md) — QWL on your own computer and from other agents: the server, the tools, and
+  what protects you.
 * [service/](service/README.md) — a prototype HTTP service that runs registered workloads on request: simulators at
   once or queued, IBM machines only with a plan a named person approved, for one run, or under an approval
   template a person approved once at a terminal, within its budget. An image
