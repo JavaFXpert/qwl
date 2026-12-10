@@ -105,6 +105,29 @@ TOOLS = [
                                        "description": "The picture's style: black and white (bw, the default) "
                                                       "or color, when the person asks for color."},
                              "simulator": _SIMULATOR})},
+    {"name": "qwl_plot", "fn": agent.plot, "read_only": True,
+     "description": "Draw one of Qiskit's pictures as a PNG file on the server's machine (the result's 'image' "
+                    "gives the path), when the person asks for it. Of the ideal state a workload's circuit "
+                    "prepares, final measurements left out: 'bloch' (Bloch spheres, up to 8 qubits), 'qsphere' (up "
+                    "to 6), 'city', 'hinton' or 'paulivec' (up to 4). Of counts: 'histogram', from a finished "
+                    "run (run_id, output) or from 'counts' (a Mermaid chart stays the usual way to show counts; "
+                    "use this when the person asks for Qiskit's histogram). Of a machine: 'gate_map' or "
+                    "'error_map', for an IBM machine (read from IBM, nothing submitted) or a fake device such as "
+                    "fake_manila (offline). Show the person the picture, displayed rather than attached.",
+     "inputSchema": _schema({"kind": {"type": "string", "enum": ["bloch", "qsphere", "city", "hinton", "paulivec",
+                                                                 "histogram", "gate_map", "error_map"]},
+                             **_DOC,
+                             "circuit": {"type": "string", "description": "For a state: the circuit; needed "
+                                                                          "when the workload has more than one."},
+                             "run_id": {"type": "string", "description": "For a histogram: a finished run."},
+                             "output": {"type": "string", "description": "For a histogram: the run's output "
+                                                                         "with the counts, when it has several."},
+                             "counts": {"type": "object", "additionalProperties": {"type": "integer"},
+                                        "description": "For a histogram: counts by outcome, instead of a run."},
+                             "backend": {"type": "string", "description": "For a map: an IBM machine such as "
+                                                                          "ibm_kingston, or a fake device such "
+                                                                          "as fake_manila."}},
+                            required=["kind"])},
     {"name": "qwl_simulate", "fn": agent.simulate, "read_only": True,
      "description": "Run the workload on a local simulator and return its outputs. Free; never contacts IBM. "
                     "A backend named in the document is replaced by the ideal simulator for this run. A workload "

@@ -807,8 +807,8 @@ flowchart TB
 
     subgraph pkg["The qwl package"]
       cli["cli<br/>the qwl commands"]
-      mcp["mcp_server<br/>the same operations as ten tools"]
-      agent["agent<br/>validate, draw, simulate, plan,<br/>dry run, submit, collect, status"]
+      mcp["mcp_server<br/>the same operations as twelve tools"]
+      agent["agent<br/>validate, draw, plot, simulate, plan,<br/>dry run, submit, collect, status"]
       card["data/card.md<br/>the language card"]
       loader["loader<br/>document, profiles, inputs"]
       schema["schema<br/>shape"]

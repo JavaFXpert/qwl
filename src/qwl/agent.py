@@ -500,6 +500,110 @@ def save_picture(qc, path, style="bw") -> pathlib.Path:
     return path
 
 
+_SHOW_PICTURE = ("Show the person the file in 'image' as a picture they see at once: send it displayed (rendered in "
+                 "the conversation or a side panel), not as an attachment to open, where this client can show files.")
+
+
+@_guard
+def plot(kind=None, document=None, path=None, inputs=None, circuit=None, run_id=None, output=None, counts=None,
+         backend=None) -> dict:
+    """One of Qiskit's pictures, saved as a PNG file under the QWL home, whose path is returned for the agent to
+    show the person. ``kind``: a picture of the ideal state a circuit prepares (bloch, qsphere, city, hinton,
+    paulivec); a histogram of counts, from a finished run (run_id, output) or given (counts); or a machine's
+    gate_map or error_map (backend: an IBM machine, read from IBM, or a fake device such as fake_manila)."""
+    from . import plots
+
+    if kind not in plots.KINDS:
+        raise ToolError(f"kind must be one of {list(plots.KINDS)}, not {kind!r}")
+    folder = home() / "drawings"
+    try:
+        if kind in plots.STATE_KINDS:
+            out = _plot_state(plots, kind, document, path, inputs, circuit, folder)
+        elif kind == "histogram":
+            out = _plot_counts(plots, run_id, output, counts, folder)
+        else:
+            out = _plot_machine(plots, kind, backend, folder)
+    except plots.PlotError as e:
+        raise ToolError(str(e)) from None
+    except ImportError as e:
+        raise ToolError(f"these pictures need matplotlib and seaborn, which are not installed here ({e}); install "
+                        "qwl[ibm] to have them") from None
+    out["next"] = _SHOW_PICTURE
+    return out
+
+
+def _plot_state(plots, kind, document, path, inputs, circuit, folder) -> dict:
+    from .cli import _missing, _module
+
+    if not (document or path):
+        raise ToolError(f"a {plots.STATE_NAMES[kind]} is drawn from a workload's circuit: give the workload "
+                        "(document or path) and, if it has more than one circuit, the circuit")
+    _, a = _analysis(document, path, inputs, None, None)
+    if circuit is None:
+        if len(a.circuits) != 1:
+            raise ToolError(f"name the circuit to draw; circuits are {sorted(a.circuits)}")
+        circuit = next(iter(a.circuits))
+    if circuit not in a.circuits:
+        raise ToolError(f"no circuit named '{circuit}'; circuits are {sorted(a.circuits)}")
+    _require(a, _missing)
+    state = plots.ideal_state(_module(a)._circuit(circuit))
+    title = f"{a.doc['name']} / {circuit}: ideal state"
+    image = plots.save_state(state, kind, folder / f"{a.doc['name']}-{circuit}-{kind}.png", title)
+    out = {"image": str(image), "kind": kind, "circuit": circuit, "qubits": state.num_qubits,
+           "shows": "the state an ideal, noiseless machine prepares, with the circuit's final measurements left "
+                    "out; a run on a real machine samples this state with noise. Say so with the picture."}
+    if kind == "bloch":
+        entangled = [q for q, length in enumerate(plots.bloch_lengths(state)) if length < 0.99]
+        if entangled:
+            out["entangled_qubits"] = entangled
+            out["shows"] += (f" Qubits {entangled} are entangled with others: a Bloch sphere shows each qubit on "
+                             "its own, so theirs have a short arrow, or none when fully entangled. Say so, and "
+                             "offer the Q-sphere or the state city, which show the whole state.")
+    return out
+
+
+def _plot_counts(plots, run_id, output, counts, folder) -> dict:
+    if counts is None:
+        if not run_id:
+            raise ToolError("a histogram is drawn from counts: give 'counts', or the run_id of a finished run")
+        _, state_dir, _ = _locate(run_id)
+        found = pathlib.Path(state_dir) / "outputs.json"
+        if not found.is_file():
+            raise ToolError(f"run '{run_id}' has no results here yet; call qwl_collect for it first")
+        outputs = json.loads(found.read_text())
+        counted = [name for name, value in outputs.items()
+                   if isinstance(value, dict) and value and all(isinstance(c, int) for c in value.values())]
+        if output is None:
+            if len(counted) != 1:
+                raise ToolError(f"name the output to draw; outputs with counts are {counted}")
+            output = counted[0]
+        if output not in counted:
+            raise ToolError(f"output '{output}' of run '{run_id}' holds no counts; outputs with counts are {counted}")
+        counts = outputs[output]
+    label = f"{run_id}-{output}" if run_id else f"counts-{secrets.token_hex(2)}"
+    image = plots.save_histogram(counts, folder / f"{re.sub(r'[^A-Za-z0-9_.-]+', '-', label)}.png",
+                                 f"{run_id} / {output}" if run_id else None)
+    return {"image": str(image), "kind": "histogram", "outcomes": len(counts),
+            **({"run_id": run_id, "output": output} if run_id else {})}
+
+
+def _plot_machine(plots, kind, backend, folder) -> dict:
+    if not backend:
+        raise ToolError(f"a {kind.replace('_', ' ')} is of a machine: give 'backend', an IBM machine's name or a fake "
+                        "device such as fake_manila")
+    if backend == "least_busy":
+        raise ToolError("name the machine to draw; qwl_backends lists them")
+    target = folder / f"{re.sub(r'[^A-Za-z0-9_.-]+', '-', str(backend))}-{kind}.png"
+    fake = plots.fake_backend(backend)
+    if fake is not None:
+        image, source = plots.save_map(fake, kind, target), "a fake device from qiskit-ibm-runtime, offline"
+    else:
+        image = _ask_ibm(["--name", str(backend), "--kind", kind, "--path", str(target)], timeout=120,
+                         question="map")["path"]
+        source = "IBM Quantum, read only: nothing was submitted"
+    return {"image": str(image), "kind": kind, "backend": str(backend), "source": source}
+
+
 def _require(a, missing):
     lacking = missing(a)
     if lacking:

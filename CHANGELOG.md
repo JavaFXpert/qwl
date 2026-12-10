@@ -6,7 +6,29 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Qiskit's pictures of states, counts and machines
+
+* A new tool, `qwl_plot`, draws one of Qiskit's pictures as a PNG file under the QWL home (`drawings/`) and
+  returns its path in `image`, with a `next` that says to show it displayed, as `qwl_draw` does. Its `kind` is:
+  * of the ideal state a workload's circuit prepares, its final measurements left out: `bloch` (Bloch spheres,
+    up to 8 qubits), `qsphere` (up to 6), `city`, `hinton` or `paulivec` (up to 4). Beyond these sizes it refuses
+    and says what suits a larger circuit. A circuit with parameters that have no values, or one that measures,
+    resets or branches before its end, is refused with the reason. With `bloch`, the result names the qubits
+    that are entangled, whose spheres show a short arrow or none, and suggests the Q-sphere or the state city.
+  * `histogram`: Qiskit's histogram of a finished run's counts (`run_id`, and `output` where the run has several
+    outputs with counts) or of `counts` given. The outcomes are in binary order; past 32 outcomes, the 16 most
+    frequent and the rest together. A Mermaid chart stays the usual way to show counts.
+  * `gate_map` or `error_map` of a machine: an IBM machine, read from IBM by a new read-only question
+    (`python -m qwl.ibm map`, in its own process; nothing is submitted), or a fake device from
+    qiskit-ibm-runtime, by its name (`fake_manila`) or class (`FakeManilaV2`), offline.
+* The `ideal`, `ibm` and `hpc` installs gain `seaborn`, which Qiskit's Q-sphere and error map need.
+* Machine maps need the Graphviz programs, a system package that pip cannot install. `INSTALL.md`'s setup script
+  has a new line that installs it with `apt-get`; where Graphviz is missing, `qwl_plot` says how to install it.
+  Replace the whole setup script with the one in `INSTALL.md` to have it.
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) say to call
+  `qwl_plot` when the person asks for one of these pictures, and that a Mermaid chart stays the usual histogram.
+* `AGENTS-SETUP.md` lists `qwl_plot` among the tools; the server now has twelve tools (README, AGENTS-SETUP.md,
+  DESIGN.md).
 
 ## 0.3.4 (2026-12-10)
 
