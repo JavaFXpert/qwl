@@ -1,9 +1,23 @@
 # Changelog
 
-Changes to QWL, newest first. The language version (`qwl: "0.3"`) is unchanged by everything
-listed under "Unreleased": documents that were valid stay valid.
+Changes to QWL, newest first. The language version (`qwl: "0.3"`) is unchanged by every release
+listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` on `main`, and
+`INSTALL.md` installs the latest one.
 
 ## Unreleased
+
+Nothing yet.
+
+## 0.3.1 (2026-12-10)
+
+### The release
+
+* Version 0.3.1. `INSTALL.md` installs tag `v0.3.1`, and the web service's pins (`service/pyproject.toml`,
+  `qwl_service/config.py`, its README) move to qwl 0.3.1 so its image still builds and `/health` still reports
+  `pins_match`.
+* Approval codes: a managed workflow's code covers its generated entrypoint, whose first line names the QWL
+  version, so a plan of a managed workflow made with 0.3.0 gives a different code now: plan it again. Codes
+  of other workloads, and of templates, do not depend on the version.
 
 ### Following up on a waiting run, explaining, and pointing to resources
 
@@ -38,6 +52,12 @@ listed under "Unreleased": documents that were valid stay valid.
   screenshots. The README, `TUTORIAL.md` and `tutorials/README.md` point to `INSTALL.md`.
 * Tests: the quick-start prompt test is replaced by one that checks `INSTALL.md` against the package (the
   domains `qwl status` lists, the release it installs, both ways of starting the server, and its links).
+* The next day: Step 4 puts the Bell-state prompt after "When all of the above looks right", and
+  "Which model to use" recommends the latest Opus model at Medium or High effort.
+
+## 0.3.0 (2026-12-09)
+
+Everything below, tagged `v0.3.0`.
 
 ### The portfolio pages: "Audit this run"
 
