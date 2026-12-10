@@ -6,7 +6,13 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Circuit pictures shown, not attached
+
+* The server instructions, `qwl_draw`'s description and its `next`, and the skill's step 5 say to show a circuit
+  picture displayed (in the conversation or a side panel) rather than as an attachment to open. In a test in
+  Claude Code on the web, the picture came as a file card the person had to click.
+* Circuit pictures are black and white by default (Qiskit's `bw` style). `qwl_draw` takes `style: color` for
+  Qiskit's coloured drawing, and `qwl draw --image svg --style color` does the same on the command line.
 
 ## 0.3.2 (2026-12-10)
 
