@@ -143,6 +143,26 @@ Create a Bell state and run it on the least busy quantum computer.
 Claude should validate and simulate it, list the backends, and show a plan with an approval code.
 Nothing runs on hardware until you say yes.
 
+## Updating QWL
+
+Your environment keeps the QWL version its setup script names in `QWL_REF`, so it does not change by
+itself. To hear about new versions, open the [QWL repository](https://github.com/JavaFXpert/qwl) on GitHub
+and choose **Watch** → **Custom** → **Releases**; GitHub then emails you when one comes out. Each release
+on the [releases page](https://github.com/JavaFXpert/qwl/releases) says what changed.
+
+To update:
+
+1. Open your environment's settings, then **Setup script**.
+2. Change the `QWL_REF` line to the new release's tag, for example `QWL_REF=v0.3.3`. Click **Done**, then
+   save the environment.
+3. Start a new session in it. Because the script changed, the setup runs again and installs the new
+   version.
+4. Paste the first prompt from Step 4 and check that the version `qwl_status` reports is the new one.
+
+Change the existing environment rather than creating a new one: your IBM key, domains and repository
+stay as they are. Create a new environment only to try a new version beside the old one, to start
+clean after a broken setup, or when a release's notes say the setup steps themselves have changed.
+
 ## What protects you
 
 Running on a quantum computer spends QPU time, so several things stand between a request and a run:
