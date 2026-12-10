@@ -260,6 +260,31 @@ def test_draw_returns_text_diagrams():
     assert list(out["circuits"]) == ["bell"] and "┤ H ├" in out["circuits"]["bell"]
     with pytest.raises(agent.ToolError, match="no circuit named 'nope'"):
         agent.draw(document=BELL, circuit="nope")
+    assert "images" not in out                                  # a picture only when asked for
+
+
+@ideal
+@pytest.mark.parametrize("kind, start", [("svg", b"<?xml"), ("png", b"\x89PNG")])
+def test_draw_can_also_save_a_picture_of_each_circuit(kind, start):
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("pylatexenc")
+    out = agent.draw(document=BELL, image=kind)
+    picture = pathlib.Path(out["images"]["bell"])
+    assert picture.parent == agent.home() / "drawings" and picture.suffix == f".{kind}"
+    assert picture.read_bytes().startswith(start)
+    assert "┤ H ├" in out["circuits"]["bell"]                   # the text drawing comes too, as the fallback
+    assert "Show the person each file in 'images'" in out["next"]
+    with pytest.raises(agent.ToolError, match="image must be 'svg' or 'png'"):
+        agent.draw(document=BELL, image="gif")
+
+
+def test_the_draw_tool_offers_a_picture_and_the_instructions_prefer_pictures_to_text():
+    tool = next(t for t in mcp_server.TOOLS if t["name"] == "qwl_draw")
+    assert tool["inputSchema"]["properties"]["image"]["enum"] == ["svg", "png"]
+    text = mcp_server.INSTRUCTIONS
+    assert 'call qwl_draw with image "svg" and show the person the file it returns' in text
+    assert "a small Mermaid diagram if this client renders Mermaid" in text
+    assert "Use plain-text drawings only where neither works" in text
 
 
 def test_submit_is_off_unless_the_operator_turned_it_on_and_needs_the_planned_code(monkeypatch):
