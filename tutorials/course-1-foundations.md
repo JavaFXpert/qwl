@@ -1,9 +1,9 @@
-# Learning quantum computing with your Bot
+# Learning quantum computing with Claude
 
 ## Part 1: Foundations
 
-This course teaches quantum computing by doing it. In each lesson you ask your
-Bot for a small experiment in ordinary words, it builds and runs the circuit,
+This course teaches quantum computing by doing it. In each lesson you ask
+Claude for a small experiment in ordinary words, it builds and runs the circuit,
 and you learn to read what comes back. No mathematics is assumed. Where a
 formula helps, it sits in a box marked *the maths*, and you can skip every one
 of them.
@@ -18,36 +18,36 @@ nothing. It covers six ideas that everything later is built from:
 5. [Two questions you cannot both settle](#lesson-5-two-questions-you-cannot-both-settle)
 6. [Is it really entangled?](#lesson-6-is-it-really-entangled)
 
-**Before you start**, do Part A of the [quick start](quickstart-grok-bot.md),
-so that your Bot has QWL.
+**Before you start**, set QWL up with [INSTALL.md](../INSTALL.md), so that
+Claude has it.
 
 ### How a lesson works
 
 Every lesson has the same parts.
 
 * **The idea**, in plain words.
-* **Ask your Bot**: a request to paste. Change the wording if you like; the Bot
+* **Ask Claude**: a request to paste. Change the wording if you like; Claude
   understands ordinary English.
-* **What comes back**: the QWL document the Bot wrote, a drawing of the
+* **What comes back**: the QWL document Claude wrote, a drawing of the
   circuit, and the result.
 * **Reading it**: what the result is telling you.
 * **Try changing**: one small change to make yourself, and what to expect.
 
 ### About the documents and the numbers
 
-The Bot writes each circuit as a **QWL document**, a few lines of text. You
+Claude writes each circuit as a **QWL document**, a few lines of text. You
 never have to write one, but it pays to read them: later, when a run costs
 something, the document is what you approve. Each lesson shows the document to
 expect and points out one new thing in it.
 
-Your Bot may name things differently or lay the document out another way. That
+Claude may name things differently or lay the document out another way. That
 is fine if the result agrees with the lesson. If it does not, paste the
 lesson's document and say "run this QWL document on the simulator".
 
 The results printed here are real: each document was run on QWL's ideal
 simulator, which has no noise. Measurements are random, so your counts will
 differ a little from these every time you run. To get the same counts twice,
-ask the Bot to "add a seed"; the numbers here used seed 7.
+ask Claude to "add a seed"; the numbers here used seed 7.
 
 ---
 
@@ -67,7 +67,7 @@ One measurement tells you almost nothing, because it is a single 0 or 1. So a
 circuit is run many times. Each run is a **shot**, and the tally of the answers
 is a **histogram**.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Put one qubit through an H gate and measure it. Run it 1000 times on the simulator.
@@ -182,7 +182,7 @@ the first, the *control*, is 1. Feed it a control that is in superposition and
 the result is something with no everyday counterpart: two qubits that are each
 random, and that always agree. They are **entangled**.
 
-### Ask your Bot
+### Ask Claude
 
 First, two qubits that are left alone:
 
@@ -308,7 +308,7 @@ to 1, and angles in between give every mixture.
 Running the same circuit at a list of angles is called a **sweep**. It turns a
 single experiment into a curve.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Put one qubit through an RY gate with an angle theta, and measure it. Sweep theta over
@@ -407,7 +407,7 @@ That average is called the **expectation value** of **Z**, written ⟨Z⟩. Z is
 QWL, counting answers is the verb `sample`; asking for an average directly is
 the verb `estimate`.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Use the same RY circuit, without the measurement. Estimate the expectation value of Z
@@ -457,7 +457,7 @@ and the circuit has lost its measurement: with `estimate` you say *what* to
 ask, and how to measure it is worked out for you.
 
 **The middle column is exact.** The ideal simulator calculates the average
-directly, with no shots and so no chance in it. Your Bot may show long decimals
+directly, with no shots and so no chance in it. Claude may show long decimals
 such as `0.9238795325112867`, or `2.2e-16` where the table says 0; the second
 is zero, to the last digit a computer keeps. A real quantum computer cannot do
 this. It has to take shots, and its estimates come with a **standard error**
@@ -502,7 +502,7 @@ So here are two questions, and two states that are each sure of one and
 clueless about the other. Is there a state that is sure of both? The dial from
 lesson 3 passes through every state between the two, so we can look.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Use the RY circuit without a measurement. Estimate the expectation values of both Z and X
@@ -711,7 +711,7 @@ glove pair, each qubit asked X would toss its own coin, and the two coins
 would have no reason to agree. If a Bell pair still agrees when both qubits
 are asked X, its qubits cannot each have been carrying a definite 0 or 1.
 
-### Ask your Bot
+### Ask Claude
 
 First build the dull pair, to see that the first question cannot tell it from
 a Bell pair:
@@ -869,7 +869,7 @@ outputs:
 ```
 
 Both come back as 1, exactly, with no shots and no H gates to add: `estimate`
-works out how to ask. Your Bot may print them as `0.9999999999999998`; that is
+works out how to ask. Claude may print them as `0.9999999999999998`; that is
 1 to the last digit a computer keeps. An observable on two qubits is written
 with one letter per qubit.
 

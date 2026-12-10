@@ -1,9 +1,9 @@
-# Learning quantum computing with your Bot
+# Learning quantum computing with Claude
 
 ## Part 4: Solving problems
 
-The first three parts built circuits by hand: you said which gates, and the
-Bot ran them. Useful quantum computing mostly does not work that way. A
+The first three parts built circuits by hand: you said which gates, and
+Claude ran them. Useful quantum computing mostly does not work that way. A
 classical computer and a quantum computer take turns, each doing what it is
 good at. This part builds up to that, and ends with a real problem solved on a
 real machine.
@@ -14,7 +14,7 @@ real machine.
 18. [When the classical side needs a supercomputer](#lesson-18-when-the-classical-side-needs-a-supercomputer)
 
 Every experiment here runs on a simulator and spends nothing. Lessons 16 and 17
-use files from the QWL repository, so there the Bot works in a copy of it,
+use files from the QWL repository, so there Claude works in a copy of it,
 from its terminal. Simulator numbers were produced by running the documents
 and commands shown. The results from a real machine in lessons 17 and 18 are
 from a run on record.
@@ -39,7 +39,7 @@ observable, in the sense of lesson 4, whose lowest possible value is the
 answer wanted. Finding the lowest energy of a system is the form that many
 problems in chemistry and materials take, which is why this pattern matters.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 On the simulator, find the lowest energy of the observable ZZ + 0.4 XI + 0.4 IX on two
@@ -103,7 +103,7 @@ search found it to eight decimal places.
 **What an evaluation is.** Each of the 157 was a full run of the circuit to
 estimate the energy at one setting of the dials. On a simulator that is
 instant. On a real machine each one is a job that queues and is paid for.
-This is why the usual practice, and the one your Bot will suggest, is to do
+This is why the usual practice, and the one Claude will suggest, is to do
 the search on a simulator and then run the tuned circuit once on the real
 machine.
 
@@ -144,9 +144,9 @@ The task is a guessing game. Lesson 4 found that ⟨Z⟩ is 0.5 at an angle of
 π/3. At what angle is it 0.25? Guess the middle of a range, measure, and keep
 the half of the range the answer must be in.
 
-### Ask your Bot
+### Ask Claude
 
-This needs a file of code beside the document, so the Bot works from a copy of
+This needs a file of code beside the document, so Claude works from a copy of
 the QWL repository.
 
 ```
@@ -276,7 +276,7 @@ a useful property: its answer can never be lower than the true energy, and it
 can only get closer as arrangements are added. It is called sample-based
 diagonalization.
 
-### Ask your Bot
+### Ask Claude
 
 In the copy of the repository from lesson 16:
 
@@ -324,7 +324,7 @@ short. So the samples carried the result. At three magnets, and at twelve,
 random arrangements do just as well, because there are few enough that chance
 finds them all. Sixteen is the first size where the difference shows.
 
-**The real machine.** The last row is a run on record: a Grok Bot ran this
+**The real machine.** The last row is a run on record: an agent ran this
 loop on `ibm_kingston` on 2 December 2026. Seven rounds, one quantum job each,
 priced beforehand by IBM at 3 seconds a job. It used 6,579 arrangements and
 found −17.2114.
@@ -382,7 +382,7 @@ For a workload, moving there changes nothing in the circuits or the tasks.
 One new section, `runtime`, says where the classical side runs, just as
 `target` says where the quantum side runs.
 
-### Ask your Bot
+### Ask Claude
 
 ```
 Take the Bell pair and its check from lesson 6: one task that samples it 1000 times, and
@@ -470,7 +470,7 @@ echo "check: job ${jid_check}"
 | ⟨ZZ⟩ | 1 |
 | ⟨XX⟩ | 1 |
 
-A Grok Bot given this request on 2 December 2026 answered with the same
+An agent given this request on 2 December 2026 answered with the same
 thing under names of its own: a workload called `bell-slurm`, tasks called
 `readout` and `check`, two jobs that completed one after the other, 501 `00`
 and 499 `11`, and both averages at 1.
@@ -487,7 +487,7 @@ its results.
 **The job file** is what a scheduler reads. The lines that begin `#SBATCH` are
 the requests: four processors, 8 GB, ten minutes. Below them is the work: run
 this one task of the workload. You did not write this file, and neither did
-the Bot. QWL wrote it from the document.
+Claude. QWL wrote it from the document.
 
 **The submit script** hands over the jobs in order. The first is a small job
 QWL adds by itself, the preflight: it checks that the classical side of the
@@ -500,10 +500,10 @@ name have succeeded: both wait for the preflight, and `check` also waits for
 **The list of jobs.** Three jobs ran, one after the other, and all completed.
 The results are the ones lesson 6 gave.
 
-**What actually ran them.** Your Bot's computer is not a supercomputer and has
+**What actually ran them.** Claude's machine is not a supercomputer and has
 no Slurm. QWL noticed, and ran the job files with a stand-in of its own: a
 small program that reads the same job files and obeys the same requests to
-wait, on one machine. The Bot's answer says so. On a real cluster the same
+wait, on one machine. Claude's answer says so. On a real cluster the same
 document meets the real scheduler, and nothing in it changes.
 
 ### A quantum computer as one more resource
@@ -535,11 +535,11 @@ process and collected by a later one, so nothing sat waiting on IBM's queue,
 and none was submitted twice.
 
 Running a workload like that spends machine time, so it is treated as lesson 8
-treated a real run: the Bot shows you the plan, and the run needs the plan's
+treated a real run: Claude shows you the plan, and the run needs the plan's
 approval code. One caution remains. A job file handed directly to the
-scheduler carries no such check, here or on a cluster, and the
-[quick start](quickstart-grok-bot.md) describes the rule that stops a Bot's
-terminal from doing that unasked.
+scheduler carries no such check, here or on a cluster. In Claude Code, the
+session's permission mode is what stops a command like that from running
+unasked ([AGENTS-SETUP.md](../AGENTS-SETUP.md#what-protects-you) has more).
 
 **What has not been done.** These job files have not been run on a real Slurm
 cluster. The stand-in shows that they do what they should; it does not
@@ -551,7 +551,7 @@ schedule, share or limit anything, as a real scheduler does.
 Run it again as a single job for the whole workload.
 ```
 
-The Bot changes `coupling` to `tight`. There is now one job file and one job
+Claude changes `coupling` to `tight`. There is now one job file and one job
 in the list, and both tasks run inside it. That is the form to use when the
 quantum and classical steps must stay close together, as in lesson 17's loop,
 where each round needs the one before.
@@ -573,7 +573,7 @@ computer. Along the way:
 
 Some directions from here:
 
-* **Ask your own questions.** The Bot takes requests in ordinary words. Change
+* **Ask your own questions.** Claude takes requests in ordinary words. Change
   a circuit and predict the result before you run it; being wrong is the
   fastest way to learn this subject.
 * **Read the documents.** By now you can. [TUTORIAL.md](../TUTORIAL.md) teaches

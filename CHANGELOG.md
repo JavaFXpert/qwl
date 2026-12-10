@@ -5,6 +5,24 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### One installation guide: INSTALL.md
+
+* `INSTALL.md` is the one installation guide for Claude Code on the web, tested step by step on 2026-12-09:
+  a cloud environment with the four IBM domains, a setup script that installs release `v0.3.0` of QWL and
+  its skill and starts the MCP server with `--allow-submit`, the IBM variables, and two prompts that check
+  the setup and run a Bell pair. A session with a repository gets the server from an untracked `.mcp.json`
+  the script writes; a session without one, from `claude mcp add`. No step of the script can stop a session
+  from starting.
+* Removed: the Grok Bot quick start and its screenshots, the Claude quick start (its setup is in
+  `INSTALL.md`, and its notes on safety and on models are there in short), and `AGENTS-SETUP.md`'s
+  sections on Grok Bot and on Claude in the cloud, with their starter prompts and records of what was tried.
+  Those records stay in `AGENTS-SETUP.md` at tag `v0.3.0`, which `SPEC.md`'s coverage table now cites.
+* `AGENTS-SETUP.md` is now for QWL on your own computer and from other agents. The course asks Claude, not
+  a Bot, and starts from `INSTALL.md`; lesson 8 describes its result in words in place of the Bot's
+  screenshots. The README, `TUTORIAL.md` and `tutorials/README.md` point to `INSTALL.md`.
+* Tests: the quick-start prompt test is replaced by one that checks `INSTALL.md` against the package (the
+  domains `qwl status` lists, the release it installs, both ways of starting the server, and its links).
+
 ### The portfolio pages: "Audit this run"
 
 * The allocation page's Compare part and the selection page's Choice part end with "Audit this run", from the same
