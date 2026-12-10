@@ -176,7 +176,7 @@ async function newPage(browser, viewport, errs, label) {
   const marked = async name => { await show(p, name); const m = await domMarks(); return { k: m.filter(x => x[0] === 'k').map(x => x[1]), n: m.filter(x => x[0] === 'n').map(x => x[1]), all: m.map(x => x[1]) }; };
   const has = (list, ...words) => words.filter(w => !list.includes(w));
   const sw = await marked('sweep');
-  check(JSON.stringify(sw.n) === JSON.stringify(['points', 'rotate', 'scan', 'theta', 'histograms', 'halfway']), 'sweep: the input, the circuit, the task, the parameter it sweeps and the outputs should be marked as names', sw.n);
+  check(JSON.stringify(sw.n) === JSON.stringify(['points', 'rotate', 'scan', 'theta', 'histograms', 'last']), 'sweep: the input, the circuit, the task, the parameter it sweeps and the outputs should be marked as names', sw.n);
   check(!has(sw.k, 'qwl', 'name', 'inputs', 'target', 'seed', 'circuits', 'qubits', 'parameters', 'ops', 'tasks', 'sample', 'bind', 'shots', 'outputs').length, 'sweep: the sections and the fields of a circuit and a task should be marked as words of QWL', has(sw.k, 'qwl', 'name', 'inputs', 'target', 'seed', 'circuits', 'qubits', 'parameters', 'ops', 'tasks', 'sample', 'bind', 'shots', 'outputs'));
   check(sw.k.includes('ry') && !sw.all.some(t => /theta\)/.test(t)), 'sweep: of ry(theta) only the name of the gate should be marked', sw.k);
   check(sw.k.includes('measure_all'), 'sweep: measure_all among the operations should be marked as a word of QWL', sw.k);
@@ -1374,7 +1374,7 @@ async function newPage(browser, viewport, errs, label) {
     'a renamed parameter should leave alone a parameter of the same name in another circuit', cy.y);
   validFile('param-two-circuits.qwl.yaml', cy.y);
   // the words of an angle: a number such as 1e3 and an input are not the parameter, whatever their letters
-  const tricky = await p.evaluate(doc => { const c = doc.circuits.rotate; c.parameters = ['e3']; c.ops[0] = { 'ry(2*e3 + 1e3 - 1.5e3*e3 + ${inputs.e3})': 0 }; doc.inputs.e3 = 0.5; doc.tasks.scan.bind = { e3: 0.25 }; delete doc.outputs.halfway;
+  const tricky = await p.evaluate(doc => { const c = doc.circuits.rotate; c.parameters = ['e3']; c.ops[0] = { 'ry(2*e3 + 1e3 - 1.5e3*e3 + ${inputs.e3})': 0 }; doc.inputs.e3 = 0.5; doc.tasks.scan.bind = { e3: 0.25 }; delete doc.outputs.last;
     window.qwlBench.renameParam(doc, 'rotate', 0, 'tilt'); return { key: Object.keys(c.ops[0])[0], bind: doc.tasks.scan.bind, y: window.qwlBench.toYAML(doc), errs: window.qwlBench.checks(doc).map(e => e.m) }; }, JSON.parse(JSON.stringify(seed.sweep.doc)));
   check(tricky.key === 'ry(2*tilt + 1e3 - 1.5e3*tilt + ${inputs.e3})' && JSON.stringify(tricky.bind) === '{"tilt":0.25}' && !tricky.errs.length, 'renaming should change the parameter and not a number or an input written with the same letters', tricky);
   validFile('param-tricky.qwl.yaml', tricky.y);
@@ -1396,7 +1396,7 @@ async function newPage(browser, viewport, errs, label) {
     'a parameter that no gate uses should be refused where its name is, and only it offered for removal', await p.$eval('[data-params="ghz_phase"]', el => el.textContent));
   await p.click(parRemove('ghz_phase', 1));
   check(await p.$eval('#reset', b => b.disabled), 'removing the parameter no gate uses, with the value a task gives it, should leave the workload as it was');
-  await arrives('sweep', 'circuit', doc => { doc.circuits.rotate.parameters = ['spare']; doc.circuits.rotate.ops[0] = { h: 0 }; doc.tasks.scan.bind = { spare: [0, 1] }; doc.tasks.scan.sweep = 'grid'; delete doc.outputs.halfway; });
+  await arrives('sweep', 'circuit', doc => { doc.circuits.rotate.parameters = ['spare']; doc.circuits.rotate.ops[0] = { h: 0 }; doc.tasks.scan.bind = { spare: [0, 1] }; doc.tasks.scan.sweep = 'grid'; delete doc.outputs.last; });
   await p.click(parRemove('rotate', 0));
   cy = await yamlNow(p, 'circuit');
   check(!/parameters|bind|sweep: grid/.test(cy.y.replace(/#.*/g, '')) && !(await sendOff(p)) && !(await has('[data-params="rotate"]')), 'removing the only parameter should remove the list and the values of the task', cy.y);
@@ -1862,7 +1862,7 @@ async function newPage(browser, viewport, errs, label) {
   await fresh(p, 'sweep', 'circuit');
   await open('rotate', 0);
   await type(p, G('rotate', 0, 'a0'), '0.3');
-  check(/^Not changed, since that would leave a problem\. \$\{tasks\.scan\.counts\[2\]\}: scan runs at one point/.test(await live('rotate')) && await p.inputValue(G('rotate', 0, 'a0')) === '0.3' && (await yamlNow(p, 'circuit')).marked === 0, 'sweep: an angle that takes away the swept parameter should be refused while an output shows one point of the sweep', await live('rotate'));
+  check(/^Not changed, since that would leave a problem\. \$\{tasks\.scan\.counts\[-1\]\}: scan runs at one point/.test(await live('rotate')) && await p.inputValue(G('rotate', 0, 'a0')) === '0.3' && (await yamlNow(p, 'circuit')).marked === 0, 'sweep: an angle that takes away the swept parameter should be refused while an output shows one point of the sweep', await live('rotate'));
   await open('rotate', 1);
   await p.click(act('rotate', 'op-remove'));
   check(/Not changed, since that would leave a problem\. scan: circuit rotate measures nothing, so sampling it returns nothing/.test(await live('rotate')) && (await rows('rotate')).length === 2, 'sweep: removing the measurement of a circuit that is sampled should be refused', await live('rotate'));
@@ -2430,7 +2430,7 @@ async function newPage(browser, viewport, errs, label) {
     binds('diagonalization', values.map(v => [`k of a circuit from Python = ${JSON.stringify(v)}`, doc => { doc.tasks.refine.repeat.sample.bind.k = v; }]));
     binds('diagonalization', [...wholes, { k: 1, other: 2 }].map(v => [`the bind of a circuit from Python = ${JSON.stringify(v)}`, doc => { doc.tasks.refine.repeat.sample.bind = v; }]));
     binds('diagonalization', [['a circuit from Python without bind', doc => { delete doc.tasks.refine.repeat.sample.bind; }]]);
-    binds('sweep', [...wholes, { theta: 1, extra: 2 }, { extra: 2 }].map(v => [`the bind of scan = ${JSON.stringify(v)}`, doc => { doc.tasks.scan.bind = v; delete doc.outputs.halfway; }]));
+    binds('sweep', [...wholes, { theta: 1, extra: 2 }, { extra: 2 }].map(v => [`the bind of scan = ${JSON.stringify(v)}`, doc => { doc.tasks.scan.bind = v; delete doc.outputs.last; }]));
     binds('vqe', [['the whole bind of confirm as one reference', doc => { doc.tasks.confirm.bind = '${tasks.search.parameters}'; }], ['confirm with a value more', doc => { doc.tasks.confirm.bind.extra = 1; }]]);
     const listed = doc => { const t = doc.tasks.energy; t.estimate = [{ circuit: 'ansatz', observables: t.observables, bind: t.bind }]; delete t.observables; delete t.bind; return t.estimate[0]; };
     binds('estimate', [['energy as a list of one circuit', doc => { listed(doc); }], ['energy as a list, with a value missing', doc => { delete listed(doc).bind.phi; }], ['energy as a list, with a value more', doc => { listed(doc).bind.extra = 1; }],
