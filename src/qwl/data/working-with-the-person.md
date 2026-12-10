@@ -29,6 +29,7 @@ script all carry this text, so it reaches Claude whichever of them it reads.
   order, and say so. Elsewhere, prefer a table for things compared on the same points (backends, runs side by
   side), a short list for steps and for expectations (passed or failed), and a yaml code block for a workload.
   Write mathematics as LaTeX ($...$ inline, $$...$$ for a display): states, expectation values and formulas such
-  as $|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt{2}$ or $\langle ZZ\rangle$, not Unicode approximations. An
-  inline formula of letters and spaces only, such as $XX$ or $X X$, is shown as plain text with its dollar signs
-  (a single letter like $Z$ is fine): write a product of operators as $X \otimes X$, $X_1 X_2$ or $\mathrm{XX}$.
+  as $|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt{2}$ or $\langle ZZ\rangle$, not Unicode approximations. Use $...$
+  only for notation that needs LaTeX (symbols, operators, subscripts): a short formula without any, such as $XX$ or
+  $(+1, +1)$, can be shown as plain text with its dollar signs. Write a product of operators as $X \otimes X$ or
+  $X_1 X_2$, and plain numbers, signs and pairs as ordinary text: eigenvalue +1, signs (+1, +1).

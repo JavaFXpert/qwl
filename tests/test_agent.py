@@ -1127,7 +1127,8 @@ def test_the_server_instructions_say_how_to_format_answers():
     assert "Answer a simple question in plain sentences, with no headings or tables" in text
     assert "Write mathematics as LaTeX ($...$ inline, $$...$$ for a display)" in text
     assert r"$|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt{2}$ or $\langle ZZ\rangle$" in text   # backslashes kept
-    assert r"write a product of operators as $X \otimes X$, $X_1 X_2$ or $\mathrm{XX}$" in text   # $XX$ is not rendered
+    assert r"Use $...$ only for notation that needs LaTeX (symbols, operators, subscripts)" in text   # $XX$, $(+1, +1)$ fail
+    assert "plain numbers, signs and pairs as ordinary text: eigenvalue +1, signs (+1, +1)" in text
     skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
     assert "a histogram as a Mermaid bar chart" in skill
 

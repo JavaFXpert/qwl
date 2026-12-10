@@ -30,8 +30,9 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   points to it. Mermaid bar charts were confirmed to render in Claude Code on the web.
 * Mathematics is written as LaTeX (`$...$` inline, `$$...$$` for a display): states, expectation values and
   formulas, rather than Unicode approximations. Confirmed to render in Claude Code on the web.
-  There, an inline formula of letters and spaces only (`$XX$`, `$X X$`) is left as text with its dollar signs,
-  so the rule says to write a product of operators as `$X \otimes X$`, `$X_1 X_2$` or `$\mathrm{XX}$`.
+  There, a short inline formula without LaTeX notation (`$XX$`, `$(+1, +1)$`) can be left as text with its dollar
+  signs, so the rule says to use `$...$` only for notation that needs LaTeX, and to write plain numbers, signs and
+  pairs as ordinary text.
 
 ### Checking a waiting run every minute
 
