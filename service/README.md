@@ -352,7 +352,7 @@ stood in.
 * **Outbound HTTPS** to `quantum.cloud.ibm.com`, `iam.cloud.ibm.com`,
   `api.global-search-tagging.cloud.ibm.com` and `globalcatalog.cloud.ibm.com`. `GET /health` lists them
   as `ibm_hosts`.
-* **The pinned environment**: qwl 0.3.1, qiskit 2.6.3, qiskit-aer 0.18.4, qiskit-ibm-runtime 0.52.1
+* **The pinned environment**: qwl 0.3.2, qiskit 2.6.3, qiskit-aer 0.18.4, qiskit-ibm-runtime 0.52.1
   (`requirements.txt`). `GET /health` reports `pins_match` and any difference.
 * **Keys.** At least one approver key, one per person, and a planner key per application. A client given
   both a planner's and an approver's key can do both steps alone, so approver keys go to people only.

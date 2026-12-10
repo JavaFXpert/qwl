@@ -6,6 +6,18 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.2 (2026-12-10)
+
+### The release
+
+* Version 0.3.2. `INSTALL.md` installs tag `v0.3.2`, and the web service's pins move to qwl 0.3.2. Its image
+  now also installs matplotlib and pylatexenc, with `qwl[ibm]`.
+* Approval codes: as with every version, a managed workflow's code covers its generated entrypoint, which names
+  the QWL version, so plans of managed workflows made with 0.3.1 must be made again. Other codes and templates
+  are unaffected.
+
 ### Pictures instead of text drawings
 
 * `qwl_draw` takes `image` (`svg` or `png`): besides the text drawing, it saves a picture of each circuit, drawn

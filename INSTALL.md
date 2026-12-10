@@ -62,8 +62,8 @@ checked-out repository an untracked `.mcp.json` that starts the QWL server.
 
 ```bash
 #!/bin/bash
-# QWL version: a branch (main) or a release tag such as v0.3.1
-QWL_REF=v0.3.1
+# QWL version: a branch (main) or a release tag such as v0.3.2
+QWL_REF=v0.3.2
 export PATH="$HOME/.local/bin:$PATH"
 uv tool install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl@$QWL_REF" || true
 claude mcp remove --scope user qwl >/dev/null 2>&1 || true
