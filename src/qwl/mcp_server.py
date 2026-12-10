@@ -39,7 +39,21 @@ and no approval_code. Use a template only for the runs it was approved for, neve
 not approved; a refusal names the check that failed. Templates cannot be approved, changed or revoked here.
 If a tool reports a problem with the IBM account or credentials, call qwl_status and tell the person what it says.
 Never submit to a QPU on your own initiative, never put an API key in a workload or in the conversation, and never
-read the person's IBM credentials yourself, even to diagnose a problem."""
+read the person's IBM credentials yourself, even to diagnose a problem.
+Working with the person:
+- After qwl_submit, check the job once with qwl_collect. If it is not finished and this environment lets you schedule
+  a message or task back into the conversation, schedule further checks yourself without being asked, spaced by how
+  long it has waited (under 5 minutes, check again in 3; under 15, in 5; under 30, in 10; under an hour, in 20; after
+  that, hourly), and tell the person you did so and how to cancel. Stop when the run
+  completes or fails, and report the result. If you cannot schedule, tell the person when to ask. Never resubmit a
+  waiting job.
+- When asked to explain something or for a diagram, start with the simplest answer in the conversation: a few plain
+  sentences, and qwl_draw or a small text diagram. Then offer more depth. Build a page, artifact or interactive
+  explainer only when asked.
+- When asked for learning resources, put IBM Quantum documentation (quantum.cloud.ibm.com/docs) and IBM Quantum
+  Learning (quantum.cloud.ibm.com/learning) first, found by searching the live sites rather than from memory, as
+  clickable inline links using each page's current title. Open every link before giving it; drop or flag redirects
+  and pages marked as replaced; say which links could not be checked. Papers come after IBM resources."""
 
 _DOC = {
     "document": {"type": "string", "description": "The workload as QWL YAML text. Give this or 'path', not both."},

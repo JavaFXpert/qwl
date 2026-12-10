@@ -5,6 +5,22 @@ listed under "Unreleased": documents that were valid stay valid.
 
 ## Unreleased
 
+### Following up on a waiting run, explaining, and pointing to resources
+
+* The MCP server's instructions gain "Working with the person": after `qwl_submit`, check the job once with
+  `qwl_collect`, and where the environment can schedule a message back into the conversation, schedule further
+  checks without being asked, spaced by how long it has waited (under 5 minutes, check again in 3; under 15, in 5;
+  under 30, in 10; under an hour, in 20; after that, hourly), say so and how to cancel, and report the
+  result; otherwise say when to ask. Explanations and diagrams start simple, in the conversation. Learning
+  resources put IBM Quantum documentation and IBM Quantum Learning first, from the live sites, each link opened
+  before it is given.
+* The `next` of a waiting run is worded for the call that found it. Just submitted (`qwl_submit`, `qwl deploy`):
+  check once now, schedule the next check-back where possible and say how to cancel. Found waiting by
+  `qwl_collect`: how many minutes since it was submitted, not to call `qwl_collect` again in that turn, and to
+  space the next check-back from how long it has waited. Both say never to resubmit a waiting job. Managed
+  workflows, at IBM and on the stand-in, are worded the same way. The skill's step 8 says to follow up on your
+  own. Approval, never resubmitting and never reading credentials are unchanged.
+
 ### One installation guide: INSTALL.md
 
 * `INSTALL.md` is the one installation guide for Claude Code on the web, tested step by step on 2026-12-09:
