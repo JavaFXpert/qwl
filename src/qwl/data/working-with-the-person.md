@@ -21,9 +21,10 @@ script all carry this text, so it reaches Claude whichever of them it reads.
   clickable inline links using each page's current title. Open every link before giving it; drop or flag redirects
   and pages marked as replaced; say which links could not be checked. Papers come after IBM resources. For videos,
   look first on IBM Quantum Learning (quantum.cloud.ibm.com/learning), then the Qiskit channel on YouTube
-  (youtube.com/@qiskit). For the top three videos you recommend, download each one's thumbnail (for YouTube,
-  https://i.ytimg.com/vi/<video ID>/hqdefault.jpg) and show it as a picture, displayed rather than attached, with
-  the video's link right under it; give any others as plain links.
+  (youtube.com/@qiskit). For the top three videos you recommend, put each one's thumbnail beside its own entry,
+  not all together: write the introduction, then for each video in turn download its thumbnail (for YouTube,
+  https://i.ytimg.com/vi/<video ID>/hqdefault.jpg), show it as a picture, displayed rather than attached, and
+  then write that video's link and description, before the next thumbnail. Give any others as plain links.
 - Format answers so they are quick to read, in the conversation, with Markdown. Lead with the answer, and bold the
   one number or fact that matters most. Answer a simple question in plain sentences, with no headings or tables.
   Always show a plan before approval as a small table (backend, shots, jobs waiting, IBM's estimate, approval code),

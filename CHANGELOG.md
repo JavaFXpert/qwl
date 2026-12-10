@@ -29,7 +29,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   QWL itself still needs only the first four.
 * QWL's rule on learning resources (the server instructions, the skill and `CLAUDE.md`) says where to look for
   videos: IBM Quantum Learning first, then the Qiskit channel on YouTube. For the top three it recommends, Claude
-  downloads each thumbnail and shows it as a picture with the video's link under it.
+  downloads each thumbnail and shows it beside that video's entry: the introduction, then each thumbnail
+  followed by its link and description.
 
 ## 0.3.5 (2026-12-10)
 
