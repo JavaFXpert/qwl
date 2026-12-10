@@ -6,6 +6,18 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.5 (2026-12-10)
+
+### The release
+
+* Version 0.3.5. `INSTALL.md` installs tag `v0.3.5`, and the web service's pins move to qwl 0.3.5.
+* `INSTALL.md`'s setup script has a new line, which installs Graphviz for machine maps. Changing `QWL_REF` alone
+  does not add it: replace the whole setup script with the one in `INSTALL.md`.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.4 must be made again. Other codes and templates are unaffected.
+
 ### Qiskit's pictures of states, counts and machines
 
 * A new tool, `qwl_plot`, draws one of Qiskit's pictures as a PNG file under the QWL home (`drawings/`) and
