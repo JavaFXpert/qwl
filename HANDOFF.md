@@ -70,8 +70,8 @@ These are the owner's standing rules. They hold until the owner says otherwise.
 
 A release is a tag `vX.Y.Z` on `main`, and `INSTALL.md` installs the latest one, so a release decides what
 everyone who follows the guide gets. Raise the patch number (0.3.1, 0.3.2) for fixes and additions; a
-language change is 0.4.0 and needs the owner's go-ahead first (rules above). A session cannot push tags:
-GitHub refuses them from a session, so the owner tags. The order below means the tag exists before
+language change is 0.4.0 and needs the owner's go-ahead first (rules above). A session cannot push tags
+or publish GitHub releases: GitHub refuses both from a session, so the owner tags and publishes. The order below means the tag exists before
 `INSTALL.md` points to it, so there is no moment when the guide installs a tag that is not there.
 
 1. **Prepare one release pull request**, on its own branch:
@@ -103,6 +103,11 @@ GitHub refuses them from a session, so the owner tags. The order below means the
    git+https://github.com/JavaFXpert/qwl@vX.Y.Z"` in an empty virtual environment); and the skill downloads
    from `raw.githubusercontent.com/JavaFXpert/qwl/vX.Y.Z/...`. Read files at a tag through git, not
    `raw.githubusercontent.com`: for a few minutes after a tag moves, the web serves the old copy.
+5. **Have the owner publish the release.** A tag alone notifies nobody: people who watch the repository
+   for releases (as `INSTALL.md`'s "Updating QWL" suggests) are emailed only when a GitHub release is
+   published, and the releases page lists only those. Give the owner the notes, taken from the version's
+   changelog section, to paste into **Releases** → **Draft a new release** with the tag `vX.Y.Z` and the
+   title `QWL X.Y.Z`, marked as the latest release.
 
 **What a new version changes beyond the number.** A managed workflow's approval code covers its generated
 entrypoint, whose first line names the QWL version, so plans of managed workflows made with the old
