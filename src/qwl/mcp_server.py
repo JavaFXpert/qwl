@@ -48,8 +48,9 @@ Working with the person:
   completes or fails, and report the result. If you cannot schedule, tell the person when to ask. Never resubmit a
   waiting job.
 - When asked to explain something or for a diagram, start with the simplest answer in the conversation: a few plain
-  sentences and one picture. For a circuit, call qwl_draw with image "svg" and show the person the file it returns,
-  if this client can show files; otherwise give its text drawing. For a flow, a process or how parts connect, write
+  sentences and one picture. For a circuit, call qwl_draw with image "svg" and show the person the file it returns
+  as a picture they see at once, displayed rather than attached, if this client can show files; otherwise give its
+  text drawing. For a flow, a process or how parts connect, write
   a small Mermaid diagram if this client renders Mermaid. Use plain-text drawings only where neither works. Then
   offer more depth. Build a page, artifact or interactive explainer only when asked.
 - When asked for learning resources, put IBM Quantum documentation (quantum.cloud.ibm.com/docs) and IBM Quantum
@@ -101,12 +102,15 @@ TOOLS = [
     {"name": "qwl_draw", "fn": agent.draw, "read_only": True,
      "description": "Draw the workload's circuits, to show the person what was built: always as text, and with "
                     "'image' also as a picture of each circuit (an SVG or PNG file on the server's machine; the "
-                    "result's 'images' gives the paths). Show the person the picture where this client can show "
-                    "files, and the text drawing where it cannot.",
+                    "result's 'images' gives the paths). Show the person the picture, displayed rather than attached, "
+                    "where this client can show files, and the text drawing where it cannot.",
      "inputSchema": _schema({**_DOC, "circuit": {"type": "string", "description": "One circuit; default all."},
                              "compiled": {"type": "boolean", "description": "Draw as compiled for the target."},
                              "image": {"type": "string", "enum": ["svg", "png"],
                                        "description": "Also save a picture of each circuit in this format."},
+                             "style": {"type": "string", "enum": ["bw", "color"],
+                                       "description": "The picture's style: black and white (bw, the default) "
+                                                      "or color, when the person asks for color."},
                              "simulator": _SIMULATOR})},
     {"name": "qwl_simulate", "fn": agent.simulate, "read_only": True,
      "description": "Run the workload on a local simulator and return its outputs. Free; never contacts IBM. "

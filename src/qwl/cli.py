@@ -501,6 +501,8 @@ def main(argv=None):
     d.add_argument("--compiled", action="store_true", help="draw the circuit as compiled for the target")
     d.add_argument("--image", choices=["svg", "png"],
                    help="also save a picture of each circuit in this format, in the current directory")
+    d.add_argument("--style", choices=["bw", "color"], default="bw",
+                   help="the picture's style: black and white (default) or color")
     s = common(sub.add_parser("show", help="print the Qiskit code this workload becomes"))
     s.add_argument("--all", action="store_true", help="include the driver (ordering, state, recovery)")
     r = common(sub.add_parser("run", help="run on this machine"))
@@ -847,7 +849,8 @@ def main(argv=None):
                 if args.image:
                     from .agent import save_picture
                     try:
-                        saved = save_picture(qc, f"{name}{'-compiled' if args.compiled else ''}.{args.image}")
+                        saved = save_picture(qc, f"{name}{'-compiled' if args.compiled else ''}.{args.image}",
+                                             args.style)
                         print(f"picture: {saved}")
                     except ImportError as e:
                         print(f"no picture: matplotlib and pylatexenc are needed ({e}); install qwl[ibm]")

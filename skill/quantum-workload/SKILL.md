@@ -53,8 +53,9 @@ and stop.
 5. **Show the result.** Give the person the answer in plain language, with the
    numbers, and show the QWL document so the run can be repeated. Use
    `qwl_draw` with `image: svg` if they want to see the circuit, and show them
-   the picture where they can see files (its text drawing otherwise). If they
-   only asked for a simulation, stop here.
+   the picture displayed, not as an attachment to open, where they can see
+   files (its text drawing otherwise). If they only asked for a simulation,
+   stop here.
 
 6. **For a real quantum computer, get approval first.** If they have not named
    a backend, or ask which processors are available or how busy they are, call

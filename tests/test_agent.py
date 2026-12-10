@@ -273,9 +273,35 @@ def test_draw_can_also_save_a_picture_of_each_circuit(kind, start):
     assert picture.parent == agent.home() / "drawings" and picture.suffix == f".{kind}"
     assert picture.read_bytes().startswith(start)
     assert "┤ H ├" in out["circuits"]["bell"]                   # the text drawing comes too, as the fallback
-    assert "Show the person each file in 'images'" in out["next"]
+    assert "Show the person each file in 'images' as a picture they see at once" in out["next"]
+    assert "not as an attachment to open" in out["next"]
     with pytest.raises(agent.ToolError, match="image must be 'svg' or 'png'"):
         agent.draw(document=BELL, image="gif")
+
+
+@ideal
+def test_circuit_pictures_are_black_and_white_unless_color_is_asked_for(monkeypatch):
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("pylatexenc")
+    from qiskit import QuantumCircuit
+
+    styles = []
+    real = QuantumCircuit.draw
+
+    def spy(self, *args, **kwargs):
+        if kwargs.get("output") == "mpl":
+            styles.append(kwargs.get("style"))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(QuantumCircuit, "draw", spy)
+    plain = agent.draw(document=BELL, image="svg")
+    colored = agent.draw(document=BELL, image="png", style="color")
+    assert styles == ["bw", "iqp"]                              # the default is black and white
+    assert pathlib.Path(plain["images"]["bell"]).exists() and pathlib.Path(colored["images"]["bell"]).exists()
+    with pytest.raises(agent.ToolError, match="style must be one of"):
+        agent.draw(document=BELL, image="svg", style="sepia")
+    tool = next(t for t in mcp_server.TOOLS if t["name"] == "qwl_draw")
+    assert tool["inputSchema"]["properties"]["style"]["enum"] == ["bw", "color"]
 
 
 def test_the_draw_tool_offers_a_picture_and_the_instructions_prefer_pictures_to_text():
@@ -283,6 +309,7 @@ def test_the_draw_tool_offers_a_picture_and_the_instructions_prefer_pictures_to_
     assert tool["inputSchema"]["properties"]["image"]["enum"] == ["svg", "png"]
     text = mcp_server.INSTRUCTIONS
     assert 'call qwl_draw with image "svg" and show the person the file it returns' in text
+    assert "displayed rather than attached" in text
     assert "a small Mermaid diagram if this client renders Mermaid" in text
     assert "Use plain-text drawings only where neither works" in text
 

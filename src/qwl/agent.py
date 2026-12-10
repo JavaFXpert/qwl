@@ -439,13 +439,17 @@ def plan(document=None, path=None, inputs=None, backend=None, simulator=None, al
 
 
 @_guard
-def draw(document=None, path=None, inputs=None, circuit=None, compiled=False, simulator=None, image=None) -> dict:
+def draw(document=None, path=None, inputs=None, circuit=None, compiled=False, simulator=None, image=None,
+         style="bw") -> dict:
     """Drawings of the workload's circuits: text always, and with ``image`` ("svg" or "png") a picture of each,
-    saved as a file under the QWL home, whose path is returned for the agent to show the person."""
+    saved as a file under the QWL home, whose path is returned for the agent to show the person. ``style``:
+    "bw" (black and white, the default) or "color" (Qiskit's coloured drawing)."""
     from .cli import _missing, _module
 
     if image not in (None, "", "svg", "png"):
         raise ToolError(f"image must be 'svg' or 'png', not {image!r}")
+    if style not in PICTURE_STYLES:
+        raise ToolError(f"style must be one of {sorted(PICTURE_STYLES)}, not {style!r}")
     _, a = _analysis(document, path, inputs, None, simulator)
     names = [circuit] if circuit else list(a.circuits)
     for name in names:
@@ -459,19 +463,23 @@ def draw(document=None, path=None, inputs=None, circuit=None, compiled=False, si
         folder = home() / "drawings"
         try:
             out["images"] = {name: str(save_picture(qc, folder / f"{a.doc['name']}-{name}"
-                                                    f"{'-compiled' if compiled else ''}.{image}"))
+                                                    f"{'-compiled' if compiled else ''}.{image}", style))
                              for name, qc in built.items()}
-            out["next"] = ("Show the person each file in 'images' (send it as a file they can view, where this client "
-                           "can); give the text drawing in 'circuits' only where it cannot.")
+            out["next"] = ("Show the person each file in 'images' as a picture they see at once: send it displayed "
+                           "(rendered in the conversation or a side panel), not as an attachment to open, where this "
+                           "client can show files. Give the text drawing in 'circuits' only where it cannot.")
         except ImportError as e:
             out["images_unavailable"] = (f"pictures need matplotlib and pylatexenc, which are not installed here "
                                          f"({e}); install qwl[ibm] to have them. The text drawings are in 'circuits'.")
     return out
 
 
-def save_picture(qc, path) -> pathlib.Path:
+PICTURE_STYLES = {"bw": "bw", "color": "iqp"}     # QWL's names -> Qiskit's matplotlib styles
+
+
+def save_picture(qc, path, style="bw") -> pathlib.Path:
     """Draw a circuit as a picture (Qiskit's matplotlib drawer) and save it as SVG or PNG; -> the file's path.
-    Raises ImportError where matplotlib or pylatexenc is missing."""
+    ``style``: "bw" (black and white) or "color". Raises ImportError where matplotlib or pylatexenc is missing."""
     import matplotlib
 
     matplotlib.use("Agg")                     # a machine with no display: draw to files only
@@ -480,7 +488,7 @@ def save_picture(qc, path) -> pathlib.Path:
 
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    figure = qc.draw(output="mpl", fold=20)
+    figure = qc.draw(output="mpl", fold=20, style=PICTURE_STYLES[style])
     try:
         figure.savefig(path, format=path.suffix.lstrip("."), bbox_inches="tight", dpi=150)
     finally:
