@@ -127,7 +127,9 @@ formed", and `qiskit-ibm-runtime` among the packages. Sometimes a new session st
 tools. If Claude finds no qwl_ tools, click **New** in the sidebar to start another session, check
 that the cloud menu shows your environment, and paste the prompt there. (Claude may suggest turning
 on a QWL connector in your settings; there is none, so ignore that.) If a value is wrong, see
-**Troubleshooting**. Then paste:
+**Troubleshooting**.
+
+When all of the above looks right, paste:
 
 ```text
 Create a Bell state and run it on the least busy quantum computer.
