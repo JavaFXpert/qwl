@@ -25,6 +25,7 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * `INSTALL.md`'s Step 1 lists three more domains to allow, `www.ibm.com`, `www.youtube.com` and `i.ytimg.com`, so
   that Claude can read IBM's Quantum blog and announcements (asked what is new in Qiskit, for instance), find
   Qiskit's videos and show their thumbnails.
+* `INSTALL.md`'s list of tools names `plot`, left out in 0.3.5.
   QWL itself still needs only the first four.
 * QWL's rule on learning resources (the server instructions, the skill and `CLAUDE.md`) says where to look for
   videos: IBM Quantum Learning first, then the Qiskit channel on YouTube. For the top three it recommends, Claude
