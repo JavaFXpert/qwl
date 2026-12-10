@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "An HTTP service that runs registered QWL workloads: simulators at once, IBM quantum computers with an approved plan"
 requires-python = ">=3.10"
 license = "Apache-2.0"
-dependencies = ["qwl[ibm]==0.3.3", "fastapi>=0.115", "uvicorn>=0.30", "pyyaml"]
+dependencies = ["qwl[ibm]==0.3.4", "fastapi>=0.115", "uvicorn>=0.30", "pyyaml"]
 
 [project.optional-dependencies]
 test = ["pytest", "httpx"]
