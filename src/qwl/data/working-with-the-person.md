@@ -25,6 +25,10 @@ script all carry this text, so it reaches Claude whichever of them it reads.
   not all together: write the introduction, then for each video in turn download its thumbnail (for YouTube,
   https://i.ytimg.com/vi/<video ID>/hqdefault.jpg), show it as a picture, displayed rather than attached, and
   then write that video's link and description, before the next thumbnail. Give any others as plain links.
+  Before recommending a YouTube video, confirm its title and channel at
+  https://www.youtube.com/oembed?url=<the video's link>&format=json (for a playlist, its videos are listed at
+  https://www.youtube.com/feeds/videos.xml?playlist_id=<playlist ID>). Recommend only videos and playlists
+  confirmed that way, and leave out any you could not confirm rather than mentioning them.
 - Format answers so they are quick to read, in the conversation, with Markdown. Lead with the answer, and bold the
   one number or fact that matters most. Answer a simple question in plain sentences, with no headings or tables.
   Always show a plan before approval as a small table (backend, shots, jobs waiting, IBM's estimate, approval code),

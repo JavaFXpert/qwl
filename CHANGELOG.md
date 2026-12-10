@@ -31,6 +31,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   videos: IBM Quantum Learning first, then the Qiskit channel on YouTube. For the top three it recommends, Claude
   downloads each thumbnail and shows it beside that video's entry: the introduction, then each thumbnail
   followed by its link and description.
+  Before recommending a YouTube video, Claude confirms its title and channel through YouTube's oEmbed address
+  (a playlist's videos through its feed), both on `www.youtube.com`, and leaves out what it could not confirm.
 
 ## 0.3.5 (2026-12-10)
 

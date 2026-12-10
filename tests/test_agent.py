@@ -1327,6 +1327,10 @@ def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resou
             "write the introduction, then for each video in turn download its thumbnail (for YouTube, "
             "https://i.ytimg.com/vi/<video ID>/hqdefault.jpg), show it as a picture, displayed rather than attached, and "
             "then write that video's link and description, before the next thumbnail") in " ".join(text.split())
+    assert ("Before recommending a YouTube video, confirm its title and channel at "
+            "https://www.youtube.com/oembed?url=<the video's link>&format=json") in " ".join(text.split())
+    assert ("Recommend only videos and playlists confirmed that way, and leave out any you could not confirm rather "
+            "than mentioning them") in " ".join(text.split())
     assert "start with the simplest answer in the conversation" in text and "only when asked" in text
     assert "quantum.cloud.ibm.com/docs" in text and "quantum.cloud.ibm.com/learning" in text
     assert "Open every link before giving it" in text
