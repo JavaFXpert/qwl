@@ -6,7 +6,16 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Pictures instead of text drawings
+
+* `qwl_draw` takes `image` (`svg` or `png`): besides the text drawing, it saves a picture of each circuit, drawn
+  by Qiskit's matplotlib drawer, under the QWL home (`drawings/`), and returns the paths in `images`, with a
+  `next` that says to show the person the file. `qwl draw --image svg` does the same on the command line, in the
+  current directory. The `ideal`, `ibm` and `hpc` installs gain `matplotlib` and `pylatexenc` for it; where they
+  are missing, the text drawing is returned with `images_unavailable` saying why.
+* The server instructions' rule on explaining now asks for one picture: for a circuit, `qwl_draw`'s picture, shown
+  as a file where the client can show files; for a flow or a process, a small Mermaid diagram where the client
+  renders Mermaid; plain-text drawings only where neither works. The skill's step 5 says the same for circuits.
 
 ## 0.3.1 (2026-12-10)
 

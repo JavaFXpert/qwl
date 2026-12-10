@@ -499,6 +499,8 @@ def main(argv=None):
     d = common(sub.add_parser("draw", help="draw the workload's circuits"))
     d.add_argument("circuit", nargs="?", help="one circuit (default: all)")
     d.add_argument("--compiled", action="store_true", help="draw the circuit as compiled for the target")
+    d.add_argument("--image", choices=["svg", "png"],
+                   help="also save a picture of each circuit in this format, in the current directory")
     s = common(sub.add_parser("show", help="print the Qiskit code this workload becomes"))
     s.add_argument("--all", action="store_true", help="include the driver (ordering, state, recovery)")
     r = common(sub.add_parser("run", help="run on this machine"))
@@ -842,6 +844,13 @@ def main(argv=None):
                 qc = mod._isa(name) if args.compiled else mod._circuit(name)
                 print(f"{name}" + (" (compiled)" if args.compiled else ""))
                 print(qc.draw(output="text", fold=100, idle_wires=not args.compiled))
+                if args.image:
+                    from .agent import save_picture
+                    try:
+                        saved = save_picture(qc, f"{name}{'-compiled' if args.compiled else ''}.{args.image}")
+                        print(f"picture: {saved}")
+                    except ImportError as e:
+                        print(f"no picture: matplotlib and pylatexenc are needed ({e}); install qwl[ibm]")
                 print()
         elif args.cmd == "compile":
             approval = None
