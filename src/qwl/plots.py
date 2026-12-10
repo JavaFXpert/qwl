@@ -12,7 +12,8 @@ import pathlib
 # too large to read (city, Hinton and Pauli vector grow as 4**n) or, for the Q-sphere, too crowded.
 STATE_KINDS = {"bloch": 8, "qsphere": 6, "city": 4, "hinton": 4, "paulivec": 4}
 MAP_KINDS = ("gate_map", "error_map")
-KINDS = (*STATE_KINDS, "histogram", *MAP_KINDS)
+KINDS = (*STATE_KINDS, "histogram", *MAP_KINDS, "videos")
+MOST_VIDEOS = 3          # thumbnails in one picture: the videos recommended first
 
 STATE_NAMES = {"bloch": "Bloch spheres", "qsphere": "Q-sphere", "city": "state city", "hinton": "Hinton diagram",
                "paulivec": "Pauli vector"}
@@ -173,3 +174,73 @@ def save_map(backend, kind, path) -> pathlib.Path:
         raise PlotError(f"Qiskit could not draw the {kind.replace('_', ' ')} of {backend.name} "
                         f"({type(e).__name__}: {str(e)[:200]})") from None
     return _save(figure, path)
+
+
+YOUTUBE_ID = r"[A-Za-z0-9_-]{11}"
+THUMBNAIL = "https://i.ytimg.com/vi/{}/hqdefault.jpg"      # YouTube's thumbnail of a video, 480 by 360
+
+
+def _download(url, path) -> pathlib.Path:
+    """Fetch ``url`` into ``path`` through the machine's proxy and certificates; -> the path."""
+    import os
+    import ssl
+    import urllib.request
+
+    bundle = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE")
+    context = ssl.create_default_context(cafile=bundle if bundle and os.path.isfile(bundle) else None)
+    request = urllib.request.Request(url, headers={"User-Agent": "qwl"})
+    with urllib.request.urlopen(request, timeout=30, context=context) as answer:
+        pathlib.Path(path).write_bytes(answer.read())
+    return pathlib.Path(path)
+
+
+def save_videos(videos, path, folder) -> pathlib.Path:
+    """One picture of up to ``MOST_VIDEOS`` videos' thumbnails side by side, each numbered (1., 2., ...) with its
+    title under it, in the order given, so that a numbered list of links written under the picture matches it.
+    Each video is {"title", "youtube_id"} (its thumbnail is downloaded from i.ytimg.com) or {"title", "image"} (a
+    thumbnail file already on this machine). -> the file's path."""
+    import re
+    import textwrap
+
+    if not isinstance(videos, list) or not videos:
+        raise PlotError("give 'videos': one to three videos, each with a title and a youtube_id or an image")
+    if len(videos) > MOST_VIDEOS:
+        raise PlotError(f"at most {MOST_VIDEOS} videos go in one picture; give the others as plain links")
+    pictures = []
+    pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
+    for i, video in enumerate(videos, 1):
+        if not isinstance(video, dict) or not str(video.get("title") or "").strip():
+            raise PlotError(f"video {i} needs a 'title'")
+        if video.get("youtube_id"):
+            ident = str(video["youtube_id"])
+            if not re.fullmatch(YOUTUBE_ID, ident):
+                raise PlotError(f"video {i}: {ident!r} is not a YouTube video ID (11 letters, digits, - or _)")
+            try:
+                pictures.append(_download(THUMBNAIL.format(ident), pathlib.Path(folder) / f"thumbnail-{ident}.jpg"))
+            except Exception as e:
+                raise PlotError(f"video {i}: its thumbnail could not be downloaded from i.ytimg.com "
+                                f"({type(e).__name__}: {str(e)[:200]}); the network has to allow i.ytimg.com") from None
+        elif video.get("image"):
+            found = pathlib.Path(str(video["image"])).expanduser()
+            if not found.is_file():
+                raise PlotError(f"video {i}: no file {found}")
+            pictures.append(found)
+        else:
+            raise PlotError(f"video {i} needs a 'youtube_id' or an 'image'")
+    pyplot = _pyplot()
+    from matplotlib import image as mpimg
+
+    figure, axes = pyplot.subplots(1, len(pictures), figsize=(4.2 * len(pictures), 3.9), squeeze=False)
+    for i, (ax, picture, video) in enumerate(zip(axes.flat, pictures, videos), 1):
+        try:
+            ax.imshow(mpimg.imread(picture))
+        except Exception as e:
+            pyplot.close(figure)
+            raise PlotError(f"video {i}: {picture.name} is not a picture that can be read ({type(e).__name__})") from None
+        ax.set_axis_off()
+        lines = textwrap.wrap(str(video["title"]).strip(), 34)
+        label = "\n".join(lines[:2]).rstrip(" |-:,") + ("…" if len(lines) > 2 else "")
+        ax.set_title(f"{i}. {label}", y=-0.05, va="top", fontsize=11, loc="left")
+    figure.subplots_adjust(wspace=0.06)
+    return _save(figure, path)
+

@@ -150,13 +150,10 @@ does not always pass a server's instructions on. They are the same text as
   clickable inline links using each page's current title. Open every link before giving it; drop or flag redirects
   and pages marked as replaced; say which links could not be checked. Papers come after IBM resources. For videos,
   look first on IBM Quantum Learning (quantum.cloud.ibm.com/learning), then the Qiskit channel on YouTube
-  (youtube.com/@qiskit). For the top three videos you recommend, put each one's thumbnail directly above its own
-  entry (download it; for YouTube, https://i.ytimg.com/vi/<video ID>/hqdefault.jpg): write the introduction, show
-  the first thumbnail as a picture, displayed rather than attached, then write the first video's entry, its title
-  as a clickable link to the video on a line of its own and then its description, and only then show the next
-  thumbnail. Write each entry as visible reply text, the way you write your answer, before you send the next
-  thumbnail: a progress note or narration about the pictures does not show the link and is no substitute, and
-  neither is a picture's caption. Give any other videos as plain links.
+  (youtube.com/@qiskit). For the videos you recommend first (up to three), call qwl_plot with kind "videos",
+  giving each one's title and YouTube video ID in the order of your list, and show the picture displayed rather
+  than attached. Right under it, write the numbered list, its numbers matching the picture's: each video's title
+  as a clickable link to the video, then its description. Give any other videos as plain links after it.
   Before recommending a YouTube video, confirm its title and channel at
   https://www.youtube.com/oembed?url=<the video's link>&format=json (for a playlist, its videos are listed at
   https://www.youtube.com/feeds/videos.xml?playlist_id=<playlist ID>). Recommend only videos and playlists

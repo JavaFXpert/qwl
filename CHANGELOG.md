@@ -28,10 +28,12 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * `INSTALL.md`'s list of tools names `plot`, left out in 0.3.5.
   QWL itself still needs only the first four.
 * QWL's rule on learning resources (the server instructions, the skill and `CLAUDE.md`) says where to look for
-  videos: IBM Quantum Learning first, then the Qiskit channel on YouTube. For the top three it recommends, Claude
-  downloads each thumbnail and shows it directly above that video's entry: the introduction, then each thumbnail
-  followed by the video's title, linked to the video, and its description. Each entry is written as visible reply
-  text before the next thumbnail, not as a progress note, which shows no link.
+  videos: IBM Quantum Learning first, then the Qiskit channel on YouTube. For the videos it recommends first (up
+  to three), Claude shows one picture of their thumbnails side by side, numbered, with the numbered list of
+  linked titles and descriptions right under it. (Thumbnails interleaved with entries did not work: between two
+  pictures Claude wrote progress notes, which show no link.)
+* `qwl_plot` has a new kind, `videos`: one to three videos, each a title and a YouTube video ID (its thumbnail is
+  downloaded from `i.ytimg.com`) or a thumbnail file, drawn side by side and numbered in the order given.
   Before recommending a YouTube video, Claude confirms its title and channel through YouTube's oEmbed address
   (a playlist's videos through its feed), both on `www.youtube.com`, and leaves out what it could not confirm.
 
