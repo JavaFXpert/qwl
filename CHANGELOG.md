@@ -6,6 +6,20 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.6 (2026-12-10)
+
+### The release
+
+* Version 0.3.6. `INSTALL.md` installs tag `v0.3.6`, and the web service's pins move to qwl 0.3.6.
+* `INSTALL.md`'s Step 1 lists three more allowed domains: `www.ibm.com`, `www.youtube.com` and `i.ytimg.com`.
+  Changing `QWL_REF` does not add them: add them yourself in your environment's **Network access**, under
+  **Allowed domains**. Without them QWL still works; Claude cannot read IBM's blog, check YouTube videos or show
+  their thumbnails.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.5 must be made again. Other codes and templates are unaffected.
+
 ### Qiskit's histogram is the usual way to show counts
 
 * QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) say to show a
