@@ -1116,6 +1116,8 @@ def test_the_server_instructions_say_how_to_format_answers():
     assert "Up to 4 qubits, include the outcomes that never occurred, as 0" in text
     assert "from 6 qubits only the 16 most frequent" in text
     assert "Answer a simple question in plain sentences, with no headings or tables" in text
+    assert "Write mathematics as LaTeX ($...$ inline, $$...$$ for a display)" in text
+    assert r"$|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt{2}$ or $\langle ZZ\rangle$" in text   # backslashes kept
     skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
     assert "a histogram as a Mermaid bar chart" in skill
 

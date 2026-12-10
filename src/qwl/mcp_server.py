@@ -64,7 +64,9 @@ Working with the person:
   01, 10, 11) unless the person asks otherwise. Up to 4 qubits, include the outcomes that never occurred, as 0;
   with more, chart only the outcomes that occurred, and from 6 qubits only the 16 most frequent, still in binary
   order, and say so. Elsewhere, prefer a table for things compared on the same points (backends, runs side by
-  side), a short list for steps and for expectations (passed or failed), and a yaml code block for a workload."""
+  side), a short list for steps and for expectations (passed or failed), and a yaml code block for a workload.
+  Write mathematics as LaTeX ($...$ inline, $$...$$ for a display): states, expectation values and formulas such
+  as $|\\Phi^+\\rangle = (|00\\rangle + |11\\rangle)/\\sqrt{2}$ or $\\langle ZZ\\rangle$, not Unicode approximations."""
 
 _DOC = {
     "document": {"type": "string", "description": "The workload as QWL YAML text. Give this or 'path', not both."},

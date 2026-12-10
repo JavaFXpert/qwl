@@ -20,6 +20,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   binary order unless the person asks otherwise (zero-count outcomes shown up to 4 qubits; from 6 qubits the 16
   most frequent); otherwise tables for comparisons and short lists for steps and expectations. The skill's step 5
   points to it. Mermaid bar charts were confirmed to render in Claude Code on the web.
+* Mathematics is written as LaTeX (`$...$` inline, `$$...$$` for a display): states, expectation values and
+  formulas, rather than Unicode approximations. Confirmed to render in Claude Code on the web.
 
 ### Checking a waiting run every minute
 
