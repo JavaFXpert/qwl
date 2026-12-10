@@ -66,6 +66,49 @@ These are the owner's standing rules. They hold until the owner says otherwise.
 * The full suite takes several minutes:
   `env -u QISKIT_IBM_TOKEN -u QISKIT_IBM_INSTANCE python -m pytest -q tests`.
 
+## Releasing a version
+
+A release is a tag `vX.Y.Z` on `main`, and `INSTALL.md` installs the latest one, so a release decides what
+everyone who follows the guide gets. Raise the patch number (0.3.1, 0.3.2) for fixes and additions; a
+language change is 0.4.0 and needs the owner's go-ahead first (rules above). A session cannot push tags:
+GitHub refuses them from a session, so the owner tags. The order below means the tag exists before
+`INSTALL.md` points to it, so there is no moment when the guide installs a tag that is not there.
+
+1. **Prepare one release pull request**, on its own branch:
+   * the version in `pyproject.toml` and `src/qwl/__init__.py`;
+   * the web service's pins to the same version: `service/pyproject.toml` (`qwl[ibm]==X.Y.Z`),
+     `service/qwl_service/config.py` (`PINS`), the comment in `service/requirements.txt` and the pinned
+     environment in `service/README.md`. The service's image installs QWL from this repository, so a pin
+     left on the old version breaks its build on Render, and its tests check `pins_match`;
+   * `CHANGELOG.md`: "Unreleased" becomes `## X.Y.Z (date)`, with a short "The release" section, and an
+     empty "Unreleased" goes above it;
+   * `INSTALL.md`: `QWL_REF=vX.Y.Z`, and the example in the comment above it.
+
+   Run the install-guide test (`tests/test_tutorials.py -k install`, which checks that `QWL_REF` matches the
+   package version) and the service's tests (`cd service && pytest`). Commit.
+2. **Give the owner the release commit's full ID** (`git rev-parse HEAD`) and these commands, to run before
+   the merge:
+   ```
+   git tag -a vX.Y.Z -m "QWL X.Y.Z" <full commit ID>
+   git push origin vX.Y.Z
+   ```
+   The full ID makes the tag land on the release commit whatever the owner's clone has fetched. Tagging
+   `main` instead, in a clone that has not fetched the merge, puts the tag on the commit before the release
+   (seen with `v0.3.1`, and moved by hand). The release commit becomes part of `main` when the pull request
+   is merged, so the tag is on `main`'s history either way; its files are the same as the merge commit's.
+3. **On "Push and merge"**, push, open the pull request, wait for its check, and merge.
+4. **Check the tag** before saying the release is done: `git ls-remote --tags origin` shows `vX.Y.Z`
+   pointing to the release commit (the line ending `^{}`); `git show vX.Y.Z:pyproject.toml` has the new
+   version; `INSTALL.md`'s install line resolves from the tag (`uv pip install --dry-run "qwl[ibm] @
+   git+https://github.com/JavaFXpert/qwl@vX.Y.Z"` in an empty virtual environment); and the skill downloads
+   from `raw.githubusercontent.com/JavaFXpert/qwl/vX.Y.Z/...`. Read files at a tag through git, not
+   `raw.githubusercontent.com`: for a few minutes after a tag moves, the web serves the old copy.
+
+**What a new version changes beyond the number.** A managed workflow's approval code covers its generated
+entrypoint, whose first line names the QWL version, so plans of managed workflows made with the old
+version give a different code and must be made again. Say so in the release's changelog section. Codes of
+other workloads, and of templates, do not depend on the version.
+
 ## What is on main
 
 * **Managed workflows at IBM.** Missing packages are uploaded as wheels and checked before anything
