@@ -16,7 +16,7 @@ import sys
 from .auth import parse
 
 # The environment this service was built and tested with. /health reports any difference.
-PINS = {"qwl": "0.3.0", "qiskit": "2.6.3", "qiskit-aer": "0.18.4", "qiskit-ibm-runtime": "0.52.1"}
+PINS = {"qwl": "0.3.1", "qiskit": "2.6.3", "qiskit-aer": "0.18.4", "qiskit-ibm-runtime": "0.52.1"}
 
 SECRET_VARIABLES = ("QISKIT_IBM_TOKEN", "QISKIT_IBM_INSTANCE")
 
