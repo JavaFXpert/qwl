@@ -20,6 +20,12 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * A sweep's list of counts (such as `examples/02-sweep.qwl.yaml`'s `histograms`) is drawn as Qiskit draws a list:
   grouped bars, with a legend naming each point (`point 0`, `point 1`, ...). It was refused before.
 
+### The install guide's allowed domains
+
+* `INSTALL.md`'s Step 1 lists two more domains to allow, `www.ibm.com` and `www.youtube.com`, so that Claude can
+  read IBM's Quantum blog and announcements (asked what is new in Qiskit, for instance) and find Qiskit's videos.
+  QWL itself still needs only the first four.
+
 ## 0.3.5 (2026-12-10)
 
 ### The release
