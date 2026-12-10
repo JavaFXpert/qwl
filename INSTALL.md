@@ -156,10 +156,9 @@ has the full account.
 
 ## Which model to use
 
-For simulator work, a smaller model does well: in a comparison on 3 December 2026, Sonnet 5.5 and
-Haiku 5.5 at low effort built and ran three circuits as correctly as the largest model. For runs on a
-real quantum computer, use the model you trust most; every hardware run on record was made by Fable
-5.2 at high effort.
+Use the latest Opus model at **Medium** or **High** effort, for simulator work and for runs on a
+real quantum computer alike. Both are set in the row under the
+message box, to the right of the repository menu.
 
 ## Troubleshooting
 
