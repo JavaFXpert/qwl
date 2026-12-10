@@ -18,14 +18,19 @@ or to use it from another agent, see [AGENTS-SETUP.md](AGENTS-SETUP.md).
 
 ## Before you start
 
-* **An IBM Quantum Platform account**: an API key and the CRN of the instance to run on (both from
+You need:
+
+* **An IBM Quantum Platform account**, with an API key and the CRN of the instance to run on (both from
   [quantum.cloud.ibm.com](https://quantum.cloud.ibm.com)).
-* **Claude Code on the web** at [claude.ai/code](https://claude.ai/code).
-* **A GitHub repository** to keep your work in (recommended). Each session runs on a temporary
-  machine, and its files, including your workloads and QWL's run records, are lost when the session
-  ends. Ask Claude to commit and push what you want to keep. Without a repository, keep the IBM job
-  ID of each hardware run: its result stays on IBM's side. Using one requires connecting GitHub to
-  Claude Code; the repository needs no QWL files.
+* **Access to Claude Code on the web** at [claude.ai/code](https://claude.ai/code).
+
+We also recommend:
+
+* **A GitHub repository** to keep your work in. Each session runs on a temporary machine, and its
+  files, including your workloads and QWL's run records, are lost when the session ends. Ask Claude to
+  commit and push what you want to keep. Without a repository, keep the IBM job ID of each hardware
+  run: its result stays on IBM's side. Using one requires connecting GitHub to Claude Code; the
+  repository needs no QWL files.
 
 ## Step 1: Create a cloud environment with IBM network access
 
