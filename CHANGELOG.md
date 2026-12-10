@@ -6,6 +6,16 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.3 (2026-12-10)
+
+### The release
+
+* Version 0.3.3. `INSTALL.md` installs tag `v0.3.3`, and the web service's pins move to qwl 0.3.3.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.2 must be made again. Other codes and templates are unaffected.
+
 ### Circuit pictures shown, not attached
 
 * The server instructions, `qwl_draw`'s description and its `next`, and the skill's step 5 say to show a circuit
