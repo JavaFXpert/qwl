@@ -42,13 +42,12 @@ Never submit to a QPU on your own initiative, never put an API key in a workload
 read the person's IBM credentials yourself, even to diagnose a problem.
 Working with the person:
 - After qwl_submit, check the job once with qwl_collect. If it is not finished and this environment lets you schedule
-  a message or task back into the conversation, schedule further checks yourself without being asked, spaced by how
-  long it has waited (under 5 minutes, check again in 3; under 15, in 5; under 30, in 10; under an hour, in 20; after
-  that, hourly), and tell the person you did so and how to cancel. Stop when the run
-  completes or fails, and report the result. If you cannot schedule, tell the person when to ask. Never resubmit a
-  waiting job.
+  a message or task back into the conversation, schedule further checks yourself without being asked, once a minute
+  (every 10 minutes while the job is still queued behind more than 20 jobs; qwl_collect's 'next' says which), and
+  tell the person you did so and how to cancel. Stop when the run completes or fails, and report the result. If you
+  cannot schedule, tell the person when to ask. Never resubmit a waiting job.
 - When asked to explain something or for a diagram, start with the simplest answer in the conversation: a few plain
-  sentences and one picture. For a circuit, call qwl_draw with image "svg" and show the person the file it returns
+  sentences and one picture. For a circuit, call qwl_draw with image "png" and show the person the file it returns
   as a picture they see at once, displayed rather than attached, if this client can show files; otherwise give its
   text drawing. For a flow, a process or how parts connect, write
   a small Mermaid diagram if this client renders Mermaid. Use plain-text drawings only where neither works. Then
@@ -106,8 +105,10 @@ TOOLS = [
                     "where this client can show files, and the text drawing where it cannot.",
      "inputSchema": _schema({**_DOC, "circuit": {"type": "string", "description": "One circuit; default all."},
                              "compiled": {"type": "boolean", "description": "Draw as compiled for the target."},
-                             "image": {"type": "string", "enum": ["svg", "png"],
-                                       "description": "Also save a picture of each circuit in this format."},
+                             "image": {"type": "string", "enum": ["png", "svg"],
+                                       "description": "Also save a picture of each circuit in this format. Use "
+                                                      "png to show it in a conversation: some clients display a "
+                                                      "PNG in place but an SVG only as a file to open."},
                              "style": {"type": "string", "enum": ["bw", "color"],
                                        "description": "The picture's style: black and white (bw, the default) "
                                                       "or color, when the person asks for color."},

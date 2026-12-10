@@ -71,9 +71,16 @@ These are the owner's standing rules. They hold until the owner says otherwise.
 A release is a tag `vX.Y.Z` on `main`, and `INSTALL.md` installs the latest one, so a release decides what
 everyone who follows the guide gets. Raise the patch number (0.3.1, 0.3.2) for fixes and additions; a
 language change is 0.4.0 and needs the owner's go-ahead first (rules above). A session cannot push tags
-or publish GitHub releases: GitHub refuses both from a session, so the owner tags and publishes. The order below means the tag exists before
-`INSTALL.md` points to it, so there is no moment when the guide installs a tag that is not there.
+or publish GitHub releases: GitHub refuses both from a session, so the owner tags and publishes. The order
+below means the tag exists before `INSTALL.md` points to it, so there is no moment when the guide installs a
+tag that is not there.
 
+0. **The owner tests first.** Nothing is released until the owner has tried it. When the changes for a release
+   are merged, give the owner the full ID of `main`'s commit (`git rev-parse origin/main`) to put in their test
+   environment's setup script as `QWL_REF=<that ID>`, then a new session, and what to try. A commit ID, not
+   `main`: a new ID changes the script, so the setup runs again rather than reusing a cached install, and the
+   owner knows exactly what they are testing. Between releases the version number does not change, so the ID
+   is what identifies the code. Prepare the release only when the owner says the test passed.
 1. **Prepare one release pull request**, on its own branch:
    * the version in `pyproject.toml` and `src/qwl/__init__.py`;
    * the web service's pins to the same version: `service/pyproject.toml` (`qwl[ibm]==X.Y.Z`),

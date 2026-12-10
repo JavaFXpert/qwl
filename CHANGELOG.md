@@ -6,7 +6,21 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Circuit pictures as PNG, so they show in the conversation
+
+* The server instructions and the skill's step 5 ask `qwl_draw` for `image: png`, not `svg`, and the tool lists
+  `png` first. In Claude Code on the web, a PNG sent to be displayed appears in the conversation, while an SVG
+  sent the same way appears only as a file card to click. SVG stays available.
+
+### Checking a waiting run every minute
+
+* A waiting run is checked once a minute, so a finished job is reported about a minute after it ends. The one
+  exception: while the job is still queued and more than 20 jobs were waiting on the machine when it was
+  planned, every 10 minutes, then every minute once it runs. IBM's client gives no place in the queue or start
+  time, so the plan's queue length is the measure. This replaces the backing-off spacing (3, 5, 10, 20 minutes,
+  then hourly) in the server instructions and in `qwl_submit`'s and `qwl_collect`'s `next`.
+* A plan keeps the queue length it saw with its saved circuits, and the run it approves records it as
+  `pending_jobs_at_plan`. The approval code does not cover it.
 
 ## 0.3.3 (2026-12-10)
 

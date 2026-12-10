@@ -52,7 +52,7 @@ and stop.
 
 5. **Show the result.** Give the person the answer in plain language, with the
    numbers, and show the QWL document so the run can be repeated. Use
-   `qwl_draw` with `image: svg` if they want to see the circuit, and show them
+   `qwl_draw` with `image: png` if they want to see the circuit, and show them
    the picture displayed, not as an attachment to open, where they can see
    files (its text drawing otherwise). If they only asked for a simulation,
    stop here.
@@ -111,9 +111,9 @@ and stop.
    job ID and the status `waiting`. Nothing keeps running to wait for the
    queue, which can take minutes or hours. Tell the person the job ID. Check
    once with `qwl_collect`; if it is still waiting, follow up on your own as the
-   server instructions say: schedule check-backs with backoff where this
-   environment allows it, tell the person, and report the result when it
-   arrives. Each `qwl_collect` call with the `run_id` asks IBM about the job
+   server instructions say: schedule check-backs where this environment
+   allows it, once a minute or as `qwl_collect`'s `next` says, tell the
+   person, and report the result when it arrives. Each `qwl_collect` call with the `run_id` asks IBM about the job
    and, once it has finished, fetches the result. A workload with several
    jobs moves on one step per call. `waiting` is normal; do not submit again.
    If a run failed or was interrupted, `qwl_collect` with `resume: true` continues it
