@@ -394,18 +394,42 @@ def test_qiskits_histogram_of_a_runs_counts_or_of_counts_given(monkeypatch):
     run = agent.simulate(document=BELL)
     out = agent.plot(kind="histogram", run_id=run["run_id"])
     assert out["output"] == "histogram" and pathlib.Path(out["image"]).read_bytes().startswith(PNG)
-    assert asked[-1][0] == run["outputs"]["histogram"] and asked[-1][1]["sort"] == "asc"    # binary order
+    assert asked[-1][0] == run["outputs"]["histogram"] and asked[-1][1] == {}    # Qiskit's own histogram, as it is
+    assert out["outcomes"] == 2 and "note" not in out and "kept" not in out
     given = agent.plot(kind="histogram", counts={"00": 5, "11": 7})
     assert given["outcomes"] == 2 and pathlib.Path(given["image"]).exists()
-    many = {format(i, "06b"): i + 1 for i in range(64)}
-    agent.plot(kind="histogram", counts=many)
-    assert asked[-1][1]["number_to_keep"] == 16                 # past 32 outcomes, the 16 most frequent and the rest
+    some = {format(i, "05b"): i + 1 for i in range(32)}
+    agent.plot(kind="histogram", counts=some)
+    assert asked[-1][1] == {}                                                       # 32 outcomes: every one drawn
+    many = {format(i, "06b"): i + 1 for i in range(33)}
+    wide = agent.plot(kind="histogram", counts=many)
+    assert asked[-1][1] == {"number_to_keep": 16} and wide["kept"] == 16           # past 32: Qiskit's own cap
+    assert "16 most frequent of 33 outcomes, and the others together as one bar, 'rest'" in wide["note"]
     with pytest.raises(agent.ToolError, match="give 'counts', or the run_id"):
         agent.plot(kind="histogram")
     with pytest.raises(agent.ToolError, match="holds no counts"):
         agent.plot(kind="histogram", run_id=run["run_id"], output="nothing")
     with pytest.raises(agent.ToolError, match="no run 'nope'"):
         agent.plot(kind="histogram", run_id="nope")
+
+
+@ideal
+def test_a_sweeps_list_of_counts_is_drawn_as_qiskit_draws_a_list(monkeypatch):
+    _pictures()
+    from qiskit import visualization
+
+    asked = []
+    real = visualization.plot_histogram
+    monkeypatch.setattr(visualization, "plot_histogram",
+                        lambda data, **kwargs: asked.append((data, kwargs)) or real(data, **kwargs))
+    sweep = (EX / "02-sweep.qwl.yaml").read_text()
+    run = agent.simulate(document=sweep)
+    with pytest.raises(agent.ToolError, match=r"name the output to draw; outputs with counts are \['histograms', 'last'\]"):
+        agent.plot(kind="histogram", run_id=run["run_id"])
+    points = agent.plot(kind="histogram", run_id=run["run_id"], output="histograms")
+    assert pathlib.Path(points["image"]).read_bytes().startswith(PNG)
+    assert asked[-1][0] == run["outputs"]["histograms"]                             # the list, as Qiskit takes it
+    assert asked[-1][1] == {"legend": ["point 0", "point 1", "point 2", "point 3", "point 4"]}
 
 
 def test_a_real_machines_map_is_a_read_only_question_to_ibm_in_its_own_process(monkeypatch):
@@ -463,7 +487,8 @@ def test_the_plot_tool_and_the_rules_that_point_to_it():
     assert plots.STATE_KINDS == {"bloch": 8, "qsphere": 6, "city": 4, "hinton": 4, "paulivec": 4}
     text = " ".join(mcp_server.INSTRUCTIONS.split())
     assert "call qwl_plot and show its picture the same way" in text
-    assert "a Mermaid chart stays the usual way to show counts" in text
+    assert "Mermaid chart stays the usual way" not in text                    # the picture is the usual histogram now
+    assert "'histogram', the usual way to show the counts of a run" in tool["description"]
     extras = (pathlib.Path(__file__).parent.parent / "pyproject.toml").read_text()
     for extra in ("ideal", "ibm", "hpc"):
         assert '"seaborn"' in re.search(rf"^{extra} = \[(.*?)\]", extras, re.M | re.S).group(1), extra
@@ -1275,9 +1300,12 @@ def test_the_server_instructions_say_how_to_format_answers():
     text = " ".join(mcp_server.INSTRUCTIONS.split())             # the rule as one line, however it is wrapped
     assert "Format answers so they are quick to read, in the conversation, with Markdown" in text
     assert "Always show a plan before approval as a small table" in text
-    assert "Always show a histogram of counts as a Mermaid bar chart (xychart-beta)" in text
+    assert ('Always show a histogram of counts as a picture: call qwl_plot with kind "histogram" and the run\'s '
+            'run_id (or the counts), and show the picture displayed rather than attached') in text
+    assert "Where this client cannot show the picture, chart the counts as a Mermaid bar chart (xychart-beta)" in text
     assert "natural binary order (00, 01, 10, 11) unless the person asks otherwise" in text
-    assert "Up to 4 qubits, include the outcomes that never occurred, as 0" in text
+    assert "In the table, and in a Mermaid chart: up to 4 qubits, include the outcomes that never occurred, as 0" in text
+    assert "The picture is Qiskit's own histogram; past 32 outcomes it shows the 16 most frequent" in text
     assert "from 6 qubits only the 16 most frequent" in text
     assert "Answer a simple question in plain sentences, with no headings or tables" in text
     assert "Write mathematics as LaTeX ($...$ inline, $$...$$ for a display)" in text
@@ -1285,7 +1313,7 @@ def test_the_server_instructions_say_how_to_format_answers():
     assert r"Use $...$ only for notation that needs LaTeX (symbols, operators, subscripts)" in text   # $XX$, $(+1, +1)$ fail
     assert "plain numbers, signs and pairs as ordinary text: eigenvalue +1, signs (+1, +1)" in text
     skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
-    assert "a histogram as a Mermaid bar chart" in skill
+    assert "a histogram as a `qwl_plot` picture" in " ".join(skill.split())
 
 
 def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resources():

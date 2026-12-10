@@ -6,7 +6,19 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Qiskit's histogram is the usual way to show counts
+
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) say to show a
+  histogram of counts as `qwl_plot`'s picture (`kind: histogram`), displayed, with the table of counts and
+  percentages under it. A Mermaid bar chart is now the fallback, where the client cannot show the picture. The
+  rules for outcomes that never occurred (0, up to 4 qubits) and for the 16 most frequent (from 6 qubits) apply to
+  the table and to a Mermaid chart. The skill's step 5 and `qwl_plot`'s description say the same.
+* `qwl_plot`'s histogram is Qiskit's own `plot_histogram`, as Qiskit draws it: the outcomes that occurred, in
+  binary order, with their counts on the bars, and no title. Past 32 outcomes it uses Qiskit's `number_to_keep`:
+  the 16 most frequent, and the others together as 'rest'; the result then has `kept: 16` and a `note` saying so.
+  The result gives `outcomes`, how many occurred.
+* A sweep's list of counts (such as `examples/02-sweep.qwl.yaml`'s `histograms`) is drawn as Qiskit draws a list:
+  grouped bars, with a legend naming each point (`point 0`, `point 1`, ...). It was refused before.
 
 ## 0.3.5 (2026-12-10)
 

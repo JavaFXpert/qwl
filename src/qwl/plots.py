@@ -93,20 +93,40 @@ def save_state(state, kind, path, title=None) -> pathlib.Path:
     return _save(draw(state, title=title or ""), path)
 
 
-def save_histogram(counts, path, title=None) -> pathlib.Path:
-    """Draw counts as a histogram, outcomes in binary order; past 32 outcomes, the 16 most frequent and the rest
-    together. -> the file's path."""
-    from qiskit.visualization import plot_histogram
+MOST_OUTCOMES = 32     # past this many outcomes, Qiskit's own number_to_keep: the 16 most frequent and 'rest'
 
+
+def _counts(counts) -> dict:
     if not counts or not isinstance(counts, dict):
         raise PlotError("there are no counts to draw")
     try:
-        counts = {str(k): int(c) for k, c in counts.items()}
+        return {str(k): int(c) for k, c in counts.items()}
     except (TypeError, ValueError):
         raise PlotError("counts map each outcome (a bit string) to a whole number") from None
+
+
+def save_histogram(counts, path) -> tuple:
+    """Draw counts with Qiskit's plot_histogram as it draws them: the outcomes that occurred, in binary order. A list
+    of counts (a sweep: one histogram per point) is drawn as Qiskit draws a list, grouped bars, with a legend naming
+    each point. Past ``MOST_OUTCOMES`` outcomes, Qiskit's number_to_keep: the 16 most frequent, and the others
+    together as 'rest'. -> (the file's path, {"outcomes": how many occurred, "kept": 16 where the cap applied})."""
+    from qiskit.visualization import plot_histogram
+
+    if isinstance(counts, list):
+        if not counts:
+            raise PlotError("there are no counts to draw")
+        data = [_counts(c) for c in counts]
+        outcomes = len(set().union(*data))
+        options = {"legend": [f"point {i}" for i in range(len(data))]}
+    else:
+        data = _counts(counts)
+        outcomes = len(data)
+        options = {}
+    if outcomes > MOST_OUTCOMES:
+        options["number_to_keep"] = 16
     _pyplot()
-    keep = {"number_to_keep": 16} if len(counts) > 32 else {}
-    return _save(plot_histogram(counts, title=title or "", sort="asc", bar_labels=len(counts) <= 16, **keep), path)
+    image = _save(plot_histogram(data, **options), path)
+    return image, {"outcomes": outcomes, **({"kept": 16} if "number_to_keep" in options else {})}
 
 
 def fake_backend(name):
