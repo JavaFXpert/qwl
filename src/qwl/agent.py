@@ -506,11 +506,13 @@ _SHOW_PICTURE = ("Show the person the file in 'image' as a picture they see at o
 
 @_guard
 def plot(kind=None, document=None, path=None, inputs=None, circuit=None, run_id=None, output=None, counts=None,
-         backend=None) -> dict:
+         backend=None, videos=None) -> dict:
     """One of Qiskit's pictures, saved as a PNG file under the QWL home, whose path is returned for the agent to
     show the person. ``kind``: a picture of the ideal state a circuit prepares (bloch, qsphere, city, hinton,
-    paulivec); a histogram of counts, from a finished run (run_id, output) or given (counts); or a machine's
-    gate_map or error_map (backend: an IBM machine, read from IBM, or a fake device such as fake_manila)."""
+    paulivec); a histogram of counts (a sweep's list of counts: grouped bars, one color per point), from a
+    finished run (run_id, output) or given (counts); or a machine's
+    gate_map or error_map (backend: an IBM machine, read from IBM, or a fake device such as fake_manila); or
+    'videos', up to three recommended videos' thumbnails side by side, numbered, for a numbered list of links."""
     from . import plots
 
     if kind not in plots.KINDS:
@@ -521,6 +523,11 @@ def plot(kind=None, document=None, path=None, inputs=None, circuit=None, run_id=
             out = _plot_state(plots, kind, document, path, inputs, circuit, folder)
         elif kind == "histogram":
             out = _plot_counts(plots, run_id, output, counts, folder)
+        elif kind == "videos":
+            image = plots.save_videos(videos, folder / f"videos-{secrets.token_hex(3)}.png", folder)
+            out = {"image": str(image), "kind": "videos", "videos": len(videos),
+                   "then": "Right under the picture, write the numbered list: for each video, its number as in the "
+                           "picture, its title as a clickable link to the video, and its description."}
         else:
             out = _plot_machine(plots, kind, backend, folder)
     except plots.PlotError as e:
@@ -571,8 +578,8 @@ def _plot_counts(plots, run_id, output, counts, folder) -> dict:
         if not found.is_file():
             raise ToolError(f"run '{run_id}' has no results here yet; call qwl_collect for it first")
         outputs = json.loads(found.read_text())
-        counted = [name for name, value in outputs.items()
-                   if isinstance(value, dict) and value and all(isinstance(c, int) for c in value.values())]
+        counted = [name for name, value in outputs.items() if _is_counts(value)
+                   or (isinstance(value, list) and value and all(_is_counts(v) for v in value))]
         if output is None:
             if len(counted) != 1:
                 raise ToolError(f"name the output to draw; outputs with counts are {counted}")
@@ -581,10 +588,17 @@ def _plot_counts(plots, run_id, output, counts, folder) -> dict:
             raise ToolError(f"output '{output}' of run '{run_id}' holds no counts; outputs with counts are {counted}")
         counts = outputs[output]
     label = f"{run_id}-{output}" if run_id else f"counts-{secrets.token_hex(2)}"
-    image = plots.save_histogram(counts, folder / f"{re.sub(r'[^A-Za-z0-9_.-]+', '-', label)}.png",
-                                 f"{run_id} / {output}" if run_id else None)
-    return {"image": str(image), "kind": "histogram", "outcomes": len(counts),
-            **({"run_id": run_id, "output": output} if run_id else {})}
+    image, shown = plots.save_histogram(counts, folder / f"{re.sub(r'[^A-Za-z0-9_.-]+', '-', label)}.png")
+    out = {"image": str(image), "kind": "histogram", **shown,
+           **({"run_id": run_id, "output": output} if run_id else {})}
+    if "kept" in shown:
+        out["note"] = (f"the picture shows the 16 most frequent of {shown['outcomes']} outcomes, and the others "
+                       "together as one bar, 'rest'; say so")
+    return out
+
+
+def _is_counts(value) -> bool:
+    return isinstance(value, dict) and bool(value) and all(isinstance(c, int) for c in value.values())
 
 
 def _plot_machine(plots, kind, backend, folder) -> dict:

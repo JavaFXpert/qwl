@@ -107,26 +107,40 @@ TOOLS = [
                              "simulator": _SIMULATOR})},
     {"name": "qwl_plot", "fn": agent.plot, "read_only": True,
      "description": "Draw one of Qiskit's pictures as a PNG file on the server's machine (the result's 'image' "
-                    "gives the path), when the person asks for it. Of the ideal state a workload's circuit "
-                    "prepares, final measurements left out: 'bloch' (Bloch spheres, up to 8 qubits), 'qsphere' (up "
-                    "to 6), 'city', 'hinton' or 'paulivec' (up to 4). Of counts: 'histogram', from a finished "
-                    "run (run_id, output) or from 'counts' (a Mermaid chart stays the usual way to show counts; "
-                    "use this when the person asks for Qiskit's histogram). Of a machine: 'gate_map' or "
+                    "gives the path). Of counts: 'histogram', the usual way to show the counts of a run, from a "
+                    "finished run (run_id, and output where it has several) or from 'counts'; a sweep's list of "
+                    "counts is drawn as Qiskit draws a list, grouped bars with a legend. When the person asks for it, of the ideal "
+                    "state a workload's circuit prepares, final measurements left out: 'bloch' (Bloch spheres, up "
+                    "to 8 qubits), 'qsphere' (up to 6), 'city', 'hinton' or 'paulivec' (up to 4). Of a machine: "
+                    "'gate_map' or "
                     "'error_map', for an IBM machine (read from IBM, nothing submitted) or a fake device such as "
-                    "fake_manila (offline). Show the person the picture, displayed rather than attached.",
+                    "fake_manila (offline). Of videos you recommend: 'videos', up to three thumbnails side by side, "
+                    "numbered, for the numbered list of links you write under the picture. Show the person the "
+                    "picture, displayed rather than attached.",
      "inputSchema": _schema({"kind": {"type": "string", "enum": ["bloch", "qsphere", "city", "hinton", "paulivec",
-                                                                 "histogram", "gate_map", "error_map"]},
+                                                                 "histogram", "gate_map", "error_map", "videos"]},
                              **_DOC,
                              "circuit": {"type": "string", "description": "For a state: the circuit; needed "
                                                                           "when the workload has more than one."},
                              "run_id": {"type": "string", "description": "For a histogram: a finished run."},
                              "output": {"type": "string", "description": "For a histogram: the run's output "
-                                                                         "with the counts, when it has several."},
+                                                                         "with the counts (or a sweep's list of "
+                                                                         "counts), when it has several."},
                              "counts": {"type": "object", "additionalProperties": {"type": "integer"},
                                         "description": "For a histogram: counts by outcome, instead of a run."},
                              "backend": {"type": "string", "description": "For a map: an IBM machine such as "
                                                                           "ibm_kingston, or a fake device such "
-                                                                          "as fake_manila."}},
+                                                                          "as fake_manila."},
+                             "videos": {"type": "array", "minItems": 1, "maxItems": 3,
+                                        "description": "For 'videos': the videos in the order of your list, each "
+                                                       "with its title and its YouTube video ID (youtube_id), or "
+                                                       "for a video not on YouTube a thumbnail file you "
+                                                       "downloaded (image).",
+                                        "items": {"type": "object", "required": ["title"],
+                                                  "additionalProperties": False,
+                                                  "properties": {"title": {"type": "string"},
+                                                                 "youtube_id": {"type": "string"},
+                                                                 "image": {"type": "string"}}}}},
                             required=["kind"])},
     {"name": "qwl_simulate", "fn": agent.simulate, "read_only": True,
      "description": "Run the workload on a local simulator and return its outputs. Free; never contacts IBM. "

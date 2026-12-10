@@ -394,18 +394,87 @@ def test_qiskits_histogram_of_a_runs_counts_or_of_counts_given(monkeypatch):
     run = agent.simulate(document=BELL)
     out = agent.plot(kind="histogram", run_id=run["run_id"])
     assert out["output"] == "histogram" and pathlib.Path(out["image"]).read_bytes().startswith(PNG)
-    assert asked[-1][0] == run["outputs"]["histogram"] and asked[-1][1]["sort"] == "asc"    # binary order
+    assert asked[-1][0] == run["outputs"]["histogram"] and asked[-1][1] == {}    # Qiskit's own histogram, as it is
+    assert out["outcomes"] == 2 and "note" not in out and "kept" not in out
     given = agent.plot(kind="histogram", counts={"00": 5, "11": 7})
     assert given["outcomes"] == 2 and pathlib.Path(given["image"]).exists()
-    many = {format(i, "06b"): i + 1 for i in range(64)}
-    agent.plot(kind="histogram", counts=many)
-    assert asked[-1][1]["number_to_keep"] == 16                 # past 32 outcomes, the 16 most frequent and the rest
+    some = {format(i, "05b"): i + 1 for i in range(32)}
+    agent.plot(kind="histogram", counts=some)
+    assert asked[-1][1] == {}                                                       # 32 outcomes: every one drawn
+    many = {format(i, "06b"): i + 1 for i in range(33)}
+    wide = agent.plot(kind="histogram", counts=many)
+    assert asked[-1][1] == {"number_to_keep": 16} and wide["kept"] == 16           # past 32: Qiskit's own cap
+    assert "16 most frequent of 33 outcomes, and the others together as one bar, 'rest'" in wide["note"]
     with pytest.raises(agent.ToolError, match="give 'counts', or the run_id"):
         agent.plot(kind="histogram")
     with pytest.raises(agent.ToolError, match="holds no counts"):
         agent.plot(kind="histogram", run_id=run["run_id"], output="nothing")
     with pytest.raises(agent.ToolError, match="no run 'nope'"):
         agent.plot(kind="histogram", run_id="nope")
+
+
+@ideal
+def test_a_sweeps_list_of_counts_is_drawn_as_qiskit_draws_a_list(monkeypatch):
+    _pictures()
+    from qiskit import visualization
+
+    asked = []
+    real = visualization.plot_histogram
+    monkeypatch.setattr(visualization, "plot_histogram",
+                        lambda data, **kwargs: asked.append((data, kwargs)) or real(data, **kwargs))
+    sweep = (EX / "02-sweep.qwl.yaml").read_text()
+    run = agent.simulate(document=sweep)
+    with pytest.raises(agent.ToolError, match=r"name the output to draw; outputs with counts are \['histograms', 'last'\]"):
+        agent.plot(kind="histogram", run_id=run["run_id"])
+    points = agent.plot(kind="histogram", run_id=run["run_id"], output="histograms")
+    assert pathlib.Path(points["image"]).read_bytes().startswith(PNG)
+    assert asked[-1][0] == run["outputs"]["histograms"]                             # the list, as Qiskit takes it
+    assert asked[-1][1] == {"legend": ["point 0", "point 1", "point 2", "point 3", "point 4"]}
+
+
+def test_recommended_videos_are_one_picture_of_numbered_thumbnails(tmp_path, monkeypatch):
+    _pictures()
+    from matplotlib import pyplot
+
+    from qwl import plots
+
+    fetched = []
+
+    def download(url, path):                     # stands in for i.ytimg.com: tests never reach the network
+        fetched.append(url)
+        figure = pyplot.figure(figsize=(4.8, 3.6))
+        figure.savefig(path, format="png")
+        pyplot.close(figure)
+        return pathlib.Path(path)
+
+    monkeypatch.setattr(plots, "_download", download)
+    videos = [{"title": "Your First Quantum Experiment", "youtube_id": "kniiVC538nY"},
+              {"title": "Entanglement in Action", "youtube_id": "GSsElSQgMbU"},
+              {"title": "A video IBM hosts", "image": str(download("unused", tmp_path / "own.png"))}]
+    fetched.clear()
+    for n in (1, 2, 3):                          # one or two videos are a picture of one or two thumbnails
+        out = agent.plot(kind="videos", videos=videos[:n])
+        assert out["videos"] == n and pathlib.Path(out["image"]).read_bytes().startswith(PNG)
+        assert "numbered list" in out["then"] and "not as an attachment to open" in out["next"]
+    first, second = (f"https://i.ytimg.com/vi/{v}/hqdefault.jpg" for v in ("kniiVC538nY", "GSsElSQgMbU"))
+    assert fetched == [first, first, second, first, second]                      # the file given is not downloaded
+    with pytest.raises(agent.ToolError, match="at most 3 videos"):
+        agent.plot(kind="videos", videos=videos + videos[:1])
+    with pytest.raises(agent.ToolError, match="is not a YouTube video ID"):
+        agent.plot(kind="videos", videos=[{"title": "x", "youtube_id": "../../etc"}])
+    with pytest.raises(agent.ToolError, match="needs a 'title'"):
+        agent.plot(kind="videos", videos=[{"youtube_id": "kniiVC538nY"}])
+    with pytest.raises(agent.ToolError, match="give 'videos'"):
+        agent.plot(kind="videos")
+
+    def unreachable(url, path):
+        raise OSError("Tunnel connection failed: 403 Forbidden")
+
+    monkeypatch.setattr(plots, "_download", unreachable)
+    with pytest.raises(agent.ToolError, match="the network has to allow i.ytimg.com"):
+        agent.plot(kind="videos", videos=videos[:1])
+    tool = next(t for t in mcp_server.TOOLS if t["name"] == "qwl_plot")
+    assert tool["inputSchema"]["properties"]["videos"]["maxItems"] == plots.MOST_VIDEOS == 3
 
 
 def test_a_real_machines_map_is_a_read_only_question_to_ibm_in_its_own_process(monkeypatch):
@@ -463,7 +532,8 @@ def test_the_plot_tool_and_the_rules_that_point_to_it():
     assert plots.STATE_KINDS == {"bloch": 8, "qsphere": 6, "city": 4, "hinton": 4, "paulivec": 4}
     text = " ".join(mcp_server.INSTRUCTIONS.split())
     assert "call qwl_plot and show its picture the same way" in text
-    assert "a Mermaid chart stays the usual way to show counts" in text
+    assert "Mermaid chart stays the usual way" not in text                    # the picture is the usual histogram now
+    assert "'histogram', the usual way to show the counts of a run" in tool["description"]
     extras = (pathlib.Path(__file__).parent.parent / "pyproject.toml").read_text()
     for extra in ("ideal", "ibm", "hpc"):
         assert '"seaborn"' in re.search(rf"^{extra} = \[(.*?)\]", extras, re.M | re.S).group(1), extra
@@ -1275,9 +1345,12 @@ def test_the_server_instructions_say_how_to_format_answers():
     text = " ".join(mcp_server.INSTRUCTIONS.split())             # the rule as one line, however it is wrapped
     assert "Format answers so they are quick to read, in the conversation, with Markdown" in text
     assert "Always show a plan before approval as a small table" in text
-    assert "Always show a histogram of counts as a Mermaid bar chart (xychart-beta)" in text
+    assert ('Always show a histogram of counts as a picture: call qwl_plot with kind "histogram" and the run\'s '
+            'run_id (or the counts), and show the picture displayed rather than attached') in text
+    assert "Where this client cannot show the picture, chart the counts as a Mermaid bar chart (xychart-beta)" in text
     assert "natural binary order (00, 01, 10, 11) unless the person asks otherwise" in text
-    assert "Up to 4 qubits, include the outcomes that never occurred, as 0" in text
+    assert "In the table, and in a Mermaid chart: up to 4 qubits, include the outcomes that never occurred, as 0" in text
+    assert "The picture is Qiskit's own histogram; past 32 outcomes it shows the 16 most frequent" in text
     assert "from 6 qubits only the 16 most frequent" in text
     assert "Answer a simple question in plain sentences, with no headings or tables" in text
     assert "Write mathematics as LaTeX ($...$ inline, $$...$$ for a display)" in text
@@ -1285,7 +1358,7 @@ def test_the_server_instructions_say_how_to_format_answers():
     assert r"Use $...$ only for notation that needs LaTeX (symbols, operators, subscripts)" in text   # $XX$, $(+1, +1)$ fail
     assert "plain numbers, signs and pairs as ordinary text: eigenvalue +1, signs (+1, +1)" in text
     skill = (ROOT / "skill" / "quantum-workload" / "SKILL.md").read_text()
-    assert "a histogram as a Mermaid bar chart" in skill
+    assert "a histogram as a `qwl_plot` picture" in " ".join(skill.split())
 
 
 def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resources():
@@ -1293,6 +1366,16 @@ def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resou
     assert "schedule further checks yourself without being asked" in text and "Never resubmit a" in text
     assert "once a minute\n  (every 10 minutes while the job is still queued behind more than 20 jobs" in text
     assert "how to cancel" in text
+    assert ("For videos, look first on IBM Quantum Learning (quantum.cloud.ibm.com/learning), then the Qiskit channel "
+            "on YouTube (youtube.com/@qiskit)") in " ".join(text.split())
+    assert ('For the videos you recommend first (up to three), call qwl_plot with kind "videos", giving each one\'s '
+            "title and YouTube video ID in the order of your list") in " ".join(text.split())
+    assert ("Right under it, write the numbered list, its numbers matching the picture's: each video's title as a "
+            "clickable link to the video, then its description") in " ".join(text.split())
+    assert ("Before recommending a YouTube video, confirm its title and channel at "
+            "https://www.youtube.com/oembed?url=<the video's link>&format=json") in " ".join(text.split())
+    assert ("Recommend only videos and playlists confirmed that way, and leave out any you could not confirm rather "
+            "than mentioning them") in " ".join(text.split())
     assert "start with the simplest answer in the conversation" in text and "only when asked" in text
     assert "quantum.cloud.ibm.com/docs" in text and "quantum.cloud.ibm.com/learning" in text
     assert "Open every link before giving it" in text

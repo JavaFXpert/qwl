@@ -6,7 +6,36 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Qiskit's histogram is the usual way to show counts
+
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) say to show a
+  histogram of counts as `qwl_plot`'s picture (`kind: histogram`), displayed, with the table of counts and
+  percentages under it. A Mermaid bar chart is now the fallback, where the client cannot show the picture. The
+  rules for outcomes that never occurred (0, up to 4 qubits) and for the 16 most frequent (from 6 qubits) apply to
+  the table and to a Mermaid chart. The skill's step 5 and `qwl_plot`'s description say the same.
+* `qwl_plot`'s histogram is Qiskit's own `plot_histogram`, as Qiskit draws it: the outcomes that occurred, in
+  binary order, with their counts on the bars, and no title. Past 32 outcomes it uses Qiskit's `number_to_keep`:
+  the 16 most frequent, and the others together as 'rest'; the result then has `kept: 16` and a `note` saying so.
+  The result gives `outcomes`, how many occurred.
+* A sweep's list of counts (such as `examples/02-sweep.qwl.yaml`'s `histograms`) is drawn as Qiskit draws a list:
+  grouped bars, with a legend naming each point (`point 0`, `point 1`, ...). It was refused before.
+
+### The install guide's allowed domains
+
+* `INSTALL.md`'s Step 1 lists three more domains to allow, `www.ibm.com`, `www.youtube.com` and `i.ytimg.com`, so
+  that Claude can read IBM's Quantum blog and announcements (asked what is new in Qiskit, for instance), find
+  Qiskit's videos and show their thumbnails.
+* `INSTALL.md`'s list of tools names `plot`, left out in 0.3.5.
+  QWL itself still needs only the first four.
+* QWL's rule on learning resources (the server instructions, the skill and `CLAUDE.md`) says where to look for
+  videos: IBM Quantum Learning first, then the Qiskit channel on YouTube. For the videos it recommends first (up
+  to three), Claude shows one picture of their thumbnails side by side, numbered, with the numbered list of
+  linked titles and descriptions right under it. (Thumbnails interleaved with entries did not work: between two
+  pictures Claude wrote progress notes, which show no link.)
+* `qwl_plot` has a new kind, `videos`: one to three videos, each a title and a YouTube video ID (its thumbnail is
+  downloaded from `i.ytimg.com`) or a thumbnail file, drawn side by side and numbered in the order given.
+  Before recommending a YouTube video, Claude confirms its title and channel through YouTube's oEmbed address
+  (a playlist's videos through its feed), both on `www.youtube.com`, and leaves out what it could not confirm.
 
 ## 0.3.5 (2026-12-10)
 

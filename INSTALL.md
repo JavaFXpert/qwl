@@ -6,8 +6,8 @@ Code session that uses it the QWL tools, the `quantum-workload` skill and access
 account. Claude can then write QWL workloads, simulate them for free, and, after you approve a plan,
 run them on IBM quantum computers.
 
-* **QWL MCP server** (`qwl mcp`): the `qwl_*` tools (card, validate, draw, simulate, backends, plan,
-  dry run, submit, collect, status, templates).
+* **QWL MCP server** (`qwl mcp`): the `qwl_*` tools (card, validate, draw, plot, simulate, backends,
+  plan, dry run, submit, collect, status, templates).
 * **quantum-workload skill**: teaches Claude the validate → simulate → plan → approve → submit
   workflow.
 * **IBM access**: through your API key and instance, held in the cloud environment, never in the
@@ -43,13 +43,16 @@ list. On the **Cloud** tab of the dialog:
 2. If you use a repository, click **+ Add** under **Repositories** and choose it. New sessions in
    this environment then start with it.
 3. Open **Network access**. It is already set to **Limited** with **Allow package managers**
-   checked; leave both as they are. In **Allowed domains**, enter these four domains, one per line:
+   checked; leave both as they are. In **Allowed domains**, enter these seven domains, one per line:
 
    ```text
    quantum.cloud.ibm.com
    iam.cloud.ibm.com
    api.global-search-tagging.cloud.ibm.com
    globalcatalog.cloud.ibm.com
+   www.ibm.com
+   www.youtube.com
+   i.ytimg.com
    ```
 
 Click **Done** to return to the dialog. Keep it open for Steps 2 and 3.
