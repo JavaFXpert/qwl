@@ -91,10 +91,10 @@ run({
     drawn = { X, Y, w, h };
     if (chosen !== null && pts[chosen]) out += `<circle cx="${X(pts[chosen][0]).toFixed(1)}" cy="${Y(pts[chosen][1]).toFixed(1)}" r="11" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
     for (const [a, b, label, set] of pts) {
-      const x = X(a), y = Y(b), colour = label ? 'var(--accent)' : 'var(--ink)';
-      out += set === 2 ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="var(--sheet)" stroke="${colour}" stroke-width="2"/>`
-        : set === 1 ? `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="${colour}" stroke="var(--sheet)"/>`
-          : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${colour}" stroke="var(--sheet)"/>`;
+      const x = X(a), y = Y(b), color = label ? 'var(--accent)' : 'var(--ink)';
+      out += set === 2 ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="var(--sheet)" stroke="${color}" stroke-width="2"/>`
+        : set === 1 ? `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="${color}" stroke="var(--sheet)"/>`
+          : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${color}" stroke="var(--sheet)"/>`;
     }
     // the axes: the two features, low to high
     out += `<text x="${pad.l + 4}" y="${h - pad.b - 4}" font-size="10" fill="var(--muted)">x₁ low</text><text x="${w - pad.r - 4}" y="${h - pad.b - 4}" font-size="10" text-anchor="end" fill="var(--muted)">feature x₁ high →</text>`;
@@ -284,11 +284,11 @@ function precision($, S, done) {
   const X = (v) => pad.l + (Math.min(v, top) / top) * (w - pad.l - pad.r);
   let out = `<line x1="${pad.l}" x2="${pad.l}" y1="${pad.t}" y2="${h - pad.b}" stroke="var(--ink)"/>`;
   [0, 0.05, 0.1].forEach((v) => { out += `<text x="${X(v)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="var(--muted)">${v}</text>`; });
-  bars.forEach(([name, v, colour, op], i) => {
+  bars.forEach(([name, v, color, op], i) => {
     const y = pad.t + i * rowH, bh = Math.min(14, rowH * 0.6);
     out += `<text x="${pad.l - 6}" y="${y + rowH / 2 + 3}" font-size="10" text-anchor="end" fill="var(--muted)">${name}</text>`;
     if (v == null) { out += `<text x="${pad.l + 6}" y="${y + rowH / 2 + 3}" font-size="10" fill="var(--muted)">run it</text>`; return; }
-    out += `<rect x="${pad.l}" y="${y + (rowH - bh) / 2}" width="${Math.max(1, X(v) - pad.l)}" height="${bh}" fill="${colour}" opacity="${op}"/>`;
+    out += `<rect x="${pad.l}" y="${y + (rowH - bh) / 2}" width="${Math.max(1, X(v) - pad.l)}" height="${bh}" fill="${color}" opacity="${op}"/>`;
     out += `<text x="${X(v) + 4}" y="${y + rowH / 2 + 3}" font-size="10" fill="var(--ink)">${v < 1e-9 ? '0 (exact)' : `± ${v.toFixed(3)}`}</text>`;
   });
   s.innerHTML = out;

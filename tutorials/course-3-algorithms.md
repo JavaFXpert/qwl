@@ -154,7 +154,7 @@ vote. For qubits there is a catch: to take a vote you would have to look at
 the copies, and lesson 5 showed that looking destroys what a qubit holds.
 
 The way round is to ask a different question. Do not ask the qubits what they
-are. Ask whether neighbours *agree*, which is lesson 6's ZZ question. Two such
+are. Ask whether neighbors *agree*, which is lesson 6's ZZ question. Two such
 checks on three qubits locate a single flipped qubit without revealing the
 value the three are storing.
 
@@ -346,7 +346,7 @@ mark-and-reflect moved all of that onto the right one.
 
 Notice what the circuit was not told. The reflection is the same whatever
 answer is marked. Only the marking step knows the answer, and in a real
-problem that step is a calculation that *recognises* a right answer without
+problem that step is a calculation that *recognizes* a right answer without
 knowing in advance what it is.
 
 ### More boxes
@@ -490,7 +490,7 @@ Two cautions, in the spirit of lesson 9. The values include `estimate`'s
 correction for readout error, which lesson 14 explains. And this is not a
 strict test of nature. In a strict one the two qubits are far apart and
 their questions are chosen at the last instant, so that no signal could pass
-between them; here they sit a fraction of a millimetre apart on one chip.
+between them; here they sit a fraction of a millimeter apart on one chip.
 What this run shows is that a real machine produces the correlations quantum
 theory predicts. The strict experiments, on entangled particles far apart,
 have found S above 2 again and again since the 1970s, with every known

@@ -1,4 +1,4 @@
-"""Lower an analysed workload to a standalone Qiskit Python script.
+"""Lower an analyzed workload to a standalone Qiskit Python script.
 
 The script follows the map -> optimize -> execute -> post-process pattern, has
 one function per task, and depends only on Qiskit packages, never on qwl.
@@ -102,7 +102,7 @@ class Gen:
 
     # ------------------------------------------------------- submit / recover
     def submit(self, t, call, fetch=None):
-        """Lines that submit a job, record its ID before waiting, and honour dry runs and --resume."""
+        """Lines that submit a job, record its ID before waiting, and honor dry runs and --resume."""
         name = t["name"]
         dry_ok = self.a.access in ("device", "cloud") and t["type"] != "invoke"
         if dry_ok:
@@ -185,7 +185,7 @@ class Gen:
         return made
 
     def _rzz(self, t, primitive):
-        """With fractional gates, fold parameterised rzz angles into the range the hardware accepts."""
+        """With fractional gates, fold parameterized rzz angles into the range the hardware accepts."""
         entries = t.get("pubs") or []
         if not (self.target.get("use_fractional_gates") and self.a.access == "cloud"):
             return []
@@ -422,8 +422,8 @@ class Gen:
                 f"observable = {observable}",
                 f"estimator = {self._estimator(t)}",
                 f"if _is_dry({t['name']!r}):",
-                "    return {'dry_run': True, 'skipped': True}  # an optimisation cannot be priced without running it",
-                "# Every evaluation is recorded as it completes. A run that is continued starts the optimiser again from",
+                "    return {'dry_run': True, 'skipped': True}  # an optimization cannot be priced without running it",
+                "# Every evaluation is recorded as it completes. A run that is continued starts the optimizer again from",
                 "# the same point and answers it from the record, so nothing that was evaluated is evaluated (or paid",
                 "# for) twice.",
                 f"evaluations = _Evaluations({t['name']!r}, _loop, {fetch})",
@@ -966,7 +966,7 @@ def _task_dir(name):
 
 
 def _write_file(path, value):
-    """Materialise a value for an external program; the extension picks the format."""
+    """Materialize a value for an external program; the extension picks the format."""
     if path.suffix == ".npy":
         if hasattr(value, "to_bool_array"):  # BitArray -> (shots, bits) boolean matrix, pooled over any sweep
             value = value.to_bool_array().reshape(-1, value.num_bits)
@@ -987,7 +987,7 @@ class _Evaluations:
 
     Each evaluation is written when it completes (and flushed): its number, the parameter values, the value,
     the standard error and, on a quantum computer, the job's ID, which is written before the job is waited for.
-    When a run is continued, the optimiser starts again from the same point with the same seed and asks for the
+    When a run is continued, the optimizer starts again from the same point with the same seed and asks for the
     same points; each is answered from the record, matched on the exact parameter values, and a job that was
     submitted but not collected is fetched by its ID. Only points that are not in the record are evaluated.
     """
@@ -1030,7 +1030,7 @@ class _Evaluations:
             self.reused += 1
             return self._answer(record["value"])
         if self.reused < self.recorded and not self.diverged:
-            self.diverged = True                # the optimiser left the recorded path before the record ran out
+            self.diverged = True                # the optimizer left the recorded path before the record ran out
             left = self.recorded - self.reused
             _event("replay_diverged", task=self.task, evaluation=self.asked, unused=left)
             _progress(f"minimize {self.task}: evaluation {self.asked} asks for a point that is not on record, so the "

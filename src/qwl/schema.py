@@ -222,7 +222,7 @@ VERBS = {
                                "properties": {"method": {"type": "string"}, "tolerance": {"type": "number"},
                                               "max_iterations": {"type": "integer", "minimum": 1},
                                               "options": {"type": "object",
-                                                          "description": "Passed to the optimiser unchanged."}}},
+                                                          "description": "Passed to the optimizer unchanged."}}},
                  "precision": PRECISION, "options": OPTIONS},
     "compute": {"compute": {"type": "object", "additionalProperties": False, "required": ["python"],
                             "description": "The function to call, under the name of its language.",

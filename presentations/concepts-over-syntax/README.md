@@ -16,7 +16,7 @@ in a file they can read.
 | 8 | How the agent reaches QWL, and QWL reaches IBM | A diagram: an AI coding agent reaches the qwl package through the MCP tools, or the command line as a fallback; a web app through the HTTP service; the package simulates locally and reaches IBM only for an approved plan or template |
 | 9 | The application tier, live: MaxCut by VQE | The [MaxCut demo](https://maxcut-demo.onrender.com/) |
 | 10 | The MaxCut demo at runtime | A diagram: the page, the demo's server, the QWL service (with Aer) and an IBM quantum computer, and where QWL sits |
-| 11 | QWL, the Quantum Workload Language, on one slide | A one-page reference, colour-coded by what each piece is (keyword, your value, output, description): the file's sections and targets, circuits and observables, and the verbs with what each gives back |
+| 11 | QWL, the Quantum Workload Language, on one slide | A one-page reference, color-coded by what each piece is (keyword, your value, output, description): the file's sections and targets, circuits and observables, and the verbs with what each gives back |
 
 Each slide has speaker notes.
 

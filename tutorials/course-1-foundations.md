@@ -176,7 +176,7 @@ Two qubits give two-character answers: `00`, `01`, `10` or `11`. If the two
 qubits have nothing to do with each other, each behaves as in lesson 1 and all
 four answers turn up.
 
-A two-qubit gate makes one qubit's behaviour depend on the other's. The most
+A two-qubit gate makes one qubit's behavior depend on the other's. The most
 used is **CX** (also called CNOT): it flips the second qubit, the *target*, if
 the first, the *control*, is 1. Feed it a control that is in superposition and
 the result is something with no everyday counterpart: two qubits that are each

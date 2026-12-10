@@ -53,7 +53,7 @@ the unit's distinction for the page's kind of task, and Check 1.7.
     logistic regression (by Newton's method, as scikit-learn's), the choice of C on validation rows and the scores. A
     test holds the two to the same numbers. `js/learn.js` is the page's own pieces.
   * `js/settlement.js` holds the Decide page's mathematics, line for line the workload's own module
-    (`examples/lib/trade_settlement.py`): the ledger check of every batch, the penalised score, the circuit's exact
+    (`examples/lib/trade_settlement.py`): the ledger check of every batch, the penalized score, the circuit's exact
     distribution, the training at each strength and the choice. A test holds the two to the same numbers.
     `js/decide.js` is the page's own pieces.
   * `js/fits.js` is "Where this fits", with the self-check and the glossary, shared by the pages; each page gives its
@@ -131,7 +131,7 @@ links to Price's sandbox. Each kind has its own browser test (`server/tests/test
 * **The model each algorithm works on is named and shown.** Decide: the QUBO, score(x) = xᵀ Q x + c, and Fig. 3, Q
   itself at a strength picked from the five, with the lowest-scoring batch at that strength and whether it settles.
   Price and Risk: a = Σ pᵢ · payoffᵢ / bound = sin²θ with this model's numbers, the chance of reading 1 after k
-  steps, and the likelihood the estimate maximises. Learn: the feature map (the angles, the circuit's state and its
+  steps, and the likelihood the estimate maximizes. Learn: the feature map (the angles, the circuit's state and its
   five expectation values) and the classifier, p = σ(w · z + w₀); after a run, each representation's fitted weights.
 * **Tap an item in Fig. 1 for a card** saying what it is and how it compares (`js/card.js`; × or Escape closes it,
   and it sits below Fig. 1 in place of the hint, so it covers nothing it speaks of, as on the portfolio-selection page). Decide: a batch, its trades and priority, whether it settles or who ends
@@ -140,7 +140,7 @@ links to Price's sandbox. Each kind has its own browser test (`server/tests/test
   exact answer, the key that grades them. Learn: the observation nearest the tap, its features, label and set, and
   each classifier's prediction and squared error there, ringed until the card closes.
 * **What a setting means is drawn.** Decide: as the replay reaches each strength of the penalty, ◆ marks that
-  strength's lowest-scoring batch, the one its circuit favours (1111 at 0.25, 0011 at 0.5, the notebook's 1110 from
+  strength's lowest-scoring batch, the one its circuit favors (1111 at 0.25, 0011 at 0.5, the notebook's 1110 from
   1). Price and Risk: a band around the exact answer shows how far ordinary sampling's 95% interval reaches at the
   shots chosen, drawn while the Estimate part is open (as the portfolio-selection page draws its line of equal score
   with its Score part), before any run; more shots, a narrower band. Learn: its precision does nothing on the simulator, so
@@ -160,7 +160,7 @@ links to Price's sandbox. Each kind has its own browser test (`server/tests/test
 * **A check on every Algorithm part, worked out from the page.** After the notebook's own, each of the 22 parts asks a
   question whose answer, hidden until asked for, is computed from the model on the page: does the trade that settles
   only in company settle alone, and who ends short; how many batches two more trades make; whether the weakest
-  penalty's favourite settles; what the option pays halfway, the weight with no growth, a doubled bound, the chance
+  penalty's favorite settles; what the option pays halfway, the weight with no growth, a doubled bound, the chance
   after 3 steps, the uses of A, the shots that halve an interval; loan 1's expected loss, both defaulting at ρ = 1,
   the outcomes the ancilla reads 1 for, the 1s to expect; a constant's log loss, the circuit's angle, the C chosen,
   the quantum map against the quadratic one, and what one test row is worth. Change the model and the answers follow.

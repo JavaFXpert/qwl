@@ -942,7 +942,7 @@ import { fillAudit } from './audit.js';
   // The sandbox: one QAOA layer on the notebook's smallest example, STDY's two switches (its 3.2 and 3.3): the
   // one-unit switch a₀ is qubit 0, the two-unit switch a₁ qubit 1, so state k holds k = a₀ + 2a₁ units. Its score at
   // weight w is the page's, w(1 − 5k/M) + (1 − w)·19k²/V, plus the budget penalty λ(k − 4)²: one asset cannot reach four
-  // units, so the penalty pulls it toward three, the most it can hold. At w = 0 the score is variance alone and favours
+  // units, so the penalty pulls it toward three, the most it can hold. At w = 0 the score is variance alone and favors
   // none; the penalty's pull shows there. The cost layer turns each state's phase by γ
   // times its score over the scores' span (a global phase aside); the mixer is exp(−iβX) on both qubits.
   const STDY = { mu: MODEL.mu[0], var: MODEL.sigma[0][0] };
@@ -978,7 +978,7 @@ import { fillAudit } from './audit.js';
       const pr = st.amps.map((a) => a.re * a.re + a.im * a.im), avg = pr.reduce((t, x, k) => t + x * k, 0), low = st.s.indexOf(Math.min(...st.s));
       return `Lowest score: <b>k = ${low}</b> at w = ${v.w.toFixed(2)}, λ = ${v.lam.toFixed(2)}${low === 3 ? ', the most one asset can hold' : low === 0 ? ': none, the variance wins' : ''}. Average units sampled <b>${avg.toFixed(2)}</b> (1.5 at the start); k = ${low} is likely ${(100 * pr[low]).toFixed(0)}% of the time.<br>`
         + ({ start: 'Every state equally likely: a quarter each, all with the same phase.', cost: 'Each phase has turned by its score, yet every probability is still a quarter: a phase alone changes nothing you can measure.',
-          mix: pr[low] > 0.26 ? 'The mixer makes the phases interfere: probability moves toward the lowest score. At w = 0, set λ to 0 and the lowest becomes none: only the penalty wanted units. Even the weak 0.01 pulls to two, because the variance term is small.' : 'At these angles the interference has not favoured the lowest score. Try others, or the best ones.' })[stage];
+          mix: pr[low] > 0.26 ? 'The mixer makes the phases interfere: probability moves toward the lowest score. At w = 0, set λ to 0 and the lowest becomes none: only the penalty wanted units. Even the weak 0.01 pulls to two, because the variance term is small.' : 'At these angles the interference has not favored the lowest score. Try others, or the best ones.' })[stage];
     },
     best: () => {
       const el = (k) => document.querySelector(`#sandbox [data-slider="${k}"]`), lam = +el('lam').value, w = +el('w').value;

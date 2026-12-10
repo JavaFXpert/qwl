@@ -416,13 +416,13 @@ and checks these things:
   keys in the order of the file (the stand-in database sorts keys, as the real
   one does);
 - the YAML tab marks the words of QWL and the names a workload gives, without
-  changing the text, in colours that stand out in light and dark;
+  changing the text, in colors that stand out in light and dark;
 - edits made with the controls produce YAML that `qwl validate` accepts, and
   bad values are refused;
 - Send saves the edit, and sends a comment only when a conversation is
   available;
 - the page has no script errors; on a phone-width screen nothing scrolls
-  sideways, and every control is labelled and at least 44 px tall;
+  sideways, and every control is labeled and at least 44 px tall;
 - the page's own checks agree with `qwl validate`: every workload is tried on
   every kind of target, every option of every primitive and every field of
   every verb with values it takes and values it does not, counts and
@@ -439,7 +439,7 @@ and checks these things:
   and whatever validates, the page must let you send. This comparison uses the
   QWL in this repository (`src/`), not the installed one;
 - the marks in the YAML tab agree with `qwl validate`: every key of every
-  workload is respelt, one at a time (about 700 keys). A key marked as a word
+  workload is respelled, one at a time (about 700 keys). A key marked as a word
   of QWL must then be refused for itself; a key marked as a name must be
   accepted, or refused only because something that refers to it no longer
   finds it; a key left plain must not be one QWL knows;

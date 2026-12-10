@@ -650,7 +650,7 @@ def _effective(doc, name):
 
 
 def authorize(code, a, given) -> dict:
-    """Checks 1 to 6 for a run of the analysed workload ``a`` (with its inputs and backend) under the template
+    """Checks 1 to 6 for a run of the analyzed workload ``a`` (with its inputs and backend) under the template
     ``code``; ``given`` are the inputs the run sets. -> {"folder", "record", "circuits", "combination", "cap"}.
     Raises Refused naming the check. Nothing is sent anywhere."""
     folder, record = find(code)

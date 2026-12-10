@@ -260,7 +260,7 @@ class _Lower:
         return [pad + f"qc.measure({self.bit(q, 'q', where)}, {self.bit(c, 'c', where)})" for q, c in val.items()]
 
     def _only(self, val, takes, says, where):
-        """A key the operation does not take is refused, and not dropped: a misspelt `unit` would otherwise mean dt."""
+        """A key the operation does not take is refused, and not dropped: a misspelled `unit` would otherwise mean dt."""
         extra = sorted(str(k) for k in val if k not in takes)
         if extra:
             self.err(where, f"{says}; unknown key(s) {extra}")

@@ -684,7 +684,7 @@ import { fillAudit } from './audit.js';
     if (S.hintMsg) return;
     $('hint').textContent = S.editing
       ? (S.sel >= 0 ? `The lines show what ${S.names[S.sel]} moves with: thick for much shared risk, dashed where one offsets the other. Drag it to change how it moves with the economy and rates.`
-        : 'Each disc is an asset: across, how its profit moves with the economy; up, with interest rates. Assets out the same way from the centre rise and fall together, the farther out the more; opposite ways, one offsets the other; near the centre, little is shared. Disc size: its own risk. Inside: its expected profit a year. Tap one to change it, drag to move it, tap space to add one.')
+        : 'Each disc is an asset: across, how its profit moves with the economy; up, with interest rates. Assets out the same way from the center rise and fall together, the farther out the more; opposite ways, one offsets the other; near the center, little is shared. Disc size: its own risk. Inside: its expected profit a year. Tap one to change it, drag to move it, tap space to add one.')
       : !S.run ? 'Press Simulate to have QAOA propose portfolios, or “Edit menu” to change the assets. Tap any dot to see that portfolio.'
         : S.run.phase !== 'done' ? (S.run.kind === 'hardware' ? 'Training on a classical computer, then one job on the quantum computer…' : 'Training, then sampling…')
           : `${describe()}. The rule is a line: what is below it fails; change the rule to choose again. Tap any dot to see that portfolio.`;
@@ -969,11 +969,11 @@ import { fillAudit } from './audit.js';
   }
 
   // The notebook's picture of the risk rule (its section 2.6), for the chosen portfolio: under the Gaussian model its
-  // loss in a year is a bell curve centred on minus its expected profit. The worst years are shaded; VaR is where
+  // loss in a year is a bell curve centered on minus its expected profit. The worst years are shaded; VaR is where
   // they begin, CVaR their average. It passes when CVaR is at or left of the limit.
   function lossTail(chosen, picked = false) {
     const s = $('tail');
-    $('tail-title').textContent = `Fig. 6 — The ${picked ? 'tapped' : 'chosen'} portfolio’s year, modelled`;
+    $('tail-title').textContent = `Fig. 6 — The ${picked ? 'tapped' : 'chosen'} portfolio’s year, modeled`;
     if (!s.clientWidth) return;
     const w = s.clientWidth, h = s.clientHeight, pad = { l: 8, r: 8, t: 28, b: 22 }, m = cur().m;
     const say = (text) => { s.innerHTML = `<text x="${w / 2}" y="${h / 2}" font-size="12" text-anchor="middle" fill="var(--muted)">${text}</text>`; $('tail-key').textContent = ''; };
@@ -995,8 +995,8 @@ import { fillAudit } from './audit.js';
     if (lo < 0 && hi > 0) out += `<line x1="${X(0)}" x2="${X(0)}" y1="${Y(0)}" y2="${Y(0) + 4}" stroke="var(--ink)"/><text x="${X(0)}" y="${h - 6}" font-size="9" text-anchor="middle" fill="var(--muted)">$0</text>`;
     out += `<text x="${pad.l}" y="${h - 6}" font-size="9" fill="var(--muted)">← gain</text><text x="${w - pad.r}" y="${h - 6}" font-size="9" text-anchor="end" fill="var(--muted)">loss →</text>`;
     // the three lines carry short tags, staggered so close lines stay legible; the key below gives the numbers
-    const mark = (v, colour, dash, tag, row) => `<line x1="${X(v)}" x2="${X(v)}" y1="${pad.t - 2}" y2="${Y(0)}" stroke="${colour}" stroke-width="${dash ? 1.5 : 2.5}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` +
-      `<text x="${X(v)}" y="${pad.t - 5 - row * 10}" font-size="9" text-anchor="middle" fill="${colour}" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">${tag}</text>`;
+    const mark = (v, color, dash, tag, row) => `<line x1="${X(v)}" x2="${X(v)}" y1="${pad.t - 2}" y2="${Y(0)}" stroke="${color}" stroke-width="${dash ? 1.5 : 2.5}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` +
+      `<text x="${X(v)}" y="${pad.t - 5 - row * 10}" font-size="9" text-anchor="middle" fill="${color}" paint-order="stroke" stroke="var(--sheet)" stroke-width="3">${tag}</text>`;
     out += mark(varLoss, 'var(--muted)', '3 3', 'VaR', 0);
     out += mark(S.limit, 'var(--ink)', '7 4', 'limit', 1);
     out += mark(cvar, 'var(--accent)', '', 'CVaR', 0);

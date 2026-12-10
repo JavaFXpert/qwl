@@ -96,7 +96,7 @@
         <p class="math">|ψ(x)⟩ = RY(b/2)₀ · RZ(a·b)₁ · CX₀₁ · RY(b)₁ · RY(a)₀ |00⟩</p>
         <p class="math">φ(x) = (⟨IZ⟩, ⟨ZI⟩, ⟨IX⟩, ⟨XI⟩, ⟨ZZ⟩) of |ψ(x)⟩</p>
         <p class="math">p(label 1) = σ(w · z + w₀), σ(t) = 1 / (1 + e<sup>−t</sup>)</p>
-        <p class="note">z: the features (original, quadratic or quantum) scaled on training rows. w and w₀ minimise ½|w|² + C · Σ log loss over the training rows, for C of 0.1, 1 or 10; validation rows choose C. The Results part shows the weights each fit found.</p></div>
+        <p class="note">z: the features (original, quadratic or quantum) scaled on training rows. w and w₀ minimize ½|w|² + C · Σ log loss over the training rows, for C of 0.1, 1 or 10; validation rows choose C. The Results part shows the weights each fit found.</p></div>
       <details class="about"><summary>Kernels, in the research</summary><p class="note">A <b>feature map</b> transforms inputs. A <b>kernel</b> compares two observations through a similarity score, and some classifiers work directly with those scores. A <b>fidelity quantum kernel</b> scores two observations by how much their encoded quantum states overlap (the squared magnitude of the overlap). A <b>projected quantum kernel</b> first measures features, as this page does, then compares them with a classical similarity function. This page fits no kernel: it passes the measured features straight to a classifier.</p></details>
       <button class="btn ghost next" data-go="fair">Next: a fair test ›</button>
     </article>

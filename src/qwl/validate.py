@@ -862,7 +862,7 @@ def analyze(surface) -> Analysis:
             info = need_circuit(t["circuit"], f"{where}.circuit")
             o = need_observable(t["observable"], where)
             if info and info.params_known and not info.param_names():
-                E(f"{where}: circuit '{info.name}' has no parameters to optimise")
+                E(f"{where}: circuit '{info.name}' has no parameters to optimize")
             if info and info.uses_loops:
                 E(f"{where}: circuit '{info.name}' uses for/while loops, which only 'sample' and 'execute' run")
             elif info and info.dynamic and a.access == "ideal":
@@ -883,7 +883,7 @@ def analyze(surface) -> Analysis:
                 E(f"{where}: observable '{t['observable']}' acts on {obs_width(o)} qubits but the circuit has "
                   f"{info.n_qubits}")
             if mode == "job" and a.access in ("cloud", "qrmi"):
-                W(f"{where}: an optimisation queues once per evaluation in job mode; consider target.mode: session")
+                W(f"{where}: an optimization queues once per evaluation in job mode; consider target.mode: session")
         elif verb == "compute":
             root = t["call"].split(":")[0].split(".")[0]
             if root in KNOWN_PACKAGES:
@@ -1069,7 +1069,7 @@ def analyze(surface) -> Analysis:
             if mode == "session" and a.access != "qrmi":
                 W("target.mode: with loose coupling every task is its own job, so the session is not shared")
         if a.access == "qrmi" and mode != "job":
-            W("target.mode: under QRMI the session behaviour is set by the site's QRMI resource configuration; "
+            W("target.mode: under QRMI the session behavior is set by the site's QRMI resource configuration; "
               "the workload's mode is not applied")
         if a.access == "qrmi" and target.get("calibration_id"):
             W("target.calibration_id: not applied through QRMI")

@@ -55,7 +55,7 @@ CATALOG = '''
 import json, os, pathlib
 
 HERE = pathlib.Path(__file__).resolve().parent
-LOG, TOLD, AREA, FILES = HERE / "log.jsonl", HERE / "behaviour.json", HERE / "area", HERE / "files"
+LOG, TOLD, AREA, FILES = HERE / "log.jsonl", HERE / "behavior.json", HERE / "area", HERE / "files"
 
 
 def told():
@@ -191,7 +191,7 @@ def ibm(tmp_path, monkeypatch):
         folder = stubs / "qiskit_ibm_catalog"
 
         def behave(self, **how):
-            (self.folder / "behaviour.json").write_text(json.dumps(how))
+            (self.folder / "behavior.json").write_text(json.dumps(how))
 
         def log(self):
             path = self.folder / "log.jsonl"

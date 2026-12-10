@@ -264,6 +264,6 @@ status.
 pip install ".[ibm,test]" qiskit-addon-sqd && pytest tests      # run the tests
 ```
 
-## Licence
+## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

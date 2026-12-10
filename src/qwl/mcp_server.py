@@ -85,7 +85,7 @@ TOOLS = [
     {"name": "qwl_validate", "fn": agent.validate, "read_only": True,
      "description": "Check a QWL workload without running anything. Every circuit is built, so a circuit that "
                     "cannot be built, or one that Python code builds differently each time, is reported; so is a "
-                    "classical step that could not run (a package that is not installed, a misspelt function, "
+                    "classical step that could not run (a package that is not installed, a misspelled function, "
                     "arguments that do not fit). Returns "
                     "valid=true with a summary (including each circuit's size), or valid=false with errors, each "
                     "saying where the problem is and how to fix it.",

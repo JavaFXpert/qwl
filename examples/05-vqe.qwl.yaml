@@ -1,4 +1,4 @@
-# A variational algorithm: a classical optimiser chooses the next circuit
+# A variational algorithm: a classical optimizer chooses the next circuit
 # parameters from each measured energy. `minimize` runs
 # scipy.optimize.minimize over an estimator; on hardware, session mode keeps
 # the QPU between evaluations.

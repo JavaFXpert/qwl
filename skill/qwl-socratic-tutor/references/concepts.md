@@ -72,7 +72,7 @@ them to fit the workload and the person's earlier answers.
   noiseless sequence do?" (P′ G P = G). Hint path: substitute, cancel G†G,
   use P·P = I.
 - "Why only cheap for Clifford gates?" (P′ stays a Pauli and folds into
-  neighbouring single-qubit gates; for a general gate P′ would need more
+  neighboring single-qubit gates; for a general gate P′ would need more
   entangling gates). Fractional gates such as `rzz(θ)` are not Clifford.
 - Measurement twirling: "you can't put a Pauli after a measurement; what can
   you do before and after?" (random X before, flip the bit back after; makes
@@ -113,7 +113,7 @@ them to fit the workload and the person's earlier answers.
 
 - "Once noise is a Pauli channel, what is there to learn?" (the rate of each
   Pauli error; a Pauli-Lindblad model keeps it compact: rates for one- and
-  two-qubit Paulis on neighbouring qubits).
+  two-qubit Paulis on neighboring qubits).
 - `implementation: client` (QWL's default) builds the learning experiment
   where the code runs (`qiskit_ibm_runtime.executor_noise_learner`, which
   calls `qiskit_noise_learning.prepare_vanilla_program`), runs it through the

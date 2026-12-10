@@ -1138,7 +1138,7 @@ def test_a_waiting_run_is_checked_on_each_collect_and_never_by_a_listing(monkeyp
     assert held["waiting_for"] == {"task": "readout", "job_id": "d1abc", "job_status": "QUEUED"}
     assert held["next"].startswith("Still waiting. ")            # "then" is no time, so no minutes are claimed
     assert "Do not call qwl_collect again in this turn" in held["next"]   # a check never invites another at once
-    assert "Never resubmit a waiting job" in held["next"]       # an earlier failure does not colour the latest step
+    assert "Never resubmit a waiting job" in held["next"]       # an earlier failure does not color the latest step
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
     script = run_dir / "workload.py"
     script.write_text('parser.add_argument("--detach", action="store_true")\n')

@@ -69,8 +69,8 @@ function solve(A, b) {                         // Gaussian elimination with part
   for (let r = n - 1; r >= 0; r--) { let t = M[r][n]; for (let k = r + 1; k < n; k++) t -= M[r][k] * x[k]; x[r] = t / M[r][r]; }
   return x;
 }
-// L2-regularised logistic regression, as scikit-learn's LogisticRegression(C): minimise ½|w|² + C · sum of log
-// losses, the intercept unpenalised, by Newton's method with a backtracking step. -> { weights, intercept }
+// L2-regularized logistic regression, as scikit-learn's LogisticRegression(C): minimize ½|w|² + C · sum of log
+// losses, the intercept unpenalized, by Newton's method with a backtracking step. -> { weights, intercept }
 export function fitLogistic(X, y, C, iterations = 100) {
   const n = X.length, d = X[0].length, A = X.map((r) => [...r, 1]), pen = [...new Array(d).fill(1), 0];
   let theta = new Array(d + 1).fill(0);

@@ -2,7 +2,7 @@
 # workload (or the managed workflow made from it) passes the graph of its choice each time. Only the
 # cost observable depends on the graph; the ansatz depends on the number of nodes alone, so the circuit
 # an approved plan holds is the one that runs, whatever graph is given. What costs QPU time (the
-# optimiser's evaluations, their precision and mitigation, the shots of the last sample) is fixed here,
+# optimizer's evaluations, their precision and mitigation, the shots of the last sample) is fixed here,
 # not an input, and is kept low: a program may call this often.
 #
 #   qwl run 15-maxcut-vqe.qwl.yaml                                              laptop, ideal simulator
@@ -45,7 +45,7 @@ tasks:
     initial: {random: {seed: 5, low: 1.1, high: 2.0}}   # near pi/2: every node starts on neither side
     optimizer: {method: COBYLA, max_iterations: 30}
     precision: 0.05
-    options:                 # no error mitigation: the optimiser needs to know which way is down, not the
+    options:                 # no error mitigation: the optimizer needs to know which way is down, not the
       resilience_level: 0    # exact energy, and the answer comes from the sample below
       twirling: {enable_measure: false}
 

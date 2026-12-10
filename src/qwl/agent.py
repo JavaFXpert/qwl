@@ -447,7 +447,7 @@ def draw(document=None, path=None, inputs=None, circuit=None, compiled=False, si
          style="bw") -> dict:
     """Drawings of the workload's circuits: text always, and with ``image`` ("svg" or "png") a picture of each,
     saved as a file under the QWL home, whose path is returned for the agent to show the person. ``style``:
-    "bw" (black and white, the default) or "color" (Qiskit's coloured drawing)."""
+    "bw" (black and white, the default) or "color" (Qiskit's colored drawing)."""
     from .cli import _missing, _module
 
     if image not in (None, "", "svg", "png"):
@@ -1330,7 +1330,7 @@ def _hold_to_template(run_id):
 
 def _stop_process(run_dir, pid) -> bool:
     """Stop a step of a run that is still working, so that it submits nothing more. Only the run's own script is
-    signalled: a process ID that has since been given to another program is left alone."""
+    signaled: a process ID that has since been given to another program is left alone."""
     import signal
 
     if not _alive(pid):

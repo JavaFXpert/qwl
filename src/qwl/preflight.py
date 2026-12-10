@@ -1,7 +1,7 @@
 """Checks of a workload's classical side, made before any quantum task runs.
 
 A workload can be valid and still unable to run: a package it needs is not installed, a
-``compute`` function is misspelt, or the arguments it is given do not fit. Found after the
+``compute`` function is misspelled, or the arguments it is given do not fit. Found after the
 quantum task, that costs a queue wait and QPU time. These checks find it first.
 
 They run in three places, and it is the same code each time: in ``qwl validate`` and

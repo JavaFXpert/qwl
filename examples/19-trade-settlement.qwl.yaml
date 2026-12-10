@@ -1,5 +1,5 @@
 # Which trades to settle together: QAOA proposes batches of trades, and the ledger decides which can settle.
-# After the course notebook's section 1.2 (unit 1) and the unbalanced penalisation of Montañez-Barrera et al.,
+# After the course notebook's section 1.2 (unit 1) and the unbalanced penalization of Montañez-Barrera et al.,
 # arXiv:2211.13914.
 #
 # Each trade is in the batch or out; trade i is qubit i. A batch settles all at once, and is feasible when no account
