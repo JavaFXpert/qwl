@@ -124,12 +124,13 @@ your repository is chosen, or choose **No repository** if you are not using one.
 prompt:
 
 ```text
-Use your QWL MCP tools, not the command line, to call qwl_status. Report submit_enabled, ibm_account.usable and the installed packages. If no qwl_ tools are available, say so and stop.
+Use your QWL MCP tools, not the command line, to call qwl_status. Report the QWL version, submit_enabled, ibm_account.usable and the installed packages. If no qwl_ tools are available, say so and stop.
 ```
 
-Expect `submit_enabled` and `ibm_account.usable` to be `true`, with both IBM variables "set and well
-formed", and `qiskit-ibm-runtime` among the packages. Sometimes a new session starts without the QWL
-tools. If Claude finds no qwl_ tools, click **New** in the sidebar to start another session, check
+Expect the QWL version to match `QWL_REF` in your setup script (`QWL_REF=vX.Y.Z` means version X.Y.Z),
+`submit_enabled` and `ibm_account.usable` to be `true`, with both IBM variables "set and well formed",
+and `qiskit-ibm-runtime` among the packages. Sometimes a new session starts without the QWL tools. If
+Claude finds no qwl_ tools, click **New** in the sidebar to start another session, check
 that the cloud menu shows your environment, and paste the prompt there. (Claude may suggest turning
 on a QWL connector in your settings; there is none, so ignore that.) If a value is wrong, see
 **Troubleshooting**.
@@ -158,7 +159,7 @@ To update:
    save the environment.
 3. Start a new session in it. Because the script changed, the setup runs again and installs the new
    version.
-4. Paste the first prompt from Step 4 and check that the version `qwl_status` reports is the new one.
+4. Paste the first prompt from Step 4 and check that the QWL version it reports is the new one.
 
 Change the existing environment rather than creating a new one: your IBM key, domains and repository
 stay as they are. Create a new environment only to try a new version beside the old one, to start
