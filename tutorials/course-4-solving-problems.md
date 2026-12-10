@@ -252,10 +252,10 @@ without editing the file.
 ### The idea
 
 Here is a problem physicists care about. Take a row of tiny magnets. Each
-wants to line up with its neighbours, and a field applied from the side tries
+wants to line up with its neighbors, and a field applied from the side tries
 to turn them all. What is the lowest energy the row can have?
 
-It is lesson 15's observable, grown: a ZZ term for each pair of neighbours and
+It is lesson 15's observable, grown: a ZZ term for each pair of neighbors and
 an X term for each magnet. And it is hard for an ordinary computer for a plain
 reason. With n magnets there are 2ⁿ arrangements to account for: 8 for three
 magnets, 65,536 for sixteen, and a thousand million million for fifty.

@@ -126,7 +126,7 @@ run({
     const cols = Math.max(1, Math.min(N, Math.round(Math.sqrt(N * aspect)))), rows = Math.ceil(N / cols);
     const cw = (w - pad.l - pad.r) / cols, ch = (h - pad.t - pad.b) / rows, big = cw > 46 && ch > 30;
     let out = '';
-    // the setting, drawn: at the replay's strength, the batch of lowest score (◆), which the circuit favours
+    // the setting, drawn: at the replay's strength, the batch of lowest score (◆), which the circuit favors
     const atStrength = o && !all && S.frame >= 0 ? T.STRENGTHS[Math.min(S.frame, T.STRENGTHS.length - 1)] : null;
     const lowest = atStrength === null ? null : (() => { const sc = T.scores(L, atStrength); let k = 0; for (let j = 1; j < N; j++) if (sc[j] < sc[k]) k = j; return k; })();
     order(L).forEach((k, i) => {
@@ -267,7 +267,7 @@ run({
     propose: ({ S, done }) => {
       const L = ledgerOf(S.model), shots = (S.run && S.run.value) || S.value, o = done() ? S.run.outputs : null;
       return [`With ${shots} shots at each of the five strengths, how many different batches can the archive hold at most?`,
-        `At most ${Math.min(5 * shots, L.N)}: ${5 * shots} samples, but only ${L.N} batches exist${o ? `. This run’s archive holds ${o.batches.proposed}: the circuit repeats the batches it favours` : ''}.`];
+        `At most ${Math.min(5 * shots, L.N)}: ${5 * shots} samples, but only ${L.N} batches exist${o ? `. This run’s archive holds ${o.batches.proposed}: the circuit repeats the batches it favors` : ''}.`];
     },
     judge: ({ S }) => {
       const L = ledgerOf(S.model), shots = 5 * ((S.run && S.run.value) || S.value), p = 1 - (1 - 1 / L.N) ** shots;
@@ -386,7 +386,7 @@ run({
     $('noise-key').textContent = 'pale: trained circuit · solid: sampled · dashed: chance';
     $('noise-note').textContent = S.run.kind === 'hardware' && S.run.source === 'live'
       ? 'On hardware, noise mixes the circuit’s distribution toward an even one, so the solid bars fall toward the dashed line of chance.'
-      : 'On the simulator the samples follow the trained circuit, up to the shots’ spread. The weakest strength settles least: it favours the most valuable batches, overdrafts and all.';
+      : 'On the simulator the samples follow the trained circuit, up to the shots’ spread. The weakest strength settles least: it favors the most valuable batches, overdrafts and all.';
   },
 });
 

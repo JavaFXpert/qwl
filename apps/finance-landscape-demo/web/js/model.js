@@ -214,9 +214,9 @@ export function mostLikely(trace, grid = GRID) {
 }
 export function wilson(successes, shots, z = Z95) {
   const p = successes / shots, denominator = 1 + (z * z) / shots;
-  const centre = (p + (z * z) / (2 * shots)) / denominator;
+  const center = (p + (z * z) / (2 * shots)) / denominator;
   const radius = (z * Math.sqrt((p * (1 - p)) / shots + (z * z) / (4 * shots * shots))) / denominator;
-  return [Math.max(0, centre - radius), Math.min(1, centre + radius)];
+  return [Math.max(0, center - radius), Math.min(1, center + radius)];
 }
 // Monte Carlo from draws already made (scenario indices): Wilson when the payoffs take two values at most, else normal
 export function monteCarloFrom(prepared, drawn) {

@@ -1,7 +1,7 @@
 """Read-only questions to IBM Quantum that help choose where to run a workload.
 
-Run as ``python -m qwl.ibm backends`` or ``python -m qwl.ibm account`` so that a slow or
-failing network call happens in its own process: it prints one JSON object and exits.
+Run as ``python -m qwl.ibm backends``, ``python -m qwl.ibm account`` or ``python -m qwl.ibm map`` so that a
+slow or failing network call happens in its own process: it prints one JSON object and exits.
 Nothing here submits, uploads, runs, changes or cancels anything.
 """
 
@@ -76,6 +76,17 @@ def answer(service, options) -> dict:
             spec = json.load(fh)
     return {"backends": rows(service, options.get("--min-qubits"), options.get("--name"),
                              options.get("--circuits"), spec)}
+
+
+def draw_map(service, options) -> dict:
+    """The reply to ``map``: one machine's gate map or error map, read from IBM and saved as a PNG file."""
+    from .plots import save_map
+
+    name = options.get("--name")
+    if not name:
+        raise ValueError("map needs --name, the machine to draw")
+    path = save_map(service.backend(name), options.get("--kind", "gate_map"), options["--path"])
+    return {"backend": name, "path": str(path)}
 
 
 def _why(exc) -> tuple:
@@ -176,16 +187,22 @@ def account(service, workflows=None, functions=None) -> dict:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("backends", "account"):
+    if not argv or argv[0] not in ("backends", "account", "map"):
         print(json.dumps({"error": "usage: python -m qwl.ibm backends [--min-qubits N] [--name NAME] "
-                                   "[--circuits FILE --spec FILE]  |  python -m qwl.ibm account"}))
+                                   "[--circuits FILE --spec FILE]  |  python -m qwl.ibm account  |  "
+                                   "python -m qwl.ibm map --name NAME --kind gate_map|error_map --path FILE"}))
         return 2
     options = dict(zip(argv[1::2], argv[2::2]))
     try:
         from qiskit_ibm_runtime import IBMQuantumComputeService
 
         service = IBMQuantumComputeService()
-        result = {"account": account(service)} if argv[0] == "account" else answer(service, options)
+        if argv[0] == "account":
+            result = {"account": account(service)}
+        elif argv[0] == "map":
+            result = {"map": draw_map(service, options)}
+        else:
+            result = answer(service, options)
     except Exception as e:
         result = {"error": f"{type(e).__name__}: {e}"}
     print(json.dumps(result, default=str))

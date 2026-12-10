@@ -38,7 +38,7 @@ with no new run.
   in Fig. 2.
 * **Edit menu** (with Cancel and Done): each asset is a disc on the plane of the two shared factors: across, how its
   profit rises or falls with the economy; up, with interest rates (the axes say so at both ends). Assets out the same
-  way from the centre rise and fall together; opposite ways, one offsets the other. Its size is its own risk, and the
+  way from the center rise and fall together; opposite ways, one offsets the other. Its size is its own risk, and the
   number inside its expected profit a year. Tap an asset and lines show what it moves with (thick for much shared
   risk, dashed where it offsets), and a box gives its profit and own risk, each with what it means. Drag to move it,
   tap space to add one: 4 to 10 assets. The Model part's table and covariance follow as you drag.

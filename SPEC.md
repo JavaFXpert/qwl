@@ -37,7 +37,7 @@ There are ten verbs.
 | `execute` | Run a program exactly as written through the Executor primitive. | device simulator or QPU |
 | `learn_noise` | Learn layer noise models. | device simulator or QPU |
 | `calibrate` | Ask for a recalibration inside a session. | QPU |
-| `minimize` | Variational optimisation over an estimator. | simulator or QPU |
+| `minimize` | Variational optimization over an estimator. | simulator or QPU |
 | `compute` | Call a Python function of yours. | classical |
 | `launch` | Start an external program, optionally under MPI. | classical |
 | `invoke` | Call a function in the IBM Quantum Functions catalog, or an uploaded managed workflow. | IBM Quantum Platform |
@@ -75,7 +75,7 @@ A workload that uses only the middle column depends on no language; example
 `13-native-solver` is one, with a C++ solver. Today `python` is the only
 language key. Others can be added without changing anything else.
 
-Two things are passed through rather than modelled. Settings handed to a
+Two things are passed through rather than modeled. Settings handed to a
 Qiskit or IBM interface (`options`, `transpile`, `boxing`,
 `optimizer.options`) are spelled as that interface spells them, so a new
 option needs no change to the language. And the object Qiskit returned is kept
@@ -274,7 +274,7 @@ and a `compute` function that takes a `seed` argument (8.8).
 Two things stay random: hardware outcomes, and the randomizations that
 twirling and noise learning draw (so a mitigated estimate on a device simulator
 repeats closely, not digit for digit). None of the methods of
-`scipy.optimize.minimize` draws random numbers; an optimiser that uses the
+`scipy.optimize.minimize` draws random numbers; an optimizer that uses the
 global generators follows the seed through them.
 
 ### 5.3 Mode
@@ -288,7 +288,7 @@ All quantum tasks of one process share the mode.
   for `repeat` loops and for `calibrate`.
 
 `max_time` (seconds, or `90s`, `30m`, `2h`, `1d`) limits the batch or session.
-The mode has no effect on the ideal simulator. Under QRMI the session behaviour
+The mode has no effect on the ideal simulator. Under QRMI the session behavior
 belongs to the site's resource configuration and `mode` is not applied (the
 compiler warns).
 
@@ -692,7 +692,7 @@ A variational loop: `scipy.optimize.minimize` over an estimator cost function.
 
 ```yaml
 search:
-  minimize: hamiltonian              # the observable to minimise
+  minimize: hamiltonian              # the observable to minimize
   circuit: ansatz
   initial: {random: {seed: 3}}
   optimizer: {method: COBYLA, max_iterations: 200}
@@ -703,7 +703,7 @@ search:
 | `minimize` | The cost observable. |
 | `circuit` | The ansatz. |
 | `initial` | Starting values: a list of numbers in the circuit's parameter order, `{random: {seed, low, high}}` (default range −π to π), or a reference. A number may be written as an expression, as in `bind`. Without `seed`, the random values follow the seed of the run (5.2). |
-| `optimizer` | `method` (default `COBYLA`; any method of `scipy.optimize.minimize`), `tolerance`, `max_iterations`, and `options`, which pass to the optimiser unchanged. |
+| `optimizer` | `method` (default `COBYLA`; any method of `scipy.optimize.minimize`), `tolerance`, `max_iterations`, and `options`, which pass to the optimizer unchanged. |
 | `precision`, `options` | As for `estimate`. |
 
 | Output | Value |
@@ -723,14 +723,14 @@ interrupted). While it runs, the loop reports the evaluation count and the
 best value so far on standard error, unless the run is quiet (`-q`).
 
 **An interrupted `minimize` is continued without evaluating anything twice.**
-`--resume` starts the optimiser again from the same starting point with the
+`--resume` starts the optimizer again from the same starting point with the
 same seed (5.2), so it asks for the same points, and each is answered from the
 record, matched on the exact parameter values. A job that had been submitted
 and not collected is fetched by its ID. Only evaluations that are not on
 record are run or submitted, and the result is that of an uninterrupted run
-with the same seed. If the optimiser asks for a point that is not on record
+with the same seed. If the optimizer asks for a point that is not on record
 before the record runs out, the replay has diverged from the interrupted run
-(the optimiser's own state was not the same, for instance because its version
+(the optimizer's own state was not the same, for instance because its version
 changed): the script says so, goes on from there, and still evaluates only
 points that are not on record.
 
@@ -1386,7 +1386,7 @@ directory**) holds:
 | `<task>.job.json` | after a job is submitted, before waiting for it | The job ID and, inside repeats, the iteration it belongs to. Written for tasks on real backends and for `invoke`. |
 | `<repeat>.loop.pkl` | after each iteration | Iteration number, state and that iteration's task outputs. |
 | `<repeat>.partial.pkl` | as each task of an iteration finishes | That task's outputs, so an iteration interrupted after it is continued from it. |
-| `<task>.evals.jsonl` | as each evaluation of a `minimize` completes | The evaluations (8.7): what `--resume` answers the optimiser from. |
+| `<task>.evals.jsonl` | as each evaluation of a `minimize` completes | The evaluations (8.7): what `--resume` answers the optimizer from. |
 | `<task>/` | by a `launch` task | Its `files`. |
 | `circuits.pkl` | at the start of a run that was approved from a plan | The circuits of that plan, which are the ones the run sends. `--resume` uses them. |
 | `backend.json` | when the script connects to an IBM backend | The backend's name. With `least_busy`, this is the machine that was chosen, and `--resume` reads it to stay there. |
@@ -1406,7 +1406,7 @@ build records exactly what it was built from.
 
 **Before anything is submitted: the preflight.** A workload can be valid and
 still unable to run, because a package is not installed or a function is
-misspelt, and the quantum task comes first. So the classical side is checked
+misspelled, and the quantum task comes first. So the classical side is checked
 before any task starts:
 
 * every package under `requires.python` is installed, and satisfies its version
@@ -1422,7 +1422,7 @@ before any task starts:
 * the module of every `compute` task, Python circuit source, `instruction` and
   Python observable can be imported, and the function it names exists;
 * the arguments a task passes fit the function's signature, so a missing or
-  misspelt argument is found at once;
+  misspelled argument is found at once;
 * the program of every `launch` task and the MPI launcher it needs can be
   found.
 
@@ -1820,7 +1820,7 @@ and is not undone; approving the same file again registers it afresh.
 Runs already started under it can still be collected. With `--cancel` (also
 on a template already revoked) they are stopped too: each run that has not
 completed submits no further job, a step of it still working here is
-stopped (only the run's own script is signalled), and its jobs still queued
+stopped (only the run's own script is signaled), and its jobs still queued
 or running at IBM are cancelled, with the session or batch they run in.
 Cancelling asks IBM, in a process of its own, through the run's own
 script, so with the run's account; the ledger gets a `cancelled` line for
@@ -1862,7 +1862,7 @@ and a refusal says which one failed (`not submitted (check N): ...`):
    counting those already on record when a run is continued. Once the
    template is no longer active (revoked, expired or suspended), collecting
    a run under it still fetches the results of jobs already at IBM, and its
-   script submits no further job. An optimiser
+   script submits no further job. An optimizer
    that would evaluate more than `max_iterations` times is stopped there. In
    `mode: session` or `batch`, which IBM charges for the time they are held,
    `target.max_time` is held to `per_run_seconds` as well. IBM counts
@@ -2016,7 +2016,7 @@ managed-workflow service.
 | Slurm stand-in | `qwl slurm-standin` | Run: directives, output files, dependencies, time limit, `--wait`, cancelling, `srun`, and the QRMI variables for `--qpu` (stand-in key). With a real key, from a Claude session: a job that requested a QPU found the resource and loaded the backend through QRMI, and a generated `job.sbatch` with `--qpu=ibm_kingston` ran a Bell pair on that machine. On a Grok Bot (reported results): a fresh install, the pipeline's three chained jobs on a simulator, and the same Bell pair on hardware |
 | Deploying a workload as a managed workflow | `runtime: managed_workflow`, `qwl deploy`, `qwl collect` | The generated `deploy.py`, `qwl deploy` and `qwl collect` run against a stand-in for IBM's client (dependency conflicts, the approval code, a result whose download fails and is collected later); the entrypoint run with a stand-in for `qiskit_serverless` around a simulated device. Not run at IBM by the test suite |
 
-### Not modelled in 0.3
+### Not modeled in 0.3
 
 * **A compiled driver.** The language names no programming language, but this
   package has one compiler and it emits Python. A second code generator for

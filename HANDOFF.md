@@ -696,8 +696,8 @@ passphrase for hardware, with a Machine menu, least busy first; the demo has its
 How a page asks "Check your understanding": in the part, never in a dialog, so the question sits beside the figure it
 asks about. A check is a block at the end of the part (or where the notebook puts it): a label, the question, "Think
 it through first, then look", and the answer behind a toggle. The notebook's own checks keep its words and are
-labelled "Check your understanding", their answer behind "Show the explanation"; a page's own, worked out from what
-is on the page (so they stay right when the model changes), are labelled "Check · worked out from this page", their
+labeled "Check your understanding", their answer behind "Show the explanation"; a page's own, worked out from what
+is on the page (so they stay right when the model changes), are labeled "Check · worked out from this page", their
 answer behind "Show the answer". An answer that is open stays open while the part redraws. The finance-landscape and
 portfolio-selection pages do this; a browser test checks each page's.
 

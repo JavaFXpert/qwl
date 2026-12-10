@@ -314,6 +314,161 @@ def test_the_draw_tool_offers_a_picture_and_the_instructions_prefer_pictures_to_
     assert "Use plain-text drawings only where neither works" in text
 
 
+def _pictures():
+    for mod in ("matplotlib", "seaborn"):
+        pytest.importorskip(mod)
+
+
+PNG = b"\x89PNG"
+GHZ5 = BELL.replace("name: bell", "name: ghz5")
+
+
+@ideal
+def test_pictures_of_a_circuits_ideal_state():
+    _pictures()
+    for kind in ("bloch", "qsphere", "city", "hinton", "paulivec"):
+        out = agent.plot(kind=kind, document=BELL)
+        picture = pathlib.Path(out["image"])
+        assert picture.parent == agent.home() / "drawings" and picture.read_bytes().startswith(PNG)
+        assert out["circuit"] == "bell" and out["qubits"] == 2 and "ideal, noiseless machine" in out["shows"]
+        assert "not as an attachment to open" in out["next"]
+    bloch = agent.plot(kind="bloch", document=BELL)
+    assert bloch["entangled_qubits"] == [0, 1] and "Q-sphere or the state city" in bloch["shows"]
+    with pytest.raises(agent.ToolError, match="kind must be one of"):
+        agent.plot(kind="wave", document=BELL)
+    with pytest.raises(agent.ToolError, match="no circuit named 'other'"):
+        agent.plot(kind="city", document=BELL, circuit="other")
+    with pytest.raises(agent.ToolError, match="give the workload"):
+        agent.plot(kind="city")
+
+
+@ideal
+def test_a_state_picture_is_refused_past_its_size_and_for_a_circuit_with_no_single_state():
+    from qiskit import QuantumCircuit
+    from qiskit.circuit import Parameter
+    from qiskit.quantum_info import Statevector
+
+    from qwl import plots
+
+    five = Statevector.from_label("0" * 5)
+    for kind in ("city", "hinton", "paulivec"):
+        with pytest.raises(plots.PlotError, match="up to 4 qubits; this state has 5"):
+            plots.save_state(five, kind, "unused.png")
+    with pytest.raises(plots.PlotError, match="up to 6 qubits"):
+        plots.save_state(Statevector.from_label("0" * 7), "qsphere", "unused.png")
+    with pytest.raises(plots.PlotError, match="up to 8 qubits"):
+        plots.save_state(Statevector.from_label("0" * 9), "bloch", "unused.png")
+    turned = QuantumCircuit(1)
+    turned.ry(Parameter("theta"), 0)
+    with pytest.raises(plots.PlotError, match="parameters with no values \\(theta\\)"):
+        plots.ideal_state(turned)
+    midway = QuantumCircuit(1, 1)
+    midway.h(0)
+    midway.measure(0, 0)
+    midway.h(0)
+    with pytest.raises(plots.PlotError, match="no single state"):
+        plots.ideal_state(midway)
+    measured = QuantumCircuit(2, 2)
+    measured.h(0)
+    measured.cx(0, 1)
+    measured.measure([0, 1], [0, 1])
+    assert plots.bloch_lengths(plots.ideal_state(measured)) == [0.0, 0.0]     # final measurements left out
+    alone = QuantumCircuit(1)
+    alone.h(0)
+    assert plots.bloch_lengths(plots.ideal_state(alone)) == [1.0]
+
+
+@ideal
+def test_qiskits_histogram_of_a_runs_counts_or_of_counts_given(monkeypatch):
+    _pictures()
+    from qiskit import visualization
+
+    asked = []
+    real = visualization.plot_histogram
+
+    def spy(data, **kwargs):
+        asked.append((dict(data), kwargs))
+        return real(data, **kwargs)
+
+    monkeypatch.setattr(visualization, "plot_histogram", spy)
+    run = agent.simulate(document=BELL)
+    out = agent.plot(kind="histogram", run_id=run["run_id"])
+    assert out["output"] == "histogram" and pathlib.Path(out["image"]).read_bytes().startswith(PNG)
+    assert asked[-1][0] == run["outputs"]["histogram"] and asked[-1][1]["sort"] == "asc"    # binary order
+    given = agent.plot(kind="histogram", counts={"00": 5, "11": 7})
+    assert given["outcomes"] == 2 and pathlib.Path(given["image"]).exists()
+    many = {format(i, "06b"): i + 1 for i in range(64)}
+    agent.plot(kind="histogram", counts=many)
+    assert asked[-1][1]["number_to_keep"] == 16                 # past 32 outcomes, the 16 most frequent and the rest
+    with pytest.raises(agent.ToolError, match="give 'counts', or the run_id"):
+        agent.plot(kind="histogram")
+    with pytest.raises(agent.ToolError, match="holds no counts"):
+        agent.plot(kind="histogram", run_id=run["run_id"], output="nothing")
+    with pytest.raises(agent.ToolError, match="no run 'nope'"):
+        agent.plot(kind="histogram", run_id="nope")
+
+
+def test_a_real_machines_map_is_a_read_only_question_to_ibm_in_its_own_process(monkeypatch):
+    asked = []
+    monkeypatch.setattr(agent, "_ask_ibm", lambda arguments, timeout=90, question="backends":
+                        asked.append((arguments, question)) or {"backend": "ibm_kingston", "path": arguments[-1]})
+    out = agent.plot(kind="error_map", backend="ibm_kingston")
+    assert asked == [(["--name", "ibm_kingston", "--kind", "error_map", "--path", out["image"]], "map")]
+    assert out["image"].endswith("drawings/ibm_kingston-error_map.png") and "nothing was submitted" in out["source"]
+    with pytest.raises(agent.ToolError, match="give 'backend'"):
+        agent.plot(kind="gate_map")
+    with pytest.raises(agent.ToolError, match="name the machine to draw"):
+        agent.plot(kind="gate_map", backend="least_busy")
+
+
+@pytest.mark.skipif(not have("qiskit_ibm_runtime", "matplotlib", "seaborn"), reason="qiskit-ibm-runtime and seaborn")
+def test_maps_of_fake_devices_are_drawn_offline_and_ibms_map_question_draws_the_machine_it_reads(tmp_path, monkeypatch):
+    import shutil
+
+    from qwl import ibm, plots
+
+    if not shutil.which("dot"):
+        from qiskit.visualization import gate_map
+
+        def no_graphviz(*args, **kwargs):
+            raise RuntimeError("The 'Graphviz' library is required to use 'plot_coupling_map'.")
+
+        monkeypatch.setattr(gate_map, "plot_gate_map", no_graphviz)
+        with pytest.raises(agent.ToolError, match="need the Graphviz programs.*apt-get install -y graphviz"):
+            agent.plot(kind="gate_map", backend="fake_manila")
+        return
+    for kind in ("gate_map", "error_map"):
+        out = agent.plot(kind=kind, backend="fake_manila")
+        assert pathlib.Path(out["image"]).read_bytes().startswith(PNG) and "offline" in out["source"]
+    assert agent.plot(kind="gate_map", backend="FakeManilaV2")["backend"] == "FakeManilaV2"   # as simulators name it
+    with pytest.raises(agent.ToolError, match="no fake device named 'fake_nowhere'"):
+        agent.plot(kind="gate_map", backend="fake_nowhere")
+
+    class Service:                           # stands in for IBM: answers with a fake device, submits nothing
+        def backend(self, name):
+            assert name == "ibm_kingston"
+            return plots.fake_backend("fake_manila")
+
+    found = ibm.draw_map(Service(), {"--name": "ibm_kingston", "--kind": "gate_map", "--path": str(tmp_path / "m.png")})
+    assert found == {"backend": "ibm_kingston", "path": str(tmp_path / "m.png")}
+    assert (tmp_path / "m.png").read_bytes().startswith(PNG)
+
+
+def test_the_plot_tool_and_the_rules_that_point_to_it():
+    from qwl import plots
+
+    tool = next(t for t in mcp_server.TOOLS if t["name"] == "qwl_plot")
+    assert tool["read_only"] and tool["inputSchema"]["required"] == ["kind"]
+    assert tool["inputSchema"]["properties"]["kind"]["enum"] == list(plots.KINDS)
+    assert plots.STATE_KINDS == {"bloch": 8, "qsphere": 6, "city": 4, "hinton": 4, "paulivec": 4}
+    text = " ".join(mcp_server.INSTRUCTIONS.split())
+    assert "call qwl_plot and show its picture the same way" in text
+    assert "a Mermaid chart stays the usual way to show counts" in text
+    extras = (pathlib.Path(__file__).parent.parent / "pyproject.toml").read_text()
+    for extra in ("ideal", "ibm", "hpc"):
+        assert '"seaborn"' in re.search(rf"^{extra} = \[(.*?)\]", extras, re.M | re.S).group(1), extra
+
+
 def test_submit_is_off_unless_the_operator_turned_it_on_and_needs_the_planned_code(monkeypatch):
     planned = agent.plan(document=BELL, backend="ibm_kingston")
     assert planned["uses_qpu"] and "wait for their explicit approval" in planned["next"]
@@ -868,7 +1023,7 @@ def test_mcp_protocol_basics():
     assert rpc("ping")["result"] == {}
     assert rpc("resources/list")["error"]["code"] == -32601
     tools = rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["qwl_card", "qwl_status", "qwl_validate", "qwl_draw", "qwl_simulate", "qwl_plan",
+    assert [t["name"] for t in tools] == ["qwl_card", "qwl_status", "qwl_validate", "qwl_draw", "qwl_plot", "qwl_simulate", "qwl_plan",
                                           "qwl_backends", "qwl_dry_run", "qwl_submit", "qwl_templates", "qwl_collect"]
     listing = next(t for t in tools if t["name"] == "qwl_backends")
     assert listing["annotations"]["readOnlyHint"] is True and "submits nothing" in listing["description"]
@@ -938,7 +1093,7 @@ def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
                 return field(init, "server_info", "serverInfo").name, names, first, fixed, simulated, planned, refused, wrong
 
     server, names, first, fixed, simulated, planned, refused, wrong = asyncio.run(conversation([]))
-    assert server == "qwl" and "qwl_submit" in names and len(names) == 11
+    assert server == "qwl" and "qwl_submit" in names and len(names) == 12
     assert first["valid"] is False and "unknown gate 'cnot'" in first["errors"][0]["message"]
     assert "cx" in first["errors"][0]["message"]                               # the message carries the fix
     assert fixed["valid"] is True
@@ -983,7 +1138,7 @@ def test_a_waiting_run_is_checked_on_each_collect_and_never_by_a_listing(monkeyp
     assert held["waiting_for"] == {"task": "readout", "job_id": "d1abc", "job_status": "QUEUED"}
     assert held["next"].startswith("Still waiting. ")            # "then" is no time, so no minutes are claimed
     assert "Do not call qwl_collect again in this turn" in held["next"]   # a check never invites another at once
-    assert "Never resubmit a waiting job" in held["next"]       # an earlier failure does not colour the latest step
+    assert "Never resubmit a waiting job" in held["next"]       # an earlier failure does not color the latest step
     monkeypatch.setattr(agent, "ALLOW_SUBMIT", True)
     script = run_dir / "workload.py"
     script.write_text('parser.add_argument("--detach", action="store_true")\n')

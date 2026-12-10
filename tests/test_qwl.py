@@ -3,7 +3,7 @@
 Static tests need only pyyaml and jsonschema. Tests marked ``ideal`` run
 generated scripts on the ideal simulator (qiskit + qiskit-aer); tests marked
 ``device`` use the IBM primitives in local testing mode on a simulated device.
-Nothing here contacts IBM Quantum: cloud behaviour is tested with stand-in jobs.
+Nothing here contacts IBM Quantum: cloud behavior is tested with stand-in jobs.
 """
 
 import copy
@@ -996,7 +996,7 @@ def test_a_delay_lasts_a_time_qiskit_takes():
     assert "input 'wait' is 16.5, and a delay counted in dt lasts a whole number" in said("${inputs.wait}", wait=16.5)
     assert "input 'wait' is 'long', and a delay lasts a number" in said("${inputs.wait}", "ns", wait="long")
     assert "no input 'wait'" in said("${inputs.wait}")
-    # a key a delay does not take is refused: a misspelt unit would otherwise be dropped, and the delay counted in dt
+    # a key a delay does not take is refused: a misspelled unit would otherwise be dropped, and the delay counted in dt
     doc["circuits"]["c"]["ops"] = [{"rx(theta)": 0}, {"delay": {"duration": 16, "units": "ns", "qubits": [0]}}, "measure_all"]
     assert "delay takes {duration, qubits, unit?}; unknown key(s) ['units']" in "\n".join(analyze(copy.deepcopy(doc)).errors)
 

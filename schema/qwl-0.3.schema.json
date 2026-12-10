@@ -1970,7 +1970,7 @@
                   },
                   "options": {
                     "type": "object",
-                    "description": "Passed to the optimiser unchanged."
+                    "description": "Passed to the optimizer unchanged."
                   }
                 }
               },

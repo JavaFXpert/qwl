@@ -291,7 +291,7 @@ outputs:
 `examples/09-active-correction.qwl.yaml` goes further: a three-qubit repetition
 code with syndrome measurement, correction and reset inside a `for` loop.
 
-## 6. An optimiser in the loop
+## 6. An optimizer in the loop
 
 `examples/05-vqe.qwl.yaml` finds a ground-state energy.
 

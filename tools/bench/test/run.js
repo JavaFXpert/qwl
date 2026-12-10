@@ -215,7 +215,7 @@ async function newPage(browser, viewport, errs, label) {
     return { quoted: quoted && quoted.split('\n').find(l => /rx/.test(l)), guarded: markedYAML(d), plain: toYAML(d).includes('\uE000') }; });
   check(odd.quoted === '      - "\uE000rx\uE002(${inputs.angle})": 0', 'a gate whose key is written in quotes should have the mark inside the quotes, around its name', odd.quoted);
   check(odd.guarded === null && odd.plain, 'a workload whose text already holds a mark should be shown without marks, and written as it is', odd);
-  // not by colour alone, and readable on the page and on a changed line, light and dark
+  // not by color alone, and readable on the page and on a changed line, light and dark
   await show(p, 'sweep');
   for (const theme of ['light', 'dark']) {
     const look = await p.evaluate(theme => {
@@ -229,7 +229,7 @@ async function newPage(browser, viewport, errs, label) {
       probe.remove(); document.documentElement.removeAttribute('data-theme'); return out;
     }, theme);
     check(Math.min(...look.k, ...look.n) >= 4.5, `${theme}: words and names in the YAML should stand out from the page and from a changed line (4.5 to 1)`, look);
-    check(look.weight >= 700 && look.line === 'underline' && look.differ, `${theme}: a word should be bold and a name underlined, so that colour is not the only difference`, look);
+    check(look.weight >= 700 && look.line === 'underline' && look.differ, `${theme}: a word should be bold and a name underlined, so that color is not the only difference`, look);
   }
 
   // 2. ghz-fidelity: precision, mitigation, observables, undo, send
@@ -1734,7 +1734,7 @@ async function newPage(browser, viewport, errs, label) {
   await fresh(p, 'bell', 'circuit');
   await open('bell', 1);
   check(await chosen(G('bell', 1, 'q0')) === 'q0' && await chosen(G('bell', 1, 'q1')) === 'q1' && /control/.test(await editorText('bell')) && /target/.test(await editorText('bell')), 'bell: cx should show its control and its target');
-  check(await p.$eval(G('bell', 1, 'q0'), el => el.getAttribute('aria-label')) === 'Control of operation 2 of bell' && await p.$eval(G('bell', 1, 'q1'), el => el.getAttribute('aria-label')) === 'Target of operation 2 of bell', 'bell: the qubits of cx should be labelled by what they are to the gate');
+  check(await p.$eval(G('bell', 1, 'q0'), el => el.getAttribute('aria-label')) === 'Control of operation 2 of bell' && await p.$eval(G('bell', 1, 'q1'), el => el.getAttribute('aria-label')) === 'Target of operation 2 of bell', 'bell: the qubits of cx should be labeled by what they are to the gate');
   await p.focus(G('bell', 1, 'q1'));
   await pick(G('bell', 1, 'q1'), 'q0');
   check((await rows('bell'))[1] === 'cx on q1, q0', 'bell: choosing the control as the target should exchange the two', await rows('bell'));
@@ -2568,7 +2568,7 @@ async function newPage(browser, viewport, errs, label) {
       ops: [{ 'rx(${inputs.angle})': 'data[0]' }, { 'ry(theta)': 'data[1]' }, { 'rz(t[0] + t[1])': 'data[0]' }, { delay: { duration: 16, unit: 'dt', qubits: ['data[0]'] } }, 'barrier', { reset: 'data[1]' }, { measure: { data: 'out' } }] } },
     observables: { zz: { sparse: [['ZZ', [0, 1], 1]], num_qubits: 2 } },
     tasks: { s: { sample: 'c', bind: { theta: { from: 0, to: 'pi', points: 3 }, t: [0.1, 0.2] }, shots: 100 } }, outputs: { h: '${tasks.s.counts}' } };
-  const respelt = await p.evaluate(({ seed, WORDS }) => {
+  const respelled = await p.evaluate(({ seed, WORDS }) => {
     const { keyKinds, toYAML } = window.qwlBench, out = [];
     for (const [name, doc] of [...Object.entries(seed).map(([n, w]) => [n, w.doc]), ['words', WORDS]]) {
       out.push({ id: `key-${name}-base`, yaml: toYAML(doc) });
@@ -2584,25 +2584,25 @@ async function newPage(browser, viewport, errs, label) {
   }, { seed, WORDS });
   const kdir = path.join(out, 'keys');
   fs.mkdirSync(kdir, { recursive: true });
-  for (const v of respelt) fs.writeFileSync(path.join(kdir, v.id + '.qwl.yaml'), v.yaml);
-  const said = await validateMany(py, respelt.map(v => path.join(kdir, v.id + '.qwl.yaml')), path.join(repo, 'src'));
+  for (const v of respelled) fs.writeFileSync(path.join(kdir, v.id + '.qwl.yaml'), v.yaml);
+  const said = await validateMany(py, respelled.map(v => path.join(kdir, v.id + '.qwl.yaml')), path.join(repo, 'src'));
   const REFERS = /\bno (circuit|observable|task|input|quantum register|classical register)\b|\bhas no parameter\b|\bnot declared under\b|\bmissing values for\b/;   // something that named the old spelling no longer finds it
   const THEIRS = /\bnot an option of\b|\bdoes not match\b/;                                                                              // Qiskit's own words, and the letters of a Pauli label
   const text = e => (typeof e === 'string' ? e : `${e.where}: ${e.message}`);
   const wrongWords = [], wrongNames = [], missed = [];
-  for (const v of respelt) {
+  for (const v of respelled) {
     const q = said[path.join(kdir, v.id + '.qwl.yaml')], errors = q.errors.map(text), own = errors.filter(m => !REFERS.test(m));
-    if (v.kind === undefined) check(q.valid, `${v.id}: the workload itself should validate before its keys are respelt`, errors.slice(0, 2));
+    if (v.kind === undefined) check(q.valid, `${v.id}: the workload itself should validate before its keys are respelled`, errors.slice(0, 2));
     else if (v.kind === 'k' && !own.length) wrongWords.push(`${v.id} ${v.path}: ${q.valid ? 'still valid' : errors[0]}`);
     else if (v.kind === 'n' && !q.valid && own.length === errors.length) wrongNames.push(`${v.id} ${v.path}: ${own[0]}`);   // what follows from a name not being found may be said as well
     else if (v.kind === '' && !q.valid && own.length === errors.length && own.some(m => !THEIRS.test(m))) missed.push(`${v.id} ${v.path}: ${own.filter(m => !THEIRS.test(m))[0]}`);
   }
-  const ofKind = k => respelt.filter(v => v.kind === k).length;
-  check(wrongWords.length === 0, `the YAML tab marks ${wrongWords.length} of ${ofKind('k')} keys as words of QWL that qwl validate lets be respelt`, wrongWords.slice(0, 6));
-  check(wrongNames.length === 0, `the YAML tab marks ${wrongNames.length} of ${ofKind('n')} keys as names that qwl validate does not let be respelt`, wrongNames.slice(0, 6));
-  check(missed.length === 0, `the YAML tab leaves ${missed.length} of ${ofKind('')} keys unmarked that qwl validate does not let be respelt`, missed.slice(0, 6));
-  check(ofKind('k') > 400 && ofKind('n') > 100 && ofKind('') > 50, 'the keys respelt should include many words, many names and some that are neither', [ofKind('k'), ofKind('n'), ofKind('')]);
-  if (process.env.BENCH_COUNTS) console.log('keys respelt: words, names, neither:', ofKind('k'), ofKind('n'), ofKind(''));
+  const ofKind = k => respelled.filter(v => v.kind === k).length;
+  check(wrongWords.length === 0, `the YAML tab marks ${wrongWords.length} of ${ofKind('k')} keys as words of QWL that qwl validate lets be respelled`, wrongWords.slice(0, 6));
+  check(wrongNames.length === 0, `the YAML tab marks ${wrongNames.length} of ${ofKind('n')} keys as names that qwl validate does not let be respelled`, wrongNames.slice(0, 6));
+  check(missed.length === 0, `the YAML tab leaves ${missed.length} of ${ofKind('')} keys unmarked that qwl validate does not let be respelled`, missed.slice(0, 6));
+  check(ofKind('k') > 400 && ofKind('n') > 100 && ofKind('') > 50, 'the keys respelled should include many words, many names and some that are neither', [ofKind('k'), ofKind('n'), ofKind('')]);
+  if (process.env.BENCH_COUNTS) console.log('keys respelled: words, names, neither:', ofKind('k'), ofKind('n'), ofKind(''));
   }
 
   if (want('catalog')) {
@@ -2630,7 +2630,7 @@ async function newPage(browser, viewport, errs, label) {
       for (const el of document.querySelectorAll('#view input, #view select')){
         if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${tab}: ${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`); } }
     return bad; });
-  check(small.length === 0, 'phone: every control should be at least 44px tall and labelled', small.slice(0, 8));
+  check(small.length === 0, 'phone: every control should be at least 44px tall and labeled', small.slice(0, 8));
   await m.click('#tab-tasks');
   await openGroup(m, 'readout', 'environment');
   await addSetting(m, 'readout, Environment', ['environment', 'job_tags']);
@@ -2646,7 +2646,7 @@ async function newPage(browser, viewport, errs, label) {
       for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text]')){ const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
       for (const el of document.querySelectorAll('#view input, #view select')) if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`);
       return bad; });
-    check(poor.length === 0, `phone: every control of the tasks of ${name} should be at least 44px tall and labelled`, poor.slice(0, 8));
+    check(poor.length === 0, `phone: every control of the tasks of ${name} should be at least 44px tall and labeled`, poor.slice(0, 8));
     if (keepAt > 0) await m.screenshot({ path: path.join(out, `tasks-${name}-phone.png`), fullPage: true });
   }
   // the settings of circuits: named registers, a program in OpenQASM, boxing, a Python function with arguments
@@ -2659,7 +2659,7 @@ async function newPage(browser, viewport, errs, label) {
       for (const el of document.querySelectorAll('#view button, #view select, #view input[type=text], #view textarea')){ const r = el.getBoundingClientRect(); if (r.width && r.height < 43.5) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} is ${Math.round(r.height)}px tall`); }
       for (const el of document.querySelectorAll('#view input, #view select, #view textarea')) if (!(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`);
       return bad; });
-    check(poor.length === 0, `phone: every control of the circuits of ${name} should be at least 44px tall and labelled`, poor.slice(0, 8));
+    check(poor.length === 0, `phone: every control of the circuits of ${name} should be at least 44px tall and labeled`, poor.slice(0, 8));
     if (keepAt > 0) await m.screenshot({ path: path.join(out, `circuits-${name}-phone.png`), fullPage: true });
   }
   // the editor of one operation: a measurement, a gate on several qubits, a gate with a control, a delay
@@ -2677,7 +2677,7 @@ async function newPage(browser, viewport, errs, label) {
         if (r.right > window.innerWidth || r.left < 0) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} runs off the page`); }
       for (const el of box.querySelectorAll('input, select')) if (!el.getAttribute('aria-label')) bad.push(`${el.tagName.toLowerCase()} ${el.id || el.dataset.act || ''} has no label`);
       return bad; }, cn);
-    check(poor.length === 0, `phone: every control of operation ${i + 1} of ${cn} should be at least 44px tall, labelled and on the page`, poor.slice(0, 8));
+    check(poor.length === 0, `phone: every control of operation ${i + 1} of ${cn} should be at least 44px tall, labeled and on the page`, poor.slice(0, 8));
     if (name === 'feedforward' && i === 8) check(await m.evaluate(() => document.querySelector('.circ[data-circuit="teleport"] .scroll').scrollLeft > 0), 'phone: the drawing should move to show the open operation when it is off to the side');
     if (keepAt > 0) await m.screenshot({ path: path.join(out, `op-${cn}-${i}-phone.png`), fullPage: true });
   }

@@ -116,7 +116,7 @@ sweep is `{from: 0, to: pi, points: 21}`, not a NumPy call; several swept
 parameters advance `together` or form a `grid`, not "broadcast"; results are
 `values`, `std_errors` and `evaluations`, not `evs`, `stds` and `nfev`; an
 input's type is `integer` or `text`, not `int` or `str`. Two things are passed
-through rather than modelled: settings handed unchanged to a Qiskit or IBM
+through rather than modeled: settings handed unchanged to a Qiskit or IBM
 interface (`options`, `transpile`, `boxing`, `optimizer.options`), so that new
 ones need no language change, and the raw `result` object kept beside the
 named outputs.
@@ -273,7 +273,7 @@ and go to any solver.
 | `execute` | Run a program exactly as written, through the Executor | device simulator or QPU |
 | `learn_noise` | Learn layer noise models | device simulator or QPU |
 | `calibrate` | Ask for a recalibration inside a session | QPU |
-| `minimize` | Variational optimisation over an estimator | simulator or QPU |
+| `minimize` | Variational optimization over an estimator | simulator or QPU |
 | `compute` | Call a function of the user's | classical |
 | `launch` | Start an external program, optionally under MPI | classical |
 | `invoke` | Call a catalog function or an uploaded managed workflow | IBM Quantum Platform |
@@ -364,7 +364,7 @@ with roots `inputs`, `tasks`, `circuits`, `observables`, `target`, `loop`,
 * **A reference to a task is a dependency.** That is the whole ordering rule.
 
 The price of `${...}` is one YAML habit: inside a flow collection (`{...}`,
-`[...]`) a reference must be quoted. The loader recognises the mistake and
+`[...]`) a reference must be quoted. The loader recognizes the mistake and
 says so.
 
 ### 4.8 Inputs and profiles
@@ -465,7 +465,7 @@ workload.qwl.yaml   profiles (-f)   --set   --backend / --simulator
 | `gates` | The static table of gates |
 | `circuits` | Check inline `ops` and lower them to `QuantumCircuit` calls |
 | `validate` | Everything that needs more than shape: references, result shapes, parameters, options, target and placement rules |
-| `codegen` | Lower the analysed workload to one Python script |
+| `codegen` | Lower the analyzed workload to one Python script |
 | `targets` | The files around the script: Slurm jobs, the managed-workflow bundle, requirements, the plan |
 | `report` | Machine-readable accounts of a workload, and the approval code |
 | `build` | Build every circuit in a process of its own, write each in a canonical form for the approval code, and save them for the run a plan approves |
@@ -561,7 +561,7 @@ Every run has a state directory of its own, `.qwl/<name>/runs/<run id>`, and
 | `<task>.pkl` | when a top-level task finishes | `--task`, `--resume`, and other Slurm jobs |
 | `<task>.job.json` | after a job is submitted, before waiting | fetching the job again by its ID |
 | `<repeat>.loop.pkl` | after each iteration | continuing a loop |
-| `<task>.evals.jsonl` | as each evaluation of a `minimize` completes | answering the optimiser from the record when a run is continued |
+| `<task>.evals.jsonl` | as each evaluation of a `minimize` completes | answering the optimizer from the record when a run is continued |
 | `backend.json` | on connecting to an IBM backend | staying on the machine `least_busy` chose |
 | `fingerprint` | at start | never continuing a run of another version of the workload or of other inputs |
 | `run.json` | at start and at the end | the run record: ID, times, status, target, inputs, seed |
@@ -807,8 +807,8 @@ flowchart TB
 
     subgraph pkg["The qwl package"]
       cli["cli<br/>the qwl commands"]
-      mcp["mcp_server<br/>the same operations as ten tools"]
-      agent["agent<br/>validate, draw, simulate, plan,<br/>dry run, submit, collect, status"]
+      mcp["mcp_server<br/>the same operations as twelve tools"]
+      agent["agent<br/>validate, draw, plot, simulate, plan,<br/>dry run, submit, collect, status"]
       card["data/card.md<br/>the language card"]
       loader["loader<br/>document, profiles, inputs"]
       schema["schema<br/>shape"]
@@ -953,7 +953,7 @@ Other decisions:
   file, validates and simulates it, stores the new version and marks the edit.
   The skill carries these steps, so any session with the skill can do them.
 * **One file, usable on a phone.** The page is a single HTML file. Nothing
-  scrolls sideways at phone width, every control is labelled and at least
+  scrolls sideways at phone width, every control is labeled and at least
   44 px tall, and it works in light and dark.
 
 What the page does not edit is listed in its README. The largest piece is what
@@ -984,7 +984,7 @@ of them, and is the place to look for a particular construct.
 | `test_standin.py` | The Slurm stand-in, and the generated Slurm files run unchanged through it |
 | `test_tutorials.py` | Every workload printed in a tutorial is valid and gives what the text says it gives |
 | `test_approval.py` | What the approval code covers, circuits that change between builds, the plan's check against a machine's `Target` (made in the test), and that an approved run is given the circuits of its plan |
-| `test_preflight.py` | Missing packages, misspelt functions and arguments that do not fit are found before any task runs, also as a Slurm job |
+| `test_preflight.py` | Missing packages, misspelled functions and arguments that do not fit are found before any task runs, also as a Slurm job |
 | `test_expect.py` | `expect`: its static checks, its evaluation after a run, and the hardware plan that is refused when the simulation failed |
 | `test_resume.py` | An interrupted `minimize` and an interrupted iteration of a `repeat` are continued without evaluating, or paying, twice |
 
@@ -1034,7 +1034,7 @@ stops an accident, not somebody who edits the file.
 library and Python are not inspected. A few checks on observables and on
 `initial_layout` are known to be missing; SPEC.md section 13 names them.
 
-**Not modelled** (SPEC.md section 15 has the full list):
+**Not modeled** (SPEC.md section 15 has the full list):
 
 * a compiled driver: the workload can be free of Python, the driver cannot;
 * classical expressions inside inline circuits;

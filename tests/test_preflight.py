@@ -96,7 +96,7 @@ def test_a_package_the_workload_requires_is_missing(tmp_path, capsys):
     assert "Traceback" not in proc.stderr
 
 
-def test_a_misspelt_function_is_found_before_anything_runs(tmp_path, capsys):
+def test_a_misspelled_function_is_found_before_anything_runs(tmp_path, capsys):
     """Validate passed; run sampled, then failed with AttributeError."""
     path = made(tmp_path, WORKLOAD.replace("steps:post", "steps:psot"))
     assert errors(path) == ["tasks.p: compute 'steps:psot': module 'steps' has no 'psot'; did you mean 'post'?"]

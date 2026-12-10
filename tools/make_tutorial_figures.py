@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[1] / "tutorials" / "images"
-BLUE, ORANGE = "#257de0", "#f47230"          # two series, checked for colour-blind separation
+BLUE, ORANGE = "#257de0", "#f47230"          # two series, checked for color-blind separation
 INK, MUTED, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 
 plt.rcParams.update({
@@ -61,8 +61,8 @@ def two_questions():
     z = [math.cos(t) for t in ANGLES]
     x = [math.sin(t) for t in ANGLES]
     fig, (left, right) = plt.subplots(1, 2, figsize=(9.6, 4.0), layout="constrained", width_ratios=[1.05, 1])
-    for values, colour, name, at in ((z, BLUE, "⟨Z⟩", (ANGLES[7], z[7])), (x, ORANGE, "⟨X⟩", (ANGLES[6], x[6]))):
-        left.plot(ANGLES, values, color=colour, linewidth=2, marker="o", markersize=8.5, markeredgecolor=SURFACE,
+    for values, color, name, at in ((z, BLUE, "⟨Z⟩", (ANGLES[7], z[7])), (x, ORANGE, "⟨X⟩", (ANGLES[6], x[6]))):
+        left.plot(ANGLES, values, color=color, linewidth=2, marker="o", markersize=8.5, markeredgecolor=SURFACE,
                   markeredgewidth=2, label=name)
         left.annotate(name, at, xytext=(10, 6), textcoords="offset points", color=INK)
     left.axhline(0, color=MUTED, linewidth=0.8)

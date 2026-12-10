@@ -285,8 +285,8 @@ export function run(spec) {
     return out;
   }
   const say = (el, text) => { el.innerHTML = `<text x="${el.clientWidth / 2}" y="${el.clientHeight / 2}" font-size="12" text-anchor="middle" fill="var(--muted)">${text}</text>`; };
-  const tag = (x, y, text, anchor = 'start', colour = 'var(--ink)', weight = 600) =>
-    `<text x="${x}" y="${y}" font-size="11" font-weight="${weight}" text-anchor="${anchor}" fill="${colour}" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">${text}</text>`;
+  const tag = (x, y, text, anchor = 'start', color = 'var(--ink)', weight = 600) =>
+    `<text x="${x}" y="${y}" font-size="11" font-weight="${weight}" text-anchor="${anchor}" fill="${color}" paint-order="stroke" stroke="var(--sheet)" stroke-width="4">${text}</text>`;
   const unit = () => (spec.unit ? spec.unit(S.model) : null);
   const ctx = { $, S, cur, done, LAST, money, whole, fmt, pct, tag, ticks, say, unit, box: () => box, hint: (m, ms) => hint(m, ms),
     refresh: () => { draw(); panelsLive(); }, store, part: () => part };

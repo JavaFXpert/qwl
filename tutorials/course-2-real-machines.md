@@ -339,7 +339,7 @@ small machine. On current IBM machines, in runs on record from 30 November
 
 Counting "all zeros or all ones" checks one question. Lesson 6 showed that
 entanglement needs a second. For three qubits the two checks are the Z
-agreements of neighbours, and the X question asked of all three at once. Ask
+agreements of neighbors, and the X question asked of all three at once. Ask
 for them as averages:
 
 ```

@@ -6,7 +6,38 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### Qiskit's pictures of states, counts and machines
+
+* A new tool, `qwl_plot`, draws one of Qiskit's pictures as a PNG file under the QWL home (`drawings/`) and
+  returns its path in `image`, with a `next` that says to show it displayed, as `qwl_draw` does. Its `kind` is:
+  * of the ideal state a workload's circuit prepares, its final measurements left out: `bloch` (Bloch spheres,
+    up to 8 qubits), `qsphere` (up to 6), `city`, `hinton` or `paulivec` (up to 4). Beyond these sizes it refuses
+    and says what suits a larger circuit. A circuit with parameters that have no values, or one that measures,
+    resets or branches before its end, is refused with the reason. With `bloch`, the result names the qubits
+    that are entangled, whose spheres show a short arrow or none, and suggests the Q-sphere or the state city.
+  * `histogram`: Qiskit's histogram of a finished run's counts (`run_id`, and `output` where the run has several
+    outputs with counts) or of `counts` given. The outcomes are in binary order; past 32 outcomes, the 16 most
+    frequent and the rest together. A Mermaid chart stays the usual way to show counts.
+  * `gate_map` or `error_map` of a machine: an IBM machine, read from IBM by a new read-only question
+    (`python -m qwl.ibm map`, in its own process; nothing is submitted), or a fake device from
+    qiskit-ibm-runtime, by its name (`fake_manila`) or class (`FakeManilaV2`), offline.
+* The `ideal`, `ibm` and `hpc` installs gain `seaborn`, which Qiskit's Q-sphere and error map need.
+* Machine maps need the Graphviz programs, a system package that pip cannot install. `INSTALL.md`'s setup script
+  has a new line that installs it with `apt-get`; where Graphviz is missing, `qwl_plot` says how to install it.
+  Replace the whole setup script with the one in `INSTALL.md` to have it.
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) say to call
+  `qwl_plot` when the person asks for one of these pictures, and that a Mermaid chart stays the usual histogram.
+* `AGENTS-SETUP.md` lists `qwl_plot` among the tools; the server now has twelve tools (README, AGENTS-SETUP.md,
+  DESIGN.md).
+
+### American spelling
+
+* QWL's text uses American spelling: color, behavior, optimizer, analyzed, labeled, misspelled and the rest, in the
+  tool descriptions and messages, the skills, the documents, the tutorials, the demo pages and the tests.
+  "Cancelled" stays, as IBM spells a job's status. Left as they were, so that no approval code or template
+  changes: the example library (`examples/lib/`) and the service's `analysis.py`, whose contents approval codes
+  cover, and the task name `analyse` in the service's `bell-demo-direct` workload. Comments in the example
+  workloads changed, which approval codes do not cover.
 
 ## 0.3.4 (2026-12-10)
 
@@ -71,7 +102,7 @@ Nothing yet.
   picture displayed (in the conversation or a side panel) rather than as an attachment to open. In a test in
   Claude Code on the web, the picture came as a file card the person had to click.
 * Circuit pictures are black and white by default (Qiskit's `bw` style). `qwl_draw` takes `style: color` for
-  Qiskit's coloured drawing, and `qwl draw --image svg --style color` does the same on the command line.
+  Qiskit's colored drawing, and `qwl draw --image svg --style color` does the same on the command line.
 
 ## 0.3.2 (2026-12-10)
 
@@ -490,7 +521,7 @@ Everything below, tagged `v0.3.0`.
   batch is the feasible one of highest priority. The notebook checks all 16 batches of its four trades and runs no
   quantum method; here QAOA proposes batches (one qubit per trade, 3 to 8 trades, 2 to 4 accounts) and the ledger
   check decides. With every batch checked, the answer key grades the choice and never makes it.
-* The score QAOA lowers is the batch's priority (as a share of all, negated) plus the unbalanced penalisation of
+* The score QAOA lowers is the batch's priority (as a share of all, negated) plus the unbalanced penalization of
   Montañez-Barrera et al. (arXiv:2211.13914), -z + 2 z², on each balance a batch can overdraw, z the balance over the
   span it can take: no slack qubits. Settlement conserves cash and shares, so the paper's linear term, summed over
   every balance with one weight, would be the same for every batch; the penalty is therefore put only on the
@@ -738,8 +769,8 @@ Everything below, tagged `v0.3.0`.
 ### The portfolio-selection page's menu editor says what its directions mean
 
 * The axes say what they are at both ends: an asset's profit rises or falls with the economy (across) and with
-  interest rates (up). The hint under the figure explains the picture: assets out the same way from the centre rise
-  and fall together, the farther out the more; opposite ways, one offsets the other; near the centre, little is
+  interest rates (up). The hint under the figure explains the picture: assets out the same way from the center rise
+  and fall together, the farther out the more; opposite ways, one offsets the other; near the center, little is
   shared; disc size is own risk; the number inside is expected profit a year.
 * Tapping an asset draws a line to each other asset, as thick as the risk the two share, dashed where one offsets the
   other. Its box names what each setting means (profit: expected, a year; own risk: swings no other asset shares), and
@@ -1250,7 +1281,7 @@ No change to the language or to any code; approval codes are unchanged.
   with the session or batch they run in. Completed runs are left alone.
 * Cancelling runs in a process of its own (`python -m qwl.cancel RUN_DIR`). It gets IBM's service
   from the run's own generated script, so it uses the run's account, and reads no credentials
-  itself. Only the run's own script is ever signalled, never a process that has since taken its
+  itself. Only the run's own script is ever signaled, never a process that has since taken its
   process ID.
 * The ledger gets a `cancelled` line for each run: what was cancelled, what had already finished,
   and what could not be cancelled and why.
@@ -1270,7 +1301,7 @@ and `repeat` loops, and `mode: session` or `batch`, held to the same per-run bud
   `per_run_seconds` divided by the bound for this run. A budget that leaves a job less than a
   second is refused. Sessions and batches also get `target.max_time` of at most `per_run_seconds`.
 * **The script holds the run to the bound** (`JOB_LIMIT`): it refuses to submit one job more,
-  counting jobs already on record when a run is continued, so an optimiser that would evaluate
+  counting jobs already on record when a run is continued, so an optimizer that would evaluate
   more than `max_iterations` times stops there.
 * **A run whose template is no longer active submits no further job.** Collecting it still
   fetches the results of jobs already at IBM; its script refuses the next submission.
@@ -1806,10 +1837,10 @@ listed no job IDs.
 * Each evaluation is recorded as it completes, in `<task>.evals.jsonl` in the run's directory:
   its number, the parameter values, the value, the standard error and the IBM job ID. On
   hardware the job ID is on record before the job is waited for.
-* `--resume` restarts the optimiser from the same point with the run's seed and answers each
+* `--resume` restarts the optimizer from the same point with the run's seed and answers each
   evaluation from the record, matched on the exact parameter values. Only evaluations that are
   not on record are run or submitted; a job that was submitted and not collected is fetched by
-  its ID. The result is that of an uninterrupted run with the same seed. If the optimiser
+  its ID. The result is that of an uninterrupted run with the same seed. If the optimizer
   leaves the recorded path, the script says so and goes on, still paying only for new points.
 * The loop prints the evaluation count and the best value so far, unless `-q`. `qwl collect`
   shows the count and the job IDs for a running or interrupted loop.
@@ -1822,7 +1853,7 @@ progress lines on standard error (not with `-q`). Results are unchanged.
 ### The classical side is checked before any quantum task runs
 
 `validate` and `plan` accepted workloads whose classical steps could not run: a package under
-`requires` that was not installed, a misspelt `compute` function. The quantum task ran first, so
+`requires` that was not installed, a misspelled `compute` function. The quantum task ran first, so
 on hardware the typo surfaced after a queue wait and QPU time.
 
 * A preflight now checks that every package under `requires.python` is installed and satisfies

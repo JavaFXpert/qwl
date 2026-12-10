@@ -95,7 +95,7 @@ def test_a_ledger_the_model_cannot_take_is_refused_with_its_reason(ts, accounts,
 
 
 @needs_qiskit
-def test_the_score_is_the_penalised_priority_and_its_ising_form_on_every_batch(ts):
+def test_the_score_is_the_penalized_priority_and_its_ising_form_on_every_batch(ts):
     """x^T q x + offset is -priority/total + strength * sum(-z + 2 z^2) over the balances some batch can overdraw;
     the Ising operator gives the same on every batch. On random ledgers as on the notebook's."""
     rng = np.random.default_rng(4)
@@ -165,7 +165,7 @@ def test_training_makes_settling_batches_likelier_than_chance(ts):
     for ideal_score, uniform, minimum in zip(training["ideal"], training["uniform"], training["minimum"]):
         assert minimum <= ideal_score < uniform
     assert all(p > 0.25 for p in training["ideal_feasible"][1:])      # 4 batches in 16 settle by chance
-    assert training["ideal_feasible"][0] < 0.25                        # the weakest penalty favours 1111
+    assert training["ideal_feasible"][0] < 0.25                        # the weakest penalty favors 1111
 
 
 @needs_qiskit

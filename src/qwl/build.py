@@ -296,7 +296,7 @@ def _environment():
 
 
 def ensure(a, compiled=False) -> dict:
-    """Build the circuits of an analysed workload, once; the result is kept on ``a`` as ``a.built``.
+    """Build the circuits of an analyzed workload, once; the result is kept on ``a`` as ``a.built``.
 
     -> {"built": bool, "reason": why not, "circuits": {name: {sha256, form, qubits, two_qubit_gates, depth, ...}},
         "file": the saved circuits, "file_sha256", "findings": [(kind, where, message)]}

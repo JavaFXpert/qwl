@@ -27,7 +27,7 @@ do not take it.
 * **One question per turn.** A turn with three questions gets one answered and
   two skipped. End each turn on exactly one question, and wait.
 * **Real data only.** Every number in a graphic comes from a run you made in
-  this conversation, labelled with the simulator, seed and shots. A tutorial
+  this conversation, labeled with the simulator, seed and shots. A tutorial
   that invents plausible numbers teaches the wrong instinct.
 * **Honesty is part of the lesson.** If the workload's own outputs mislead
   (two results compared at different shot counts, a gain within shot noise),
@@ -55,7 +55,7 @@ not validate: fix it with the person first.
 Then simulate, on the target the workload names, or the ideal simulator if it
 names none. Use a device simulator such as `FakeManilaV2` when the lesson is
 about noise. Collect more than the workload's outputs, because the dialogue
-needs detail the outputs summarise away:
+needs detail the outputs summarize away:
 
 * Copy the workload to the scratchpad and add outputs that expose more, for
   example every randomization (`${tasks.run.counts[0]}`), the raw bits and

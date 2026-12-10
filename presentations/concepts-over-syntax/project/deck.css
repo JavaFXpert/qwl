@@ -347,7 +347,7 @@ section.statement .lede { color: #ffffff; }
 .demo .go { font-size: 28px; line-height: 1.35; margin: 8px 0 0; padding: 20px 24px; background: var(--band); border-left: 4px solid var(--blue); color: var(--text); }
 .demo .go a { color: var(--blue); }
 
-/* ---- one-slide QWL reference: colour says what a piece is ---- */
+/* ---- one-slide QWL reference: color says what a piece is ---- */
 .refhead { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; }
 .legend { display: flex; gap: 32px; align-items: baseline; }
 .lg { display: flex; gap: 10px; align-items: baseline; }

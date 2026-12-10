@@ -66,6 +66,8 @@ checked-out repository an untracked `.mcp.json` that starts the QWL server.
 QWL_REF=v0.3.4
 export PATH="$HOME/.local/bin:$PATH"
 uv tool install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl@$QWL_REF" || true
+# Graphviz, which draws machine maps (a quantum computer's gate map or error map)
+(apt-get update -qq && apt-get install -y -qq graphviz) >/dev/null 2>&1 || true
 claude mcp remove --scope user qwl >/dev/null 2>&1 || true
 claude mcp add --scope user qwl -- "$HOME/.local/bin/qwl" mcp --allow-submit || true
 mkdir -p "$HOME/.claude/skills/quantum-workload"

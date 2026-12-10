@@ -1,6 +1,6 @@
-/* Looks. Every colour, face and line the page draws with is one of these tokens; a look is one set of values.
+/* Looks. Every color, face and line the page draws with is one of these tokens; a look is one set of values.
    Drafting sheet (the default): an engineering drawing, ink on grid paper, one blue for what is cut.
-   Bench instrument: grey chassis, white modules, an orange trace.
+   Bench instrument: gray chassis, white modules, an orange trace.
    Technical datasheet: white, black rules, one blue, square nodes. */
 
 :root, [data-look="drafting"] {
