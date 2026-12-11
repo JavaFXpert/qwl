@@ -6,6 +6,17 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.7 (2026-12-11)
+
+### The release
+
+* Version 0.3.7. `INSTALL.md` installs tag `v0.3.7`, and the web service's pins move to qwl 0.3.7.
+* To update, change `QWL_REF` to `v0.3.7` in your setup script; there are no new domains or setup steps.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.6 must be made again. Other codes and templates are unaffected.
+
 ### The Qiskit code behind a workload
 
 * A new tool, `qwl_code`, gives the Qiskit code behind a workload, for reading: a short Python listing that builds
