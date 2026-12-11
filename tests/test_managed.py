@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 from importlib import metadata
@@ -321,6 +322,29 @@ def test_versions_are_the_local_ones_where_they_fit_ibms_image(tmp_path, wheelho
     # A package with no wheel for IBM's platform cannot travel: said before anything is uploaded.
     with pytest.raises(wheels.WheelError, match="qwl-not-anywhere: no wheel for IBM's managed environment"):
         resolved({"qwl-not-anywhere": ""})
+
+
+def test_a_python_without_pip_is_said_as_it_is(wheelhouse, monkeypatch):
+    """QWL fetches wheels with pip, and a 'uv tool install' (INSTALL.md's) gives it a Python without one. Seen there:
+    every package was refused as having "no wheel for IBM's managed environment", pip's absence in brackets after
+    it, with advice to build a wheel. The cause is said once, with what to do, and the installs that reach IBM
+    bring pip."""
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec",
+                        lambda name, *args, **kwargs: None if name == "pip" else find_spec(name, *args, **kwargs))
+    a = analyze(yaml.safe_load(WORKFLOW))
+    assert a.ok, a.errors
+    wheels._MEMO.clear()
+    with pytest.raises(wheels.WheelError) as refused:
+        wheels.resolve(a)
+    assert len(refused.value.problems) == 1, refused.value.problems
+    said = refused.value.problems[0]
+    assert "has no pip" in said and "ensurepip" in said and sys.executable in said
+    assert "no wheel for IBM's managed environment" not in said and "Build one" not in said
+    extras = (ROOT / "pyproject.toml").read_text().split("[project.optional-dependencies]")[1].split("[project.scripts]")[0]
+    for extra in ("ibm", "hpc"):
+        listed = re.search(rf"^{extra} = \[(.*?)^\w+ = ", extras, re.M | re.S).group(1)
+        assert '"pip"' in listed, extra
 
 
 def test_deploy_py_leaves_exactly_the_planned_wheels_at_ibm(tmp_path, ibm, wheelhouse):

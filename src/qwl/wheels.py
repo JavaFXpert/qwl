@@ -40,6 +40,10 @@ class WheelError(QwlError):
     """A package a managed workflow needs cannot be had as a wheel that fits IBM's environment."""
 
 
+class PipMissing(WheelError):
+    """The Python QWL runs with has no pip, so no wheel can be fetched at all."""
+
+
 def normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -119,6 +123,13 @@ def _sha256(path):
 
 def _fetch(requirement, wheelhouse):
     """One wheel for IBM's environment, into the cache; -> its path. Raises WheelError with pip's reason."""
+    import importlib.util
+
+    if importlib.util.find_spec("pip") is None:     # a 'uv tool install' gives a Python without pip, for one
+        raise PipMissing(f"the Python QWL runs with ({sys.executable}) has no pip, which QWL uses to fetch the wheels "
+                         "a managed workflow uploads, so none could be looked for. Install pip into it (uv pip "
+                         f"install --python {sys.executable} pip, or {sys.executable} -m ensurepip) and plan again; "
+                         "an install of qwl[ibm] or qwl[hpc] brings pip with it")
     tmp = tempfile.mkdtemp(prefix="qwl-wheel-")
     try:
         cmd = [sys.executable, "-m", "pip", "download", "--no-deps", "--only-binary=:all:", "--disable-pip-version-check",
@@ -247,6 +258,8 @@ def resolve(a) -> dict:
             text = tries.pop(0) if tries else req.name + ",".join([str(spec)] * bool(str(spec)) + excluded)
             try:
                 path = _fetch(text, wheelhouse)
+            except PipMissing:
+                raise                                   # one cause for every package: say it once, as it is
             except WheelError as exc:
                 if text.startswith(f"{req.name}==") and local and not excluded:
                     said = f"{local} here has no wheel for IBM's environment"

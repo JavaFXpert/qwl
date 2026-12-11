@@ -19,10 +19,10 @@ ideal = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import",
          "seaborn"]                      # seaborn: Qiskit's Q-sphere and error map (qwl plot)
 ibm = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import", "matplotlib", "pylatexenc", "seaborn",
        "qiskit-ibm-runtime>=0.52", "samplomatic>=0.18", "qiskit-noise-learning", "qiskit-ibm-catalog>=0.22",
-       "packaging"]                   # packaging: to work out the wheels a managed workflow uploads
+       "packaging", "pip"]            # packaging, pip: to work out and fetch the wheels a managed workflow uploads
 hpc = ["qiskit>=2.3", "qiskit-aer", "scipy", "qiskit-qasm3-import", "matplotlib", "pylatexenc", "seaborn",
        "qiskit-ibm-runtime>=0.52", "samplomatic>=0.18", "qiskit-noise-learning", "qiskit-ibm-catalog>=0.22",
-       "packaging", "qrmi[ibm]>=0.27"]   # 0.27 brought the Executor classes the generated code uses
+       "packaging", "pip", "qrmi[ibm]>=0.27"]   # 0.27 brought the Executor classes the generated code uses
 test = ["pytest", "mcp"]            # mcp: the client library the agent tests drive the server with
 
 [project.scripts]
