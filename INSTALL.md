@@ -170,16 +170,22 @@ on the [releases page](https://github.com/JavaFXpert/qwl/releases) says what cha
 To update:
 
 1. In a session in that environment, click the **⋯** after the conversation's name at the top of the
-   page, choose **Edit environment**, then open **Setup script**.
-2. Change the `QWL_REF` line to the new release's tag, for example `QWL_REF=v0.3.3`. Click **Done**, then
-   save the environment.
-3. Start a new session in it. Because the script changed, the setup runs again and installs the new
+   page and choose **Edit environment**.
+2. Open **Setup script** and replace the whole script with the one in Step 2 of this guide as it is
+   now. It names the latest release in `QWL_REF`, and it has any step added since you set up.
+   Changing only the `QWL_REF` line would leave such steps out. Click **Done**.
+3. Open **Network access** and compare **Allowed domains** with the list in Step 1. Add any domain
+   that is missing. Click **Done**, then save the environment.
+4. Start a new session in it. Because the script changed, the setup runs again and installs the new
    version.
-4. Paste the first prompt from Step 4 and check that the QWL version it reports is the new one.
+5. Paste the first prompt from Step 4 and check that the QWL version it reports is the new one.
 
-Change the existing environment rather than creating a new one: your IBM key, domains and repository
-stay as they are. Create a new environment only to try a new version beside the old one, to start
-clean after a broken setup, or when a release's notes say the setup steps themselves have changed.
+Each release's notes say whether the script or the domains changed. To install a release other than
+the latest, set the `QWL_REF` line to its tag (`QWL_REF=vX.Y.Z`) after replacing the script.
+
+Change the existing environment rather than creating a new one: your IBM key and repository stay as
+they are. Create a new environment only to try a new version beside the old one, or to start clean
+after a broken setup.
 
 ## What protects you
 

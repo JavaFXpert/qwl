@@ -8,6 +8,10 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 * The `qwl-socratic-tutor` skill (`skill/qwl-socratic-tutor/`) is removed. It remains in tags `v0.3.0` to
   `v0.3.8`.
+* `INSTALL.md`'s "Updating QWL" says to replace the whole setup script with the guide's and to compare the
+  allowed domains with its list, not to change the `QWL_REF` line alone: releases 0.3.4 and 0.3.5 added steps to
+  the script, and 0.3.6 and 0.3.8 added domains, which a changed `QWL_REF` does not bring. A test holds the
+  section to this.
 
 ## 0.3.8 (2026-12-11)
 

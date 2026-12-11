@@ -146,6 +146,11 @@ def test_the_install_guide_matches_the_package():
     for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", guide):
         if not target.startswith("http"):
             assert (ROOT / target).exists(), target
+    # updating takes the whole script and the list of domains: releases have added to both
+    updating = " ".join(guide.split("## Updating QWL")[1].split("\n## ")[0].split())
+    assert "replace the whole script with the one in Step 2" in updating
+    assert "compare **Allowed domains** with the list in Step 1" in updating
+    assert not re.search(r"QWL_REF=v\d", updating)                             # no tag here to go out of date
 
 
 @pytest.mark.parametrize("name", ["course-1-foundations.md",
