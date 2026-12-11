@@ -15,6 +15,12 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * `service/README.md` and `HANDOFF.md` wrote `qwl runs --keep N`, which the command line refuses; the command is
   `qwl runs prune --keep N`. A new test checks that every `qwl` command the documents show is one the command
   line has (605 tests).
+* A managed workflow that needs a package IBM's environment lacks can be planned from an install made with
+  `uv tool install`, as `INSTALL.md`'s is. QWL fetches such wheels with pip, and that install gave it a Python
+  without one: `qwl plan`, `qwl compile` and `qwl deploy` refused every such package as having "no wheel for
+  IBM's managed environment", with advice to build one. The `ibm` and `hpc` installs now include `pip`, and
+  where pip is still missing the refusal says so once, with how to install it. Workflows that need no wheel
+  were not affected, and no approval code changes. A test checks both (606 tests).
 
 ## 0.3.8 (2026-12-11)
 
