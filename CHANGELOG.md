@@ -6,7 +6,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+* The `qwl-socratic-tutor` skill (`skill/qwl-socratic-tutor/`) is removed. It remains in tags `v0.3.0` to
+  `v0.3.8`.
 
 ## 0.3.8 (2026-12-11)
 

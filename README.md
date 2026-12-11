@@ -116,9 +116,7 @@ it on, and a submission must carry the code of the plan that was shown.
 [INSTALL.md](INSTALL.md) sets it up for Claude Code on the web, and
 [AGENTS-SETUP.md](AGENTS-SETUP.md) for your own computer and other agents;
 `skill/quantum-workload/SKILL.md` is the procedure the agent follows, and
-`qwl card` prints the short language reference it learns from.
-`skill/qwl-socratic-tutor/SKILL.md` builds on it to teach one workload as a
-Socratic dialogue, with simulator data and the workload on the bench. A diagram of
+`qwl card` prints the short language reference it learns from. A diagram of
 the package's modules, the skill and the workload bench around a Claude Code
 session is in [DESIGN.md](DESIGN.md#81-the-parts-with-claude-code).
 
