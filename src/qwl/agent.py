@@ -500,6 +500,22 @@ def save_picture(qc, path, style="bw") -> pathlib.Path:
     return path
 
 
+@_guard
+def code(document=None, path=None, inputs=None, backend=None) -> dict:
+    """The short Qiskit listing of a workload: the code a person would write to do what it does, for reading (it
+    is not what QWL runs). With ``backend``, the listing runs on that IBM machine instead of the document's target."""
+    from .listing import Unsupported, listing
+
+    _, a = _analysis(document, path, inputs, backend, None)
+    try:
+        text = listing(a, inputs)
+    except Unsupported as e:
+        raise ToolError(f"qwl_code does not cover this workload: {e}. It covers workloads whose tasks sample or "
+                        "estimate, with circuits written as ops or OpenQASM.") from None
+    return {"language": "python", "code": text,
+            "next": "Show the person this code in full as a python code block, in the conversation."}
+
+
 _SHOW_PICTURE = ("Show the person the file in 'image' as a picture they see at once: send it displayed (rendered in "
                  "the conversation or a side panel), not as an attachment to open, where this client can show files.")
 

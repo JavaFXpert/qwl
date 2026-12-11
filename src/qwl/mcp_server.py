@@ -105,6 +105,16 @@ TOOLS = [
                                        "description": "The picture's style: black and white (bw, the default) "
                                                       "or color, when the person asks for color."},
                              "simulator": _SIMULATOR})},
+    {"name": "qwl_code", "fn": agent.code, "read_only": True,
+     "description": "The Qiskit code behind a workload, for reading: a short Python listing that builds its "
+                    "circuits, compiles them for its target, runs its sample and estimate tasks with Qiskit's "
+                    "primitives and prints its outputs, with a comment naming the part of the YAML each piece "
+                    "comes from. It is not what QWL runs, and nothing is run. Call it when the person asks to see "
+                    "the Qiskit code, and show the code as a python code block. It covers workloads whose tasks "
+                    "sample or estimate, with circuits written as ops or OpenQASM.",
+     "inputSchema": _schema({**_DOC, "backend": {"type": "string", "description": "Show the code for this IBM "
+                                                                                     "machine instead of the "
+                                                                                     "document's target."}})},
     {"name": "qwl_plot", "fn": agent.plot, "read_only": True,
      "description": "Draw one of Qiskit's pictures as a PNG file on the server's machine (the result's 'image' "
                     "gives the path). Of counts: 'histogram', the usual way to show the counts of a run, from a "
