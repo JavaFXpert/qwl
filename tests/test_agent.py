@@ -1361,6 +1361,17 @@ def test_the_server_instructions_say_how_to_format_answers():
     assert "a histogram as a `qwl_plot` picture" in " ".join(skill.split())
 
 
+def test_the_rules_point_to_the_quantum_advantage_tracker_and_how_to_read_it():
+    text = " ".join(mcp_server.INSTRUCTIONS.split())
+    assert "consult the Quantum Advantage Tracker (quantum-advantage-tracker.github.io)" in text
+    assert ("GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 "
+            "https://github.com/quantum-advantage-tracker/quantum-advantage-tracker.github.io") in text
+    assert ("say its status (an open candidate, superseded by a classical result and by which method, or verified) "
+            "and name it") in text
+    assert "open candidates for the frontier, superseded ones for how claims get tested" in text
+    assert "such a run needs a plan and the person's approval like any other" in text   # the tracker is no shortcut
+
+
 def test_the_server_instructions_say_how_to_follow_up_explain_and_point_to_resources():
     text = mcp_server.INSTRUCTIONS
     assert "schedule further checks yourself without being asked" in text and "Never resubmit a" in text

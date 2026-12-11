@@ -132,7 +132,8 @@ def test_the_install_guide_matches_the_package():
     guide = (ROOT / "INSTALL.md").read_text()
     domains = re.search(r"```text\n\s*(quantum\.cloud\.ibm\.com.*?)```", guide, re.S).group(1).split()
     assert domains[:4] == list(agent.IBM_HOSTS)                               # the four hosts qwl status lists,
-    assert domains[4:] == ["www.ibm.com", "www.youtube.com", "i.ytimg.com"]  # then IBM's pages, videos, thumbnails
+    assert domains[4:] == ["www.ibm.com", "www.youtube.com", "i.ytimg.com",    # then IBM's pages, videos, thumbnails
+                           "github.com", "quantum-advantage-tracker.github.io"]  # and the Quantum Advantage Tracker
     script = re.search(r"```bash\n(.*?)```", guide, re.S).group(1)
     assert re.search(r"^QWL_REF=v(\S+)$", script, re.M).group(1) == qwl.__version__   # installs this release
     assert script.count("--allow-submit") == 2                                # both ways of starting the server

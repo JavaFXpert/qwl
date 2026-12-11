@@ -6,7 +6,18 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### The Quantum Advantage Tracker
+
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) point Claude to the
+  Quantum Advantage Tracker (quantum-advantage-tracker.github.io), the community project started by IBM, when the
+  person asks about quantum advantage, utility-scale or frontier experiments, or what is worth trying on a real
+  quantum computer. Claude reads the tracker's data from its GitHub repository (a read-only shallow clone), gives
+  links to the site's pages, says each entry's status (open, superseded by a classical result, or verified) and
+  names it, and chooses entries by what the person is exploring. A tracker model can be tried as a QWL workload
+  from its OpenQASM file; a run on a quantum computer needs a plan and approval like any other.
+* `INSTALL.md`'s Step 1 lists two more allowed domains, `github.com` (for the clone) and
+  `quantum-advantage-tracker.github.io`. Changing `QWL_REF` does not add them: add them in your environment's
+  **Network access**.
 
 ## 0.3.7 (2026-12-11)
 

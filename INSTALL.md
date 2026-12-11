@@ -43,7 +43,7 @@ list. On the **Cloud** tab of the dialog:
 2. If you use a repository, click **+ Add** under **Repositories** and choose it. New sessions in
    this environment then start with it.
 3. Open **Network access**. It is already set to **Limited** with **Allow package managers**
-   checked; leave both as they are. In **Allowed domains**, enter these seven domains, one per line:
+   checked; leave both as they are. In **Allowed domains**, enter these nine domains, one per line:
 
    ```text
    quantum.cloud.ibm.com
@@ -53,6 +53,8 @@ list. On the **Cloud** tab of the dialog:
    www.ibm.com
    www.youtube.com
    i.ytimg.com
+   github.com
+   quantum-advantage-tracker.github.io
    ```
 
 Click **Done** to return to the dialog. Keep it open for Steps 2 and 3.
