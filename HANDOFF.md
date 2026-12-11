@@ -463,7 +463,7 @@ given to it as hashes; the IBM key only through its environment. `service/README
    Mac; it failed before sending anything. Keyed requests go from the Mac; the Shell is for approving,
    resuming and revoking templates and resuming interrupted runs.
 4. *Hardening.* Deploys interrupt runs in flight (resumable with `qwl collect --resume`, by a person
-   today); optional callback to the web app; rate limits; pruning (`qwl runs --keep N`; nothing prunes
+   today); optional callback to the web app; rate limits; pruning (`qwl runs prune --keep N`; nothing prunes
    the simulations' records yet). The region (US East, `virginia`) is set in the blueprint already.
 
 **Decisions the owner has not made.**
