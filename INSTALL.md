@@ -6,7 +6,7 @@ Code session that uses it the QWL tools, the `quantum-workload` skill and access
 account. Claude can then write QWL workloads, simulate them for free, and, after you approve a plan,
 run them on IBM quantum computers.
 
-* **QWL MCP server** (`qwl mcp`): the `qwl_*` tools (card, validate, draw, plot, simulate, backends,
+* **QWL MCP server** (`qwl mcp`): the `qwl_*` tools (card, validate, draw, code, plot, simulate, backends,
   plan, dry run, submit, collect, status, templates).
 * **quantum-workload skill**: teaches Claude the validate → simulate → plan → approve → submit
   workflow.

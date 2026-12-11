@@ -6,7 +6,27 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### The Qiskit code behind a workload
+
+* A new tool, `qwl_code`, gives the Qiskit code behind a workload, for reading: a short Python listing that builds
+  its circuits, runs its sample and estimate tasks with Qiskit's primitives and prints its outputs, with a comment
+  naming the part of the YAML each piece comes from. A Bell state is 26 lines. It is not what QWL runs (QWL's
+  generated script also records jobs, resumes and checks approval codes), and the tool runs nothing.
+  * The circuit code is QWL's own, so the listing builds the same circuits QWL runs; the tests check this for every
+    example and course workload it covers, and run each listing.
+  * Every listing has the shape of IBM's documentation: a backend (the Aer simulator, a fake device or an IBM
+    machine), `generate_preset_pass_manager` to compile, and qiskit-ibm-runtime's `SamplerV2` and `EstimatorV2`;
+    only the backend line changes with the target. With `backend`, the listing is for that IBM machine, and says
+    that running it uses QPU time and is not covered by QWL's plan and approval. Seeds, which only make a run
+    repeat, are left out.
+  * Two course lessons' listings (`average`, `two-questions`) are right but do not run today: qiskit-ibm-runtime
+    0.52's local Estimator fails when a qubit's only gate is a swept `ry`. The tests check that they fail only that
+    way, so they show when it is fixed.
+  * It covers workloads whose tasks sample or estimate, with circuits written as ops or OpenQASM: the six such
+    examples and 22 of the course's 24 workloads. Anything else is refused with the reason.
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) say to call it when
+  the person asks to see the Qiskit code, and to show the code in full as a python code block.
+* The server has thirteen tools (README, AGENTS-SETUP.md, DESIGN.md, INSTALL.md's list of tools).
 
 ## 0.3.6 (2026-12-10)
 

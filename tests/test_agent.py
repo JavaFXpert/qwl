@@ -1093,7 +1093,7 @@ def test_mcp_protocol_basics():
     assert rpc("ping")["result"] == {}
     assert rpc("resources/list")["error"]["code"] == -32601
     tools = rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["qwl_card", "qwl_status", "qwl_validate", "qwl_draw", "qwl_plot", "qwl_simulate", "qwl_plan",
+    assert [t["name"] for t in tools] == ["qwl_card", "qwl_status", "qwl_validate", "qwl_draw", "qwl_code", "qwl_plot", "qwl_simulate", "qwl_plan",
                                           "qwl_backends", "qwl_dry_run", "qwl_submit", "qwl_templates", "qwl_collect"]
     listing = next(t for t in tools if t["name"] == "qwl_backends")
     assert listing["annotations"]["readOnlyHint"] is True and "submits nothing" in listing["description"]
@@ -1163,7 +1163,7 @@ def test_a_real_mcp_client_can_define_check_and_simulate_a_workload(tmp_path):
                 return field(init, "server_info", "serverInfo").name, names, first, fixed, simulated, planned, refused, wrong
 
     server, names, first, fixed, simulated, planned, refused, wrong = asyncio.run(conversation([]))
-    assert server == "qwl" and "qwl_submit" in names and len(names) == 12
+    assert server == "qwl" and "qwl_submit" in names and len(names) == 13
     assert first["valid"] is False and "unknown gate 'cnot'" in first["errors"][0]["message"]
     assert "cx" in first["errors"][0]["message"]                               # the message carries the fix
     assert fixed["valid"] is True
