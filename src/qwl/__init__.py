@@ -6,5 +6,5 @@ plain Qiskit Python plus, where asked, Slurm job scripts or a managed-workflow
 bundle. Generated code has no runtime dependency on this package.
 """
 
-__version__ = "0.3.8"
+__version__ = "0.3.9"
 LANGUAGE_VERSION = "0.3"
