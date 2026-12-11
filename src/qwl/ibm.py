@@ -11,7 +11,70 @@ import json
 import sys
 
 
-def rows(service, min_qubits=None, name=None, circuits=None, spec=None) -> list:
+def describe(backend) -> dict:
+    """What a machine is, from its configuration (no further question to IBM): its processor (family and revision,
+    such as Heron r2), its native two-qubit gate, its speed (CLOPS), whether it runs dynamic circuits, and when it
+    came online. A field the configuration does not give is left out."""
+    out = {}
+    try:
+        config = backend.configuration()
+    except Exception:
+        return out
+    kind = getattr(config, "processor_type", None) or {}
+    if isinstance(kind, dict) and kind.get("family"):
+        label = str(kind["family"])
+        if kind.get("revision") not in (None, ""):
+            label += f" r{kind['revision']}"
+        if kind.get("segment"):
+            label += f" ({kind['segment']})"
+        out["processor"] = label
+    gates = set(getattr(config, "basis_gates", None) or [])
+    two = [g for g in ("cz", "ecr", "cx") if g in gates]
+    if two:
+        out["two_qubit_gate"] = two[0].upper()
+    clops = getattr(config, "clops_h", None) or getattr(config, "clops", None)
+    if isinstance(clops, (int, float)) and clops > 0:
+        out["clops"] = int(clops)
+    supported = set(getattr(config, "supported_instructions", None) or [])
+    if supported:
+        out["dynamic_circuits"] = "if_else" in supported
+    online = getattr(config, "online_date", None)
+    if online:
+        out["online_since"] = str(online)[:10]
+    return out
+
+
+def calibration(backend) -> dict:
+    """The medians of a machine's latest calibration: two-qubit gate error, readout error, T1 and T2, and when it
+    was calibrated. One more question to IBM per machine, so it is asked only for details."""
+    import statistics
+
+    props = backend.properties()
+    if props is None:
+        return {"available": False}
+    data = props.to_dict()
+    two = [prm["value"] for g in data.get("gates", []) if len(g.get("qubits", [])) == 2
+           for prm in g.get("parameters", []) if prm.get("name") == "gate_error" and prm.get("value") is not None
+           and prm["value"] < 1]
+    by_name = {}
+    for qubit in data.get("qubits", []):
+        for prm in qubit:
+            if prm.get("value") is not None:
+                by_name.setdefault(prm["name"], []).append((prm["value"], prm.get("unit")))
+
+    def median(name):
+        values = [v * 1e6 if u == "s" else v for v, u in by_name.get(name, [])]     # times in microseconds
+        return round(statistics.median(values), 6) if values else None
+
+    out = {"available": True,
+           "median_two_qubit_error": round(statistics.median(two), 6) if two else None,
+           "median_readout_error": median("readout_error"),
+           "median_t1_us": median("T1"), "median_t2_us": median("T2"),
+           "calibrated": str(data.get("last_update_date") or "")[:19] or None}
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def rows(service, min_qubits=None, name=None, circuits=None, spec=None, details=False) -> list:
     """The backends this account can use, least busy first.
 
     ``service`` is an ``IBMQuantumComputeService`` (or anything with the same
@@ -30,7 +93,7 @@ def rows(service, min_qubits=None, name=None, circuits=None, spec=None) -> list:
     by_name = {backend.name: backend for backend in found}
     out = []
     for backend in found:
-        row = {"name": backend.name, "qubits": getattr(backend, "num_qubits", None)}
+        row = {"name": backend.name, "qubits": getattr(backend, "num_qubits", None), **describe(backend)}
         try:
             status = backend.status()
             row.update(operational=bool(status.operational), pending_jobs=int(status.pending_jobs),
@@ -40,6 +103,11 @@ def rows(service, min_qubits=None, name=None, circuits=None, spec=None) -> list:
         # IBM's own test for a machine that will run a job now: operational, and its status is "active".
         # One that is operational but in maintenance takes the job and holds it.
         row["ready"] = row["operational"] is True and row["status"] == "active"
+        if details:
+            try:
+                row["calibration"] = calibration(backend)
+            except Exception as e:      # the rest of the row is still worth having
+                row["calibration"] = {"available": False, "reason": f"{type(e).__name__}: {str(e)[:200]}"}
         out.append(row)
     # Machines that will run a job now come first, then those that only accept one, then the rest;
     # within each, by how many jobs are waiting.
@@ -75,7 +143,7 @@ def answer(service, options) -> dict:
         with open(options["--spec"], encoding="utf-8") as fh:
             spec = json.load(fh)
     return {"backends": rows(service, options.get("--min-qubits"), options.get("--name"),
-                             options.get("--circuits"), spec)}
+                             options.get("--circuits"), spec, details=options.get("--details") == "1")}
 
 
 def draw_map(service, options) -> dict:
@@ -188,7 +256,7 @@ def account(service, workflows=None, functions=None) -> dict:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] not in ("backends", "account", "map"):
-        print(json.dumps({"error": "usage: python -m qwl.ibm backends [--min-qubits N] [--name NAME] "
+        print(json.dumps({"error": "usage: python -m qwl.ibm backends [--min-qubits N] [--name NAME] [--details 1] "
                                    "[--circuits FILE --spec FILE]  |  python -m qwl.ibm account  |  "
                                    "python -m qwl.ibm map --name NAME --kind gate_map|error_map --path FILE"}))
         return 2

@@ -273,10 +273,12 @@ def _ask_ibm(arguments, timeout=90, question="backends"):
     return answer[question]
 
 
-def backends(min_qubits=None) -> dict:
-    """The IBM backends this account can use, least busy first. Read-only: nothing is submitted."""
-    arguments = ["--min-qubits", str(int(min_qubits))] if min_qubits else []
-    return {"backends": _ask_ibm(arguments),
+def backends(min_qubits=None, details=False) -> dict:
+    """The IBM backends this account can use, least busy first, each with its processor (family and revision),
+    two-qubit gate, speed and dynamic-circuit support; with ``details``, also the medians of its latest
+    calibration. Read-only: nothing is submitted."""
+    arguments = (["--min-qubits", str(int(min_qubits))] if min_qubits else []) + (["--details", "1"] if details else [])
+    return {"backends": _ask_ibm(arguments, timeout=180 if details else 90),
             "note": "Machines that are ready (operational, and status 'active') come first, sorted by jobs waiting. "
                     "A machine that is operational with another status, such as 'maintenance', accepts a job but may "
                     "hold it until that ends. Queue lengths and statuses change from minute to minute."}
@@ -313,7 +315,8 @@ def _queue(a) -> tuple:
         return no("no operational backend matched")
     row = found[0]
     out = {"checked": True, "backend": row["name"], "qubits": row["qubits"], "operational": row["operational"],
-           "pending_jobs": row["pending_jobs"], "status": row["status"], "ready": row.get("ready")}
+           "pending_jobs": row["pending_jobs"], "status": row["status"], "ready": row.get("ready"),
+           **({"processor": row["processor"]} if row.get("processor") else {})}
     if name == "least_busy":
         out["note"] = "the least busy backend at this moment; the one used is chosen again when the run starts"
     if row["operational"] and not row.get("ready"):

@@ -6,7 +6,30 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### What each quantum computer is
+
+* `qwl_backends` gives each machine's processor (family and revision, such as Heron r2), its native two-qubit
+  gate, its speed (CLOPS), whether it runs dynamic circuits and since when it has been online, all read from the
+  machine's configuration with no further question to IBM. With `details: true` it adds the medians of each
+  machine's latest calibration (two-qubit gate error, readout error, T1, T2) and when it was calibrated, which
+  takes one more question to IBM per machine.
+* A plan's `queue` names the machine's processor, and the rules show it in the plan's table (`ibm_fez (Heron r2)`).
+* QWL's rules say to give each machine's processor when listing them, and, when the person asks for details or
+  help choosing, to weigh the machines against the workload (two-qubit error, dynamic circuits, qubits, queue),
+  recommend one with the reason and leave the choice to the person.
+
+### The Quantum Advantage Tracker
+
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) point Claude to the
+  Quantum Advantage Tracker (quantum-advantage-tracker.github.io), the community project started by IBM, when the
+  person asks about quantum advantage, utility-scale or frontier experiments, or what is worth trying on a real
+  quantum computer. Claude reads the tracker's data from its GitHub repository (a read-only shallow clone), gives
+  links to the site's pages, says each entry's status (open, superseded by a classical result, or verified) and
+  names it, and chooses entries by what the person is exploring. A tracker model can be tried as a QWL workload
+  from its OpenQASM file; a run on a quantum computer needs a plan and approval like any other.
+* `INSTALL.md`'s Step 1 lists two more allowed domains, `github.com` (for the clone) and
+  `quantum-advantage-tracker.github.io`. Changing `QWL_REF` does not add them: add them in your environment's
+  **Network access**.
 
 ## 0.3.7 (2026-12-11)
 
