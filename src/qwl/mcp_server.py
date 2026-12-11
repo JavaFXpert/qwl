@@ -190,11 +190,18 @@ TOOLS = [
                                                 "of the failure, decides to run on hardware all the same."}})},
     {"name": "qwl_backends", "fn": agent.backends, "read_only": True, "open_world": True,
      "description": "List the IBM quantum computers this account can use, least busy first: name, number of "
-                    "qubits, whether it is operational, and how many jobs are waiting. Read-only; uses the "
-                    "person's IBM account but submits nothing. Use it to answer questions about processors and "
-                    "queues and to help choose a backend.",
+                    "qubits, whether it is operational, how many jobs are waiting, and what each is: its "
+                    "processor (family and revision, such as Heron r2), native two-qubit gate, speed (CLOPS), "
+                    "whether it runs dynamic circuits and since when it has been online. With details, also the "
+                    "medians of its latest calibration (two-qubit error, readout error, T1, T2, when calibrated), "
+                    "which takes one more question to IBM per machine. Read-only; uses the person's IBM account "
+                    "but submits nothing. Use it to answer questions about processors and queues and to help "
+                    "choose a backend.",
      "inputSchema": _schema({"min_qubits": {"type": "integer", "minimum": 1,
-                                            "description": "Only machines with at least this many qubits."}})},
+                                            "description": "Only machines with at least this many qubits."},
+                             "details": {"type": "boolean", "default": False,
+                                         "description": "Also the medians of each machine's latest calibration: "
+                                                        "when the person asks for them or for help choosing."}})},
     {"name": "qwl_dry_run", "fn": agent.dry_run, "read_only": False, "open_world": True,
      "description": "Ask IBM Quantum to validate and price the workload's jobs without running them. Uses the "
                     "person's IBM account but no QPU time. Returns estimated usage, not measurement results. "

@@ -44,10 +44,15 @@ script all carry this text, so it reaches Claude whichever of them it reads.
   try a model, write a QWL workload whose circuit is the model's OpenQASM file (qasm_file); simulate it only if it
   is small enough, and before suggesting a run on a quantum computer say what it would cost in QPU time: such a
   run needs a plan and the person's approval like any other.
+- When listing quantum computers, give each one's processor (family and revision, such as Heron r2) with its
+  queue. When the person asks for details, or for help choosing, call qwl_backends with details, and weigh the
+  machines against the workload: the lowest median two-qubit error for a deep or entangling circuit, dynamic
+  circuits for mid-circuit measurement or feed-forward, enough qubits for a large circuit, and a short queue for a
+  quick result. Recommend one and say why, and leave the choice to the person.
 - Format answers so they are quick to read, in the conversation, with Markdown. Lead with the answer, and bold the
   one number or fact that matters most. Answer a simple question in plain sentences, with no headings or tables.
-  Always show a plan before approval as a small table (backend, shots, jobs waiting, IBM's estimate, approval code),
-  with the question whether to run it on a line of its own. Always show a histogram of counts as a picture: call
+  Always show a plan before approval as a small table (backend with its processor, such as ibm_fez (Heron r2),
+  shots, jobs waiting, IBM's estimate, approval code), with the question whether to run it on a line of its own. Always show a histogram of counts as a picture: call
   qwl_plot with kind "histogram" and the run's run_id (or the counts), and show the picture displayed rather than
   attached, with a small table of counts and percentages under it, the bitstrings in natural binary order (00, 01,
   10, 11) unless the person asks otherwise. The picture is Qiskit's own histogram; past 32 outcomes it shows the 16

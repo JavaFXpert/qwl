@@ -792,6 +792,55 @@ def test_backends_are_listed_least_busy_first_and_unusable_ones_last():
     assert [r["name"] for r in ibm.rows(service, min_qubits=100, name="least_busy")] == ["ibm_quiet"]
 
 
+@pytest.mark.skipif(not have("qiskit_ibm_runtime"), reason="qiskit-ibm-runtime not installed")
+def test_each_machine_says_what_it_is_and_its_calibration_comes_only_with_details():
+    import warnings
+
+    from qwl import ibm
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        from qiskit_ibm_runtime.fake_provider import FakeFez, FakeSherbrooke
+        fez, sherbrooke = FakeFez(), FakeSherbrooke()
+    assert ibm.describe(fez) == {"processor": "Heron r2", "two_qubit_gate": "CZ", "clops": 195000,
+                                 "dynamic_circuits": True, "online_since": "2024-05-14"}
+    assert ibm.describe(sherbrooke)["processor"] == "Eagle r3" and ibm.describe(sherbrooke)["two_qubit_gate"] == "ECR"
+    measured = ibm.calibration(fez)
+    assert measured["available"] and 0 < measured["median_two_qubit_error"] < 0.02
+    assert 0 < measured["median_readout_error"] < 0.05 and 50 < measured["median_t1_us"] < 1000
+    assert measured["calibrated"].startswith("2025-")
+
+    class Service:                                   # fake devices stand in for IBM's machines: no network
+        def backends(self, **filters):
+            return [fez, sherbrooke]
+
+    plain = ibm.rows(Service())
+    assert {r["processor"] for r in plain} == {"Heron r2", "Eagle r3"} and not any("calibration" in r for r in plain)
+    detailed = ibm.rows(Service(), details=True)
+    assert all(r["calibration"]["available"] for r in detailed)
+    assert ibm.describe(object()) == {}              # a machine whose configuration cannot be read: no fields, no error
+
+
+def test_the_backends_tool_asks_for_calibration_only_with_details_and_the_plan_names_the_processor(monkeypatch):
+    canned = [{"name": "ibm_fez", "qubits": 156, "operational": True, "pending_jobs": 5, "status": "active",
+               "ready": True, "processor": "Heron r2", "two_qubit_gate": "CZ"}]
+    asked = []
+    monkeypatch.setattr(agent, "_ask_ibm", lambda arguments, timeout=90: asked.append((arguments, timeout)) or canned)
+    agent.backends()
+    agent.backends(min_qubits=100, details=True)
+    assert asked == [([], 90), (["--min-qubits", "100", "--details", "1"], 180)]
+    monkeypatch.setattr(agent, "account_configured", lambda: True)
+    monkeypatch.setenv("QISKIT_IBM_TOKEN", "stand-in-key-for-this-test")
+    assert agent.plan(document=BELL, backend="ibm_fez")["queue"]["processor"] == "Heron r2"
+    tool = next(t for t in mcp_server.TOOLS if t["name"] == "qwl_backends")
+    assert tool["inputSchema"]["properties"]["details"]["type"] == "boolean"
+    text = " ".join(mcp_server.INSTRUCTIONS.split())
+    assert "a small table (backend with its processor, such as ibm_fez (Heron r2), shots, jobs waiting" in text
+    assert "When listing quantum computers, give each one's processor (family and revision, such as Heron r2)" in text
+    assert "call qwl_backends with details, and weigh the machines against the workload" in text
+    assert "Recommend one and say why, and leave the choice to the person" in text
+
+
 def test_the_backends_tool_and_the_queue_line_in_a_plan(monkeypatch):
     canned = [{"name": "ibm_kingston", "qubits": 156, "operational": True, "pending_jobs": 37, "status": "active",
                "ready": True}]

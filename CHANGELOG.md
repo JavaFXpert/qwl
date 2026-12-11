@@ -6,6 +6,18 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+### What each quantum computer is
+
+* `qwl_backends` gives each machine's processor (family and revision, such as Heron r2), its native two-qubit
+  gate, its speed (CLOPS), whether it runs dynamic circuits and since when it has been online, all read from the
+  machine's configuration with no further question to IBM. With `details: true` it adds the medians of each
+  machine's latest calibration (two-qubit gate error, readout error, T1, T2) and when it was calibrated, which
+  takes one more question to IBM per machine.
+* A plan's `queue` names the machine's processor, and the rules show it in the plan's table (`ibm_fez (Heron r2)`).
+* QWL's rules say to give each machine's processor when listing them, and, when the person asks for details or
+  help choosing, to weigh the machines against the workload (two-qubit error, dynamic circuits, qubits, queue),
+  recommend one with the reason and leave the choice to the person.
+
 ### The Quantum Advantage Tracker
 
 * QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) point Claude to the
