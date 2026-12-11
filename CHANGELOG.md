@@ -6,21 +6,44 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-* The `qwl-socratic-tutor` skill (`skill/qwl-socratic-tutor/`) is removed. It remains in tags `v0.3.0` to
-  `v0.3.8`.
-* `INSTALL.md`'s "Updating QWL" says to replace the whole setup script with the guide's and to compare the
-  allowed domains with its list, not to change the `QWL_REF` line alone: releases 0.3.4 and 0.3.5 added steps to
-  the script, and 0.3.6 and 0.3.8 added domains, which a changed `QWL_REF` does not bring. A test holds the
-  section to this.
-* `service/README.md` and `HANDOFF.md` wrote `qwl runs --keep N`, which the command line refuses; the command is
-  `qwl runs prune --keep N`. A new test checks that every `qwl` command the documents show is one the command
-  line has (605 tests).
+Nothing yet.
+
+## 0.3.9 (2026-12-11)
+
+### The release
+
+* Version 0.3.9. `INSTALL.md` installs tag `v0.3.9`, and the web service's pins move to qwl 0.3.9.
+* To update, follow "Updating QWL" in `INSTALL.md`, which now says to replace the whole setup script and to
+  compare the allowed domains. This release changes only the script's `QWL_REF` line, and adds no domains.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.8 must be made again. Other codes and templates are unaffected.
+
+### Managed-workflow wheels from the install guide's setup
+
 * A managed workflow that needs a package IBM's environment lacks can be planned from an install made with
   `uv tool install`, as `INSTALL.md`'s is. QWL fetches such wheels with pip, and that install gave it a Python
   without one: `qwl plan`, `qwl compile` and `qwl deploy` refused every such package as having "no wheel for
   IBM's managed environment", with advice to build one. The `ibm` and `hpc` installs now include `pip`, and
   where pip is still missing the refusal says so once, with how to install it. Workflows that need no wheel
-  were not affected, and no approval code changes. A test checks both (606 tests).
+  were not affected, and the fix itself changes no approval code. A test checks both (606 tests).
+
+### Updating QWL takes the whole script and the domains
+
+* `INSTALL.md`'s "Updating QWL" says to replace the whole setup script with the guide's and to compare the
+  allowed domains with its list, not to change the `QWL_REF` line alone: releases 0.3.4 and 0.3.5 added steps to
+  the script, and 0.3.6 and 0.3.8 added domains, which a changed `QWL_REF` does not bring. A test holds the
+  section to this.
+
+### The commands the documents show
+
+* `service/README.md` and `HANDOFF.md` wrote `qwl runs --keep N`, which the command line refuses; the command is
+  `qwl runs prune --keep N`. A new test checks that every `qwl` command the documents show is one the command
+  line has (605 tests).
+
+### The qwl-socratic-tutor skill is removed
+
+* The `qwl-socratic-tutor` skill (`skill/qwl-socratic-tutor/`) is removed. It remains in tags `v0.3.0` to
+  `v0.3.8`.
 
 ## 0.3.8 (2026-12-11)
 
