@@ -153,6 +153,38 @@ def test_the_install_guide_matches_the_package():
     assert not re.search(r"QWL_REF=v\d", updating)                             # no tag here to go out of date
 
 
+def test_the_documents_write_commands_the_command_line_has(capsys):
+    """Every ``qwl COMMAND`` a document shows is a command of the command line, with the word it needs after it
+    (``qwl runs prune``, ``qwl template plan``). The changelog's past entries are left as they were written."""
+    from qwl import cli
+
+    def accepts(*words):
+        with pytest.raises(SystemExit) as stopped:
+            cli.main([*words, "--help"])
+        capsys.readouterr()
+        return stopped.value.code == 0
+
+    shown = {}
+    for path in sorted(ROOT.rglob("*.md")):
+        inside = path.relative_to(ROOT).parts
+        if path.name == "CHANGELOG.md" or any(part.startswith(".") or part in ("build", "node_modules") for part in inside):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for said in re.findall(r"`(qwl [^`\n]+)`", text) + re.findall(r"^\s*(qwl [a-z].*)$", text, re.M):
+            words = said.split()[1:3]
+            if words[0].startswith("-"):
+                continue                                                      # qwl --version
+            if words[0] in ("runs", "template"):                              # these take an action next
+                words = (words + [""])[:2]
+                words[1] = words[1].strip(",")
+            else:
+                words = words[:1]
+            shown.setdefault(tuple(words), str(path.relative_to(ROOT)))
+    assert len(shown) > 15, shown
+    for words, where in sorted(shown.items()):
+        assert accepts(*words), f"{where} shows 'qwl {' '.join(words)}', which the command line does not have"
+
+
 @pytest.mark.parametrize("name", ["course-1-foundations.md",
                                   "course-2-real-machines.md",
                                   "course-3-algorithms.md", "course-4-solving-problems.md", "README.md"])

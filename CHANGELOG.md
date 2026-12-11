@@ -12,6 +12,9 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   allowed domains with its list, not to change the `QWL_REF` line alone: releases 0.3.4 and 0.3.5 added steps to
   the script, and 0.3.6 and 0.3.8 added domains, which a changed `QWL_REF` does not bring. A test holds the
   section to this.
+* `service/README.md` and `HANDOFF.md` wrote `qwl runs --keep N`, which the command line refuses; the command is
+  `qwl runs prune --keep N`. A new test checks that every `qwl` command the documents show is one the command
+  line has (605 tests).
 
 ## 0.3.8 (2026-12-11)
 

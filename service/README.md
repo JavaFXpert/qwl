@@ -359,7 +359,7 @@ stood in.
   The service has no TLS of its own: put it behind a proxy that terminates HTTPS, so keys never travel
   in the clear.
 * **Disk.** Every simulation leaves a record under `QWL_HOME/.qwl`. Prune them from `QWL_HOME` with
-  `qwl runs --keep N`.
+  `qwl runs prune --keep N`.
 
 ## As an image, and on Render
 
