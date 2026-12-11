@@ -6,6 +6,19 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.8 (2026-12-11)
+
+### The release
+
+* Version 0.3.8. `INSTALL.md` installs tag `v0.3.8`, and the web service's pins move to qwl 0.3.8.
+* `INSTALL.md`'s Step 1 lists two more allowed domains: `github.com` and `quantum-advantage-tracker.github.io`.
+  Changing `QWL_REF` does not add them: add them yourself in your environment's **Network access**, under
+  **Allowed domains**. Without them QWL still works; Claude cannot read the Quantum Advantage Tracker.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.7 must be made again. Other codes and templates are unaffected.
+
 ### What each quantum computer is
 
 * `qwl_backends` gives each machine's processor (family and revision, such as Heron r2), its native two-qubit
