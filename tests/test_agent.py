@@ -264,6 +264,49 @@ def test_draw_returns_text_diagrams():
 
 
 @ideal
+def test_a_document_that_cannot_be_run_yet_is_drawn_where_its_circuits_are_sound(tmp_path, capsys):
+    """A learner's first circuit often has no measurement, or no task yet. That is when a picture helps most,
+    and a document that does not validate used to have none."""
+    unmeasured = BELL.replace("      - measure_all\n", "")
+    assert unmeasured != BELL
+    out = agent.draw(document=unmeasured)
+    assert out["valid"] is False and "has no measurements" in out["errors"][0]["message"]
+    assert "┤ H ├" in out["circuits"]["bell"] and "M" not in out["circuits"]["bell"]     # drawn as written
+    assert "cannot be run yet" in out["drawn"] and "cannot be run yet" in out["next"]
+    # a document with circuits and no task yet
+    only_circuits = yaml.safe_dump({k: v for k, v in yaml.safe_load(BELL).items() if k in ("qwl", "name", "circuits")})
+    out = agent.draw(document=only_circuits)
+    assert out["valid"] is False and "'tasks' is a required property" in out["errors"][0]["message"]
+    assert "┤ H ├" in out["circuits"]["bell"]
+    with pytest.raises(agent.ToolError, match="no circuit named 'nope'"):
+        agent.draw(document=only_circuits, circuit="nope")
+    # where a circuit itself is at fault there is nothing to draw: the errors, as before
+    out = agent.draw(document=BELL.replace("cx: [0, 1]", "cx: [0, 7]"))
+    assert out["valid"] is False and "circuits" not in out and "drawn" not in out
+    # a valid document is answered as it always was
+    assert sorted(agent.draw(document=BELL)) == ["circuits"]
+    # the picture comes too, and the tool says both things
+    if have("matplotlib", "pylatexenc"):
+        out = agent.draw(document=unmeasured, image="png")
+        assert pathlib.Path(out["images"]["bell"]).read_bytes().startswith(b"\x89PNG")
+        assert out["next"].startswith("Show the person each file in 'images'") and "cannot be run yet" in out["next"]
+    tool = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                              "params": {"name": "qwl_draw", "arguments": {"document": unmeasured}}})["result"]
+    assert tool["isError"] is False and tool["structuredContent"]["valid"] is False
+    assert "bell" in tool["structuredContent"]["circuits"]
+    assert "is drawn all the same where its circuits are sound" in " ".join(
+        mcp_server._BY_NAME["qwl_draw"]["description"].split())
+    # the command line: the drawing on standard output, the reason on standard error, and status 1
+    file = tmp_path / "unmeasured.qwl.yaml"
+    file.write_text(unmeasured)
+    assert cli.main(["draw", str(file)]) == 1
+    shown = capsys.readouterr()
+    assert "┤ H ├" in shown.out and "cannot be run yet" in shown.err and "has no measurements" in shown.err
+    file.write_text(BELL)
+    assert cli.main(["draw", str(file)]) == 0 and capsys.readouterr().err == ""
+
+
+@ideal
 @pytest.mark.parametrize("kind, start", [("svg", b"<?xml"), ("png", b"\x89PNG")])
 def test_draw_can_also_save_a_picture_of_each_circuit(kind, start):
     pytest.importorskip("matplotlib")

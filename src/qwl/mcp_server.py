@@ -94,7 +94,9 @@ TOOLS = [
      "description": "Draw the workload's circuits, to show the person what was built: always as text, and with "
                     "'image' also as a picture of each circuit (an SVG or PNG file on the server's machine; the "
                     "result's 'images' gives the paths). Show the person the picture, displayed rather than attached, "
-                    "where this client can show files, and the text drawing where it cannot.",
+                    "where this client can show files, and the text drawing where it cannot. A document that is "
+                    "not valid yet (it has no task, or a task of it is refused) is drawn all the same where its "
+                    "circuits are sound: the result then has valid=false and the errors beside the drawings.",
      "inputSchema": _schema({**_DOC, "circuit": {"type": "string", "description": "One circuit; default all."},
                              "compiled": {"type": "boolean", "description": "Draw as compiled for the target."},
                              "image": {"type": "string", "enum": ["png", "svg"],

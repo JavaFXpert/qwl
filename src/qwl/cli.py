@@ -803,8 +803,15 @@ def main(argv=None):
                 fh.write(STARTER.format(file=path, name=name))
             print(f"wrote {path}\nnext:  qwl run {path}")
             return 0
-        a = _analyze(args, quiet=args.cmd in ("plan", "show", "draw"),
-                     built=args.cmd == "validate" and not args.static)
+        not_valid = None
+        if args.cmd == "draw":      # a document that cannot be run yet is drawn where its circuits are sound
+            from .agent import drawable
+
+            a, not_valid = drawable(load(args.workload, profiles=args.profile, sets=parse_sets(args.set),
+                                         backend=args.backend, simulator=args.simulator))
+        else:
+            a = _analyze(args, quiet=args.cmd in ("plan", "show"),
+                         built=args.cmd == "validate" and not args.static)
         if args.cmd == "validate":
             print(f"{args.workload}: valid ({len(a.tasks)} task(s), {len(a.circuits)} circuit(s))")
         elif args.cmd == "plan":
@@ -855,6 +862,10 @@ def main(argv=None):
                     except ImportError as e:
                         print(f"no picture: matplotlib and pylatexenc are needed ({e}); install qwl[ibm]")
                 print()
+            if not_valid:
+                print("The circuits are drawn as written, but this document is not valid and cannot be run yet:",
+                      file=sys.stderr)
+                raise QwlError(not_valid)
         elif args.cmd == "compile":
             approval = None
             if a.runtime == "managed_workflow" and _uses_qpu_time(a, argparse.Namespace(dry_run=False)):
