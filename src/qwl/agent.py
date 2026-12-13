@@ -445,19 +445,54 @@ def plan(document=None, path=None, inputs=None, backend=None, simulator=None, al
     return plan_of(a, allow_failed_expect=bool(allow_failed_expect))
 
 
+_CIRCUITS_NEED = ("qwl", "name", "inputs", "circuits", "target", "requires", "x-source")
+NOT_VALID_BUT_DRAWN = ("This document is not valid, so it cannot be run yet: 'errors' says why. Its circuits are sound, "
+                       "and they are drawn as they are written.")
+
+
+def circuits_alone(surface):
+    """For a document that is not valid: the analysis of its circuits by themselves, if they are sound, so that
+    they can be drawn before the document can be run (it has no task yet, or a task of it is refused). None when
+    the circuits are at fault. What a circuit is built from is kept (inputs, the target, what the workload
+    requires); the tasks, outputs and expectations are left out, and one task that is never run stands in for
+    them, since a document has to have one."""
+    if not isinstance(surface, dict) or not isinstance(surface.get("circuits"), dict) or not surface["circuits"]:
+        return None
+    kept = {key: surface[key] for key in _CIRCUITS_NEED if key in surface}
+    kept["tasks"] = {"drawn_not_run": {"launch": ["true"]}}
+    a = analyze(kept)
+    return a if a.ok else None
+
+
+def drawable(surface) -> tuple:
+    """-> (the analysis to draw from, the problems that keep the document from running or None). Raises QwlError
+    when nothing can be drawn: the circuits themselves are at fault."""
+    a = analyze(surface)
+    if a.ok:
+        return a, None
+    whole = QwlError(a.errors)
+    alone = circuits_alone(surface)
+    if alone is None:
+        raise whole
+    return alone, whole.problems
+
+
 @_guard
 def draw(document=None, path=None, inputs=None, circuit=None, compiled=False, simulator=None, image=None,
          style="bw") -> dict:
     """Drawings of the workload's circuits: text always, and with ``image`` ("svg" or "png") a picture of each,
     saved as a file under the QWL home, whose path is returned for the agent to show the person. ``style``:
-    "bw" (black and white, the default) or "color" (Qiskit's colored drawing)."""
+    "bw" (black and white, the default) or "color" (Qiskit's colored drawing). A document that is not valid is
+    drawn all the same where its circuits are sound: the result then has ``valid: false`` and the errors beside
+    the drawings."""
     from .cli import _missing, _module
 
     if image not in (None, "", "svg", "png"):
         raise ToolError(f"image must be 'svg' or 'png', not {image!r}")
     if style not in PICTURE_STYLES:
         raise ToolError(f"style must be one of {sorted(PICTURE_STYLES)}, not {style!r}")
-    _, a = _analysis(document, path, inputs, None, simulator)
+    src = _source(document, path)
+    a, problems = drawable(load(src, sets=dict(inputs) if inputs else None, simulator=simulator))
     names = [circuit] if circuit else list(a.circuits)
     for name in names:
         if name not in a.circuits:
@@ -478,6 +513,11 @@ def draw(document=None, path=None, inputs=None, circuit=None, compiled=False, si
         except ImportError as e:
             out["images_unavailable"] = (f"pictures need matplotlib and pylatexenc, which are not installed here "
                                          f"({e}); install qwl[ibm] to have them. The text drawings are in 'circuits'.")
+    if problems:
+        out = {**report.invalid(problems), **out, "drawn": NOT_VALID_BUT_DRAWN}
+        out["next"] = ((out["next"] + " " if "next" in out else "")
+                       + "Tell the person that this document cannot be run yet, and what 'errors' says is missing "
+                         "or wrong.")
     return out
 
 

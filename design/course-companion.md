@@ -1,7 +1,8 @@
 # A course companion: the design
 
-Status: agreed, not yet built. Nothing here is implemented. It is written against `main` at 0.3.9, after
-two lessons were tried by hand on 2026-12-12 (below). The owner made its decisions on 2026-12-12 and
+Status: agreed, and being built in its order of implementation. Item 1 is built (`qwl_draw` draws a circuit that
+cannot yet be run); nothing else here is implemented. It is written against `main` at 0.3.9, after two
+lessons were tried by hand on 2026-12-12 (below). The owner made its decisions on 2026-12-12 and
 2026-12-13; they are at the end.
 
 ## The problem
@@ -248,11 +249,11 @@ it is the student's and Claude's, as for any file of theirs. Coming back, in a n
 restart, `qwl_course` reads it and gives the step in hand. The record is an honest learner's place,
 not a lock: a student can edit it, as they can ask Claude anything directly.
 
-**`qwl_draw` draws a circuit that cannot yet be run.** Today it refuses a document that does not
-validate. A circuit that a `sample` task is refused for, having no measurement, has no picture, and
-neither has a document with no task yet. It would draw every circuit that builds, and say beside the
-drawing that the document is not valid and why.
-This is a change to a tool, not to the language, and it is useful outside a course.
+**`qwl_draw` draws a circuit that cannot yet be run** (built). It used to refuse a document that does
+not validate, so a circuit that a `sample` task is refused for, having no measurement, had no picture,
+and neither had a document with no task yet. It now draws the circuits of such a document where they
+are sound, and says beside the drawing that the document is not valid and why. This is a change to a
+tool, not to the language, and it is useful outside a course.
 
 **The teaching instructions.** Most arrive with the step, in `next`, as a plan's and a waiting run's
 do: this is the text, show it; ask this, wait; do not run before the prediction. The few rules that

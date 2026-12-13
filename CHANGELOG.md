@@ -6,9 +6,25 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+### A course companion: the design
+
 * A design, `design/course-companion.md`: a companion that takes a student through a course one
   step at a time in a Claude Code session, with the server holding the student's place and judging circuits
-  and results. Its decisions are made; nothing in it is implemented yet.
+  and results. Its decisions are made; the first item of its order of work is the one below.
+
+### A circuit that cannot be run yet can be drawn
+
+* `qwl_draw` and `qwl draw` draw the circuits of a document that is not valid, where the circuits themselves are
+  sound: a document with no task yet, or one whose task is refused, such as a `sample` of a circuit that
+  measures nothing. Before, such a document had no drawing, only its errors. The tool's result then has
+  `valid: false`, the errors, the drawings (and pictures, with `image`), `drawn` saying that the document cannot
+  be run yet, and a `next` that says to tell the person so. The command prints the drawings, then what keeps the
+  document from running, with exit status 1. Where a circuit is at fault, the answer is the errors, as before.
+  A valid document is answered exactly as before.
+* The circuits are checked by themselves for this, with the document's inputs, target and requirements. The
+  validator and the generated script are unchanged, so no approval code changes.
+* `SPEC.md`'s row for `qwl draw` also gains `--image` and `--style`, which it had lacked since 0.3.2 and 0.3.3.
+  A test covers the tool, the server and the command (607 tests).
 
 ## 0.3.9 (2026-12-11)
 
