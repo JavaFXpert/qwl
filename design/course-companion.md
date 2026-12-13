@@ -1,7 +1,8 @@
-# A course companion: a design for review
+# A course companion: the design
 
-Status: proposal. Nothing here is implemented. It is written against `main` at 0.3.9, after two lessons
-were tried by hand on 2026-12-12 (below), and it ends with the decisions I need from you before any code.
+Status: agreed, not yet built. Nothing here is implemented. It is written against `main` at 0.3.9, after
+two lessons were tried by hand on 2026-12-12 (below). The owner made its decisions on 2026-12-12 and
+2026-12-13; they are at the end.
 
 ## The problem
 
@@ -50,7 +51,8 @@ working from an outline, the owner as the student, with the tools of 0.3.9 and n
 * A student's question reached a lesson's optional maths early. Material of that kind is better drawn
   on when asked for than placed as a last step.
 
-Not tried: a challenge attempt that fails, and coming back to a lesson in a new session.
+Not tried: a challenge attempt that fails, and coming back to a lesson in a new session. Both are to be
+tried by hand once the companion is built, with the rest of its testing by hand.
 
 ## The design on one page
 
@@ -201,7 +203,7 @@ its own repository can test itself without QWL's test suite (below, "How it is t
 
 ## The engine
 
-**Two tools**, both free and neither contacting IBM. The names are for review.
+**Two tools**, both free and neither contacting IBM.
 
 * `qwl_course`: the courses in reach, where the student is in each, and the step in hand with what to
   do about it. Read-only.
@@ -337,30 +339,38 @@ to say.
 
 ## Decided
 
-On 2026-12-12 and 2026-12-13, by the owner:
+By the owner, on 2026-12-12 and 2026-12-13.
+
+**The scope.**
 
 * Part 1 first: six lessons, simulators only, on Claude Code on the web.
-* The student has to ask for the measurement. A slip is taught in full once.
-* `qwl_draw` draws a circuit that cannot yet be run.
-* Progress is a file in the student's repository.
-* The engine lives in this repository, in the package. A course is a folder the engine is pointed at,
-  and Part 1 stays in this repository until a second course starts.
 * The companion's words are written for it. `tutorials/` is not changed.
 
-## Decisions I need from you
+**The student's side.**
 
-1. **The names**: `qwl_course` and `qwl_course_step` for the tools, `course.yaml` for the script,
-   `companion: "1"` for its format.
-2. **Where Part 1's folder sits** in this repository. I suggest `courses/foundations/`.
-3. **How a course reaches a session.** I suggest a line in the setup script that fetches the course's
-   folder from the default branch of its repository, apart from `QWL_REF`, so that a course changes
-   without a release of QWL. The other way is to fetch it at `QWL_REF`, which ties every change of
-   wording to a release.
-4. **The record's file**: I suggest `.qwl-course/foundations.json` in the student's repository, and
-   that the companion offers to commit it at the end of each lesson.
-5. **Where the general teaching rules come from**: with the first step, from the package (suggested),
-   or a second skill installed by the setup script.
-6. **How far "equivalent" reaches.** I suggest circuits of up to 8 qubits with no measurement or
-   branching before their end; beyond that, only identical passes.
-7. **Whether to try the two untried cases by hand first** (a challenge that fails, coming back in a
-   new session), before item 3 is built.
+* The student has to ask for the measurement. A slip is taught in full once.
+* Progress is a file in the student's repository: `.qwl-course/foundations.json` for Part 1. The
+  companion offers to commit it at the end of each lesson.
+
+**The engine.**
+
+* It lives in this repository, in the package.
+* The tools are `qwl_course` and `qwl_course_step`. The script is `course.yaml`, and its format is
+  `companion: "1"`.
+* The general teaching rules come with the first step of a session, from the package. No second skill
+  is installed, and the setup script of `INSTALL.md` gains nothing for them.
+* "Equivalent" reaches circuits of up to 8 qubits with no measurement or branching before their end.
+  Beyond that, only identical passes.
+* `qwl_draw` draws a circuit that cannot yet be run.
+
+**Courses.**
+
+* A course is a folder the engine is pointed at. Part 1's is `courses/foundations/` in this
+  repository, and stays here until a second course starts.
+* A course reaches a session by a line in the setup script that fetches its folder from the default
+  branch of its repository, apart from `QWL_REF`, so that a course changes without a release of QWL.
+
+**Testing by hand.**
+
+* The two untried cases, a challenge that fails and coming back in a new session, are tried once the
+  companion is built, with the rest of its testing by hand, not before.
