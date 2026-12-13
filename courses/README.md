@@ -1,0 +1,164 @@
+# Courses for the companion
+
+A course is a folder that the QWL companion takes a student through, one step at a time, in a Claude Code
+session. [design/course-companion.md](../design/course-companion.md) has the design and its reasons. This
+page describes a course's folder and the format of its script.
+
+**What is built today:** the format, and the check of a course (`qwl course check`). The tools that teach
+from a course, hand out one step at a time and keep a student's place are not built yet.
+
+| Course | Folder | Lessons written |
+|---|---|---|
+| Part 1: Foundations | [foundations/](foundations/course.yaml) | 1 and 2 of 6 |
+
+The reading version of the same lessons is [tutorials/](../tutorials/README.md). The companion's words are
+written for it; the two share their workloads, and a test holds them to that.
+
+## A course's folder
+
+```
+foundations/
+  course.yaml            the script
+  workloads/             one QWL document for each circuit the script names: coin.qwl.yaml, bell.qwl.yaml, ...
+```
+
+A workload is a complete QWL document, with its task. It names no machine: Part 1 runs on simulators. The
+student is responsible for the circuit, measurement included; the task, with its number of shots, is the
+lesson's.
+
+## Checking a course
+
+```
+qwl course check courses/foundations
+```
+
+It contacts nobody and leaves nothing behind. It checks that:
+
+* the script is well formed, and every workload it names is there and validates;
+* an experiment that starts from another circuit does not build the same circuit;
+* each experiment's run, on the ideal simulator, shows what the script says it shows, which is what makes
+  the expected prediction the right one;
+* each clickable check's answer is one of its choices;
+* each challenge's solution passes, and the circuit the challenge starts from does not.
+
+It notes a workload that no step names, and a workload that names code or a program to run. `--json`
+gives the result as data. `qwl course schema` prints the script's JSON Schema, which is also in
+[schema/companion-1.schema.json](../schema/companion-1.schema.json).
+
+## The script
+
+`course.yaml` is one YAML document.
+
+| Key | Meaning |
+|---|---|
+| `companion` | The format the script is written in: `"1"`. A QWL given a newer format than it reads says so and stops. |
+| `course` | The course's name, in lowercase letters, digits, `-` and `_`. |
+| `title` | Its title, as the student sees it. |
+| `needs` | What it runs on. Format 1: `simulator`. |
+| `lessons` | The lessons, in order. |
+
+A lesson:
+
+| Key | Meaning |
+|---|---|
+| `id`, `title` | Its name and its title. |
+| `after` | The lesson that comes before it. |
+| `goal` | What the student can do when the lesson is done. |
+| `new_words` | The words the lesson introduces. |
+| `steps` | Its steps, in order. Each is one of the four kinds below. |
+| `asides` | Material to draw on when a student's question calls for it, each under a name. Not steps. |
+
+### `tell`
+
+```yaml
+- tell: |
+    **X** is the gate that flips a qubit: 0 becomes 1 and 1 becomes 0.
+```
+
+An idea, in the words the student is shown (Markdown). Done when it has been shown. Write it so that it
+does not answer a prediction that follows.
+
+### `experiment`
+
+```yaml
+- experiment: bell
+  request: An entangled pair, made by putting the control into superposition and then using a CX.
+  wording: own
+  reading:
+    - "`cx: [0, 1]` is one gate on two qubits, written control first, then target."
+  predict: The circuit will be run 1000 times. Which answers will appear now?
+  choices: [all four about equally, only 00 and 11, only 01 and 10]
+  outcome: only 00 and 11
+  shows: {outcomes: ["00", "11"], each_at_least: 0.4}
+  notice:
+    - Only `00` and `11` appear. The two qubits never disagree.
+```
+
+The student asks for a circuit; the companion builds only what was asked and shows it; the student
+predicts; it is run; the companion says what to notice. Done when the circuit built is the lesson's, and it
+has been run.
+
+| Key | Meaning |
+|---|---|
+| `experiment` | The workload the experiment builds: `workloads/NAME.qwl.yaml`. |
+| `request` | The goal the student is told, in concepts. Leave out what the student should think of: neither request of lesson 2 mentions measuring. |
+| `wording` | `own`: the student words the request. `given`: they send `send` as written, which suits the first experiment of a course. |
+| `send` | With `wording: given`, the request to send. |
+| `from` | The workload the experiment starts from: the request is then a change to that circuit, and everything else in it is kept. Without it the circuit is new and the request has to say everything. |
+| `reading` | Said when the document and the drawing are shown, before the run. |
+| `predict`, `choices` | The question asked before the run, and two to four answers to choose from. Any answer moves on. |
+| `outcome` | The choice the simulator gives. |
+| `shows` | What the run's counts show, which makes `outcome` the right choice (below). The check of a course runs the workload and holds the script to this. |
+| `notice` | Said after the run. |
+
+### `check`
+
+```yaml
+- check: In the answer 01, which qubit gave the 1?
+  choices: [qubit 0, qubit 1]
+  answer: qubit 0
+
+- check: Is each qubit of the pair, taken on its own, still random? How do the counts show it?
+  passes_when: Says yes, and points to one qubit giving 0 in about half of the shots and 1 in the other half.
+```
+
+A question with a right answer, of one of two kinds. With `choices` and `answer` it is a clickable
+question, and no judgement is needed. With `passes_when` the student types an answer, and Claude judges it
+against the rule, which says what a passing answer has to contain. How strict the check is depends on how
+the rule is written. Done when the answer is right.
+
+### `challenge`
+
+```yaml
+- challenge: Change the circuit so that the two qubits always disagree, with each of them still random on its own.
+  from: bell
+  passes_when: {outcomes: ["01", "10"], each_at_least: 0.4}
+  solution: bell-disagree
+```
+
+A result to reach. The student works out what to ask for, and any circuit whose run passes will do. Done
+when a run passes.
+
+| Key | Meaning |
+|---|---|
+| `challenge` | The result to reach, as the student is told it. Say all of it: "always disagree" alone is met by a circuit with no superposition in it. |
+| `from` | The workload whose circuit the student starts from. |
+| `passes_when` | What a run's counts have to show (below). |
+| `solution` | A workload that passes, for the check of a course. |
+
+What a student needs to know and cannot work out, such as a gate they have not met, goes in a `tell`
+before the challenge.
+
+### What a run shows
+
+`shows` and `passes_when` (of a challenge) are the same rule, about the counts of a run:
+
+| Key | Meaning |
+|---|---|
+| `outcomes` | The outcomes that appear: these and no others. |
+| `each_at_least` | The share of the shots each of them has at least, such as `0.4`. |
+| `of` | The output that holds the counts, where the workload has several. |
+
+So `{outcomes: ["0"]}` is "0 every time", and `{outcomes: ["0", "1"], each_at_least: 0.4}` is "about half
+each". The rule is the course's own, not a workload's `expect`: an expectation cannot say that an outcome
+has to appear, or compare one count.

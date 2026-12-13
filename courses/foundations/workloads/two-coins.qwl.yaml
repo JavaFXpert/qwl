@@ -1,0 +1,14 @@
+qwl: "0.3"
+name: two-coins
+circuits:
+  coins:
+    qubits: 2
+    ops:
+      - h: [0, 1]
+      - measure_all
+tasks:
+  toss:
+    sample: coins
+    shots: 1000
+outputs:
+  histogram: ${tasks.toss.counts}

@@ -26,6 +26,28 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * `SPEC.md`'s row for `qwl draw` also gains `--image` and `--style`, which it had lacked since 0.3.2 and 0.3.3.
   A test covers the tool, the server and the command (607 tests).
 
+### A course's script, and the check of a course
+
+* A course for the companion is a folder: `course.yaml`, its script, and `workloads/`. The script is lessons made
+  of steps of four kinds: `tell`, `experiment` (the student asks for a circuit, sees it, predicts, and it is
+  run), `check` (clickable, or typed and judged against a rule) and `challenge` (a result to reach), with
+  `asides` to draw on. `courses/README.md` describes the format, and `schema/companion-1.schema.json` is its
+  JSON Schema.
+* `qwl course check FOLDER` checks a course: the script is well formed, every workload it names validates, an
+  experiment that starts from another circuit builds a different one, each experiment's run on the ideal
+  simulator shows what the script says it shows, and each challenge's solution passes while the circuit it
+  starts from does not. It contacts nobody, and its simulations leave no run behind. `--json` gives the result
+  as data, and `qwl course schema` prints the schema.
+* Part 1's first two lessons are written for the companion, in `courses/foundations/`, with their six
+  workloads. Four of them are the reading course's own documents, and a test holds them to that; `tutorials/` is
+  unchanged.
+* What a run shows is said with a rule of the course's own (`outcomes`, `each_at_least`), not with a workload's
+  `expect` as the design first said: an expectation cannot say that an outcome has to appear, or compare one
+  count. The design is brought up to date.
+* This is item 2 of the companion's order of work. Nothing teaches from a course yet: the tools that hand out
+  one step at a time and keep a student's place are item 3. The server's tools and the language are unchanged,
+  and no approval code changes. Seven tests (614 tests).
+
 ## 0.3.9 (2026-12-11)
 
 ### The release

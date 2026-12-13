@@ -1,0 +1,16 @@
+qwl: "0.3"
+name: three-h
+circuits:
+  thrice:
+    qubits: 1
+    ops:
+      - h: 0
+      - h: 0
+      - h: 0
+      - measure_all
+tasks:
+  toss:
+    sample: thrice
+    shots: 1000
+outputs:
+  histogram: ${tasks.toss.counts}

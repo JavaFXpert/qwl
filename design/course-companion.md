@@ -1,9 +1,10 @@
 # A course companion: the design
 
-Status: agreed, and being built in its order of implementation. Item 1 is built (`qwl_draw` draws a circuit that
-cannot yet be run); nothing else here is implemented. It is written against `main` at 0.3.9, after two
-lessons were tried by hand on 2026-12-12 (below). The owner made its decisions on 2026-12-12 and
-2026-12-13; they are at the end.
+Status: agreed, and being built in its order of implementation. Items 1 and 2 are built: `qwl_draw` draws
+a circuit that cannot yet be run, and a course's script has its format and its check, with lessons 1 and 2
+of Part 1 written (courses/README.md). Nothing teaches from a course yet. It is written against `main` at
+0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner made its decisions on
+2026-12-12 and 2026-12-13; they are at the end.
 
 ## The problem
 
@@ -96,9 +97,12 @@ lessons:
       - experiment: two-coins
         request: Two qubits that have nothing to do with each other, each put through an H gate.
         wording: own
+        reading:
+          - "`h: [0, 1]` is one gate applied to a list of qubits: an H on qubit 0 and an H on qubit 1."
         predict: Which answers will appear?
         choices: [only 00 and 11, all four about equally, only 00]
         outcome: all four about equally
+        shows: {outcomes: ["00", "01", "10", "11"], each_at_least: 0.15}
         notice:
           - All four answers appear, about a quarter each.
           - Answers are read right to left. In 10, the right-hand character is qubit 0.
@@ -117,6 +121,7 @@ lessons:
         predict: Which answers will appear now?
         choices: [all four about equally, only 00 and 11, only 01 and 10]
         outcome: only 00 and 11
+        shows: {outcomes: ["00", "11"], each_at_least: 0.4}
         notice:
           - Only 00 and 11 appear. The two qubits never disagree.
 
@@ -125,10 +130,9 @@ lessons:
 
       - tell: X is the gate that flips a qubit. 0 becomes 1 and 1 becomes 0.
 
-      - challenge: Change the circuit so that the two qubits always disagree.
+      - challenge: Change the circuit so that the two qubits always disagree, with each of them still random on its own.
         from: bell
-        passes_when:
-          - {value: "${tasks.readout.counts}", only_keys: ["01", "10"]}
+        passes_when: {outcomes: ["01", "10"], each_at_least: 0.4}
         solution: bell-disagree
 
       - tell: |
@@ -136,8 +140,6 @@ lessons:
           strange. Lesson 6 settles it.
 
     asides:
-      - reading the document: h on a list of qubits. cx is written control first, then target.
-      - reading the drawing: The dot is the control, and the box marked X is the target.
       - the maths: Why the pair cannot be written as one qubit's state beside the other's.
 ```
 
@@ -158,24 +160,31 @@ it, and may offer at the end of a lesson.
   The student is responsible for the circuit, measurement included. The task, with its number of
   shots, is the lesson's.
 * `request` is the goal the student is told, in concepts. With `wording: given` (the first experiment
-  of a course) the student is given a request to send as written. With `wording: own` they word it.
+  of a course) the student is given a request to send as written, which is `send`. With `wording: own`
+  they word it.
 * `from` names the workload the experiment starts from. Without it the circuit is new and the request
   has to say everything. With it, the circuit on screen is that one and the request is a change to it.
   The companion tells the student which it is.
+* `reading` is said when the document and the drawing are shown, before the run.
 * `predict` and `choices` are asked after the circuit is shown and before it is run. Any answer moves
-  on. `outcome` is the choice the simulator gives. Claude is not given it before the run; the check of
-  a course (below) holds it to the simulator.
+  on. `outcome` is the choice the simulator gives, and `shows` says what the run's counts show that
+  makes it so: which outcomes appear, and in what share of the shots at least. Claude is given neither
+  before the run; the check of a course (below) runs the workload and holds the script to `shows`.
 * `notice` is said after the run.
 
 **A check** is one of two kinds. With `choices` and `answer`, the server decides. With `passes_when`,
 a sentence that says what a passing answer has to contain, Claude decides, and writes its own hints,
 because a good hint depends on what the student just said.
 
-**A challenge** states a result to reach. `passes_when` is written as the entries of a workload's
-`expect` section (SPEC.md 10.1), so the server evaluates it on the run as it evaluates any
-expectation. `solution` names a workload that passes, for the check of a course. Anything a student
-needs to know and cannot work out, such as a gate they have not met, is a `tell` before the challenge,
-not a hint.
+**A challenge** states a result to reach. `passes_when` is the same rule as an experiment's `shows`:
+the outcomes that appear, and the share each has at least. `solution` names a workload that passes, for
+the check of a course. Anything a student needs to know and cannot work out, such as a gate they have
+not met, is a `tell` before the challenge, not a hint.
+
+The rule is the course's own. This design first had `passes_when` written as a workload's `expect`
+entries (SPEC.md 10.1). An expectation cannot say that an outcome has to appear, nor compare one count,
+so "the two always disagree, each still random" could not be said with it: `only_keys` is met by a
+circuit that gives `01` every time.
 
 **The words are the companion's own.** `tell`, `request`, `predict`, `notice` and the asides are
 written for the companion. `tutorials/` stays as the reading version, unchanged. The two share their
@@ -311,10 +320,13 @@ picture with its table, a workload as a yaml block.
 
 * the script is well formed, and every workload it names validates;
 * each experiment that starts from another names one that exists, and is not the same circuit;
-* each prediction's `outcome` is one of its choices and is what the ideal simulator gives;
+* each prediction's `outcome` is one of its choices, and the workload's run on the ideal simulator
+  shows what `shows` says;
 * each clickable check's answer is one of its choices;
 * each challenge's `solution` passes its `passes_when`, and the circuit it starts from does not;
 * any workload that runs code is reported.
+
+This is built (item 2), as `qwl course check`.
 
 **The engine**, in the test suite, with no model involved: a scripted student plays lessons through
 the two tools, on the right path and on wrong ones (no measurement, a different circuit, an equivalent
@@ -329,14 +341,24 @@ session, as the release rule already asks.
 Each is a branch and a pull request of its own, with its tests and documents. All are additions, so
 they are patch releases.
 
-1. `qwl_draw` draws a circuit that cannot yet be run.
+1. `qwl_draw` draws a circuit that cannot yet be run. **Built.**
 2. The script format, its schema and `course check`, with lessons 1 and 2 of Part 1 written in it.
+   **Built.**
 3. The two tools, the record, the comparison of circuits and the slips.
 4. The teaching instructions, and the owner's first lessons with the real thing.
 5. The scripts of lessons 3 to 6.
 
 A guide, "Writing a course", comes with item 5, when writing four more lessons has shown what it needs
 to say.
+
+## What changed while it was built
+
+* **What a run shows is a rule of the course's own**, not `expect` entries (item 2; "The script", above).
+* **An experiment gained `reading`, `send` and `shows`** (item 2): what is said when the circuit is shown,
+  the request a student sends when the wording is given, and what the run's counts show.
+* **Lesson 1 has three experiments and no challenge** (item 2). Its "three H gates" step is an
+  experiment in the student's own words, as the trial by hand found; the first challenge is lesson 2's.
+* **The command has a second action**, `course schema`, which prints the script's JSON Schema (item 2).
 
 ## Decided
 
