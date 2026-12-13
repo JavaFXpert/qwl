@@ -6,7 +6,9 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+* A design for review, `design/course-companion.md`: a companion that takes a student through a course one
+  step at a time in a Claude Code session, with the server holding the student's place and judging circuits
+  and results. It is a proposal: nothing in it is implemented.
 
 ## 0.3.9 (2026-12-11)
 
