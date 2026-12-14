@@ -9,6 +9,11 @@ student through a course one step at a time and keep their place, `qwl_course` a
 ([AGENTS-SETUP.md](../AGENTS-SETUP.md#the-tools)), the rules for teaching that go with them, and the line
 of [INSTALL.md](../INSTALL.md)'s setup script that fetches Part 1 into a session.
 
+**The format is format 2**, which is format 1 with more in it: a rule for a run whose result is a number or
+a sweep, several rules for one step, hints a student can ask for, and an earlier run shown beside a new
+one. The check of a course reads all of it. The two tools do not yet hand out a step's `hints` or give the
+run that `beside` names; that is the next item of the design's order of work, and lessons 3 to 6 follow it.
+
 ## Taking a course
 
 In a Claude Code session set up by INSTALL.md, say `Start the Foundations course`. Claude takes you through
@@ -54,7 +59,7 @@ lesson's.
 A workload is not only circuits. It can have classical steps (`compute`, `launch`) and circuits that Python
 builds, as the later lessons of the reading course do. Code a workload names lives in the course's folder,
 beside its workloads: a course is fetched on its own, so it cannot point at files of this repository. Part 1's
-workloads name no code. What format 1 does for a workload with code stops at checking it; see "What format 1
+workloads name no code. What the format does for a workload with code stops at checking it; see "What format 1
 does not cover yet" in the design.
 
 ## Checking a course
@@ -69,17 +74,19 @@ It contacts nobody and leaves nothing behind. It checks that:
 * an experiment that starts from another circuit does not build the same circuit;
 * each experiment's run, on the ideal simulator, shows what the script says it shows, which is what makes
   the expected prediction the right one;
+* an experiment's `beside` names an experiment that comes before it;
 * each clickable check's answer is one of its choices;
 * each challenge's solution passes, and the circuit the challenge starts from does not.
 
-It notes a workload that no step names. `--json` gives the result as data. `qwl course schema` prints the
-script's JSON Schema, which is also in [schema/companion-1.schema.json](../schema/companion-1.schema.json).
+It notes a workload that no step names, and a rule about a share of the shots whose window chance alone can
+miss ("What a run shows", below). `--json` gives the result as data. `qwl course schema` prints the
+script's JSON Schema, which is also in [schema/companion-2.schema.json](../schema/companion-2.schema.json).
 
 **A course with code is checked only when told to.** Checking a course runs its workloads, so a workload that
 names code or a program to run (`compute`, `launch`, or anything under `python`) would run that code on your
 machine. The check reads the workloads first, and where one names code it runs nothing and says so. Read the
 code, then check with `--allow-code`. A workload that calls a service at IBM (`invoke`) is refused either way:
-a course of format 1 runs on this machine only.
+a course runs on this machine only.
 
 ## The script
 
@@ -87,10 +94,10 @@ a course of format 1 runs on this machine only.
 
 | Key | Meaning |
 |---|---|
-| `companion` | The format the script is written in: `"1"`. A QWL given a newer format than it reads says so and stops. |
+| `companion` | The format the script is written in: `"2"`. A QWL given a newer format than it reads says so and stops. A script written in format 1 is one of format 2 once this line says `"2"`; format 1 itself is no longer read. |
 | `course` | The course's name, in lowercase letters, digits, `-` and `_`. |
 | `title` | Its title, as the student sees it. |
-| `needs` | What it runs on. Format 1: `simulator`. |
+| `needs` | What it runs on. Format 2: `simulator`. |
 | `lessons` | The lessons, in order. |
 
 A lesson:
@@ -144,8 +151,10 @@ has been run.
 | `reading` | Said when the document and the drawing are shown, before the run. |
 | `predict`, `choices` | The question asked before the run, and two to four answers to choose from. Any answer moves on. |
 | `outcome` | The choice the simulator gives. |
-| `shows` | What the run's counts show, which makes `outcome` the right choice (below). The check of a course runs the workload and holds the script to this. |
+| `shows` | What the run shows, which makes `outcome` the right choice (below). The check of a course runs the workload and holds the script to this. |
 | `notice` | Said after the run. |
+| `hints` | Smaller steps for a student who asks for a hint (below). |
+| `beside` | An earlier experiment whose run is given again with this one's, so that the two can be compared: lesson 4's exact averages beside the averages worked out from lesson 3's counts. |
 
 ### `check`
 
@@ -161,7 +170,7 @@ has been run.
 A question with a right answer, of one of two kinds. With `choices` and `answer` it is a clickable
 question, and no judgement is needed. With `passes_when` the student types an answer, and Claude judges it
 against the rule, which says what a passing answer has to contain. How strict the check is depends on how
-the rule is written. Done when the answer is right.
+the rule is written. Done when the answer is right. A check can carry `hints` (below).
 
 ### `challenge`
 
@@ -179,15 +188,19 @@ when a run passes.
 |---|---|
 | `challenge` | The result to reach, as the student is told it. Say all of it: "always disagree" alone is met by a circuit with no superposition in it. |
 | `from` | The workload whose circuit the student starts from. |
-| `passes_when` | What a run's counts have to show (below). |
+| `passes_when` | What a run has to show (below). |
 | `solution` | A workload that passes, for the check of a course. |
+| `hints` | Smaller steps for a student who asks for a hint (below). |
 
 What a student needs to know and cannot work out, such as a gate they have not met, goes in a `tell`
 before the challenge.
 
 ### What a run shows
 
-`shows` and `passes_when` (of a challenge) are the same rule, about the counts of a run:
+`shows` and `passes_when` (of a challenge) say what a run shows. There are two rules, one for counts and
+one for a number.
+
+**Counts.**
 
 | Key | Meaning |
 |---|---|
@@ -198,3 +211,50 @@ before the challenge.
 So `{outcomes: ["0"]}` is "0 every time", and `{outcomes: ["0", "1"], each_at_least: 0.4}` is "about half
 each". The rule is the course's own, not a workload's `expect`: an expectation cannot say that an outcome
 has to appear, or compare one count.
+
+**A number, or a sweep of numbers.**
+
+| Key | Meaning |
+|---|---|
+| `near` | The number the output is near. For a sweep, a list of numbers, one for each value swept. |
+| `within` | How far from it still passes. |
+| `share_of` | For an output that is counts, or a sweep's list of counts: the outcome whose share of the shots is the number. |
+| `of` | The output that holds the number, where the workload has several. |
+
+```yaml
+passes_when: {of: z, near: 0.5, within: 0.02}                     # an average of 0.48 to 0.52
+
+passes_when: {share_of: "1", near: 0.6, within: 0.05}             # 1 in 55% to 65% of the shots
+
+shows: {share_of: "1", near: [0, 0.15, 0.5, 0.85, 1], within: 0.06}    # a sweep of counts: the curve of 1s
+```
+
+**Several rules.** A step can give a list of rules, and then all of them hold:
+
+```yaml
+shows:
+  - {of: zz, near: 1, within: 0.001}
+  - {of: xx, near: 1, within: 0.001}
+```
+
+**A window and chance.** A share of the shots is a matter of chance. A share p from n shots strays from its
+true value by about √(p(1−p)/n): 0.016 for 60% of 1000 shots. Give such a rule a `within` of at least three
+times that, or the lesson's own answer fails now and then; the check of a course notes a rule that does
+not. For a challenge, choose the number so that the results a student already has miss the window
+clearly. A result from `estimate` on the ideal simulator is exact, and its window can be narrow.
+
+### Hints
+
+```yaml
+- challenge: Find the angle at which the Z average is 0.5.
+  from: average
+  hints:
+    - An average of 0.5 is 1 in a quarter of the shots. Where is a quarter on your curve from lesson 3?
+    - A quarter lies between two of your points: the angles π/4 and 3π/8.
+  passes_when: {of: z, near: 0.5, within: 0.02}
+  solution: average-half
+```
+
+An experiment, a check and a challenge can each carry `hints`: a short list, each a smaller step than the
+last, for a student who asks for one. For an experiment the last hint can be the request itself. For a
+challenge no hint is the change to make.

@@ -52,7 +52,7 @@ def test_part_1_is_sound_and_its_check_leaves_nothing_behind(tmp_path, capsys):
     assert cli.main(["course", "check", str(PART_1), "--json"]) == 0
     found = json.loads(capsys.readouterr().out)
     assert found["valid"] is True and found["errors"] == [] and found["notes"] == []
-    assert (found["course"], found["format"], found["seed"]) == ("foundations", "1", 7)
+    assert (found["course"], found["format"], found["seed"]) == ("foundations", "2", 7)
     assert [(x["id"], x["steps"]) for x in found["lessons"]] == [("one-qubit", 6), ("two-qubits", 9)]
     assert found["lessons"][1]["experiments"] == 2 and found["lessons"][1]["challenges"] == 1
     assert sorted(found["workloads"]) == ["bell", "bell-disagree", "coin", "not-a-coin", "three-h", "two-coins"]
@@ -65,7 +65,7 @@ def test_the_scripts_schema_is_a_valid_json_schema_and_matches_the_shipped_copy(
     import jsonschema
 
     jsonschema.Draft202012Validator.check_schema(course.SCHEMA)
-    shipped = json.loads((ROOT / "schema" / "companion-1.schema.json").read_text())
+    shipped = json.loads((ROOT / "schema" / "companion-2.schema.json").read_text())
     assert shipped == json.loads(json.dumps(course.SCHEMA))
     assert cli.main(["course", "schema"]) == 0
     assert json.loads(capsys.readouterr().out) == shipped
@@ -83,7 +83,7 @@ def test_a_script_that_is_not_well_formed_says_where_and_why(tmp_path):
     one[5]["experiment"] = "four-h"                              # a workload that is not there
     two[0]["check"] = "and a question too"                       # two kinds in one step
     two[2]["answer"] = "qubit 7"
-    two[3] = {"explore": "an applet"}                            # a kind format 1 has not
+    two[3] = {"explore": "an applet"}                            # a kind the format has not
     two[7]["solution"] = "bell"                                  # the solution is where the challenge starts
     found = dict(course.script_problems(script, names))
     assert found == {
@@ -105,12 +105,16 @@ def test_a_script_that_is_not_well_formed_says_where_and_why(tmp_path):
         "lesson two-qubits, step 3 (check): answer: 'qubit 7' is not one of the choices",
         "lesson two-qubits, step 8 (challenge): the solution is the workload the challenge starts from, so there is nothing to do",
     ]
-    assert dict(course.script_problems({"companion": "1", "course": "c", "title": "t", "lessons": []})) == {
+    assert dict(course.script_problems({"companion": "2", "course": "c", "title": "t", "lessons": []})) == {
         "lessons": "[] should be non-empty"}
     # a script in a format this QWL does not read, and a folder that is no course
-    newer = a_course(tmp_path, lambda s: s.update(companion="2"))
-    with pytest.raises(QwlError, match="written in format '2' of the companion.*a newer QWL is needed"):
+    newer = a_course(tmp_path, lambda s: s.update(companion="3"))
+    with pytest.raises(QwlError, match="written in format '3' of the companion.*a newer QWL is needed"):
         course.check(newer)
+    older = a_course(tmp_path / "older", lambda s: s.update(companion="1"))
+    with pytest.raises(QwlError, match="format '1' of the companion, which this QWL no longer reads.*"
+                                       'Format 2 is format 1 with more in it: write companion: "2"'):
+        course.check(older)
     with pytest.raises(QwlError, match="no course.yaml here"):
         course.check(tmp_path)
     with pytest.raises(QwlError, match="no such folder"):
@@ -138,6 +142,192 @@ def test_what_a_run_shows():
     assert course._runs_code({"tasks": {"t": {"compute": {"python": "steps:f"}}}})
     assert course._runs_code({"tasks": {"t": {"launch": ["solver"]}}})
     assert course._runs_code({"circuits": {"c": {"python": "lib:build"}}})
+
+
+def test_what_a_run_shows_when_it_is_a_number_or_a_sweep():
+    half = {"of": "z", "near": 0.5, "within": 0.02}
+    assert course.holds(half, {"z": 0.5000000000000002}) is None and course.holds(half, {"z": 0.52}) is None
+    assert course.holds(half, {"z": 0.383}) == "the run gave 0.383 for 'z', and 0.48 to 0.52 passes"
+    assert course.holds({"near": 0.5, "within": 0.02}, {"z": 0.5, "histogram": {"0": 1}}) is None    # the one number
+    assert "has to name one with 'of'" in course.holds({"near": 0.5, "within": 0.02}, {"z": 0.5, "x": 0.1})
+    assert course.holds(half, {"x": 0.5}) == "the run has no output 'z' that is a number"
+    assert course.holds({"near": 1, "within": 0.1}, {"histogram": {"0": 1}}) == "the run has no output that is a number"
+    assert course.window(half) == "0.48 to 0.52" and course.window({"near": -1, "within": 0.05}) == "-1.05 to -0.95"
+    # a share of the shots, said as a percentage
+    sixty = {"share_of": "1", "near": 0.6, "within": 0.05}
+    assert course.holds(sixty, {"counts": {"0": 402, "1": 598}}) is None
+    assert course.holds(sixty, {"counts": {"0": 321, "1": 679}}) == (
+        "the run gave 67.9% for the share of 1, and 55% to 65% passes")
+    assert course.holds(sixty, {"counts": {"0": 1000}}) == "the run gave 0% for the share of 1, and 55% to 65% passes"
+    assert course.window(sixty) == "55% to 65%" and course.window({"share_of": "1", "near": 0.98, "within": 0.05}) == "93% to 100%"
+    assert course.holds(sixty, {"counts": {"00": 5, "11": 5}}) == (
+        "share_of: '1' has another number of bits than the outcomes of 'counts'")
+    assert course.holds(sixty, {"z": 0.6}) == "the run has no output that is counts"
+    assert course.measured(sixty, {"counts": {"0": 250, "1": 750}})[:2] == (0.75, "the share of 1")
+    # a sweep: a list of numbers, or of counts, each point near its own number
+    curve = {"of": "z", "near": [1, 0, -1], "within": 0.001}
+    assert course.holds(curve, {"z": [1, 2.2e-16, -1]}) is None
+    assert course.holds(curve, {"z": [1, 0.5, -0.5]}) == (
+        "the run gave, for 'z', 0.5 at point 1, where -0.001 to 0.001 passes; -0.5 at point 2, where -1.001 to -0.999 passes")
+    assert course.holds(curve, {"z": [1, 0]}) == "the run gave 2 numbers for 'z', and the rule is about a sweep of 3"
+    assert course.holds(curve, {"z": 1.0}) == "the run gave one number for 'z', and the rule is about a sweep of 3"
+    assert course.holds(half, {"z": [0.5, 0.5]}) == "the run gave 2 numbers for 'z', a sweep, and the rule is about one number"
+    climb = {"share_of": "1", "near": [0, 0.5, 1], "within": 0.06}
+    assert course.holds(climb, {"h": [{"0": 1000}, {"0": 475, "1": 525}, {"1": 1000}]}) is None
+    assert course.holds(climb, {"h": [{"0": 1000}, {"0": 100, "1": 900}, {"1": 1000}]}) == (
+        "the run gave, for the share of 1, 90% at point 1, where 44% to 56% passes")
+    far = course.holds({"of": "z", "near": [0] * 5, "within": 0.1}, {"z": [1, 1, 1, 1, 1]})
+    assert far.count("at point") == 3 and far.endswith("; and 2 more points are off")
+    # several rules: all of them hold, and each that does not says why
+    both = [{"of": "z", "near": 1, "within": 0.05}, {"of": "x", "near": -1, "within": 0.05}, {"of": "c", "outcomes": ["0"]}]
+    assert course.holds(both, {"z": 1.0, "x": -1.0, "c": {"0": 9}}) is None
+    assert course.holds(both, {"z": 1.0, "x": 1.0, "c": {"1": 9}}) == (
+        "the run gave 1 for 'x', and -1.05 to -0.95 passes; the run gave 1 in 9 of 9 shots: 0 did not appear; "
+        "1 appeared and should not")
+    # how far a share strays by chance
+    assert course.scatter(sixty, {"counts": {"0": 400, "1": 600}}) == (pytest.approx(0.01549, abs=1e-5), 1000)
+    assert course.scatter(climb, {"h": [{"0": 100}, {"0": 50, "1": 50}, {"1": 100}]}) == (pytest.approx(0.05), 100)
+    assert course.scatter(half, {"z": 0.5}) is None
+
+
+def test_a_rule_that_is_not_well_formed_and_the_keys_format_2_adds(tmp_path):
+    for rule, said in (({"near": 0.5}, ["'within' is a required property"]),
+                       ({"near": 0.5, "within": 0}, ["within: 0 is less than or equal to the minimum of 0"]),
+                       ({"near": "half", "within": 0.1}, ["near: 'half' is not valid under any of the given schemas"]),
+                       ({"near": 0.5, "within": 0.1, "outcomes": ["0"]},
+                        ["a rule is about counts (outcomes) or about a number (near, within), not both; give two rules in a list"]),
+                       ({"share_of": "1", "near": 1.5, "within": 0.1}, ["near: a share of the shots is between 0 and 1"]),
+                       ({"outcomes": ["0"], "each_at_least": 2}, ["each_at_least: 2 is greater than the maximum of 1"]),
+                       ([], ["a list of rules has at least one rule"]),
+                       ([{"outcomes": ["0"]}, {"within": 1}], ["rule 2: 'near' is a required property"]),
+                       ("about half", ["a rule is a mapping: {outcomes, each_at_least} for counts, or {near, within} for a number"])):
+        assert course.rule_problems(rule) == said, rule
+    assert course.rule_problems([{"outcomes": ["0"]}, {"of": "z", "near": [1, 0], "within": 0.01}]) == []
+    script = yaml.safe_load((PART_1 / "course.yaml").read_text())
+    names = [p.name[:-len(".qwl.yaml")] for p in (PART_1 / "workloads").glob("*.qwl.yaml")]
+    one, two = steps(script, "one-qubit"), steps(script, "two-qubits")
+    one[2].update(hints=["Look at the line for the H gate.", "Ask for one more of it."], beside="coin")
+    one[4]["hints"] = ["Think of the run with two H gates."]
+    two[7].update(hints=["Which gate flips a qubit?"], passes_when=[{"outcomes": ["01", "10"], "each_at_least": 0.4}])
+    assert course.script_problems(script, names) == []
+    assert course.FORMAT == "2" and script["companion"] == "2"
+    one[1]["beside"] = "not-a-coin"                               # an experiment that comes later
+    one[2]["beside"] = "bell-disagree"                            # a workload, and no experiment
+    one[5]["shows"] = {"near": 0.5}
+    two[7]["passes_when"] = [{"outcomes": ["01"]}, {"share_of": "1", "near": 2, "within": 0.1}]
+    two[7]["hints"] = []
+    assert [f"{where}: {message}" for where, message in course.script_problems(script, names)] == [
+        "lesson one-qubit, step 6 (experiment three-h).shows: 'within' is a required property",
+        "lesson two-qubits, step 8 (challenge).passes_when: rule 2: near: a share of the shots is between 0 and 1",
+        "lesson two-qubits, step 8 (challenge).hints: [] should be non-empty"]
+    one[5]["shows"], two[7]["passes_when"] = {"outcomes": ["0", "1"]}, {"outcomes": ["01", "10"]}
+    del two[7]["hints"]
+    assert [f"{where}: {message}" for where, message in course.script_problems(script, names)] == [
+        "lesson one-qubit, step 2 (experiment coin): beside: 'not-a-coin' is not an experiment that comes before this one",
+        "lesson one-qubit, step 3 (experiment not-a-coin): beside: 'bell-disagree' is not an experiment that comes before this one"]
+
+
+DIAL = """qwl: "0.3"
+name: dial
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+      - measure_all
+tasks:
+  scan:
+    sample: turn
+    bind:
+      theta: {from: 0, to: pi, points: 3}
+    shots: 1000
+outputs:
+  histograms: ${tasks.scan.counts}
+"""
+AVERAGE = """qwl: "0.3"
+name: average
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+tasks:
+  scan:
+    estimate: turn
+    observables: [z]
+    bind:
+      theta: THETA
+outputs:
+  z: ${tasks.scan.values.z}
+"""
+TURNED = """qwl: "0.3"
+name: NAME
+circuits:
+  turn:
+    qubits: 1
+    ops:
+      - ry(ANGLE): 0
+      - measure_all
+tasks:
+  run:
+    sample: turn
+    shots: 1000
+outputs:
+  counts: ${tasks.run.counts}
+"""
+
+
+@ideal
+def test_the_check_holds_numbers_and_sweeps_to_the_simulator_and_notes_a_window_chance_can_miss(tmp_path):
+    def third(script):
+        script["lessons"].append({"id": "dial", "title": "A dial", "after": "two-qubits", "goal": "Read a curve.", "steps": [
+            {"experiment": "dial", "request": "The angle left open.", "wording": "given", "send": "Leave the angle open.",
+             "predict": "How does the share of 1s climb?", "choices": ["in equal steps", "slow, fast, slow"],
+             "outcome": "slow, fast, slow", "hints": ["Look at the two ends."],
+             "shows": {"share_of": "1", "near": [0, 0.5, 1], "within": 0.06}},
+            {"challenge": "An angle that gives 1 in about 60% of the shots.", "from": "quarter-turn",
+             "hints": ["Read it from between two points of your curve."],
+             "passes_when": {"share_of": "1", "near": 0.6, "within": 0.05}, "solution": "dial-sixty"},
+            {"experiment": "average", "from": "dial", "beside": "dial", "request": "The Z average.", "wording": "own",
+             "predict": "What is it at the ends?", "choices": ["1 and -1", "0 and 1"], "outcome": "1 and -1",
+             "shows": [{"of": "z", "near": [1, 0, -1], "within": 0.001}]},
+            {"challenge": "The angle where the average is one half.", "from": "average",
+             "passes_when": {"of": "z", "near": 0.5, "within": 0.02}, "solution": "average-half"}]})
+
+    files = dict(dial=DIAL, average=AVERAGE.replace("THETA", "{from: 0, to: pi, points: 3}"),
+                 average_half=AVERAGE.replace("THETA", "pi/3").replace("name: average", "name: average-half"),
+                 quarter_turn=TURNED.replace("NAME", "quarter-turn").replace("ANGLE", "pi/2"),
+                 dial_sixty=TURNED.replace("NAME", "dial-sixty").replace("ANGLE", "9*pi/16"))
+    found = course.check(a_course(tmp_path, third, **files))
+    assert found["valid"] is True and found["errors"] == [] and found["notes"] == []
+    assert found["lessons"][2] == {"id": "dial", "title": "A dial", "steps": 4, "tells": 0, "experiments": 2,
+                                   "checks": 0, "challenges": 2}
+
+    def broken(script):
+        third(script)
+        dial = steps(script, "dial")
+        dial[0]["shows"]["near"] = [0, 0.25, 1]                   # says the middle of the curve is a quarter
+        dial[1]["passes_when"]["within"] = 0.02                   # a window that 1000 shots can miss by chance
+        dial[2]["shows"] = [{"of": "z", "near": [1, 0, -1], "within": 0.001}, {"of": "x", "near": 0, "within": 1}]
+        dial[3]["solution"], dial[3]["from"] = "average", "average-half"
+
+    found = course.check(a_course(tmp_path / "second", broken, **files))
+    curve, question, solution, start = told(found)
+    assert curve.startswith("lesson dial, step 1 (experiment dial): the run does not show the outcome 'slow, fast, "
+                            "slow': the run gave, for the share of 1, ") and curve.endswith(
+                                "at point 1, where 19% to 31% passes")
+    assert question == ("lesson dial, step 3 (experiment average): the run does not show the outcome '1 and -1': "
+                        "the run has no output 'x' that is a number")
+    assert solution == ("lesson dial, step 4 (challenge): the solution, average, does not pass: the run gave 3 "
+                        "numbers for 'z', a sweep, and the rule is about one number")
+    assert start == ("lesson dial, step 4 (challenge): average-half, the circuit the challenge starts from, already "
+                     "passes: there is nothing for the student to do")
+    assert found["notes"] == ["lesson dial, step 2 (challenge): within: 0.02 is less than three times the scatter of a "
+                              "share from 1000 shots (0.046), so a right answer would fail now and then by chance"]
 
 
 @ideal
@@ -204,7 +394,7 @@ def test_a_course_with_code_is_checked_only_when_told_to(tmp_path, capsys):
                               "allows it"]
     assert cli.main(["course", "check", str(folder), "--allow-code"]) == 0
     assert capsys.readouterr().out.endswith("the course is sound\n")
-    # a workload that calls a service at IBM has no place in a course of format 1, allowed or not
+    # a workload that calls a service at IBM has no place in a course, allowed or not
     calls = (PART_1 / "workloads" / "bell.qwl.yaml").read_text().replace("name: bell", "name: calls-ibm").replace(
         "outputs:", '  call:\n    invoke: {function: "ibm/circuit-function"}\noutputs:')
     folder = a_course(tmp_path / "second", lambda s: steps(s, "two-qubits")[4].update(experiment="calls-ibm"),
@@ -212,8 +402,8 @@ def test_a_course_with_code_is_checked_only_when_told_to(tmp_path, capsys):
     for allow in (False, True):
         found = course.check(folder, allow_code=allow)
         assert found["ran"] is False and told(found) == [
-            "workloads/calls-ibm.qwl.yaml: it calls a service at IBM (invoke); a course's workloads in format 1 run on "
-            "this machine only"]
+            "workloads/calls-ibm.qwl.yaml: it calls a service at IBM (invoke); a course's workloads run on this "
+            "machine only"]
 
 
 def test_part_1_and_the_reading_course_share_their_workloads():
@@ -241,6 +431,6 @@ def test_the_course_command_says_what_it_found(tmp_path, capsys):
         return                                                    # the rest runs the simulator
     assert cli.main(["course", "check", str(PART_1)]) == 0
     shown = capsys.readouterr().out
-    assert "foundations: Part 1: Foundations  (format 1)" in shown
+    assert "foundations: Part 1: Foundations  (format 2)" in shown
     assert "two-qubits  Two qubits: separate, then entangled: 4 tells, 2 experiments, 2 checks, 1 challenge" in shown
     assert shown.endswith("the course is sound\n")
