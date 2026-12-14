@@ -235,8 +235,9 @@ message box, to the right of the repository menu.
 
 * **Take the course with Claude as your companion.** In a session in this environment, say
   `Start the Foundations course`. Claude takes you through it one step at a time: you ask for each
-  circuit, predict what it will do, and see it run. Your place is kept in a file in your repository;
-  ask Claude to commit it, and `Continue the course` picks it up in a later session.
+  circuit, predict what it will do, and see it run. Your place is kept for as long as the session
+  lasts. In a later session, say where you are, such as `Continue the Foundations course from
+  lesson 2`, and that lesson begins. The same words take a lesson again.
   [courses/](courses/README.md) says which lessons are written so far.
 * [The course](tutorials/README.md), to read: quantum computing from the first qubit, one request to
   Claude at a time.

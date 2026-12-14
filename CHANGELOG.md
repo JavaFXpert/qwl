@@ -76,10 +76,10 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   are noted in the student's record; the first time the agent is told to ask a question that lets the student
   find it, and after that to name it in a line and offer to put it right. After three tries at a step the
   instruction says more, so that nobody is held at a step for good.
-* A student's place is a file, `.qwl-course/COURSE.json`, where the server runs, which is the student's
-  repository in a session that has one (`QWL_COURSE_RECORDS` names another folder). It is written at every
-  change, so a session that ends in the middle of a step comes back to that step, and the end of a lesson says to
-  offer to commit it. Where a course's script has changed since, the lesson in hand starts again.
+* A student's place is a file on the session's machine, under QWL's home (`course-records/COURSE.json`;
+  `QWL_COURSE_RECORDS` names another folder), written at every change, so a server that restarts in the middle
+  of a step comes back to that step. Where a course's script has changed since, the lesson in hand starts again.
+  (It was first a file in the student's repository: see "What the owner's lessons with the companion showed".)
 * Courses are found in the folders `QWL_COURSES` names, or else in `courses/` where the server runs and in
   `~/.qwl/courses`. One whose script is not sound is listed with the reason and not taught. So is one whose
   workloads name code or a program to run, unless the server was started with the new `qwl mcp
@@ -123,6 +123,17 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   first, then the run, whether the try reaches the goal, falls short, or cannot be run. The rules for teaching
   say it for every step: whenever a request of the student's has made or changed a circuit, show them that
   circuit before anything is said about it or its run.
+* A student's place is no longer a file in their repository. It changed at every step, so every step left a
+  change to commit: the session's stop hook told Claude to commit and push it, auto mode blocked that, and the
+  person was asked to allow it, at every step of a lesson. And a commit on one session's branch is not what the
+  next session starts from. The place is now kept under QWL's home on the session's machine, for as long as the
+  session lasts, and nothing is committed.
+* Across sessions a student comes back by lesson. "Continue the Foundations course from lesson 2" begins
+  lesson 2: `qwl_course_step` takes `lesson`, a lesson's number or id, with `begin`, and begins that lesson from
+  its start, taking the lessons before it as done on the student's word. The same call goes back to a lesson or
+  takes one again, which before took writing the record by hand. The place inside a lesson and the slips met do
+  not carry over between sessions. The tool's description and the rules for teaching say that naming a lesson
+  is for when the student asks, never to get past a step.
 
 ## 0.3.9 (2026-12-11)
 

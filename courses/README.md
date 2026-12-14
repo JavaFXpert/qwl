@@ -12,14 +12,20 @@ of [INSTALL.md](../INSTALL.md)'s setup script that fetches Part 1 into a session
 ## Taking a course
 
 In a Claude Code session set up by INSTALL.md, say `Start the Foundations course`. Claude takes you through
-it one step at a time. To come back to it in a later session, say `Continue the course`.
+it one step at a time. In a later session, say where you are: `Continue the Foundations course from
+lesson 2`.
 
 **Where a session finds courses, and keeps a student's place.** The tools look in the folders `QWL_COURSES`
 names, or else in `courses/` where the QWL server runs and in `~/.qwl/courses`, which is where the setup
 script puts Part 1. It fetches the course from this repository's main branch, apart from the QWL version
-the session installs, so a lesson can be corrected without a release of QWL. A student's place is kept in
-`.qwl-course/COURSE.json` where the server runs, which is their repository in a session that has one
-(`QWL_COURSE_RECORDS` names another folder). Commit it to keep it beyond the session.
+the session installs, so a lesson can be corrected without a release of QWL.
+
+**A student's place** is kept step by step for as long as the session lasts, on the session's machine, under
+QWL's own folder (`course-records/`; `QWL_COURSE_RECORDS` names another folder). It is not in the student's
+repository: it changes at every step, and a file there would leave a change to commit after every step. In
+another session a student comes back by lesson, in plain words: "Continue the Foundations course from
+lesson 2" begins lesson 2. The same words go back to a lesson or take one again. What does not carry
+over between sessions is the place inside a lesson, and the slips a student has met.
 
 **How Claude knows what to do.** Each answer of the two tools says what to do at that step. The rules that
 hold for every step are one file, `src/qwl/data/teaching.md`, which the tools give with a course's first

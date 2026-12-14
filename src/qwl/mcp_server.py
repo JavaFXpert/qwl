@@ -248,16 +248,21 @@ TOOLS = [
      "inputSchema": _schema({"course": {"type": "string", "description": "A course's name, as this tool lists it."}})},
     {"name": "qwl_course_step", "fn": agent.course_step, "read_only": False,
      "description": "Report what happened in the step in hand of a course, and be told what follows. Report one "
-                    "thing: begin=true to start the lesson that is waiting; 'document', the circuit you built from "
+                    "thing: begin=true to start the lesson that is waiting (with 'lesson', the lesson the student "
+                    "names, from its start: how they come back in another session, go back, or take a lesson "
+                    "again; never to get past a step); 'document', the circuit you built from "
                     "the student's request, exactly as they asked for it (for a challenge, the whole document, "
                     "which is run for you); 'choice', the one the student picked; or 'met', whether their typed "
                     "answer met the step's rule, with their words as 'answer'. The answer says whether the circuit "
                     "is the lesson's, whether the choice was right, or whether the run reaches the goal, and gives "
                     "the next step once this one is done. It runs circuits on the simulator only, keeps the "
-                    "student's place in a file, and never contacts IBM. What is reported has to fit the step in "
-                    "hand; anything else is refused, so a step cannot be skipped.",
+                    "student's place on this machine for the session, and never contacts IBM. What is reported has "
+                    "to fit the step in hand; anything else is refused, so a step cannot be skipped.",
      "inputSchema": _schema({"course": {"type": "string", "description": "The course's name."},
                              "begin": {"type": "boolean", "description": "Start the lesson that is waiting to begin."},
+                             "lesson": {"type": "string",
+                                        "description": "With begin: the lesson the student names, by its number in "
+                                                       "the course or its id, to begin from its start."},
                              "document": {"type": "string",
                                           "description": "The QWL document built from the student's request, as YAML."},
                              "choice": {"type": "string", "description": "The choice the student picked, as given."},

@@ -70,7 +70,17 @@ From 2026-12-14, in a Claude Code session on the web set up by `INSTALL.md`, wit
   at a challenge is answered with the circuit first, as its document and its drawing, then its run; and
   the rules for teaching say so for every step.
 
-Still to try: coming back to a lesson in a new session.
+* **The record in the repository.** Lesson 2 was begun with the record at `.qwl-course/foundations.json`
+  in the session's repository. The record changes at every step, so after every step the repository had
+  a change to commit; the session's stop hook told Claude to commit and push it; auto mode blocked that
+  as an action the person had not asked for; and the person was asked to allow it, **at every step**.
+  And a commit on a session's branch is not what the next session starts from, so the place would not
+  have carried over without a pull request and a merge each time. Fixed: the record is kept under
+  QWL's home on the session's machine, and across sessions a student comes back by naming the lesson,
+  which also lets a lesson be taken again. The owner had to write the record by hand to go back to the
+  start of lesson 2; naming the lesson now does that.
+
+Still to try: coming back in a new session by naming the lesson.
 
 ## The design on one page
 
@@ -289,13 +299,23 @@ explains the answer and has the student say it back; for a challenge, it gives o
 keeps the tries.
 
 **Place and progress.** One record per student and course: the lesson and step in hand, and for each
-step done, the tries, the prediction given and the answers typed, with the slips met. It is a file,
-`.qwl-course/COURSE.json`, in the folder the server runs in, which is the student's repository in a
-session that has one, so it survives the session's machine. `QWL_COURSE_RECORDS` names another folder.
-The server writes it at every change; committing it is the student's and Claude's, and the end of a
-lesson says to offer that. Coming back, in a new session or after a restart, `qwl_course` reads it and
-gives the step in hand, in the phase it was left in. The record is an honest learner's place, not a
-lock: a student can edit it, as they can ask Claude anything directly.
+step done, the tries, the prediction given and the answers typed, with the slips met. It is a file on
+the session's machine, under QWL's home (`course-records/COURSE.json`; `QWL_COURSE_RECORDS` names
+another folder), written at every change. Within a session, after a restart of the server or a long
+pause, `qwl_course` reads it and gives the step in hand, in the phase it was left in.
+
+**Across sessions a student comes back by lesson.** They say where they are ("Continue the Foundations
+course from lesson 2"), and `qwl_course_step` with `begin` and `lesson` begins that lesson from its
+start, whatever the record says; the lessons before it are taken as done, on the student's word. The
+same call goes back to a lesson or takes one again. Nothing is kept in the student's repository and
+nothing is committed. What does not carry over is the place inside a lesson, and the slips met; a
+lesson is some fifteen minutes. The record is an honest learner's place, not a lock, so naming a lesson
+needs no proof; the tool's description and the rules say it is for when the student asks, never to
+get past a step.
+
+The record was first a file in the student's repository, offered for commit at the end of each lesson.
+The owner's lessons showed that this fails on Claude Code on the web: see "The owner's lessons with
+the companion".
 
 A course can change between sessions, since it is fetched on its own. The record keeps a fingerprint
 of the script it was made with. Where the script is no longer that one, the lesson in hand starts
@@ -459,6 +479,9 @@ them:
   instruction arrive with the tools' answers. A session has to call the first one for that to start.
 * **The rules for teaching come again when a lesson begins and when a student comes back** (item 4), not
   only with the first step of a session.
+* **The place is not in the repository, and a lesson is begun by name** (after the owner's lessons):
+  "Place and progress", above.
+* **A try at a challenge shows the student's circuit first** (after the owner's lessons).
 
 ## Decided
 
@@ -473,7 +496,9 @@ By the owner, on 2026-12-12 and 2026-12-13.
 
 * The student has to ask for the measurement. A slip is taught in full once.
 * Progress is a file in the student's repository: `.qwl-course/foundations.json` for Part 1. The
-  companion offers to commit it at the end of each lesson.
+  companion offers to commit it at the end of each lesson. *Changed by the owner on 2026-12-14, after
+  the first lessons with it: the place is kept on the session's machine, outside the repository, and
+  across sessions a student comes back by naming the lesson.*
 
 **The engine.**
 

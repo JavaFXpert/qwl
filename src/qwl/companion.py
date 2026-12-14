@@ -12,8 +12,9 @@ Three things hold throughout:
 * **The engine judges what can be judged without an opinion**: whether a circuit is the lesson's, which choice
   was right, whether a run shows what a challenge asks for. A typed answer is the agent's to judge, against the
   script's rule.
-* **The place is kept in a file**, the record, in the student's repository, written at every change, so a
-  session that ends in the middle of a step comes back to that step.
+* **The place is kept in a file**, the record, on the session's machine and outside any repository, written
+  at every change, so a server that restarts in the middle of a step comes back to that step. Across sessions a
+  student comes back by lesson: they say which lesson they are on, and it begins.
 
 Nothing here contacts IBM. A run is a simulation on this machine.
 """
@@ -74,9 +75,13 @@ def places() -> list:
 
 
 def records() -> pathlib.Path:
-    """Where students' records are kept: QWL_COURSE_RECORDS, or '.qwl-course' where the server runs, which is the
-    student's repository in a session that has one."""
-    return pathlib.Path(os.environ.get("QWL_COURSE_RECORDS") or pathlib.Path.cwd() / ".qwl-course").expanduser()
+    """Where students' records are kept: QWL_COURSE_RECORDS, or 'course-records' under the QWL home, on the
+    session's machine and outside any repository. A record changes at every step, so one kept in a repository
+    leaves a change to commit after every step of a lesson."""
+    from . import agent
+
+    given = os.environ.get("QWL_COURSE_RECORDS")
+    return pathlib.Path(given).expanduser() if given else agent.home() / "course-records"
 
 
 def courses() -> dict:
@@ -174,19 +179,11 @@ def _save_record(rec):
     os.replace(tmp, file)
 
 
-def _in_repository(folder) -> bool:
-    folder = pathlib.Path(folder).resolve()
-    return any((p / ".git").exists() for p in (folder, *folder.parents))
-
-
 def _kept(rec) -> dict:
-    """Where the record is, for the agent to say and to offer to commit."""
-    file = _record_file(rec["course"])
-    held = _in_repository(file.parent)
-    return {"file": str(file), "in_a_repository": held,
-            "say": ("The student's place is kept in this file. Offer to commit it, so that it outlives this session."
-                    if held else "The student's place is kept in this file, which is not in a repository: it is lost "
-                                 "when this session's machine goes. Say so.")}
+    """Where the record is, and how a student comes back in another session: by naming the lesson."""
+    return {"file": str(_record_file(rec["course"])),
+            "say": "The student's place is kept on this session's machine, and lasts as long as the session. In "
+                   "another session they come back by saying which lesson they are on, and that lesson begins."}
 
 
 def _lesson(read, lesson_id) -> dict:
@@ -438,11 +435,15 @@ def _advance(read, rec) -> dict:
         out["next_lesson"] = {"id": after[0]["id"], "title": after[0]["title"]}
     else:
         out["course_done"] = True
+    title = read["script"]["title"]
     out["next"] = (("Say what is in 'say_first', in its words. Then tell " if closing else "Tell ")
                    + "the student that the lesson is done and what they can now do ('goal'), in a line or two. "
-                   + out["record"]["say"] + " "
-                   + ("Then ask whether to go on to the next lesson; when they say yes, call qwl_course_step with "
-                      "begin=true." if after else "That was the last lesson of the course: say so."))
+                   + (f"Ask whether to go on to the next lesson; when they say yes, call qwl_course_step with "
+                      f"begin=true. Tell them too that their place lasts as long as this session, and that in "
+                      f"another session they come back by saying where they are: \"Continue the {title} course "
+                      f"from lesson {lessons.index(after[0]) + 1}\"." if after
+                      else "That was the last lesson of the course: say so. Any lesson can be taken again by asking "
+                           "for it."))
     return out
 
 
@@ -477,8 +478,11 @@ def now(name=None) -> dict:
                 **({"record": _kept(rec)} if rec else {}), **({"note": note} if note else {}),
                 "next": ("Tell the student what this course is and what its " + ("first" if rec is None else "next")
                          + " lesson is about, in a line or two, and ask whether to begin. When they say yes, call "
-                           "qwl_course_step with begin=true. You have none of the lesson yet: do not teach it "
-                           "from what you know.")}, always=True)
+                           "qwl_course_step with begin=true. "
+                         + ("This session has no place for them yet. If they say they are further on, from another "
+                            "session, begin the lesson they name: begin=true with 'lesson', its number or its id. "
+                            if rec is None else "")
+                         + "You have none of the lesson yet: do not teach it from what you know.")}, always=True)
     if rec.get("finished"):
         return {"course": name, "title": found["title"], "lessons": lessons, "course_done": True,
                 "record": _kept(rec), "next": "The student has finished this course. Say so."}
@@ -508,23 +512,26 @@ def _changed(read, rec):
     return "The course has changed since the student was last here, so the lesson in hand starts again. Say so."
 
 
-def step(name, begin=False, document=None, choice=None, met=None, answer=None) -> dict:
+def step(name, begin=False, document=None, choice=None, met=None, answer=None, lesson=None) -> dict:
     """Report what happened in the step in hand, and be told what follows. One of: ``begin`` (start the lesson
-    that is waiting), ``document`` (the circuit built from the student's request, or for a challenge the whole
-    document to run), ``choice`` (the one they picked), ``met`` (whether their typed answer met the rule)."""
+    that is waiting, or with ``lesson`` the lesson the student names, from its start), ``document`` (the circuit
+    built from the student's request, or for a challenge the whole document to run), ``choice`` (the one they
+    picked), ``met`` (whether their typed answer met the rule)."""
     found = _the(name)
     read, rec = found["read"], _load_record(name)
     given = [k for k, there in (("begin", bool(begin)), ("document", document is not None),
                                 ("choice", choice is not None), ("met", met is not None)) if there]
     if len(given) != 1:
         raise Refused("report one thing: begin=true, or 'document', or 'choice', or 'met' (with 'answer')")
+    if lesson is not None and not begin:
+        raise Refused("'lesson' goes with begin=true: it names the lesson to begin")
     if rec is not None and not rec.get("finished") and _changed(read, rec):
         _save_record(rec)
         if not begin:
             raise Refused("the course has changed since the student was last here, so the lesson in hand starts "
                           "again: tell them, and call qwl_course_step with begin=true")
     if begin:
-        return _begin(read, rec, name)
+        return _begin(read, rec, name, lesson)
     if rec is None or rec.get("finished") or rec["step"] == 0:
         raise Refused("no step is in hand: " + ("the course is finished" if rec and rec.get("finished") else
                                                 "a lesson is waiting to begin; call qwl_course_step with begin=true"))
@@ -544,15 +551,41 @@ def step(name, begin=False, document=None, choice=None, met=None, answer=None) -
     return _with_rules(out)
 
 
-def _begin(read, rec, name) -> dict:
+def _named(read, said) -> dict:
+    """The lesson a student named: by its id, or by its number in the course."""
+    lessons = read["script"]["lessons"]
+    said = str(said).strip()
+    for n, lesson in enumerate(lessons, 1):
+        if said in (lesson["id"], str(n)):
+            return lesson
+    raise Refused(f"there is no lesson '{said}' in this course; its lessons are "
+                  + ", ".join(f"{n} ({x['id']})" for n, x in enumerate(lessons, 1)))
+
+
+def _begin(read, rec, name, named=None) -> dict:
+    """Begin the lesson that is waiting; or, where the student names one, that lesson from its start, whatever
+    the record says: it is how a student comes back in another session, goes back, or takes a lesson again. The
+    place is an honest learner's, not a lock."""
     lessons = read["script"]["lessons"]
     if rec is None:
         rec = {"record": RECORD, "course": name, "script": _script_hash(read), "started": _now(),
                "lesson": lessons[0]["id"], "step": 0, "lessons": {}, "slips": {}}
+    if named is not None:
+        chosen = _named(read, named)
+        for earlier in lessons[:lessons.index(chosen)]:         # taken as done, on the student's word
+            entry = _done(rec, earlier["id"])
+            if not entry.get("done"):
+                entry.update(done=_now(), on_the_students_word=True)
+        rec["lessons"][chosen["id"]] = {"steps": {}}
+        rec["lesson"], rec["step"] = chosen["id"], 0
+        rec.pop("finished", None)
+        rec.pop("phase", None)
     if rec.get("finished"):
-        raise Refused("the student has finished this course")
+        raise Refused("the student has finished this course; a lesson is taken again by naming it: begin=true "
+                      "with 'lesson'")
     if rec["step"] != 0:
-        raise Refused("a lesson is in hand already; call qwl_course for the step")
+        raise Refused("a lesson is in hand already; call qwl_course for the step. To begin another lesson, or "
+                      "this one again, the student names it: begin=true with 'lesson'")
     lesson = _lesson(read, rec["lesson"])
     _done(rec, lesson["id"])["begun"] = _now()
     rec["step"] = next(n for n, s in enumerate(lesson["steps"], 1) if course.kind(s) != "tell")
