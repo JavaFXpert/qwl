@@ -38,6 +38,10 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   simulator shows what the script says it shows, and each challenge's solution passes while the circuit it
   starts from does not. It contacts nobody, and its simulations leave no run behind. `--json` gives the result
   as data, and `qwl course schema` prints the schema.
+* A course with code is checked only when told to. A workload can name Python code or a program to run, and
+  checking a course runs its workloads. The check reads the workloads first; where one names code it runs
+  nothing, not even an import, and says to read the code and check again with `--allow-code`. A workload that
+  calls a service at IBM (`invoke`) is refused either way. Part 1's workloads name no code.
 * Part 1's first two lessons are written for the companion, in `courses/foundations/`, with their six
   workloads. Four of them are the reading course's own documents, and a test holds them to that; `tutorials/` is
   unchanged.
@@ -46,7 +50,10 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   count. The design is brought up to date.
 * This is item 2 of the companion's order of work. Nothing teaches from a course yet: the tools that hand out
   one step at a time and keep a student's place are item 3. The server's tools and the language are unchanged,
-  and no approval code changes. Seven tests (614 tests).
+  and no approval code changes. Eight tests (615 tests).
+* The design gains "What format 1 does not cover yet": a step for a workload that is given, code and all; what
+  a run shows beyond counts (a number, a sweep), which lessons 3 and 4 already need; a challenge that changes
+  code; and lessons on a real machine.
 
 ## 0.3.9 (2026-12-11)
 

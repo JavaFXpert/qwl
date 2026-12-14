@@ -175,6 +175,47 @@ def test_the_check_holds_a_script_to_the_simulator(tmp_path):
                               "workloads/left-over.qwl.yaml is not named by any step"]
 
 
+@ideal
+def test_a_course_with_code_is_checked_only_when_told_to(tmp_path, capsys):
+    """Checking a course runs its workloads, and a workload can name Python code or a program. A course fetched
+    from somewhere else must not have its code run by a check that was not told to."""
+    counted = (PART_1 / "workloads" / "coin.qwl.yaml").read_text().replace("name: coin", "name: coin-counted").replace(
+        "outputs:", '  counted:\n    compute: {python: "steps:counted"}\noutputs:')
+    folder = a_course(tmp_path, lambda s: steps(s, "one-qubit")[1].update(experiment="coin-counted"), coin_counted=counted)
+    imported, called = folder / "workloads" / "imported.txt", folder / "workloads" / "called.txt"
+    (folder / "workloads" / "steps.py").write_text(
+        'import pathlib\n\npathlib.Path(__file__).with_name("imported.txt").write_text("x")\n\n\n'
+        'def counted():\n    pathlib.Path(__file__).with_name("called.txt").write_text("x")\n    return 1\n')
+    found = course.check(folder)
+    assert found["valid"] is False and found["runs_code"] == ["coin-counted"] and found["ran"] is False
+    assert told(found) == ["workloads/coin-counted.qwl.yaml: it names code or a program to run (compute, launch or "
+                           "python), and checking a course runs its workloads. Read that code first; then check the "
+                           "course with --allow-code"]
+    assert not imported.exists() and not called.exists()                 # not even imported: nothing was validated
+    assert cli.main(["course", "check", str(folder)]) == 1
+    shown = capsys.readouterr()
+    assert "none of them run" in shown.out and "--allow-code" in shown.err
+    assert not imported.exists() and not called.exists()
+    # told to, it runs the code as it runs the rest, and says that it did
+    found = course.check(folder, allow_code=True)
+    assert found["valid"] is True and found["ran"] is True and called.exists()
+    assert found["notes"] == ["workloads/coin-counted.qwl.yaml names code or a program to run, which this check ran "
+                              "(--allow-code); a companion teaches such a course only where the person who set it up "
+                              "allows it"]
+    assert cli.main(["course", "check", str(folder), "--allow-code"]) == 0
+    assert capsys.readouterr().out.endswith("the course is sound\n")
+    # a workload that calls a service at IBM has no place in a course of format 1, allowed or not
+    calls = (PART_1 / "workloads" / "bell.qwl.yaml").read_text().replace("name: bell", "name: calls-ibm").replace(
+        "outputs:", '  call:\n    invoke: {function: "ibm/circuit-function"}\noutputs:')
+    folder = a_course(tmp_path / "second", lambda s: steps(s, "two-qubits")[4].update(experiment="calls-ibm"),
+                      calls_ibm=calls)
+    for allow in (False, True):
+        found = course.check(folder, allow_code=allow)
+        assert found["ran"] is False and told(found) == [
+            "workloads/calls-ibm.qwl.yaml: it calls a service at IBM (invoke); a course's workloads in format 1 run on "
+            "this machine only"]
+
+
 def test_part_1_and_the_reading_course_share_their_workloads():
     """The companion's words are its own; its circuits are the reading course's, where that course prints them."""
     from test_tutorials import documents

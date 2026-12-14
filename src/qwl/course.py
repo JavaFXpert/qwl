@@ -9,7 +9,8 @@ script says a run shows is what the ideal simulator gives. Teaching from a cours
 one step at a time and keep a student's place) is not built yet.
 
 The engine knows nothing of any course. Nothing here contacts IBM, and nothing is left behind: the check runs
-its simulations with a QWL home of its own, which it removes.
+its simulations with a QWL home of its own, which it removes. A course whose workloads name code or a program to
+run is checked only when told to (``allow_code``), because checking a course runs its workloads.
 """
 
 from __future__ import annotations
@@ -264,11 +265,21 @@ def _is_counts(value) -> bool:
             and all(isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) for k, v in value.items()))
 
 
-def _runs_code(doc) -> bool:
-    """Whether a workload names code or a program to run, or reaches outside this machine."""
+CODE = ("python", "compute", "launch")       # the keys under which a workload names code or a program to run
+OUTSIDE = ("invoke",)                       # ... and under which it calls a service at IBM
+
+
+def _names(doc, keys) -> bool:
+    """Whether a document has one of ``keys`` anywhere in it."""
     if isinstance(doc, dict):
-        return any(k in ("python", "compute", "launch", "invoke") or _runs_code(v) for k, v in doc.items())
-    return isinstance(doc, list) and any(_runs_code(v) for v in doc)
+        return any(k in keys or _names(v, keys) for k, v in doc.items())
+    return isinstance(doc, list) and any(_names(v, keys) for v in doc)
+
+
+def _runs_code(doc) -> bool:
+    """Whether a workload names code or a program to run: a `compute` or `launch` task, or anything built by
+    Python. Checking or teaching such a workload runs that code on this machine."""
+    return _names(doc, CODE)
 
 
 # ----------------------------------------------------------------- the check of a course
@@ -287,9 +298,13 @@ def _own_home():
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def check(folder, seed=SEED, timeout_seconds=300) -> dict:
+def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
     """Check a course's folder against the ideal simulator. -> {"valid", "errors": [{"where", "message"}],
-    "notes", ...}. Contacts nobody, and leaves nothing behind."""
+    "notes", ...}. Contacts nobody, and leaves nothing behind.
+
+    Checking a course runs its workloads. One that names code or a program to run is therefore not run, and
+    the course is not valid, unless ``allow_code``: that is for whoever has read the code. The workloads are
+    read for this before any of them is validated, since validating a workload imports the code it names."""
     from . import agent
 
     course = read(folder)
@@ -310,6 +325,24 @@ def check(folder, seed=SEED, timeout_seconds=300) -> dict:
     for name in sorted(set(workloads) - set(used)):
         out["notes"].append(f"workloads/{name}.qwl.yaml is not named by any step")
     circuits, outputs, runs_code = {}, {}, []
+    for name in used:                           # read, not run: what would checking this course run?
+        try:
+            doc = yaml.load(workloads[name].read_text(encoding="utf-8"), Loader=_Loader)
+        except (OSError, yaml.YAMLError):
+            continue                            # validating it says what is wrong with it
+        if _names(doc, OUTSIDE):
+            E(f"workloads/{workloads[name].name}", "it calls a service at IBM (invoke); a course's workloads in "
+              "format 1 run on this machine only")
+        elif _runs_code(doc):
+            runs_code.append(name)
+            if not allow_code:
+                E(f"workloads/{workloads[name].name}", "it names code or a program to run (compute, launch or "
+                  "python), and checking a course runs its workloads. Read that code first; then check the course "
+                  "with --allow-code")
+    out.update(runs_code=runs_code, ran=False)
+    if errors:
+        return out                              # nothing has been run
+    out["ran"] = True
     with _own_home():
         for name in used:
             file = workloads[name]
@@ -322,8 +355,6 @@ def check(folder, seed=SEED, timeout_seconds=300) -> dict:
                 E(f"workloads/{file.name}", "it names an IBM backend; a course's workloads name no machine")
                 continue
             circuits[name] = {c: d["sha256"] for c, d in told["circuit_details"].items()}
-            if _runs_code(yaml.load(file.read_text(encoding="utf-8"), Loader=_Loader)):
-                runs_code.append(name)
 
         def run(name):
             if name not in outputs and name in circuits:
@@ -356,9 +387,9 @@ def check(folder, seed=SEED, timeout_seconds=300) -> dict:
                         if ran is not None and holds(step["passes_when"], ran) is None:
                             E(at, f"{start}, the circuit the challenge starts from, already passes: there is "
                                   "nothing for the student to do")
-    out["runs_code"] = runs_code
     for name in runs_code:
-        out["notes"].append(f"workloads/{name}.qwl.yaml names code or a program to run; a companion runs such a "
-                            "course only where the person who set it up allows it")
+        out["notes"].append(f"workloads/{name}.qwl.yaml names code or a program to run, which this check ran "
+                            "(--allow-code); a companion teaches such a course only where the person who set it up "
+                            "allows it")
     out["valid"] = not errors
     return out

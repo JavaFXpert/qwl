@@ -99,7 +99,7 @@ def _course(args) -> int:
     if args.action == "schema":
         print(json.dumps(course.export(), indent=2))
         return 0
-    found = course.check(args.folder)
+    found = course.check(args.folder, allow_code=args.allow_code)
     if args.json:
         print(json.dumps(found, indent=2, default=str))
         return 0 if found["valid"] else 1
@@ -110,7 +110,8 @@ def _course(args) -> int:
             parts = [f"{lesson[k + 's']} {k}{'s' if lesson[k + 's'] != 1 else ''}"
                      for k in course.KINDS if lesson[k + "s"]]
             print(f"  {lesson['id']:<{width}}  {lesson['title']}: {', '.join(parts)}")
-        print(f"workloads: {len(found['workloads'])}, run on the ideal simulator with seed {found['seed']}")
+        print(f"workloads: {len(found['workloads'])}, "
+              + (f"run on the ideal simulator with seed {found['seed']}" if found.get("ran") else "none of them run"))
     for note in found["notes"]:
         print(f"note: {note}", file=sys.stderr)
     if not found["valid"]:
@@ -621,6 +622,9 @@ def main(argv=None):
                                         "it says a run shows is what the ideal simulator gives (contacts nobody)")
     cck.add_argument("folder", help="the course's folder: course.yaml and workloads/")
     cck.add_argument("--json", action="store_true", help="machine-readable result")
+    cck.add_argument("--allow-code", action="store_true",
+                     help="also check a course whose workloads name code or a program to run (compute, launch, "
+                          "python): the check runs that code on this machine, so read it first")
     csub.add_parser("schema", help="print the JSON Schema of a course's script")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")

@@ -310,8 +310,12 @@ picture with its table, a workload as a yaml block.
   read by Claude as the words of a lesson. It is not instruction to Claude beyond the step it belongs
   to, and the general rules come from the package, not from the course.
 * A workload can name Python code or programs to run (`compute`, `launch`). Part 1's do not. The check
-  of a course reports any that do, and the engine refuses such a course unless the person who set it
-  up said to allow it.
+  of a course reads the workloads before it runs any, and where one names code it runs nothing unless
+  it is told to (`--allow-code`); validating a workload already imports its code, so the reading comes
+  first. The engine refuses to teach such a course unless the person who set it up said to allow it.
+  A workload that calls a service at IBM (`invoke`) has no place in a course of format 1.
+* Code a course's workloads name lives in the course's folder, beside its workloads, so that what a
+  person reads before allowing it is all there is.
 * The language is unchanged (`qwl: "0.3"`), and no approval code changes.
 
 ## How it is tested
@@ -351,6 +355,28 @@ they are patch releases.
 A guide, "Writing a course", comes with item 5, when writing four more lessons has shown what it needs
 to say.
 
+## What format 1 does not cover yet
+
+Lessons 1 and 2 are circuits and counts, and format 1 was shaped on them. A workload is a whole QWL
+document, so one with classical steps and Python in it is a course's workload like any other, and the
+check runs all of it. Four things the format does not have, to be designed with the lessons that need
+them:
+
+* **A step for a workload that is given, code and all.** An `experiment` is done when the circuit the
+  student asked for is the lesson's. In lessons 16 and 17 of the reading course the student composes
+  nothing: they run a workload that is there (`06-feedback-search`, `10-diagonalization`), read its
+  document and its Python, and say what they expect. That is a kind of its own: shown, read, predicted,
+  run.
+* **What a run shows, beyond counts.** The rule (`outcomes`, `each_at_least`) is about one histogram. A
+  number (an average, an energy) and the list a sweep gives need rules of their own. Part 1 needs both:
+  lesson 3 is a sweep, and lesson 4 goes from a histogram to one number. This comes with item 5.
+* **A challenge that changes code.** In a workload with a classical step, the thing to change may be
+  the Python. Claude writes it at the student's request, as it writes a circuit, and the run's result
+  judges it; what is compared, and what a slip is there, is not worked out.
+* **A lesson on a real machine.** `needs` has one value, `simulator`. Lesson 8 runs on a quantum
+  computer, which takes a plan and the person's yes. The script would say where that happens; it can
+  never stand in for either.
+
 ## What changed while it was built
 
 * **What a run shows is a rule of the course's own**, not `expect` entries (item 2; "The script", above).
@@ -359,6 +385,8 @@ to say.
 * **Lesson 1 has three experiments and no challenge** (item 2). Its "three H gates" step is an
   experiment in the student's own words, as the trial by hand found; the first challenge is lesson 2's.
 * **The command has a second action**, `course schema`, which prints the script's JSON Schema (item 2).
+* **The check asks before it runs a course's code** (item 2): `--allow-code`. The design had the engine
+  refuse such a course; the check runs workloads too, so it needed the same care.
 
 ## Decided
 

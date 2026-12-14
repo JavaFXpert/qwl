@@ -26,6 +26,12 @@ A workload is a complete QWL document, with its task. It names no machine: Part 
 student is responsible for the circuit, measurement included; the task, with its number of shots, is the
 lesson's.
 
+A workload is not only circuits. It can have classical steps (`compute`, `launch`) and circuits that Python
+builds, as the later lessons of the reading course do. Code a workload names lives in the course's folder,
+beside its workloads: a course is fetched on its own, so it cannot point at files of this repository. Part 1's
+workloads name no code. What format 1 does for a workload with code stops at checking it; see "What format 1
+does not cover yet" in the design.
+
 ## Checking a course
 
 ```
@@ -41,9 +47,14 @@ It contacts nobody and leaves nothing behind. It checks that:
 * each clickable check's answer is one of its choices;
 * each challenge's solution passes, and the circuit the challenge starts from does not.
 
-It notes a workload that no step names, and a workload that names code or a program to run. `--json`
-gives the result as data. `qwl course schema` prints the script's JSON Schema, which is also in
-[schema/companion-1.schema.json](../schema/companion-1.schema.json).
+It notes a workload that no step names. `--json` gives the result as data. `qwl course schema` prints the
+script's JSON Schema, which is also in [schema/companion-1.schema.json](../schema/companion-1.schema.json).
+
+**A course with code is checked only when told to.** Checking a course runs its workloads, so a workload that
+names code or a program to run (`compute`, `launch`, or anything under `python`) would run that code on your
+machine. The check reads the workloads first, and where one names code it runs nothing and says so. Read the
+code, then check with `--allow-code`. A workload that calls a service at IBM (`invoke`) is refused either way:
+a course of format 1 runs on this machine only.
 
 ## The script
 
