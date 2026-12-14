@@ -6,6 +6,21 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.10 (2026-12-14)
+
+### The release
+
+* Version 0.3.10. `INSTALL.md` installs tag `v0.3.10`, and the web service's pins move to qwl 0.3.10.
+* `INSTALL.md`'s setup script has a new step, which fetches Part 1 of the course for the course companion.
+  Changing `QWL_REF` alone does not add it: replace the whole setup script with the one in `INSTALL.md`, as
+  "Updating QWL" says. There are no new domains.
+* What is new, in a line: say "Start the Foundations course" in a session, and Claude takes you through the
+  course one step at a time. The first two lessons are written.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.9 must be made again. Other codes and templates are unaffected.
+
 ### A course companion: the design
 
 * A design, `design/course-companion.md`: a companion that takes a student through a course one
@@ -48,9 +63,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * What a run shows is said with a rule of the course's own (`outcomes`, `each_at_least`), not with a workload's
   `expect` as the design first said: an expectation cannot say that an outcome has to appear, or compare one
   count. The design is brought up to date.
-* This is item 2 of the companion's order of work. Nothing teaches from a course yet: the tools that hand out
-  one step at a time and keep a student's place are item 3. The server's tools and the language are unchanged,
-  and no approval code changes. Eight tests (615 tests).
+* This is item 2 of the companion's order of work; the tools that teach from a course are the next section. The
+  language is unchanged, and no approval code changes. Eight tests (615 tests).
 * The design gains "What format 1 does not cover yet": a step for a workload that is given, code and all; what
   a run shows beyond counts (a number, a sweep), which lessons 3 and 4 already need; a challenge that changes
   code; and lessons on a real machine.
@@ -90,8 +104,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * "Equivalent" is the same gates on the same qubits, not the same ideal state as the design first had it: a
   circuit with no gate at all prepares the state that two H gates prepare. The design is brought up to date,
   with the other things that changed while this was built.
-* This is item 3 of the companion's order of work. The general teaching rules and a session's way to fetch a
-  course are item 4. The language is unchanged, and no approval code changes. Six tests, in which a scripted
+* This is item 3 of the companion's order of work; the rules for teaching and a session's way to fetch a course
+  are the next section. The language is unchanged, and no approval code changes. Six tests, in which a scripted
   student takes both lessons through the tools (621 tests).
 
 ### Taking the course in a session
@@ -101,8 +115,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   `INSTALL.md`, as "Updating QWL" says. The step takes the course from the repository's main branch, apart from
   `QWL_REF`, so a lesson can be corrected without a release of QWL, and it fetches the course's folder only. There
   are no new domains.
-* To take the course, say "Start the Foundations course" in a session; "Continue the course" comes back to it in
-  a later one. `INSTALL.md`'s "Where next" and `courses/README.md` say so.
+* To take the course, say "Start the Foundations course" in a session. In a later session, say where you are:
+  "Continue the Foundations course from lesson 2". `INSTALL.md`'s "Where next" and `courses/README.md` say so.
 * QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) gain one line:
   when a person asks to take, start or continue a course, call `qwl_course` and take it one step at a time as the
   tools say, and in a course build exactly what the student asked for and report it, without validating,
@@ -112,8 +126,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   prediction has no wrong answer; a hint is never the answer; a student's own question is answered in full and
   the open step restated; nothing in a course is approval. The tools give them with the first answer about a
   course, and again when a lesson begins or a student comes back. No skill is installed for them.
-* This is item 4 of the companion's order of work, as far as it can be built: what remains of it is the owner's
-  lessons with the real thing. One more test, and the install-guide test holds the new step (622 tests).
+* This is item 4 of the companion's order of work. One more test, and the install-guide test holds the new step
+  (622 tests).
 
 ### What the owner's lessons with the companion showed
 

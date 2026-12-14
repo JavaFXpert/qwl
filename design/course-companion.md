@@ -1,13 +1,13 @@
 # A course companion: the design
 
-Status: agreed, and built as far as item 4 of its order of implementation, except for what only the owner
-can do. `qwl_draw` draws a circuit that cannot yet be run; a course's script has its format and its check,
+Status: agreed, and built and tried as far as item 4 of its order of implementation; released in QWL
+0.3.10. `qwl_draw` draws a circuit that cannot yet be run; a course's script has its format and its check,
 with lessons 1 and 2 of Part 1 written (courses/README.md); two tools take a student through a course one
-step at a time and keep their place; and the rules for teaching, the line of QWL's standing rules that
-points to the tools, and the setup line that fetches Part 1 into a session are in. Not yet done: the
-owner's lessons with the real thing, with the two cases not tried by hand, and lessons 3 to 6. It is
-written against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner
-made its decisions on 2026-12-12 and 2026-12-13; they are at the end.
+step at a time and keep their place; the rules for teaching, the line of QWL's standing rules that points
+to the tools, and the setup line that fetches Part 1 into a session are in; and the owner has taken the
+lessons with the real thing. Not yet done: lessons 3 to 6, which need what "What format 1 does not cover
+yet" names. It was written against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12
+(below). The owner made its decisions on 2026-12-12 and 2026-12-13; they are at the end.
 
 ## The problem
 
@@ -80,7 +80,8 @@ From 2026-12-14, in a Claude Code session on the web set up by `INSTALL.md`, wit
   which also lets a lesson be taken again. The owner had to write the record by hand to go back to the
   start of lesson 2; naming the lesson now does that.
 
-Still to try: coming back in a new session by naming the lesson.
+With both fixed, the owner took lesson 2 again on 2026-12-14 and reported that it passed. That was the
+test before the release of 0.3.10.
 
 ## The design on one page
 
@@ -426,8 +427,8 @@ they are patch releases.
 2. The script format, its schema and `course check`, with lessons 1 and 2 of Part 1 written in it.
    **Built.**
 3. The two tools, the record, the comparison of circuits and the slips. **Built.**
-4. The teaching instructions, and the owner's first lessons with the real thing. **The instructions
-   are built; the lessons are the owner's to take.**
+4. The teaching instructions, and the owner's first lessons with the real thing. **Built, and the
+   lessons taken** ("The owner's lessons with the companion").
 5. The scripts of lessons 3 to 6.
 
 A guide, "Writing a course", comes with item 5, when writing four more lessons has shown what it needs
