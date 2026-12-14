@@ -5,13 +5,14 @@ Nothing here contacts IBM Quantum. Circuits run on the ideal simulator.
 
 import importlib.util
 import json
+import math
 import pathlib
 import shutil
 
 import pytest
 import yaml
 
-from qwl import agent, companion, mcp_server
+from qwl import agent, companion, course, mcp_server
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PART_1 = ROOT / "courses" / "foundations"
@@ -201,10 +202,10 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     same = report(document=changed("bell", H, {"cx": [0, 1]}, M))
     assert same["passed"] is False and same["why_not"].endswith("01 and 10 did not appear; 00 and 11 appeared and should not")
     assert "Do not say what to change" in same["next"] and set(same["run"]["outputs"]["histogram"]) == {"00", "11"}
-    # a circuit the student has just made is drawn for them before its run is shown: at a first lesson with the real
-    # thing, a failed try showed the histogram and the document, and no drawing
-    assert same["next"].startswith("First show the student the circuit their change made")
-    assert same["next"].index("qwl_draw with that document and image png") < same["next"].index("histogram")
+    # a try that left the circuit as it was has no new drawing to show, only its document
+    assert same["next"].startswith("First show the student the document their change made, as a yaml block. Its "
+                                   "circuit is the one they started from, so there is no new drawing to show.")
+    assert "passes" not in challenge and "measured" not in same           # a rule about counts is not told
     unmeasured = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}))
     assert unmeasured["ran"] is False and "has no measurements" in unmeasured["errors"][0]
     assert unmeasured["slip"]["met_before"] is True and "one line is enough" in unmeasured["next"]
@@ -212,6 +213,10 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     always_01 = report(document=changed("bell", {"x": 0}, M))
     assert always_01["passed"] is False and "10 did not appear" in always_01["why_not"]       # disagreeing, not random
     assert "give one hint" in always_01["next"]                                             # the third try that ran
+    # a circuit the student has just made is drawn for them before its run is shown: at a first lesson with the real
+    # thing, a failed try showed the histogram and the document, and no drawing
+    assert always_01["next"].startswith("First show the student the circuit their change made")
+    assert always_01["next"].index("qwl_draw with that document and image png") < always_01["next"].index("histogram")
     solved = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}, M))
     assert solved["passed"] is True and set(solved["run"]["outputs"]["histogram"]) == {"01", "10"}
     assert solved["next"].index("its drawing (qwl_draw") < solved["next"].index("histogram")
@@ -375,10 +380,227 @@ def test_is_it_the_lessons_circuit():
                                 "it has 1 x gate, and the lesson's circuit has none"]
     found = companion.compare(circuit(lambda qc: (qc.h(0), qc.cx(0, 1)), qubits=3), bell)
     assert found["slip"] == "qubit_count" and len(found["differs"]) == 2          # and it measures nothing
-    # a parameter is the same parameter by its name, whichever object it is
-    turn = lambda name: circuit(lambda qc: (qc.ry(Parameter(name), 0), qc.measure_all()), qubits=1)   # noqa: E731
-    assert companion.compare(turn("theta"), turn("theta"))["verdict"] == "same"
-    assert companion.compare(turn("phi"), turn("theta"))["verdict"] == "different"
+    # an angle left open is the same angle whatever it is called: the student did not choose the lesson's name
+    turn = lambda angle: circuit(lambda qc: (qc.ry(angle, 0), qc.measure_all()), qubits=1)   # noqa: E731
+    theta = turn(Parameter("theta"))
+    assert companion.compare(turn(Parameter("theta")), theta)["verdict"] == "same"
+    assert companion.compare(turn(Parameter("angle")), theta)["verdict"] == "same"
+    # a fixed angle where the lesson's is open, and the other way round, in words that do not give the angle away
+    assert companion.compare(turn(math.pi / 2), theta) == {"verdict": "different", "slip": None, "differs": [
+        "its ry gate has a fixed angle, and the lesson's circuit leaves that angle open"]}
+    assert companion.compare(theta, turn(math.pi / 2))["differs"] == [
+        "its ry gate's angle is left open, and the lesson's circuit gives it a value"]
+    assert companion.compare(turn(5 * math.pi / 8), turn(math.pi / 2))["differs"] == [
+        "its ry gate has another angle than the lesson's circuit"]
+    assert companion.compare(turn(2 * math.pi / 4), turn(math.pi / 2))["verdict"] == "same"      # an angle is its value
+    assert companion.compare(turn(2 * Parameter("theta")), theta)["differs"] == [
+        "its ry gate uses its open angle otherwise than the lesson's circuit does"]
+    two_angles = lambda a, b: circuit(lambda qc: (qc.ry(a, 0), qc.ry(b, 1)))     # noqa: E731
+    s, u = Parameter("s"), Parameter("u")
+    assert companion.compare(two_angles(u, s), two_angles(s, u))["verdict"] == "same"            # by where it is used
+    assert companion.compare(two_angles(s, s), two_angles(s, u))["verdict"] == "different"       # one angle is not two
+    # where the lesson estimates, a measurement at the end is set aside: QWL estimates such a circuit all the same
+    bare = circuit(lambda qc: qc.ry(Parameter("theta"), 0), qubits=1)
+    assert companion.compare(bare, bare, estimated=True)["verdict"] == "same"
+    assert companion.compare(theta, bare, estimated=True) == {"verdict": "equivalent", "differs": [], "slip": None}
+    assert companion.compare(theta, bare)["verdict"] == "different"                               # a sample: it counts
+    assert companion.compare(circuit(lambda qc: (qc.h(0), qc.measure_all()), qubits=1), bare, estimated=True)[
+        "differs"] == ["it has 1 h gate, and the lesson's circuit has none", "it has no ry gates, and the lesson's circuit has 1"]
+
+
+TURNED = """qwl: "0.3"
+name: NAME
+circuits:
+  turn:
+    qubits: 1
+    ops:
+      - ry(ANGLE): 0
+      - measure_all
+tasks:
+  run:
+    sample: turn
+    shots: 1000
+outputs:
+  counts: ${tasks.run.counts}
+"""
+DIAL = """qwl: "0.3"
+name: dial
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+      - measure_all
+tasks:
+  scan:
+    sample: turn
+    bind:
+      theta: {from: 0, to: pi, points: 3}
+    shots: 1000
+outputs:
+  histograms: ${tasks.scan.counts}
+"""
+AVERAGE = """qwl: "0.3"
+name: average
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+tasks:
+  scan:
+    estimate: turn
+    observables: [z]
+    bind:
+      theta: {from: 0, to: pi, points: 3}
+outputs:
+  z: ${tasks.scan.values.z}
+"""
+A_DIAL = {"id": "dial", "title": "A dial", "goal": "Read a curve, and ask for an average.", "steps": [
+    {"tell": "RY takes an angle."},
+    {"experiment": "quarter-turn", "request": "A qubit turned halfway, with RY at pi/2.", "wording": "own",
+     "hints": ["Name the gate and its angle.", "Ask for an RY gate at pi/2 on one qubit, and a measurement."],
+     "predict": "What will it give?", "choices": ["always 0", "about half each"], "outcome": "about half each",
+     "shows": {"outcomes": ["0", "1"], "each_at_least": 0.4}},
+    {"experiment": "dial", "from": "quarter-turn", "request": "The angle left open.", "wording": "given",
+     "send": "Leave the angle of the RY gate open, as a parameter.",
+     "predict": "How does the share of 1s climb?", "choices": ["in equal steps", "from none to all"],
+     "outcome": "from none to all", "shows": {"share_of": "1", "near": [0, 0.5, 1], "within": 0.09}},
+    {"challenge": "An angle at which the qubit gives 1 in about 60% of the shots.", "from": "quarter-turn",
+     "passes_when": {"share_of": "1", "near": 0.6, "within": 0.09}, "solution": "dial-sixty"},
+    {"check": "880 zeros and 120 ones: what is the average?", "choices": ["0.88", "0.76"], "answer": "0.76",
+     "hints": ["Each 0 scores +1 and each 1 scores -1."]},
+    {"experiment": "average", "from": "dial", "beside": "dial", "request": "The Z average at the same angles.",
+     "wording": "own", "predict": "What is it at the two ends?", "choices": ["1 and -1", "0 and 1"],
+     "outcome": "1 and -1", "shows": {"of": "z", "near": [1, 0, -1], "within": 0.001},
+     "notice": ["The exact averages sit beside the ones from your own counts."]},
+    {"challenge": "The angle at which the Z average is 0.5.", "from": "average",
+     "passes_when": {"of": "z", "near": 0.5, "within": 0.02}, "solution": "average-half"}]}
+
+
+@pytest.fixture
+def a_dial(tmp_path, monkeypatch):
+    """A course of one lesson with the shapes of lessons 3 and 4: an angle, a sweep, an estimate, numbers."""
+    folder = tmp_path / "courses" / "angles"
+    (folder / "workloads").mkdir(parents=True)
+    (folder / "course.yaml").write_text(yaml.safe_dump(
+        {"companion": "2", "course": "angles", "title": "Angles", "lessons": [A_DIAL]}, sort_keys=False))
+    files = {"quarter-turn": TURNED.replace("NAME", "quarter-turn").replace("ANGLE", "pi/2"),
+             "dial-sixty": TURNED.replace("NAME", "dial-sixty").replace("ANGLE", "9*pi/16"),
+             "dial": DIAL, "average": AVERAGE,
+             "average-half": AVERAGE.replace("name: average", "name: average-half").replace(
+                 "{from: 0, to: pi, points: 3}", "pi/3")}
+    for name, text in files.items():
+        (folder / "workloads" / f"{name}.qwl.yaml").write_text(text)
+    monkeypatch.setenv("QWL_COURSES", str(tmp_path / "courses"))
+    return lambda **what: agent.course_step("angles", **what)
+
+
+@ideal
+def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path, a_dial):
+    say = a_dial
+    assert course.check(tmp_path / "courses" / "angles")["errors"] == []
+    turn = lambda angle, measured=True: yaml.safe_dump({"qwl": "0.3", "name": "asked", "circuits": {"c": {   # noqa: E731
+        "qubits": 1, "ops": [{f"ry({angle})": 0}] + (["measure_all"] if measured else [])}}}, sort_keys=False)
+    opened = lambda name="theta", **more: yaml.safe_dump({"qwl": "0.3", "name": "asked", "circuits": {"c": {   # noqa: E731
+        "qubits": 1, "parameters": [name], "ops": [{f"ry({name})": 0}] + (["measure_all"] if more.pop("measured", True) else [])}},
+        **more}, sort_keys=False)
+
+    # an experiment in the student's own words says that a hint can be asked for; a hint is not a try
+    first = say(begin=True)
+    assert first["wording"] == "own" and "they can ask for a hint" in first["next"] and "hints" not in json.dumps(first)
+    one = say(hint=True)
+    assert (one["hint"], one["hint_number"], one["hints_left"]) == ("Name the gate and its angle.", 1, 1)
+    assert say(hint=True)["hint"].startswith("Ask for an RY gate at pi/2") and say(hint=True)["hint"] is None
+    beyond = say(hint=True)
+    assert beyond["hints_left"] == 0 and "no more hints" in beyond["next"] and "never the request itself" in beyond["next"]
+    with pytest.raises(agent.ToolError, match="report one thing: .*or hint=true"):
+        say(hint=True, choice="always 0")
+    off = say(document=turn("5*pi/8"))
+    assert off["differs"] == ["its ry gate has another angle than the lesson's circuit"] and off["tries"] == 1
+    assert say(document=turn("pi/2"))["verdict"] == "same"
+    held = say(hint=True)                                        # a prediction needs no hint
+    assert held["hint"] is None and "any answer moves on" in held["next"]
+    ran = say(choice="about half each")
+    assert "Show the histogram" in ran["next"] and "curve" not in ran["next"]
+    entry = json.loads((tmp_path / "records" / "angles.json").read_text())["lessons"]["dial"]["steps"]["2"]
+    assert (entry["tries"], entry["hints"], entry["hints_asked_beyond"]) == (2, 2, 2)
+
+    # the angle left open: a request that is given has no hint line, and the angle's name is the student's own
+    dial = ran["then"]
+    assert dial["wording"] == "given" and "ask for a hint" not in dial["next"]
+    fixed = say(document=turn("pi/2"))
+    assert fixed["differs"] == ["its ry gate has a fixed angle, and the lesson's circuit leaves that angle open"]
+    assert say(document=opened("angle"))["verdict"] == "same"
+    swept = say(choice="in equal steps")
+    assert "Show the sweep as a curve (qwl_plot with kind sweep and the run's run_id)" in swept["next"]
+    assert "a column for the step from each value to the next" in swept["next"] and "histogram" not in swept["next"]
+    assert len(swept["run"]["outputs"]["histograms"]) == 3 and "unusual" not in swept
+    dial_run = swept["run"]["run_id"]
+
+    # a challenge on a number says what passes, and each verdict says the number beside it
+    challenge = swept["then"]
+    assert challenge["passes"] == [{"what": "the share of the shots that give 1", "passes": "51% to 69%"}]
+    assert "with it what passes, as 'passes' gives it" in challenge["next"] and "ask for a hint" in challenge["next"]
+    for withheld in ("dial-sixty", "passes_when", "within"):
+        assert withheld not in json.dumps(challenge), withheld
+    low = say(document=TURNED.replace("NAME", "quarter-turn").replace("ANGLE", "pi/4"))
+    assert low["passed"] is False and low["measured"][0]["passes"] == "51% to 69%" and low["measured"][0]["gave"].endswith("%")
+    assert low["why_not"].endswith("for the share of 1, and 51% to 69% passes") and "as 'measured' has them" in low["next"]
+    assert low["next"].startswith("First show the student the circuit their change made")       # the angle changed
+    assert say(hint=True)["hint"] is None                                                        # none written: its own
+    assert say(document=TURNED.replace("NAME", "quarter-turn").replace("ANGLE", "9*pi/16"))["passed"] is True
+
+    # a wrong click is followed by a smaller question in the student's words, and a check can have a hint
+    wrong = say(choice="0.88")
+    assert wrong["right"] is False and "do not show the same choices again at once" in wrong["next"]
+    assert say(hint=True)["hint"] == "Each 0 scores +1 and each 1 scores -1."
+    asked = say(choice="0.76")["then"]
+
+    # an experiment that estimates: the student asks for the question as well as the circuit
+    assert asked["kind"] == "experiment" and "the task and the questions (observables) they asked for" in asked["next"]
+    estimate = lambda names, defined: {"observables": defined, "tasks": {"scan": {   # noqa: E731
+        "estimate": "c", "observables": names, "bind": {"theta": {"from": 0, "to": "pi", "points": 3}}}}}
+    counts = say(document=opened(tasks={"scan": {"sample": "c", "shots": 100, "bind": {"theta": 0.1}}}))
+    assert counts["differs"] == ["it counts answers (sample), and the lesson's experiment estimates"]
+    assert say(document=opened(measured=False))["differs"] == [
+        "it has no task yet that estimates anything, and the lesson's experiment estimates"]
+    assert say(document=opened(**estimate([], {})))["differs"] == ["it asks no question yet: its estimate names no observable"]
+    other = say(document=opened(**estimate(["a", "b"], {"a": {"paulis": {"X": 1}}, "b": {"paulis": {"Z": 1.0}}})))
+    assert other["differs"] == ["it asks X and Z, and the lesson's experiment asks Z"] and "slip" not in other
+    kept = say(document=opened("angle", **estimate(["up"], {"up": {"sparse": [["Z", [0], 1]], "num_qubits": 1}})))
+    assert kept["verdict"] == "equivalent" and kept["next"].startswith("What they asked for is the lesson's experiment, written another way")
+    exact = say(choice="1 and -1")
+    assert exact["beside"]["run_id"] == dial_run and exact["beside"]["whose"] == "the student's own run of it"
+    assert exact["beside"]["outputs"] == swept["run"]["outputs"] and "'beside' has the run of the earlier experiment 'dial'" in exact["next"]
+    assert "Show the sweep as a curve" in exact["next"] and "step from each value" not in exact["next"]
+
+    # a challenge that changes the task alone: a number with its window, and no new drawing
+    half = exact["then"]
+    assert half["passes"] == [{"what": "the output 'z'", "passes": "0.48 to 0.52"}]
+    at = lambda angle: AVERAGE.replace("{from: 0, to: pi, points: 3}", angle)      # noqa: E731
+    zero = say(document=at("pi/2"))
+    assert zero["passed"] is False and zero["measured"] == [{"what": "the output 'z'", "gave": "0", "passes": "0.48 to 0.52"}]
+    assert zero["next"].startswith("First show the student the document their change made, as a yaml block. Its circuit "
+                                   "is the one they started from") and "Then say the number the run gave" in zero["next"]
+    done = say(document=at("pi/3"))
+    assert done["passed"] is True and done["measured"][0]["gave"] == "0.5" and done["then"]["course_done"] is True
+
+    # in another session there is no run of the student's to show beside: the earlier experiment is run afresh
+    (tmp_path / "records" / "angles.json").unlink()
+    say(begin=True, lesson="1")
+    record_file = tmp_path / "records" / "angles.json"
+    rec = json.loads(record_file.read_text())
+    rec["step"] = 6
+    record_file.write_text(json.dumps(rec))
+    say(document=opened(measured=False, **estimate(["z"], {"z": {"paulis": {"Z": 1.0}}})))
+    fresh = say(choice="0 and 1")
+    assert fresh["beside"]["whose"] == "a fresh run of it, since this session has none of the student's"
+    assert len(fresh["beside"]["outputs"]["histograms"]) == 3 and fresh["beside"]["run_id"] != dial_run
 
 
 def test_the_server_offers_the_two_course_tools(tmp_path):
