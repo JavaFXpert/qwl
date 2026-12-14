@@ -6,7 +6,13 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
-Nothing yet.
+### The course companion: lessons 3 to 6 are designed
+
+* `design/course-companion.md` has the design of lessons 3 to 6 of Part 1, after lessons 3 and 4 were tried
+  by hand: the four lessons, a rule for what a run shows when it is a number or a sweep, a comparison that
+  takes in the question an `estimate` asks, hints a student can ask for, a picture of a curve for
+  `qwl_plot`, and rules for writing a lesson. None of it is built, and nothing a session does has changed.
+  The additions will be a new format of a course's script, which QWL 0.3.10 will not read.
 
 ## 0.3.10 (2026-12-14)
 

@@ -5,9 +5,10 @@ Status: agreed, and built and tried as far as item 4 of its order of implementat
 with lessons 1 and 2 of Part 1 written (courses/README.md); two tools take a student through a course one
 step at a time and keep their place; the rules for teaching, the line of QWL's standing rules that points
 to the tools, and the setup line that fetches Part 1 into a session are in; and the owner has taken the
-lessons with the real thing. Not yet done: lessons 3 to 6, which need what "What format 1 does not cover
-yet" names. It was written against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12
-(below). The owner made its decisions on 2026-12-12 and 2026-12-13; they are at the end.
+lessons with the real thing. Not yet built: lessons 3 to 6. They are designed ("Lessons 3 to 6", below),
+after lessons 3 and 4 were tried by hand on 2026-12-14, and nothing of that design is built. It was written
+against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner made its
+decisions on 2026-12-12, 2026-12-13 and 2026-12-14; they are at the end.
 
 ## The problem
 
@@ -82,6 +83,58 @@ From 2026-12-14, in a Claude Code session on the web set up by `INSTALL.md`, wit
 
 With both fixed, the owner took lesson 2 again on 2026-12-14 and reported that it passed. That was the
 test before the release of 0.3.10.
+
+## Lessons 3 and 4, tried by hand
+
+On 2026-12-14, after the release of 0.3.10, lessons 3 and 4 were played by hand as lessons 1 and 2 had been:
+Claude as the companion, working from an outline, the owner as the student, with the tools of 0.3.10. They
+are the two lessons with new shapes: a sweep, whose result is a curve, and an `estimate`, where what the
+student asks for is a question and not only a circuit. Lesson 4 was played twice, the second time with the
+changes its first playing called for.
+
+**What held up.**
+
+* The lesson supplying the sweep. The student asked for an open angle; the nine angles and the shots
+  arrived with the lesson's document, as the shots of lessons 1 and 2 do. Nothing had to be guessed.
+* A curve. The point of lesson 3 is a shape. A picture of the share of 1s against the angle, with a table
+  that has a column for the step from one angle to the next, carried it.
+* A challenge judged on a number. A first try ($5\pi/8$) fell short and a second ($2\pi/3$) passed.
+* A wrong prediction, twice, and differently each time. The run corrected it both times.
+* Asking for an estimate with the measurement still in the circuit. QWL accepts that and gives the same
+  values. Taking it as right, and showing the lesson's form without the measurement, cost the student
+  nothing.
+
+**What it showed has to change.**
+
+* **A request of a kind the student has never sent cannot be asked for in the abstract.** The first
+  `estimate` was set as "the average answer to the Z question, asked for directly instead of counted", in
+  the student's own words, straight after six new terms. The owner: "These were kind of hard, especially
+  this prompt. It needed more hints and handholding." Played again with the request given to send as
+  written, it went through.
+* **A student who does not know how to start has only guessing.** A hint came after three failed tries
+  and not before.
+* **A check that runs backwards is harder than it looks.** "The average is 0.5: in what share of the shots
+  does the qubit give 0?" took three tries. Asked forwards ("750 zeros and 250 ones: what is the
+  average?") it took one, and gave the challenge the same bridge.
+* **Asking the same clickable question again got the same click.** After the second miss, a smaller
+  question answered in the student's own words did what the repeat had not.
+* **A choice shown with an explanation under it gives the answer away.** The companion wrote, under the
+  right choice of a check, the sum that leads to it.
+* **"About three quarters" is not a rule a student can see.** The first try gave 67.9% and was told "not
+  yet". The owner: better to give the tolerance that is accepted, so that a result is plainly inside it
+  or not. Lesson 4's challenge said "anything between 0.48 and 0.52 passes", and its verdict needed no
+  argument.
+* **A try near the edge of the window passes or fails by luck.** At $5\pi/8$ the true share is 69.1%.
+  Judged as 71% to 79%, about one run in ten of that try would have passed; judged as 70% to 80%, one in
+  four.
+* **The angle's name is the companion's choice.** The student did not name the open angle. The engine
+  today calls a circuit different when its angle is named otherwise than the lesson's.
+* **A challenge can change the task and leave the circuit alone** (one angle in place of nine). There is
+  then no new drawing to show.
+* **A new word is best met beside the thing it names.** "Observable" belongs with the document's
+  `observables` section, not two paragraphs before it.
+* **The student's own earlier run made the best comparison**: the exact averages beside the averages
+  worked out from their lesson 3 counts. A student who comes back in a new session has no such run.
 
 ## The design on one page
 
@@ -418,6 +471,206 @@ back). The tests check that no result carries anything ahead of the step in hand
 **What tests cannot show** is how Claude teaches. Before a release, the owner takes each lesson in a
 session, as the release rule already asks.
 
+## Lessons 3 to 6
+
+Designed with the owner on 2026-12-14, from the reading course's lessons and the trial above. None of it
+is built. The four step kinds stay as they are. What is added is a rule for numbers, a comparison that
+follows the task, hints a student can ask for, a picture of a curve, and rules for writing a lesson.
+
+### The lessons
+
+Each is some fifteen minutes. `given` and `own` are the wording of an experiment's request.
+
+**Lesson 3, "A dial, not a switch"** (RY, angle, parameter, sweep).
+
+| Step | What happens |
+|---|---|
+| tell | RY takes an angle: 0 leaves the qubit at 0, and $\pi$ takes it to 1. |
+| experiment `quarter-turn`, own | RY at $\pi/2$, measured. Predict: always 0, always 1, or about half each. |
+| tell | A circuit can have a blank, a parameter; a task can fill it with a list of values, a sweep. |
+| experiment `dial`, from `quarter-turn`, given | The angle left open; the lesson supplies nine angles from 0 to $\pi$. Predict the shape of the climb: equal steps; slow, fast, slow; fast, slow, fast; or sudden jumps. |
+| challenge, from `quarter-turn` | An angle at which the qubit gives 1 in about 60% of the shots; 55% to 65% passes. The student reads it from between two points of their own curve. |
+
+**Lesson 4, "From a histogram to one number"** (expectation value, Z, estimate, observable).
+
+| Step | What happens |
+|---|---|
+| tell | Score each 0 as +1 and each 1 as −1, and average; one worked example. |
+| check, clickable | 880 zeros and 120 ones: what is the average? |
+| tell | The average is the expectation value of Z; QWL can be asked to estimate it. |
+| experiment `average`, from `dial`, given | "Estimate the expectation value of Z for the dial, at the same nine angles." `observables` is explained beside the document. Predict the average at 0, $\pi/2$ and $\pi$. The exact values are shown beside the averages worked out from the student's own lesson 3 counts. |
+| check, clickable | 750 zeros and 250 ones: what is the average? |
+| challenge, from `average` | The angle at which the average is 0.5; 0.48 to 0.52 passes. The challenge names what to use (the check just answered, and the curve of lesson 3) and the form of the request. |
+
+**Lesson 5, "Two questions you cannot both settle"** (X, uncertainty principle).
+
+| Step | What happens |
+|---|---|
+| tell | Z is one question a qubit can be asked; X is another, with an average of its own. |
+| experiment `two-questions`, from `average`, own | Both averages at the nine angles. Predict: is there an angle at which both are 1? |
+| check, clickable | Square the two averages at any one angle and add them. |
+| tell | The uncertainty principle, and what it does not say. In practice an H before the measurement asks X. |
+| experiment `ask-x`, from `quarter-turn`, own | The qubit at $\pi/2$, asked X. Asked Z it gave about half each. Predict what it gives now. |
+| experiment `disturbed`, from `ask-x`, own | The same qubit measured, then asked X. Predict the X answer now. |
+| check, typed | Why did the X answer stop being certain? |
+
+**Lesson 6, "Is it really entangled?"** (ZZ, XX).
+
+| Step | What happens |
+|---|---|
+| tell | Gloves in two boxes: a pair made as 00 on some runs and as 11 on others. |
+| check, typed | Can the histogram of lesson 2 tell such a pair from a Bell pair? |
+| experiment `gloves-x`, own | A pair set to 11, both qubits asked X. Predict which answers appear. |
+| experiment `bell-x`, from `bell`, own | The Bell pair, both asked X. Predict which answers appear. |
+| tell | Score a shot +1 when the two answers agree and −1 when they differ: ZZ and XX. |
+| experiment `agree`, from `bell`, own | Both scores of the Bell pair, estimated. Predict them. |
+| challenge, from `agree` | A pair whose ZZ score is −1; −1 to −0.95 passes. |
+| tell | Two qubits that each have a state of their own score at most 1 in total; the Bell pair scores 2. |
+| check, typed | Two qubits give only 00 and 11. Are they entangled? |
+| tell | What Part 2 does next. |
+
+The reading course's "Check yourself" questions are the checks above, and its optional sections are asides.
+One aside of lesson 6 is the circuit the owner tried at lesson 2's challenge, an X before the H of a Bell
+pair: its histogram is the Bell pair's, and its XX score is −1.
+
+**One circuit to a step.** The reading course samples two or three circuits in one document in lessons 5
+and 6. Here each is a step of its own, so a step's document still has one circuit. A task that samples a
+list of circuits is not taught by the companion. Five workloads are shared with the reading course (`dial`,
+`average`, `two-questions`, `disturbed`, `agree`).
+
+### What a run shows: numbers
+
+`shows` and a challenge's `passes_when` gain a second rule, for a number or a list of numbers.
+
+```yaml
+shows: {of: z, near: [1, 0.924, 0.707, 0.383, 0, -0.383, -0.707, -0.924, -1], within: 0.001}
+
+passes_when: {share_of: "1", near: 0.6, within: 0.05}
+
+shows:
+  - {of: z, near: [1, 0.924, 0.707, 0.383, 0, -0.383, -0.707, -0.924, -1], within: 0.001}
+  - {of: x, near: [0, 0.383, 0.707, 0.924, 1, 0.924, 0.707, 0.383, 0], within: 0.001}
+```
+
+| Key | Meaning |
+|---|---|
+| `near` | The number the output is near, or the list of numbers, one for each value of a sweep. |
+| `within` | How far from it still passes. |
+| `share_of` | For an output that is counts, or a sweep's list of counts: the outcome whose share of the shots is the number. |
+| `of` | The output, as now. |
+
+A step's rule can be a list of rules, and then all of them hold. The rule for counts (`outcomes`,
+`each_at_least`) is unchanged.
+
+**A challenge states its window.** For a rule with `near`, the engine gives the window with the challenge
+("55% to 65% passes"), the companion says it with the goal, and every verdict says the number the run
+gave beside it. Nothing is given away: the goal already names the number. A rule for counts stays
+withheld, as now.
+
+**The window and chance.** A share from 1000 shots scatters by about $\sqrt{p(1-p)/\text{shots}}$, which
+is 0.016 at 60%. The check of a course warns where a rule's `within` is less than three times that, since
+the lesson's own answer would then fail now and then. A goal is chosen so that the points a student
+already has miss it clearly: for lesson 3, the two nearest points of the curve are 50% and 69%, and 55% to
+65% passes. A result from `estimate` on the ideal simulator is exact, and its window can be narrow.
+
+### Is it the lesson's experiment?
+
+What is compared follows the lesson's task.
+
+* **A `sample`**: the circuit, as now.
+* **An `estimate`**: the circuit, with any measurement at its end set aside, and the questions the task
+  asks. The questions are compared as what they are (Z on qubit 0), not by their names. The student
+  reports the whole document for such a step.
+* **Never** the sweep's values or the shots. They are the lesson's.
+
+The engine can then name three more differences: it asks no question yet; it asks Z, and the lesson's
+experiment asks Z and X; it counts answers, and the lesson's experiment estimates.
+
+**Open angles.** An open angle is compared by where it is used, not by its name. A fixed angle where the
+lesson's is open, or the other way round, is said in those words, where today the verdict is "the lesson's
+gates, on other qubits or in another order". Fixed angles are compared by their value.
+
+**A challenge that leaves the circuit alone.** The instruction to show the student's circuit first, as its
+document and its drawing, asks for the drawing only when the circuit is not the one the challenge started
+from.
+
+### Hints a student can ask for
+
+A step can carry `hints`: a short list, each a smaller step than the last.
+
+```yaml
+- challenge: Find the angle at which the Z average is 0.5.
+  from: average
+  hints:
+    - An average of 0.5 is 1 in a quarter of the shots. Where is a quarter on your curve from lesson 3?
+    - A quarter lies between two of your points: the angles π/4 and 3π/8.
+  passes_when: {of: z, near: 0.5, within: 0.02}
+  solution: average-half
+```
+
+`qwl_course_step` gains `hint`: the student asked for one. The engine hands out the next of the step's
+hints and the record keeps how many were taken. Where a step has none left, or none written, the companion
+gives a smaller step of its own, as it does now after three tries. For an experiment the last hint can be
+the request itself; for a challenge no hint is the change to make. A step worded by the student says that
+a hint can be asked for.
+
+### The student's earlier run
+
+An experiment can name an earlier one whose run is given again with its own: `beside: dial`. The engine
+gives the outputs of the student's run of that experiment, from the record. Where the record has none (a
+student who came back by naming the lesson), it runs that workload afresh and says so. `notice` can then
+speak of both, and the companion can show them together.
+
+### A curve
+
+`qwl_plot` gains a kind, `sweep`: a run's numbers against the values that were swept. For an output that
+is a list of numbers it draws one line (several outputs, such as Z and X, in one picture); for a list of
+counts it draws the share of one outcome. Like a histogram it can be given the series instead of a run, so
+that a second series, such as the averages worked out from earlier counts, can be drawn beside the first.
+It is useful outside a course, and it is an item of its own.
+
+A sweep's result is shown as that picture and a table. The table of a sweep of counts has a column for the
+step from each value to the next.
+
+### Rules for teaching, added
+
+To `src/qwl/data/teaching.md`:
+
+* a choice is shown as the script has it, with no explanation under it;
+* after a wrong click, the follow-up is a smaller question answered in the student's own words, and the
+  choice they then name is the one reported;
+* a number that is judged is said with the window it had to fall in;
+* a sweep is shown as its curve and its table;
+* the drawing of a student's circuit is shown when the circuit changed.
+
+### Rules for writing a lesson
+
+For the guide "Writing a course", and followed by lessons 3 to 6. Lessons 1 and 2 are brought into line
+with them.
+
+* **The first request of a new kind is given.** A request that needs words the student has never put in a
+  request (a parameter, an estimate) is `wording: given`. The next of its kind is a small change to one
+  they have sent, and is theirs to word.
+* **A goal names what to ask for.** It leaves out only the one thing the student is meant to think of,
+  such as the measurement in lesson 2.
+* **One new word at a time, beside what it names.** A rule comes with one worked example.
+* **A check runs forwards before one runs backwards.**
+* **A challenge says what to use**: the result or the picture the answer can be read from, and the form of
+  the request where that is new.
+* **A number has a window**, chosen as "The window and chance" says.
+
+### Format 2
+
+The additions make a new format, `companion: "2"`. It is format 1 with more in it: a script of format 1
+becomes one of format 2 by changing that line.
+
+**One script, and one format.** A course's folder has one script, `course.yaml`, and the engine reads
+format 2 only. Part 1's script moves to format 2 when the format is built. A session that installs QWL
+0.3.10 fetches the course from the main branch and is then told that a newer QWL is needed for it; it does
+not go on teaching lessons 1 and 2. The owner, on 2026-12-14: there are no users of the system yet, and
+0.3.10 does not have to be supported. Keeping a script for each format in the folder was considered, and
+is not needed.
+
 ## Order of implementation
 
 Each is a branch and a pull request of its own, with its tests and documents. All are additions, so
@@ -429,10 +682,18 @@ they are patch releases.
 3. The two tools, the record, the comparison of circuits and the slips. **Built.**
 4. The teaching instructions, and the owner's first lessons with the real thing. **Built, and the
    lessons taken** ("The owner's lessons with the companion").
-5. The scripts of lessons 3 to 6.
+5. `qwl_plot` draws a sweep ("A curve").
+6. Format 2: the rule for numbers, a list of rules, `hints` and `beside`, with the schema, the check of a
+   course (which warns of a window that chance can miss) and `courses/README.md`. Part 1's script moves to
+   format 2, with its lessons as they are.
+7. The engine: the comparison that follows the task, open angles, a challenge's window, hints on request
+   and the earlier run, with the tool's new `hint`.
+8. The script of all six lessons in format 2, their workloads, the rules for teaching that are added, and
+   the guide "Writing a course". Then the owner takes lessons 3 to 6 with the real thing, before a release.
 
-A guide, "Writing a course", comes with item 5, when writing four more lessons has shown what it needs
-to say.
+Items 5 to 7 leave lessons 1 and 2 as they are taught today. Item 8 is where a student first sees a
+change. From item 6, a session needs the QWL of the main branch, or the release that follows, to take the
+course.
 
 ## What format 1 does not cover yet
 
@@ -448,7 +709,8 @@ them:
   run.
 * **What a run shows, beyond counts.** The rule (`outcomes`, `each_at_least`) is about one histogram. A
   number (an average, an energy) and the list a sweep gives need rules of their own. Part 1 needs both:
-  lesson 3 is a sweep, and lesson 4 goes from a histogram to one number. This comes with item 5.
+  lesson 3 is a sweep, and lesson 4 goes from a histogram to one number. *Designed, as format 2: "Lessons
+  3 to 6", above.* The other three here are still open.
 * **A challenge that changes code.** In a workload with a classical step, the thing to change may be
   the Python. Claude writes it at the student's request, as it writes a circuit, and the run's result
   judges it; what is compared, and what a slip is there, is not worked out.
@@ -524,3 +786,17 @@ By the owner, on 2026-12-12 and 2026-12-13.
 
 * The two untried cases, a challenge that fails and coming back in a new session, are tried once the
   companion is built, with the rest of its testing by hand, not before.
+
+**Lessons 3 to 6**, by the owner on 2026-12-14.
+
+* The student asks for the circuit always, and in an `estimate` step for the question as well. The sweep's
+  values and the shots are the lesson's.
+* One circuit to a step. The reading course's documents with several circuits are split.
+* A picture of a curve is added to `qwl_plot`, as an item of its own, before the lessons.
+* Lesson 6's challenge is the pair whose ZZ score is −1. The circuit with an X before the H is an aside.
+* Lessons 3 and 4 were tried by hand before anything was built ("Lessons 3 and 4, tried by hand").
+* A challenge on a number states the window that passes.
+* The first request of a new kind is given, a goal names what to ask for, a student can ask for a hint,
+  and a check runs forwards before backwards: the changes with which lesson 4 was played a second time.
+* One script in a course's folder, in format 2. QWL 0.3.10 is not supported once the format is built:
+  there are no users yet ("Format 2").
