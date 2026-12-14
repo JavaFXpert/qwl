@@ -238,7 +238,7 @@ message box, to the right of the repository menu.
   circuit, predict what it will do, and see it run. Your place is kept for as long as the session
   lasts. In a later session, say where you are, such as `Continue the Foundations course from
   lesson 2`, and that lesson begins. The same words take a lesson again.
-  [courses/](courses/README.md) says which lessons are written so far.
+  Part 1 has six lessons, each about fifteen minutes; [courses/](courses/README.md) has more.
 * [The course](tutorials/README.md), to read: quantum computing from the first qubit, one request to
   Claude at a time.
 * [TUTORIAL.md](TUTORIAL.md): the QWL language itself, for people who want to write it by hand.

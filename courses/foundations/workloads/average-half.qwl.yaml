@@ -1,0 +1,18 @@
+qwl: "0.3"
+name: average-half
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+tasks:
+  scan:
+    estimate: turn
+    observables: [z]
+    bind:
+      theta: pi/3
+outputs:
+  z: ${tasks.scan.values.z}

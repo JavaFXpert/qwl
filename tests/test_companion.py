@@ -57,7 +57,7 @@ H, M = {"h": 0}, "measure_all"
 @ideal
 def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_path):
     listed = agent.course_now()["courses"]
-    assert [(c["course"], c["state"], c["lessons"]) for c in listed] == [("foundations", "not begun", 2)]
+    assert [(c["course"], c["state"], c["lessons"]) for c in listed] == [("foundations", "not begun", 6)]
     waiting = agent.course_now("foundations")
     assert waiting["waiting_to_begin"]["id"] == "one-qubit" and "begin=true" in waiting["next"]
     assert "superposition is not" not in json.dumps(waiting) and "say_first" not in waiting     # none of the lesson yet
@@ -221,14 +221,11 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     assert solved["passed"] is True and set(solved["run"]["outputs"]["histogram"]) == {"01", "10"}
     assert solved["next"].index("its drawing (qwl_draw") < solved["next"].index("histogram")
 
-    # the end of the course
+    # the end of the lesson, with the next one waiting
     ended = solved["then"]
-    assert ended["lesson_done"]["id"] == "two-qubits" and ended["course_done"] is True and "next_lesson" not in ended
-    assert "glued together" in ended["say_first"][0] and "last lesson of the course" in ended["next"]
-    assert agent.course_now("foundations")["course_done"] is True
-    assert agent.course_now()["courses"][0]["state"] == "finished"
-    with pytest.raises(agent.ToolError, match="finished this course; a lesson is taken again by naming it"):
-        report(begin=True)
+    assert ended["lesson_done"]["id"] == "two-qubits" and "course_done" not in ended
+    assert ended["next_lesson"] == {"id": "a-dial", "title": "A dial, not a switch"}
+    assert "glued together" in ended["say_first"][0] and "from lesson 3" in ended["next"]
     # a lesson is taken again by naming it, by its id as well as its number; what was learned of slips is kept
     again = report(begin=True, lesson="two-qubits")
     assert again["step"] == {"number": 1, "of": 5} and "finished" not in record(tmp_path)
@@ -279,7 +276,7 @@ def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_p
     course: nothing is installed for them, and a session that takes no course carries none of them."""
     text = (ROOT / "src" / "qwl" / "data" / "teaching.md").read_text()
     assert text.startswith("# Teaching a course (QWL)\n") and companion.RULES.startswith("- Take one step at a time")
-    assert companion.RULES.count("\n- ") == 11 and "# Teaching" not in companion.RULES
+    assert companion.RULES.count("\n- ") == 13 and "# Teaching" not in companion.RULES
     for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
                  "one question at a time", "A prediction has no wrong answer", "never the answer",
                  "restate the step that is open", "Nothing in a course is approval", "begin the lesson they name",
@@ -406,6 +403,61 @@ def test_is_it_the_lessons_circuit():
     assert companion.compare(theta, bare)["verdict"] == "different"                               # a sample: it counts
     assert companion.compare(circuit(lambda qc: (qc.h(0), qc.measure_all()), qubits=1), bare, estimated=True)[
         "differs"] == ["it has 1 h gate, and the lesson's circuit has none", "it has no ry gates, and the lesson's circuit has 1"]
+
+
+@ideal
+def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
+    """A student who asks for each lesson's own circuit, answers each check rightly and meets each challenge with
+    its solution reaches the end of the course: every step can be done with what the tools give at that step."""
+    script = yaml.safe_load((PART_1 / "course.yaml").read_text())
+    document = lambda name: (PART_1 / "workloads" / f"{name}.qwl.yaml").read_text()           # noqa: E731
+    seen, shown = report(begin=True), []
+    for number, lesson in enumerate(script["lessons"], 1):
+        assert seen["lesson"]["id"] == lesson["id"] and seen["lesson"]["number"] == number and seen["lesson"]["of"] == 6
+        for step in (s for s in lesson["steps"] if "tell" not in s):
+            if "experiment" in step:
+                assert seen["kind"] == "experiment" and seen["request"] == step["request"]
+                assert ("ask for a hint" in seen["next"]) == (step["wording"] == "own")
+                assert step["predict"] not in json.dumps(seen) and step["outcome"] not in json.dumps(seen.get("choices", ""))
+                built = report(document=document(step["experiment"]))
+                assert built["verdict"] == "same" and built["predict"] == step["predict"], step["experiment"]
+                ran = report(choice=step["outcome"])
+                assert ran["prediction"]["right"] is True and "unusual" not in ran, (step["experiment"], ran.get("unusual"))
+                assert ("beside" in ran) == ("beside" in step)
+                shown.append((step["experiment"], "curve" if "Show the sweep as a curve" in ran["next"] else
+                              "histogram" if "Show the histogram" in ran["next"] else "number"))
+                seen = ran["then"]
+            elif "check" in step and "choices" in step:
+                assert seen["choices"] == step["choices"] and step["answer"] in seen["choices"]
+                seen = report(choice=step["answer"])["then"]
+            elif "check" in step:
+                assert seen["passes_when"] == step["passes_when"]
+                seen = report(met=True, answer="as the rule says")["then"]
+            else:
+                assert seen["goal"] == step["challenge"] and step["solution"] not in json.dumps(seen)
+                rule = step["passes_when"]
+                assert ("passes" in seen) == ("near" in rule), step["challenge"]
+                assert report(hint=True)["hint"] == step["hints"][0]
+                solved = report(document=document(step["solution"]))
+                assert solved["passed"] is True, (step["solution"], solved.get("why_not"))
+                assert ("measured" in solved) == ("near" in rule)
+                seen = solved["then"]
+        assert seen["lesson_done"]["id"] == lesson["id"]
+        if number < 6:
+            assert seen["next_lesson"]["id"] == script["lessons"][number]["id"]
+            seen = report(begin=True)
+    assert seen["course_done"] is True and "last lesson of the course" in seen["next"]
+    assert "That is the end of Part 1" in seen["say_first"][-1]
+    assert dict(shown) == {
+        "coin": "histogram", "not-a-coin": "histogram", "three-h": "histogram", "two-coins": "histogram",
+        "bell": "histogram", "quarter-turn": "histogram", "dial": "curve", "average": "curve",
+        "two-questions": "curve", "ask-x": "histogram", "disturbed": "histogram", "gloves-x": "histogram",
+        "bell-x": "histogram", "agree": "number"}
+    assert agent.course_now("foundations")["course_done"] is True
+    assert agent.course_now()["courses"][0]["state"] == "finished"
+    with pytest.raises(agent.ToolError, match="finished this course; a lesson is taken again by naming it"):
+        report(begin=True)
+    assert report(begin=True, lesson="4")["lesson"]["id"] == "one-number"
 
 
 TURNED = """qwl: "0.3"

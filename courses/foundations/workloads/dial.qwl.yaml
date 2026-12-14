@@ -1,0 +1,17 @@
+qwl: "0.3"
+name: dial
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+      - measure_all
+tasks:
+  scan:
+    sample: turn
+    bind:
+      theta: {from: 0, to: pi, points: 9}
+    shots: 1000
+outputs:
+  histograms: ${tasks.scan.counts}

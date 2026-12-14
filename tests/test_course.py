@@ -27,10 +27,17 @@ def isolated_home(tmp_path, monkeypatch):
 
 
 def a_course(tmp_path, change=None, **files):
-    """A copy of Part 1 to break: ``change`` alters its script, ``files`` adds or replaces workloads."""
+    """A copy of Part 1's first two lessons to break, with their workloads: ``change`` alters its script,
+    ``files`` adds or replaces workloads."""
     folder = tmp_path / "course"
     shutil.copytree(PART_1, folder)
     script = yaml.safe_load((folder / "course.yaml").read_text())
+    script["lessons"] = script["lessons"][:2]
+    named = {s[key] for lesson in script["lessons"] for s in lesson["steps"]
+             for key in ("experiment", "from", "solution") if key in s}
+    for file in (folder / "workloads").glob("*.qwl.yaml"):
+        if file.name[:-len(".qwl.yaml")] not in named:
+            file.unlink()
     if change:
         change(script)
     (folder / "course.yaml").write_text(yaml.safe_dump(script, sort_keys=False))
@@ -53,9 +60,15 @@ def test_part_1_is_sound_and_its_check_leaves_nothing_behind(tmp_path, capsys):
     found = json.loads(capsys.readouterr().out)
     assert found["valid"] is True and found["errors"] == [] and found["notes"] == []
     assert (found["course"], found["format"], found["seed"]) == ("foundations", "2", 7)
-    assert [(x["id"], x["steps"]) for x in found["lessons"]] == [("one-qubit", 6), ("two-qubits", 9)]
+    assert [(x["id"], x["steps"]) for x in found["lessons"]] == [
+        ("one-qubit", 6), ("two-qubits", 9), ("a-dial", 6), ("one-number", 8), ("two-questions", 8),
+        ("really-entangled", 11)]
     assert found["lessons"][1]["experiments"] == 2 and found["lessons"][1]["challenges"] == 1
-    assert sorted(found["workloads"]) == ["bell", "bell-disagree", "coin", "not-a-coin", "three-h", "two-coins"]
+    assert sorted(found["workloads"]) == [
+        "agree", "agree-disagree", "ask-x", "average", "average-half", "bell", "bell-disagree", "bell-x", "coin",
+        "dial", "dial-sixty", "disturbed", "gloves-x", "not-a-coin", "quarter-turn", "three-h", "two-coins",
+        "two-questions"]
+    assert len(list((PART_1 / "workloads").glob("*.qwl.yaml"))) == 18             # and none that no step names
     assert found["runs_code"] == []
     assert not (tmp_path / "home").exists()                      # its simulations ran in a home of their own
     assert agent.home() == tmp_path / "home"                     # and this process's home is as it was
@@ -417,7 +430,8 @@ def test_part_1_and_the_reading_course_share_their_workloads():
         if doc["name"] in printed:
             assert doc == printed[doc["name"]], doc["name"]
             shared.append(doc["name"])
-    assert shared == ["bell", "coin", "not-a-coin", "two-coins"]
+    assert shared == ["agree", "average", "bell", "coin", "dial", "disturbed", "not-a-coin", "two-coins",
+                      "two-questions"]
 
 
 def test_the_course_command_says_what_it_found(tmp_path, capsys):
@@ -432,5 +446,6 @@ def test_the_course_command_says_what_it_found(tmp_path, capsys):
     assert cli.main(["course", "check", str(PART_1)]) == 0
     shown = capsys.readouterr().out
     assert "foundations: Part 1: Foundations  (format 2)" in shown
-    assert "two-qubits  Two qubits: separate, then entangled: 4 tells, 2 experiments, 2 checks, 1 challenge" in shown
+    assert "two-qubits        Two qubits: separate, then entangled: 4 tells, 2 experiments, 2 checks, 1 challenge" in shown
+    assert "really-entangled  Is it really entangled?: 5 tells, 3 experiments, 2 checks, 1 challenge" in shown
     assert shown.endswith("the course is sound\n")

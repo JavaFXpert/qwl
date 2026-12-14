@@ -1,0 +1,15 @@
+qwl: "0.3"
+name: ask-x
+circuits:
+  turn:
+    qubits: 1
+    ops:
+      - ry(pi/2): 0
+      - h: 0
+      - measure_all
+tasks:
+  toss:
+    sample: turn
+    shots: 1000
+outputs:
+  histogram: ${tasks.toss.counts}

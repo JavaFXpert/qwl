@@ -169,7 +169,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (628 tests) runs every local path on simulators: all examples
+The test suite (629 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -219,8 +219,9 @@ status.
   in eighteen lessons.
 * [courses/](courses/README.md) — the same course as a companion will teach it, one step at a time: the format of
   a course's script, how a course is checked, and the two tools that take a student through it and keep their
-  place. In a session set up by INSTALL.md, say "Start the Foundations course". The first two lessons are written
-  ([the design](design/course-companion.md)).
+  place. In a session set up by INSTALL.md, say "Start the Foundations course". All six lessons of Part 1 are
+  written ([the design](design/course-companion.md)), and [courses/writing-a-course.md](courses/writing-a-course.md)
+  says how to write a lesson.
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
 * [DESIGN.md](DESIGN.md) — the design: its rules, how the compiler and the tools are built, and the reasons.

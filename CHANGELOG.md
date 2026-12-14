@@ -79,6 +79,26 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * Lessons 1 and 2 are taught as before, except that their own-worded steps now offer a hint. This is item 7
   of the course companion's order of work; the lessons that use it are item 8. No approval code changes.
 
+### Part 1 of the course: all six lessons
+
+* **Lessons 3 to 6 are written** (`courses/foundations/`): "A dial, not a switch" (an angle, a sweep and its
+  curve), "From a histogram to one number" (an average, and `estimate`), "Two questions you cannot both
+  settle" (Z and X, the uncertainty principle, and a measurement that changes a qubit) and "Is it really
+  entangled?" (a glove pair and a Bell pair, told apart by a second question). Twelve workloads come with
+  them; five are the reading course's own.
+* **Lessons 1 and 2 gain hints** for every step a student words or works out. Their steps are otherwise as
+  they were.
+* **The rules for teaching** (`src/qwl/data/teaching.md`) gain what the trial of lessons 3 and 4 showed: a
+  choice is shown in the script's words alone; after a wrong click the student is asked a smaller question
+  in their own words; a hint asked for comes from the tool; a sweep is shown as a curve with its table; a
+  number that is judged is said with what it had to fall in; a change to the task alone has no new drawing.
+* **A guide, `courses/writing-a-course.md`**: what to put in each kind of step, six rules for writing a
+  lesson, how to choose a number's window, and how to take a lesson by hand before it is released.
+* `qwl course check` passes an experiment that estimates and starts from a workload with the same circuit,
+  where the questions asked differ: the change a student makes is then to the question.
+* This is item 8 of the course companion's order of work. Lessons 3 to 6 have not yet been taken by the
+  owner with the real thing, which comes before a release.
+
 ## 0.3.10 (2026-12-14)
 
 ### The release
