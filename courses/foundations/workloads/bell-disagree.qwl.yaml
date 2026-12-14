@@ -1,0 +1,16 @@
+qwl: "0.3"
+name: bell-disagree
+circuits:
+  bell:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+      - x: 1
+      - measure_all
+tasks:
+  readout:
+    sample: bell
+    shots: 1000
+outputs:
+  histogram: ${tasks.readout.counts}

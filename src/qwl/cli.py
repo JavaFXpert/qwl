@@ -93,6 +93,33 @@ def write(a, outdir, approval=None):
     return sorted(files)
 
 
+def _course(args) -> int:
+    from . import course
+
+    if args.action == "schema":
+        print(json.dumps(course.export(), indent=2))
+        return 0
+    found = course.check(args.folder, allow_code=args.allow_code)
+    if args.json:
+        print(json.dumps(found, indent=2, default=str))
+        return 0 if found["valid"] else 1
+    if "lessons" in found:
+        print(f"{found['course']}: {found['title']}  (format {found['format']})")
+        width = max(len(lesson["id"]) for lesson in found["lessons"])
+        for lesson in found["lessons"]:
+            parts = [f"{lesson[k + 's']} {k}{'s' if lesson[k + 's'] != 1 else ''}"
+                     for k in course.KINDS if lesson[k + "s"]]
+            print(f"  {lesson['id']:<{width}}  {lesson['title']}: {', '.join(parts)}")
+        print(f"workloads: {len(found['workloads'])}, "
+              + (f"run on the ideal simulator with seed {found['seed']}" if found.get("ran") else "none of them run"))
+    for note in found["notes"]:
+        print(f"note: {note}", file=sys.stderr)
+    if not found["valid"]:
+        raise QwlError([f"{e['where']}: {e['message']}" for e in found["errors"]])
+    print(f"{args.folder}: the course is sound")
+    return 0
+
+
 def _template(args) -> int:
     from . import templates
 
@@ -589,6 +616,16 @@ def main(argv=None):
     trv.add_argument("--cancel", action="store_true",
                      help="also stop the runs under it that are still going: their jobs queued or running at IBM "
                           "are cancelled (this asks IBM), and they submit nothing more")
+    cs = sub.add_parser("course", help="courses for the companion: check a course's folder against the simulator")
+    csub = cs.add_subparsers(dest="action", required=True)
+    cck = csub.add_parser("check", help="check a course: its script is well formed, its workloads validate, and what "
+                                        "it says a run shows is what the ideal simulator gives (contacts nobody)")
+    cck.add_argument("folder", help="the course's folder: course.yaml and workloads/")
+    cck.add_argument("--json", action="store_true", help="machine-readable result")
+    cck.add_argument("--allow-code", action="store_true",
+                     help="also check a course whose workloads name code or a program to run (compute, launch, "
+                          "python): the check runs that code on this machine, so read it first")
+    csub.add_parser("schema", help="print the JSON Schema of a course's script")
     sub.add_parser("schema", help="print the JSON Schema of the language")
     sub.add_parser("card", help="print the short language card (for people and for AI agents)")
     st = sub.add_parser("status", help="what is installed here and whether IBM credentials are set up (no secrets shown)")
@@ -637,6 +674,8 @@ def main(argv=None):
     try:
         if args.cmd == "template":
             return _template(args)
+        if args.cmd == "course":
+            return _course(args)
         if args.cmd == "schema":
             print(json.dumps(export(), indent=2))
             return 0

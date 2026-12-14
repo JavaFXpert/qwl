@@ -1,0 +1,181 @@
+# Part 1 of the course, as the companion teaches it: the script a student is taken through one step at a
+# time. The words here are written for the companion. The reading version of the same lessons is
+# tutorials/course-1-foundations.md; the two share their workloads (workloads/), and a test holds them to that.
+#
+# Check this folder with:   qwl course check courses/foundations
+# The format is described in courses/README.md.
+companion: "1"
+course: foundations
+title: "Part 1: Foundations"
+needs: simulator
+
+lessons:
+  - id: one-qubit
+    title: One qubit, measured
+    goal: Say what a superposition is, and why it is not a coin.
+    new_words: [qubit, measure, gate, H, superposition, shot, histogram, interference]
+    steps:
+      - tell: |
+          An ordinary bit is 0 or 1. A **qubit** also gives 0 or 1 whenever you look at it, and looking is
+          called **measuring**. What is new is what a qubit can be doing before you look.
+
+          Every qubit starts as 0. A **gate** is an operation that changes it. The gate called **H** puts a 0
+          into an equal **superposition**: a state that is not 0 and not 1.
+
+          One measurement tells you almost nothing, because it is a single 0 or 1. So a circuit is run many
+          times. Each run is a **shot**, and the tally of the answers is a **histogram**.
+
+      - experiment: coin
+        request: One qubit put through an H gate, then measured.
+        wording: given
+        send: Put one qubit through an H gate and measure it.
+        reading:
+          - >-
+            The document has three parts you will see every time. `circuits` says what to build: one qubit,
+            an H gate on qubit number 0, then a measurement. `tasks` says what to do with it: `sample` means
+            "run it and count the answers", here for 1000 shots. `outputs` says which result is the answer
+            you asked for.
+          - >-
+            The drawing reads left to right, like music. The line is the qubit, the box is the gate, and the
+            meter is the measurement.
+        predict: The circuit will be run 1000 times. What will the counts of 0 and 1 look like?
+        choices: [always 0, always 1, about half each, exactly 500 each]
+        outcome: about half each
+        shows: {outcomes: ["0", "1"], each_at_least: 0.4}
+        notice:
+          - >-
+            The histogram is close to half and half, and not exactly. That is how chance behaves: toss a fair
+            coin 1000 times and you will rarely get exactly 500 heads. More shots give a steadier fraction,
+            and another run gives slightly different numbers.
+          - So far this looks like a coin. The next experiment shows that it is not one.
+
+      - experiment: not-a-coin
+        from: coin
+        request: The same circuit with a second H gate before the measurement.
+        wording: own
+        reading:
+          - The only change from your first document is one more line for the second H gate.
+        predict: A coin tossed twice is still random. What will two H gates in a row give?
+        choices: [about half each, always 0, always 1]
+        outcome: always 0
+        shows: {outcomes: ["0"]}
+        notice:
+          - >-
+            Every shot gives 0. The randomness is gone. Every qubit starts as 0, and the second H undid the
+            first, so the qubit is back where it began.
+
+      - tell: |
+          Toss a coin, then toss it again, and it is still random. The qubit did something a coin cannot.
+
+          Before it is measured, a superposition is not a hidden 0 or a hidden 1 waiting to be found. It is a
+          definite state of its own, and gates act on that state. The two routes to the answer 1 cancelled
+          each other, which is called **interference**, and it is the effect quantum algorithms are built
+          from.
+
+      - check: >-
+          Why is a qubit after one H gate not the same as a coin that has already landed, heads or tails, and
+          that we simply have not looked at yet?
+        passes_when: >-
+          Says that a coin that had already landed would still give about half each after the second H gate,
+          and that the run with two H gates gave 0 every time.
+
+      - experiment: three-h
+        from: not-a-coin
+        request: Three H gates in a row before the measurement.
+        wording: own
+        predict: One H gave about half each, and two gave 0 every time. What will three H gates in a row give?
+        choices: [about half each, always 0, always 1]
+        outcome: about half each
+        shows: {outcomes: ["0", "1"], each_at_least: 0.4}
+        notice:
+          - >-
+            The first two H gates undo each other, so three in a row leave exactly one. The qubit is back in
+            the superposition of your very first circuit, and the counts look the same.
+
+    asides:
+      - the maths: >-
+          A qubit's state is a pair of numbers called amplitudes, one for 0 and one for 1. The chance of each
+          answer is the square of its amplitude. H turns (1, 0) into (0.707, 0.707): squares of one half
+          each. A second H turns that into (1, 0) again, because the two contributions to the amplitude for 1
+          are +0.5 and -0.5, and they cancel, while the two contributions to the amplitude for 0 are +0.5 and
+          +0.5. Amplitudes can be negative; probabilities cannot. That is the whole difference from a coin.
+
+  - id: two-qubits
+    title: "Two qubits: separate, then entangled"
+    after: one-qubit
+    goal: Tell an entangled pair from two separate qubits by their histograms.
+    new_words: [CX, control, target, entangled, Bell pair, X]
+    steps:
+      - tell: |
+          Two qubits give two-character answers: `00`, `01`, `10` or `11`. If the two qubits have nothing to
+          do with each other, each behaves as the single qubit did in lesson 1.
+
+      - experiment: two-coins
+        request: Two qubits that have nothing to do with each other, each put through an H gate.
+        wording: own
+        reading:
+          - "`h: [0, 1]` is one gate applied to a list of qubits: an H on qubit 0 and an H on qubit 1."
+          - >-
+            The drawing has two lines now, one for each qubit, each with its own H box and its own meter.
+            Nothing joins the two lines.
+        predict: The circuit will be run 1000 times. Which answers will appear?
+        choices: [only 00 and 11, all four about equally, only 00]
+        outcome: all four about equally
+        shows: {outcomes: ["00", "01", "10", "11"], each_at_least: 0.15}
+        notice:
+          - All four answers appear, about a quarter each. Two separate qubits behave like two separate coins.
+          - >-
+            The answers are read right to left. In `10`, the right-hand character is qubit 0 and the left-hand
+            one is qubit 1. This order surprises everyone once.
+
+      - check: In the answer 01, which qubit gave the 1?
+        choices: [qubit 0, qubit 1]
+        answer: qubit 0
+
+      - tell: |
+          A two-qubit gate makes one qubit's behavior depend on the other's. The most used is **CX** (also
+          called CNOT): it flips the second qubit, the *target*, if the first, the *control*, is 1.
+
+          Feed it a control that is in superposition and the result is something with no everyday
+          counterpart. The two qubits are then **entangled**, and the pair is called a **Bell pair**.
+
+      - experiment: bell
+        request: An entangled pair, made by putting the control into superposition and then using a CX.
+        wording: own
+        reading:
+          - "`cx: [0, 1]` is one gate on two qubits, written control first, then target."
+          - >-
+            In the drawing the two lines are now joined. The dot is the control and the mark on the other line
+            is the target: "flip this one if that one is 1".
+        predict: The circuit will be run 1000 times. Which answers will appear now?
+        choices: [all four about equally, only 00 and 11, only 01 and 10]
+        outcome: only 00 and 11
+        shows: {outcomes: ["00", "11"], each_at_least: 0.4}
+        notice:
+          - >-
+            Only `00` and `11` appear. The two qubits never disagree. The same two qubits without the CX gave
+            all four answers.
+
+      - check: Is each qubit of the pair, taken on its own, still random? How do the counts show it?
+        passes_when: >-
+          Says yes, and points to one qubit giving 0 in about half of the shots and 1 in the other half.
+
+      - tell: |
+          **X** is the gate that flips a qubit: 0 becomes 1 and 1 becomes 0.
+
+      - challenge: >-
+          Change the circuit so that the two qubits always disagree, with each of them still random on its own.
+        from: bell
+        passes_when: {outcomes: ["01", "10"], each_at_least: 0.4}
+        solution: bell-disagree
+
+      - tell: |
+          None of this is yet proof of anything strange. Two coins glued together would also always agree.
+          Lesson 6 shows how to tell the difference.
+
+    asides:
+      - the maths: >-
+          After the H, the pair is in an equal superposition of `00` and `01` read right to left: qubit 0 is
+          undecided, qubit 1 is 0. CX flips qubit 1 only in the part where qubit 0 is 1, giving an equal
+          superposition of `00` and `11`. This state cannot be written as "a state of qubit 0" beside "a state
+          of qubit 1". That impossibility is the definition of entanglement.
