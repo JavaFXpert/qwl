@@ -52,6 +52,33 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * The schema file is `schema/companion-2.schema.json`; `schema/companion-1.schema.json` is gone.
   `courses/README.md` describes the format. This is item 6 of the course companion's order of work.
 
+### The companion's engine: angles, questions, hints and numbers
+
+* **An experiment that estimates.** Where a lesson's workload estimates, the student asks for the question
+  as well as the circuit, and `qwl_course_step` compares both: the observables as what they are, whatever
+  they are called. A measurement left at the end of the circuit is set aside, since QWL estimates such a
+  circuit all the same. The engine can say that a document counts answers where the lesson estimates, that
+  it asks no question yet, or that it asks other questions than the lesson's.
+* **Angles.** An angle left open is the same angle whatever it is called; before, a circuit whose open angle
+  was named otherwise than the lesson's was told as different. A fixed angle where the lesson's is open, the
+  other way round, and another value of a fixed angle are each said in words that do not give the lesson's
+  angle away. A fixed angle is compared by its value.
+* **Hints on request.** `qwl_course_step` has a new input, `hint`: the student asked for one. The engine
+  hands out the step's own hints one at a time and keeps count; asking is not a try. With none left, or none
+  written, Claude gives a smaller step of its own. A step in the student's own words, and a challenge, say
+  that a hint can be asked for.
+* **A challenge on a number says what passes.** With the goal the student is told the window ("55% to 65%"),
+  and each try is answered with the number the run gave beside it. A try that changes the task alone, such
+  as one angle in place of nine, is shown as its document, with no drawing of a circuit that did not change.
+* **The earlier run.** An experiment with `beside` is given the run of the earlier experiment it names: the
+  student's own, from the record, or a fresh run where this session has none of theirs.
+* **How a result is shown follows what it is**: counts as a histogram, a sweep as the curve of `qwl_plot`
+  with its table, a number as itself.
+* After a wrong click on a check, the same choices are not shown again at once: the student is asked a
+  smaller question, to answer in their own words.
+* Lessons 1 and 2 are taught as before, except that their own-worded steps now offer a hint. This is item 7
+  of the course companion's order of work; the lessons that use it are item 8. No approval code changes.
+
 ## 0.3.10 (2026-12-14)
 
 ### The release

@@ -11,8 +11,8 @@ of [INSTALL.md](../INSTALL.md)'s setup script that fetches Part 1 into a session
 
 **The format is format 2**, which is format 1 with more in it: a rule for a run whose result is a number or
 a sweep, several rules for one step, hints a student can ask for, and an earlier run shown beside a new
-one. The check of a course reads all of it. The two tools do not yet hand out a step's `hints` or give the
-run that `beside` names; that is the next item of the design's order of work, and lessons 3 to 6 follow it.
+one. The check of a course reads all of it, and the two tools teach with all of it. Lessons 3 to 6, which
+use it, are the next item of the design's order of work.
 
 ## Taking a course
 
@@ -170,7 +170,9 @@ has been run.
 A question with a right answer, of one of two kinds. With `choices` and `answer` it is a clickable
 question, and no judgement is needed. With `passes_when` the student types an answer, and Claude judges it
 against the rule, which says what a passing answer has to contain. How strict the check is depends on how
-the rule is written. Done when the answer is right. A check can carry `hints` (below).
+the rule is written. Done when the answer is right. A check can carry `hints` (below). After a wrong
+click the companion does not show the same choices again at once: it asks a smaller question, for the
+student to answer in their own words.
 
 ### `challenge`
 
@@ -182,7 +184,8 @@ the rule is written. Done when the answer is right. A check can carry `hints` (b
 ```
 
 A result to reach. The student works out what to ask for, and any circuit whose run passes will do. Done
-when a run passes.
+when a run passes. Where the rule is about a number, the student is told what passes with the goal ("55% to
+65%"), and each try is answered with the number the run gave beside it. A rule about counts is not told.
 
 | Key | Meaning |
 |---|---|
@@ -258,3 +261,24 @@ clearly. A result from `estimate` on the ideal simulator is exact, and its windo
 An experiment, a check and a challenge can each carry `hints`: a short list, each a smaller step than the
 last, for a student who asks for one. For an experiment the last hint can be the request itself. For a
 challenge no hint is the change to make.
+
+A step the student words themselves, and a challenge, say that a hint can be asked for. The hints are
+handed out one at a time, and asking is not a try. Where a step has none left, or none written, the
+companion gives a smaller step of its own, which is never the request, the answer or the change to make.
+
+### What the student asks for
+
+In an experiment whose workload **samples**, the student asks for the circuit, measurement included, and
+the engine compares circuits: the same gates on the same qubits pass, however they are written.
+
+In an experiment whose workload **estimates**, the student asks for the question as well: the observables
+the task estimates. They are compared as what they are (Z on qubit 0), not by their names. A measurement
+left at the end of the circuit is set aside, since QWL estimates such a circuit all the same; the student
+is told theirs is right and shown the lesson's form.
+
+The values of a sweep and the number of shots are never the student's to ask for. They are the lesson's,
+and arrive with its document.
+
+**Angles.** An angle left open is the same angle whatever the student called it. A fixed angle where the
+lesson's is open, or the other way round, is told to the companion in those words, and a fixed angle is
+compared by its value, so `pi/2` and `2*pi/4` are one angle.

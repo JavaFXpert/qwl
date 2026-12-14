@@ -9,9 +9,9 @@ Three things hold throughout:
 
 * **Nothing ahead of the step in hand is given.** An experiment's goal is given; its circuit, its question and
   its answer are not, until the circuit the student asked for is the lesson's. A check's answer is never given.
-* **The engine judges what can be judged without an opinion**: whether a circuit is the lesson's, which choice
-  was right, whether a run shows what a challenge asks for. A typed answer is the agent's to judge, against the
-  script's rule.
+* **The engine judges what can be judged without an opinion**: whether a circuit is the lesson's (and, where the
+  lesson estimates, whether the questions asked are the lesson's), which choice was right, whether a run shows
+  what a challenge asks for. A typed answer is the agent's to judge, against the script's rule.
 * **The place is kept in a file**, the record, on the session's machine and outside any repository, written
   at every change, so a server that restarts in the middle of a step comes back to that step. Across sessions a
   student comes back by lesson: they say which lesson they are on, and it begins.
@@ -27,7 +27,6 @@ import hashlib
 import json
 import os
 import pathlib
-import zlib
 
 from . import course
 from .loader import QwlError, load
@@ -203,6 +202,11 @@ def _entry(rec) -> dict:
 def _one_circuit(document=None, path=None):
     """The one circuit of a document, built, with its tasks left out of account: -> QuantumCircuit. Raises
     QwlError with what QWL finds wrong with the circuit, or Refused when the document has not exactly one."""
+    return _reported(document, path)[0]
+
+
+def _reported(document=None, path=None) -> tuple:
+    """-> (the one circuit of a document, built, with its tasks left out of account; the document as written)."""
     from . import agent
     from .cli import _missing, _module
     from .validate import analyze
@@ -218,16 +222,26 @@ def _one_circuit(document=None, path=None):
         raise QwlError(analyze({**kept, "tasks": {"drawn_not_run": {"launch": ["true"]}}}).errors
                        or ["the circuit cannot be built"])
     agent._require(alone, _missing)
-    return _module(alone)._circuit(next(iter(alone.circuits)))
+    return _module(alone)._circuit(next(iter(alone.circuits))), surface
+
+
+def _open(param) -> list:
+    """The parameters an angle leaves open, by name: none for an angle that has a value."""
+    return sorted(getattr(param, "parameters", ()), key=lambda q: q.name)
 
 
 def _plain(qc):
     """A circuit with what does not matter to its meaning taken away: the names of its registers, its barriers,
-    and which objects its parameters are (each is given a number worked out from its name)."""
+    and what its parameters are called (each is given a number by where it is first used, so an angle left open
+    is the same angle whatever the student called it)."""
     from qiskit import QuantumCircuit
 
     if qc.parameters:
-        qc = qc.assign_parameters({p: 0.1 + (zlib.crc32(p.name.encode()) % 1000) / 1000 for p in qc.parameters})
+        order = []
+        for inst in qc.data:
+            order += [q for param in inst.operation.params for q in _open(param) if q not in order]
+        order += [q for q in sorted(qc.parameters, key=lambda q: q.name) if q not in order]
+        qc = qc.assign_parameters({q: 0.12345 + 0.6180339887 * k for k, q in enumerate(order)})
     out = QuantumCircuit(qc.num_qubits, qc.num_clbits)
     for inst in qc.data:
         if inst.operation.name != "barrier":
@@ -236,9 +250,38 @@ def _plain(qc):
     return out
 
 
+def _angle(param) -> str:
+    try:
+        return f"{float(param):.9g}"            # an angle is its value, however it was written
+    except (TypeError, ValueError):
+        return str(param)
+
+
 def _operations(qc) -> list:
-    return [(i.operation.name, tuple(map(str, i.operation.params)), tuple(qc.find_bit(q).index for q in i.qubits),
+    return [(i.operation.name, tuple(map(_angle, i.operation.params)), tuple(qc.find_bit(q).index for q in i.qubits),
              tuple(qc.find_bit(c).index for c in i.clbits)) for i in qc.data]
+
+
+def _angles(mine, lessons, a, b):
+    """Where two circuits have the same gates on the same qubits in the same order and differ in an angle: what
+    differs, in words that do not give the lesson's angle away. None where that is not the difference."""
+    shape = lambda qc: [(name, qubits, clbits) for name, _, qubits, clbits in _operations(qc)]      # noqa: E731
+    if shape(a) != shape(b):
+        return None
+    gates = lambda qc: [i for i in qc.data if i.operation.name != "barrier"]                       # noqa: E731
+    for (name, plain_mine, *_), (_, plain_lessons, *_), one, other in zip(_operations(a), _operations(b),
+                                                                         gates(mine), gates(lessons)):
+        if plain_mine == plain_lessons:
+            continue
+        left = [bool(_open(x)) for x in one.operation.params]
+        right = [bool(_open(x)) for x in other.operation.params]
+        if left != right:
+            return (f"its {name} gate has a fixed angle, and the lesson's circuit leaves that angle open"
+                    if any(right) and not any(left) else
+                    f"its {name} gate's angle is left open, and the lesson's circuit gives it a value")
+        return (f"its {name} gate uses its open angle otherwise than the lesson's circuit does" if any(left)
+                else f"its {name} gate has another angle than the lesson's circuit")
+    return None
 
 
 def _measured(qc) -> list:
@@ -262,16 +305,24 @@ def _qubits(found) -> str:
             else "qubits " + ", ".join(map(str, found[:-1])) + f" and {found[-1]}")
 
 
-def compare(mine, lessons) -> dict:
+def compare(mine, lessons, estimated=False) -> dict:
     """Is the circuit a student asked for the lesson's? -> {"verdict": same | equivalent | different, "differs":
     [what differs, in words], "slip": a kind of ``SLIPS`` or None}.
 
     *Equivalent* is the same gates on the same qubits, written differently: in another order where the order
     does not matter, or with registers named otherwise. The same state is not enough: no gate at all prepares
-    the state two H gates do."""
+    the state two H gates do.
+
+    ``estimated``: the lesson's task estimates. A measurement at the end of either circuit is then set aside,
+    since an estimate of a circuit that still has one gives the same values; a circuit that differs only in
+    that is equivalent."""
+    kept = False
+    if estimated:
+        bare, lessons = mine.remove_final_measurements(inplace=False), lessons.remove_final_measurements(inplace=False)
+        kept, mine = len(bare.data) != len(mine.data), bare
     a, b = _plain(mine), _plain(lessons)
     if _operations(a) == _operations(b):
-        return {"verdict": "same", "differs": [], "slip": None}
+        return {"verdict": "equivalent" if kept else "same", "differs": [], "slip": None}
     if a.num_qubits == b.num_qubits and a.num_clbits == b.num_clbits and a == b:
         return {"verdict": "equivalent", "differs": [], "slip": None}
     differs, slip = [], None
@@ -296,12 +347,83 @@ def compare(mine, lessons) -> dict:
                 differs.append(f"it has {have or 'no'} {name} gate{'s' if have != 1 else ''}, and the lesson's "
                                f"circuit has {want or 'none'}")
     elif a.num_qubits == b.num_qubits and mine_measured == lessons_measured:
-        if a.num_clbits == b.num_clbits and _plain(_turned(a)) == b:
+        angle = _angles(mine, lessons, a, b)
+        if angle:
+            differs.append(angle)
+        elif a.num_clbits == b.num_clbits and _plain(_turned(a)) == b:
             slip = slip or "control_target"
             differs.append(SLIPS["control_target"])
         else:
             differs.append("it has the lesson's gates, on other qubits or in another order")
     return {"verdict": "different", "differs": differs, "slip": slip}
+
+
+# ----------------------------------------------------------------- the questions a task asks
+def _verb(surface) -> str | None:
+    """What a document's tasks do with its circuit: 'estimate', 'sample', or None where it has neither."""
+    tasks = surface.get("tasks") if isinstance(surface, dict) else None
+    verbs = {verb for task in (tasks.values() if isinstance(tasks, dict) else ()) if isinstance(task, dict)
+             for verb in ("estimate", "sample") if verb in task}
+    return "estimate" if "estimate" in verbs else "sample" if verbs else None
+
+
+def _question(spec):
+    """An observable as what it is, whatever it is called: its Pauli terms, summed and in order. One written as
+    a file or built by Python is itself."""
+    from qiskit.quantum_info import SparsePauliOp
+
+    try:
+        if isinstance(spec, dict) and isinstance(spec.get("paulis"), dict):
+            op = SparsePauliOp.from_list([(str(k), complex(v)) for k, v in spec["paulis"].items()])
+        elif isinstance(spec, dict) and "sparse" in spec:
+            op = SparsePauliOp.from_sparse_list([(str(a), list(b), complex(c)) for a, b, c in spec["sparse"]],
+                                                num_qubits=int(spec["num_qubits"]))
+        else:
+            return json.dumps(spec, sort_keys=True, default=str)
+        op = op.simplify()
+        return tuple(sorted((label, round(c.real, 9), round(c.imag, 9)) for label, c in op.to_list()))
+    except Exception:                               # not an observable QWL would build: it is told apart as written
+        return json.dumps(spec, sort_keys=True, default=str)
+
+
+def _called(question) -> str:
+    """A question in a word: 'Z', 'ZZ', or what it is where it is more than one Pauli with weight 1."""
+    if isinstance(question, tuple) and len(question) == 1 and question[0][1:] == (1.0, 0.0):
+        return question[0][0]
+    return "a sum of Pauli terms" if isinstance(question, tuple) else "an observable of its own"
+
+
+def _questions(surface) -> list:
+    """The questions a document's estimate asks: what each observable it names is, in the order asked."""
+    tasks = surface.get("tasks") if isinstance(surface, dict) else None
+    defined = surface.get("observables") if isinstance(surface, dict) else None
+    out = []
+    for task in (tasks.values() if isinstance(tasks, dict) else ()):
+        names = task.get("observables") if isinstance(task, dict) and "estimate" in task else None
+        for name in names if isinstance(names, list) else ():
+            if isinstance(defined, dict) and name in defined:
+                out.append(_question(defined[name]))
+    return out
+
+
+def _listed(names) -> str:
+    names = sorted(names)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _asks_otherwise(mine, lessons):
+    """Where the lesson's experiment estimates: how what the student's document asks differs from it, in words,
+    or None where it asks the lesson's questions."""
+    if _verb(mine) != "estimate":
+        return ("it counts answers (sample), and the lesson's experiment estimates" if _verb(mine) == "sample"
+                else "it has no task yet that estimates anything, and the lesson's experiment estimates")
+    asked, wanted = _questions(mine), _questions(lessons)
+    if not asked:
+        return "it asks no question yet: its estimate names no observable"
+    if set(asked) != set(wanted):
+        return (f"it asks {_listed({_called(q) for q in asked})}, and the lesson's experiment asks "
+                f"{_listed({_called(q) for q in wanted})}")
+    return None
 
 
 # ----------------------------------------------------------------- what the agent is given
@@ -332,6 +454,32 @@ def _workload(read, name) -> dict:
 _BUILD = ("Build only what they ask for, as a QWL document with that one circuit and nothing they did not ask for: "
           "no measurement they did not ask for, no gate they did not name. Do not validate it, repair it or run it. "
           "Call qwl_course_step with it as 'document'; you are told whether it is the lesson's circuit.")
+# An experiment whose task estimates: what the student asks for is the circuit and the question put to it.
+_BUILD_ASKED = ("Build only what they ask for, as a whole QWL document: the circuit, and the task and the questions "
+                "(observables) they asked for, and nothing they did not ask for. Do not validate it, repair it or "
+                "run it. Call qwl_course_step with it as 'document'; you are told whether it is the lesson's "
+                "experiment: its circuit, and the questions it asks.")
+_HINT = (" If they do not know how to ask, they can ask for a hint: tell them so. When they do, call "
+         "qwl_course_step with hint=true.")
+
+
+def _estimates(read, name) -> bool:
+    """Whether a lesson's workload estimates: the student then asks for the question as well as the circuit."""
+    from . import agent
+
+    return _verb(load(agent._source(None, str(read["workloads"][name])))) == "estimate"
+
+
+def _windows(rule) -> list:
+    """What passes a challenge whose rule is about a number, for the student to be told: each with what the
+    number is. A rule about counts is not told, and neither is a sweep's."""
+    out = []
+    for one in rule if isinstance(rule, list) else [rule]:
+        if "near" in one and not isinstance(one["near"], list):
+            what = (f"the share of the shots that give {one['share_of']}" if "share_of" in one
+                    else f"the output '{one['of']}'" if "of" in one else "the number the run gives")
+            out.append({"what": what, "passes": course.window(one)})
+    return out
 
 
 def _present(read, rec, back=False) -> dict:
@@ -356,21 +504,22 @@ def _presented(read, rec, back) -> dict:
     elif k == "experiment":
         out.update(phase="request", request=step["request"], wording=step["wording"])
         start = step.get("from")
+        build = _BUILD_ASKED if _estimates(read, step["experiment"]) else _BUILD
         if start:
             out["starts_from"] = _workload(read, start)
         if step["wording"] == "given":
             out["send"] = step["send"]
             out["next"] = (opening + "tell the student the goal in 'request', and give them the request in 'send' to "
-                           "send to you as it is written. " + _BUILD)
+                           "send to you as it is written. " + build)
         elif start:
             out["next"] = (opening + "tell the student the goal in 'request' and ask them to ask you for it in their "
                            "own words. The circuit on screen is the one in 'starts_from', and their request is a "
                            "change to it: make only the change they ask for and keep everything else in it. "
-                           + _BUILD)
+                           + build + _HINT)
         else:
             out["next"] = (opening + "tell the student the goal in 'request' and ask them to ask you for the circuit "
                            "in their own words. It is a new circuit, so their request has to say everything: tell "
-                           "them so. " + _BUILD)
+                           "them so. " + build + _HINT)
     elif k == "check" and "choices" in step:
         out.update(question=step["check"], choices=step["choices"])
         out["next"] = (opening + "ask the question as a clickable question with exactly these choices, and wait. Call "
@@ -386,12 +535,18 @@ def _presented(read, rec, back) -> dict:
         out.update(goal=step["challenge"])
         if "from" in step:
             out["starts_from"] = _workload(read, step["from"])
-        out["next"] = (opening + "tell the student the goal in 'goal'. They work out what to ask for; do not suggest "
-                       "it. " + ("The circuit on screen is the one in 'starts_from', and their request is a change "
-                                 "to it: make only that change, keeping the rest of the document, its task included. "
-                                 if "from" in step else "Build what they ask for as a whole QWL document. ")
+        passes = _windows(step["passes_when"])
+        if passes:
+            out["passes"] = passes
+        out["next"] = (opening + "tell the student the goal in 'goal'"
+                       + (", and with it what passes, as 'passes' gives it, so that a result is plainly inside it or "
+                          "not. " if passes else ". ")
+                       + "They work out what to ask for; do not suggest it. "
+                       + ("The document on screen is the one in 'starts_from', and their request is a change "
+                          "to it: make only that change, keeping the rest of the document, its task included. "
+                          if "from" in step else "Build what they ask for as a whole QWL document. ")
                        + "Call qwl_course_step with the whole document as 'document': it is run for you, and you are "
-                         "told whether the run reaches the goal.")
+                         "told whether the run reaches the goal." + _HINT.replace("how to ask", "where to start"))
     return out
 
 
@@ -512,17 +667,19 @@ def _changed(read, rec):
     return "The course has changed since the student was last here, so the lesson in hand starts again. Say so."
 
 
-def step(name, begin=False, document=None, choice=None, met=None, answer=None, lesson=None) -> dict:
+def step(name, begin=False, document=None, choice=None, met=None, answer=None, lesson=None, hint=False) -> dict:
     """Report what happened in the step in hand, and be told what follows. One of: ``begin`` (start the lesson
     that is waiting, or with ``lesson`` the lesson the student names, from its start), ``document`` (the circuit
     built from the student's request, or for a challenge the whole document to run), ``choice`` (the one they
-    picked), ``met`` (whether their typed answer met the rule)."""
+    picked), ``met`` (whether their typed answer met the rule), ``hint`` (the student asked for one)."""
     found = _the(name)
     read, rec = found["read"], _load_record(name)
     given = [k for k, there in (("begin", bool(begin)), ("document", document is not None),
-                                ("choice", choice is not None), ("met", met is not None)) if there]
+                                ("choice", choice is not None), ("met", met is not None), ("hint", bool(hint)))
+             if there]
     if len(given) != 1:
-        raise Refused("report one thing: begin=true, or 'document', or 'choice', or 'met' (with 'answer')")
+        raise Refused("report one thing: begin=true, or 'document', or 'choice', or 'met' (with 'answer'), or "
+                      "hint=true")
     if lesson is not None and not begin:
         raise Refused("'lesson' goes with begin=true: it names the lesson to begin")
     if rec is not None and not rec.get("finished") and _changed(read, rec):
@@ -538,6 +695,8 @@ def step(name, begin=False, document=None, choice=None, met=None, answer=None, l
     lesson = _lesson(read, rec["lesson"])
     current = lesson["steps"][rec["step"] - 1]
     k = course.kind(current)
+    if hint:
+        return _with_rules(_hinted(rec, current, k))
     if k == "experiment" and rec.get("phase") != "predict":
         out = _requested(read, rec, current, document, given[0])
     elif k == "experiment":
@@ -597,6 +756,30 @@ def _begin(read, rec, name, named=None) -> dict:
     return _with_rules(out, always=True)
 
 
+def _hinted(rec, current, k) -> dict:
+    """The student asked for a hint: the next of the step's own, or leave to give a smaller step. Asking is not
+    a try, and the record keeps how many were taken."""
+    if k == "experiment" and rec.get("phase") == "predict":
+        return {"hint": None, "next": "A prediction needs no hint: any answer moves on, and the run is the answer. "
+                                      "Say so, and ask the question again."}
+    entry = _entry(rec)
+    written, taken = current.get("hints", []), entry.get("hints", 0)
+    if taken < len(written):
+        entry["hints"] = taken + 1
+        _save_record(rec)
+        return {"hint": written[taken], "hint_number": taken + 1, "hints_left": len(written) - taken - 1,
+                "next": "Give the student the hint in 'hint', in its words, and wait for them to "
+                        + ("answer" if k == "check" else "ask") + " again. Add nothing that goes further than it."}
+    entry["hints_asked_beyond"] = entry.get("hints_asked_beyond", 0) + 1
+    _save_record(rec)
+    return {"hint": None, "hints_left": 0,
+            "next": ("The lesson has no " + ("more hints" if written else "hints") + " for this step. Give one "
+                     "smaller step of your own toward it, as a question where you can, and wait. "
+                     + {"experiment": "It is never the request itself.",
+                        "check": "It is never the answer.",
+                        "challenge": "It is never the change to make."}[k])}
+
+
 def _expects(what, got):
     if got != what:
         said = {"document": "the circuit you built from the student's request, as 'document'",
@@ -618,13 +801,18 @@ def _requested(read, rec, current, document, got) -> dict:
     entry = _entry(rec)
     entry["tries"] += 1
     try:
-        mine = _one_circuit(document=document)
+        mine, written = _reported(document=document)
     except QwlError as e:
         _save_record(rec)
         return {"verdict": "not built", "errors": e.problems, "tries": entry["tries"],
                 "next": "QWL cannot build this circuit, and 'errors' says why. Tell the student what it says, in "
                         "plain words, and let them ask again. Do not repair it for them."}
-    found = compare(mine, _one_circuit(path=str(read["workloads"][current["experiment"]])))
+    lessons, lessons_written = _reported(path=str(read["workloads"][current["experiment"]]))
+    estimated = _verb(lessons_written) == "estimate"
+    found = compare(mine, lessons, estimated=estimated)
+    asks = _asks_otherwise(written, lessons_written) if estimated else None
+    if asks:                                    # the circuit may be right; what is asked of it is not yet
+        found = {"verdict": "different", "differs": found["differs"] + [asks], "slip": found["slip"]}
     if found["verdict"] == "different":
         out = {"verdict": "different", "differs": found["differs"], "tries": entry["tries"]}
         show = ("Show the student what their request built: the circuit of the document you sent, as a yaml block, "
@@ -647,7 +835,8 @@ def _requested(read, rec, current, document, got) -> dict:
     rec["phase"] = "predict"
     _save_record(rec)
     out = {"verdict": found["verdict"], **_asked(read, current)}
-    out["next"] = ("The circuit they asked for is the lesson's"
+    out["next"] = (("What they asked for is the lesson's experiment" if estimated
+                    else "The circuit they asked for is the lesson's")
                    + (". " if found["verdict"] == "same" else
                       ", written another way: tell them theirs is right, and that the lesson writes it as shown. ")
                    + _ASK_PREDICTION[0].upper() + _ASK_PREDICTION[1:])
@@ -665,6 +854,44 @@ def _run(document=None, path=None) -> dict:
 
 
 _SHOW_RUN = "Show the histogram (qwl_plot with kind histogram and the run's run_id) with its table of counts. "
+
+
+def _show(outputs) -> str:
+    """How to show a run, by what it gave: counts as a histogram, a sweep as a curve, a number as itself."""
+    swept = [v for v in outputs.values() if isinstance(v, list) and v]
+    said = []
+    if any(course._is_counts(v) for v in outputs.values()):
+        said.append(_SHOW_RUN)
+    if swept:
+        said.append("Show the sweep as a curve (qwl_plot with kind sweep and the run's run_id), with a table under "
+                    "it that has a row for each value swept"
+                    + (" and a column for the step from each value to the next. "
+                       if any(course._is_sweep(v, course._is_counts) for v in swept) else ". "))
+    if any(course._is_number(v) for v in outputs.values()):
+        said.append("Say the number the run gave ('outputs'), rounded as a person would say it"
+                    + (", in a small table. " if sum(course._is_number(v) for v in outputs.values()) > 1 else ". "))
+    return "".join(said) or _SHOW_RUN
+
+
+def _earlier(read, rec, name) -> dict:
+    """The run of an earlier experiment, to show beside a new one: the student's own, from the record, or where
+    this session has none of theirs (they came back by naming the lesson) a fresh run of that workload."""
+    from . import agent
+
+    for lesson in read["script"]["lessons"]:
+        for n, one in enumerate(lesson["steps"], 1):
+            run_id = (rec["lessons"].get(lesson["id"], {}).get("steps", {}).get(str(n), {}).get("run_id")
+                      if course.kind(one) == "experiment" and one["experiment"] == name else None)
+            if run_id:
+                try:
+                    kept = pathlib.Path(agent._locate(run_id)[1]) / "outputs.json"
+                    return {"experiment": name, "run_id": run_id, "outputs": json.loads(kept.read_text()),
+                            "whose": "the student's own run of it"}
+                except (agent.ToolError, OSError, ValueError):
+                    pass                        # the run is gone from this machine: run it again
+    ran = _run(path=str(read["workloads"][name]))
+    return {"experiment": name, "run_id": ran["run_id"], "outputs": ran["outputs"],
+            "whose": "a fresh run of it, since this session has none of the student's"}
 # A circuit a student has just made is shown to them, as its document and its drawing, before anything is said of it.
 _SHOW_BUILT = ("First show the student the circuit their change made: the document you sent, as a yaml block, and its "
                "drawing (qwl_draw with that document and image png). ")
@@ -685,9 +912,15 @@ def _predicted(read, rec, current, choice, got) -> dict:
            "notice": current.get("notice", [])}
     if unusual:
         out["unusual"] = unusual
+    if "beside" in current:
+        out["beside"] = _earlier(read, rec, current["beside"])
     then = _advance(read, rec)
     out["then"] = then
-    out["next"] = (_SHOW_RUN
+    out["next"] = (_show(ran["outputs"])
+                   + (f"'beside' has the run of the earlier experiment '{current['beside']}', "
+                      f"{out['beside']['whose']}: say whose it is, and show the two together, as 'notice' speaks of "
+                      "them (numbers you work out from it can be drawn beside a curve, as 'series' of qwl_plot). "
+                      if "beside" in current else "")
                    + ("This run came out unusually ('unusual'): say so, and that another run would differ. " if unusual
                       else "Their prediction was what happened: say so. " if right
                       else "Their prediction was not what happened. That is what a prediction is for: say what they "
@@ -706,8 +939,10 @@ def _chosen(read, rec, current, choice, got) -> dict:
     if choice != current["answer"]:
         _save_record(rec)
         return {"right": False, "tries": entry["tries"],
-                "next": "That is not it. Do not give the answer. Point them back to what the lesson showed that "
-                        "settles it, and ask the question again."}
+                "next": "That is not it. Do not give the answer, and do not show the same choices again at once. "
+                        "Point them back to what the lesson showed that settles it, ask one smaller question that "
+                        "leads toward the answer, and wait for their own words. When what they say is one of the "
+                        "choices, report it as 'choice'."}
     out = {"right": True, "tries": entry["tries"]}
     out["then"] = _advance(read, rec)
     out["next"] = "That is right: say so, in a line, with why. Then go on with 'then'."
@@ -765,15 +1000,44 @@ def _attempted(read, rec, current, document, got) -> dict:
     out = {"passed": why is None, "tries": entry["tries"],
            "run": {"run_id": ran["run_id"], "outputs": ran["outputs"], "simulator": ran["simulator"]}}
     entry["run_id"] = ran["run_id"]
+    gave = _gave(current["passes_when"], ran["outputs"])
+    if gave:
+        out["measured"] = gave
+    built = _SHOW_BUILT
+    if "from" in current:                       # a change to the task alone leaves nothing new to draw
+        try:
+            same = compare(_one_circuit(document=document),
+                           _one_circuit(path=str(read["workloads"][current["from"]])))["verdict"] != "different"
+        except (QwlError, Refused):
+            same = False
+        if same:
+            built = ("First show the student the document their change made, as a yaml block. Its circuit is the one "
+                     "they started from, so there is no new drawing to show. ")
+    shown = _show(ran["outputs"])
+    shown = built + "Then s" + shown[1:] + ("Say each number the run gave beside what passes, as 'measured' has "
+                                            "them. " if gave else "")
     if why:
         _save_record(rec)
         out["why_not"] = why
-        out["next"] = (_SHOW_BUILT + "Then s" + _SHOW_RUN[1:] + "It does not reach the goal, and 'why_not' says "
-                       "how. Say what the run shows, and let them try again. "
+        out["next"] = (shown + "It does not reach the goal, and 'why_not' says how. Say what the run shows, and let "
+                       "them try again. "
                        + ("They have tried several times: give one hint, a smaller step and not the answer."
                           if entry["tries"] >= PATIENCE else "Do not say what to change."))
         return out
     out["then"] = _advance(read, rec)
-    out["next"] = (_SHOW_BUILT + "Then s" + _SHOW_RUN[1:] + "It reaches the goal: say so, and why their change did "
-                   "it. Then go on with 'then'.")
+    out["next"] = shown + "It reaches the goal: say so, and why their change did it. Then go on with 'then'."
+    return out
+
+
+def _gave(rule, outputs) -> list:
+    """For a challenge whose rule is about a number: what the run gave beside what passes, as a student is told
+    them. Nothing for a rule about counts, or about a sweep."""
+    out = []
+    for one in rule if isinstance(rule, list) else [rule]:
+        if "near" not in one or isinstance(one["near"], list):
+            continue
+        value, _, why = course.measured(one, outputs)
+        if why is None and not isinstance(value, list):
+            out.append({"what": _windows(one)[0]["what"], "gave": course._say(value, "share_of" in one),
+                        "passes": course.window(one)})
     return out

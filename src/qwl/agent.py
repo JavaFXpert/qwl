@@ -575,7 +575,8 @@ def course_now(course=None) -> dict:
 
 
 @_guard
-def course_step(course=None, begin=False, document=None, choice=None, met=None, answer=None, lesson=None) -> dict:
+def course_step(course=None, begin=False, document=None, choice=None, met=None, answer=None, lesson=None,
+                hint=False) -> dict:
     """Report what happened in the step in hand of a course, and be told what follows."""
     from . import companion
 
@@ -584,7 +585,7 @@ def course_step(course=None, begin=False, document=None, choice=None, met=None, 
     companion.ALLOW_CODE = ALLOW_COURSE_CODE
     try:
         return companion.step(course, begin=bool(begin), document=document, choice=choice, met=met, answer=answer,
-                              lesson=lesson)
+                              lesson=lesson, hint=bool(hint))
     except companion.Refused as e:
         raise ToolError(str(e)) from None
 

@@ -280,10 +280,13 @@ TOOLS = [
                     "thing: begin=true to start the lesson that is waiting (with 'lesson', the lesson the student "
                     "names, from its start: how they come back in another session, go back, or take a lesson "
                     "again; never to get past a step); 'document', the circuit you built from "
-                    "the student's request, exactly as they asked for it (for a challenge, the whole document, "
-                    "which is run for you); 'choice', the one the student picked; or 'met', whether their typed "
-                    "answer met the step's rule, with their words as 'answer'. The answer says whether the circuit "
-                    "is the lesson's, whether the choice was right, or whether the run reaches the goal, and gives "
+                    "the student's request, exactly as they asked for it (for a challenge, and for an experiment "
+                    "that estimates, the whole document); 'choice', the one the student picked; 'met', whether "
+                    "their typed answer met the step's rule, with their words as 'answer'; or hint=true, when the "
+                    "student asks for a hint, which gives the lesson's next hint for the step and counts as no "
+                    "try. The answer says whether the circuit is the lesson's (and, where the lesson estimates, "
+                    "whether the questions asked are), whether the choice was right, or whether the run reaches the "
+                    "goal, and gives "
                     "the next step once this one is done. It runs circuits on the simulator only, keeps the "
                     "student's place on this machine for the session, and never contacts IBM. What is reported has "
                     "to fit the step in hand; anything else is refused, so a step cannot be skipped.",
@@ -297,7 +300,9 @@ TOOLS = [
                              "choice": {"type": "string", "description": "The choice the student picked, as given."},
                              "met": {"type": "boolean",
                                      "description": "Whether the student's typed answer met the step's rule."},
-                             "answer": {"type": "string", "description": "With met: the student's words."}},
+                             "answer": {"type": "string", "description": "With met: the student's words."},
+                             "hint": {"type": "boolean",
+                                      "description": "The student asked for a hint at the step in hand."}},
                             ["course"])},
     {"name": "qwl_collect", "fn": agent.collect, "read_only": False,
      "description": "Progress and results of a submitted run: the backend it is on (for least_busy, the machine that "
