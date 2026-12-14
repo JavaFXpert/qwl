@@ -1,0 +1,14 @@
+qwl: "0.3"
+name: dial-sixty
+circuits:
+  turn:
+    qubits: 1
+    ops:
+      - ry(9*pi/16): 0
+      - measure_all
+tasks:
+  toss:
+    sample: turn
+    shots: 1000
+outputs:
+  histogram: ${tasks.toss.counts}

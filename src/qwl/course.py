@@ -26,7 +26,7 @@ import tempfile
 import jsonschema
 import yaml
 
-from .loader import QwlError, _Loader
+from .loader import QwlError, _Loader, load
 
 FORMAT = "2"                                # format 1 with more in it: numbers, lists of rules, hints, beside
 SCRIPT = "course.yaml"
@@ -531,6 +531,14 @@ def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
                       + str(ran.get("error") or ran.get("errors") or ran)[:300])
             return outputs.get(name)
 
+        def asks_otherwise(start, name):
+            """Whether an experiment that estimates asks other questions than the workload it starts from: the
+            change a student makes is then to what is asked, and the circuit can stay as it is."""
+            from . import agent, companion
+
+            mine, theirs = (load(agent._source(None, str(workloads[n]))) for n in (name, start))
+            return companion._verb(mine) == "estimate" and companion._asks_otherwise(theirs, mine) is not None
+
         def narrow(at, rule, ran):
             """Note a rule about a share whose window chance alone can miss."""
             for one in rule if isinstance(rule, list) else [rule]:
@@ -545,7 +553,8 @@ def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
                 at, k = _at(lesson["id"], n, step), kind(step)
                 if k == "experiment":
                     name, start = step["experiment"], step.get("from")
-                    if start and circuits.get(start) and circuits.get(start) == circuits.get(name):
+                    if start and circuits.get(start) and circuits.get(start) == circuits.get(name) \
+                            and not asks_otherwise(start, name):
                         E(at, f"from: {start} has the same circuit as {name}, so there is nothing to change")
                     ran = run(name)
                     why = holds(step["shows"], ran) if ran is not None else None

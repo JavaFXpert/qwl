@@ -11,8 +11,10 @@ of [INSTALL.md](../INSTALL.md)'s setup script that fetches Part 1 into a session
 
 **The format is format 2**, which is format 1 with more in it: a rule for a run whose result is a number or
 a sweep, several rules for one step, hints a student can ask for, and an earlier run shown beside a new
-one. The check of a course reads all of it, and the two tools teach with all of it. Lessons 3 to 6, which
-use it, are the next item of the design's order of work.
+one. The check of a course reads all of it, and the two tools teach with all of it.
+
+**To write a course**, read [writing-a-course.md](writing-a-course.md): what to put in each kind of step, and
+the rules that playing Part 1's lessons with a student taught.
 
 ## Taking a course
 
@@ -37,12 +39,13 @@ hold for every step are one file, `src/qwl/data/teaching.md`, which the tools gi
 step and whenever a student comes back. QWL's rules for working with the person say to use the tools when
 a person asks for a course. Nothing else is installed for a course.
 
-| Course | Folder | Lessons written |
+| Course | Folder | Lessons |
 |---|---|---|
-| Part 1: Foundations | [foundations/](foundations/course.yaml) | 1 and 2 of 6 |
+| Part 1: Foundations | [foundations/](foundations/course.yaml) | All six: one qubit; two qubits; a dial; from a histogram to one number; two questions; is it really entangled? |
 
 The reading version of the same lessons is [tutorials/](../tutorials/README.md). The companion's words are
-written for it; the two share their workloads, and a test holds them to that.
+written for it. The two share the workloads that the reading course prints, and a test holds them to that;
+where the reading course puts two or three circuits in one document, the companion has a step for each.
 
 ## A course's folder
 

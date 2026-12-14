@@ -1,0 +1,14 @@
+qwl: "0.3"
+name: quarter-turn
+circuits:
+  turn:
+    qubits: 1
+    ops:
+      - ry(pi/2): 0
+      - measure_all
+tasks:
+  toss:
+    sample: turn
+    shots: 1000
+outputs:
+  histogram: ${tasks.toss.counts}

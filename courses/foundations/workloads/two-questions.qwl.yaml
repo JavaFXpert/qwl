@@ -1,0 +1,20 @@
+qwl: "0.3"
+name: two-questions
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+  x: {paulis: {X: 1.0}}
+tasks:
+  scan:
+    estimate: turn
+    observables: [z, x]
+    bind:
+      theta: {from: 0, to: pi, points: 9}
+outputs:
+  z: ${tasks.scan.values.z}
+  x: ${tasks.scan.values.x}

@@ -1,0 +1,15 @@
+qwl: "0.3"
+name: gloves-x
+circuits:
+  ones:
+    qubits: 2
+    ops:
+      - x: [0, 1]
+      - h: [0, 1]
+      - measure_all
+tasks:
+  readout:
+    sample: ones
+    shots: 1000
+outputs:
+  histogram: ${tasks.readout.counts}

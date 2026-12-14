@@ -7,8 +7,9 @@ step at a time and keep their place; the rules for teaching, the line of QWL's s
 to the tools, and the setup line that fetches Part 1 into a session are in; and the owner has taken the
 lessons with the real thing. Not yet built: lessons 3 to 6. They are designed ("Lessons 3 to 6", below),
 after lessons 3 and 4 were tried by hand on 2026-12-14; of that design, the picture of a curve (item 5),
-format 2 with its check (item 6) and the engine's part (item 7) are built, and the lessons themselves
-(item 8) are not. It was written
+format 2 with its check (item 6), the engine's part (item 7) and the lessons themselves, with the guide
+"Writing a course" (item 8), are built. What remains is the owner's taking of lessons 3 to 6 with the real
+thing, which comes before a release. It was written
 against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner made its
 decisions on 2026-12-12, 2026-12-13 and 2026-12-14; they are at the end.
 
@@ -476,7 +477,7 @@ session, as the release rule already asks.
 ## Lessons 3 to 6
 
 Designed with the owner on 2026-12-14, from the reading course's lessons and the trial above. Of it, the
-picture of a curve, format 2 and the engine's part are built; the lessons are not written. The four step kinds stay as they are. What is added is a rule for numbers, a comparison that
+picture of a curve, format 2, the engine's part and the lessons are built; the owner has yet to take them. The four step kinds stay as they are. What is added is a rule for numbers, a comparison that
 follows the task, hints a student can ask for, a picture of a curve, and rules for writing a lesson.
 
 ### The lessons
@@ -698,7 +699,8 @@ they are patch releases.
 7. The engine: the comparison that follows the task, open angles, a challenge's window, hints on request
    and the earlier run, with the tool's new `hint`. **Built.**
 8. The script of all six lessons in format 2, their workloads, the rules for teaching that are added, and
-   the guide "Writing a course". Then the owner takes lessons 3 to 6 with the real thing, before a release.
+   the guide "Writing a course". **Built.** Then the owner takes lessons 3 to 6 with the real thing, before
+   a release. **Not yet done.**
 
 Items 5 to 7 leave lessons 1 and 2 as they are taught today. Item 8 is where a student first sees a
 change. From item 6, a session needs the QWL of the main branch, or the release that follows, to take the
@@ -754,6 +756,15 @@ them:
 * **A hint asked for at a prediction is declined** (item 7): any answer moves on, and the run is the answer.
 * **A wrong click is followed by a smaller question in the student's words** (item 7), as an instruction of
   the step, before the rules for teaching say it in general (item 8).
+* **An estimate step can change the question and leave the circuit alone** (item 8). The check of a course
+  refused an experiment whose circuit is the one it starts from. Lesson 5's first experiment is that: the
+  dial's circuit, asked X as well as Z. The check now passes it where the questions differ.
+* **Lesson 4's exact averages are not drawn beside the student's counts by the engine** (item 8). The engine
+  gives the earlier run, and the lesson's `notice` says what to work out from it; the companion does the
+  sum and draws the crosses.
+* **Lesson 6 has two typed checks and four experiments** (item 8), one more of each than its outline: the
+  glove pair is asked X before the Bell pair is, so that the Bell pair's result has something to differ
+  from.
 * **`begin` starts a lesson** (item 3), so that the next lesson is given only when the student has said
   to go on.
 * **After three tries the instruction says more** (item 3): see "When a student does not get there".

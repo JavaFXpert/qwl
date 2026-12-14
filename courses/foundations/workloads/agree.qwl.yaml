@@ -1,0 +1,18 @@
+qwl: "0.3"
+name: agree
+circuits:
+  bell:
+    qubits: 2
+    ops:
+      - h: 0
+      - cx: [0, 1]
+observables:
+  zz: {paulis: {ZZ: 1.0}}
+  xx: {paulis: {XX: 1.0}}
+tasks:
+  correlations:
+    estimate: bell
+    observables: [zz, xx]
+outputs:
+  zz: ${tasks.correlations.values.zz}
+  xx: ${tasks.correlations.values.xx}
