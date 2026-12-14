@@ -67,8 +67,8 @@ each checked-out repository an untracked `.mcp.json` that starts the QWL server.
 
 ```bash
 #!/bin/bash
-# QWL version: a branch (main) or a release tag such as v0.3.9
-QWL_REF=v0.3.9
+# QWL version: a branch (main) or a release tag such as v0.3.10
+QWL_REF=v0.3.10
 export PATH="$HOME/.local/bin:$PATH"
 uv tool install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl@$QWL_REF" || true
 # Graphviz, which draws machine maps (a quantum computer's gate map or error map)
