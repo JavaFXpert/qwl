@@ -1,10 +1,12 @@
 # A course companion: the design
 
-Status: agreed, and being built in its order of implementation. Items 1 and 2 are built: `qwl_draw` draws
-a circuit that cannot yet be run, and a course's script has its format and its check, with lessons 1 and 2
-of Part 1 written (courses/README.md). Nothing teaches from a course yet. It is written against `main` at
-0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner made its decisions on
-2026-12-12 and 2026-12-13; they are at the end.
+Status: agreed, and being built in its order of implementation. Items 1 to 3 are built: `qwl_draw` draws
+a circuit that cannot yet be run; a course's script has its format and its check, with lessons 1 and 2 of
+Part 1 written (courses/README.md); and the two tools take a student through a course one step at a time
+and keep their place. The general teaching rules, the line that fetches a course into a session, and the
+owner's lessons with the real thing are item 4. It is written against `main` at 0.3.9, after two lessons
+were tried by hand on 2026-12-12 (below). The owner made its decisions on 2026-12-12 and 2026-12-13; they
+are at the end.
 
 ## The problem
 
@@ -213,50 +215,82 @@ its own repository can test itself without QWL's test suite (below, "How it is t
 
 ## The engine
 
-**Two tools**, both free and neither contacting IBM.
+**Two tools**, both free and neither contacting IBM (built, item 3).
 
 * `qwl_course`: the courses in reach, where the student is in each, and the step in hand with what to
-  do about it. Read-only.
-* `qwl_course_step`: reports what happened in the step in hand (the document Claude built from the
-  student's request, a run's ID, the choice picked, or that a typed answer met its rule) and returns
-  the verdict and, when the step is done, the next step.
+  do about it. It changes nothing, and it is how a lesson is picked up again in a new session.
+* `qwl_course_step`: reports one thing about the step in hand and returns the verdict and, when the
+  step is done, the next step: `begin` (start the lesson that is waiting), `document` (the circuit
+  built from the student's request; for a challenge, the whole document), `choice` (the one the student
+  picked) or `met` (whether a typed answer met its rule, with the student's words). What is reported
+  has to fit the step in hand, so a step cannot be skipped.
 
-The server would then have fifteen tools. The places that state the number (README.md, AGENTS-SETUP.md,
-DESIGN.md, INSTALL.md) change with it.
+The engine runs the circuits itself. An experiment's circuit is run when the prediction is reported,
+and not before; a challenge's document is run when it is reported. So what is run is the lesson's
+workload, or the student's own document, and nothing has to be taken on trust about which run was
+which.
+
+The server has fifteen tools.
+
+**A tell comes with the step that follows it.** A `tell` is done when it has been shown, so it is not
+a step to wait at: the tells that lead to a step are given with it, as `say_first`, and those that
+close a lesson with its end.
 
 **What Claude is given, and when.**
 
 | Step | Given with the step | Withheld until |
 |---|---|---|
-| `tell` | The text | |
-| `experiment` | The goal, the wording rule, what it starts from | The lesson's circuit: never given. Claude reports what it built and is told same, equivalent, or different and how. `predict` and `choices` come once the circuit is the lesson's; `notice` after the run |
-| `check`, clickable | The question and the choices | The answer: the server judges the choice |
+| `experiment` | The tells before it, the goal, the wording, and the document it starts from, if any | The lesson's document, `reading`, `predict` and `choices`: until the circuit the student asked for is the lesson's. `outcome`, the run and `notice`: until the student has predicted. `shows`: never |
+| `check`, with choices | The question and the choices | The answer: never. The engine says right or not |
 | `check`, typed | The question and the rule, marked as not to be told to the student | |
-| `challenge` | The goal and what it starts from | `passes_when` and `solution`: the server judges the run |
+| `challenge` | The goal and the document it starts from | `passes_when` and `solution`: never. The engine says whether the run reaches the goal, and how it falls short |
 
 **Is it the lesson's circuit?** Three answers.
 
-* *Identical*: the circuit's canonical form has the fingerprint of the lesson's. `qwl_validate`
-  already reports this (`circuit_details`, `sha256`); approval codes are built on it.
-* *Equivalent*: written differently, measuring the same qubits and preparing the same ideal state.
-  Two `h` lines where the lesson has one `h` on a list pass this way, and the student is shown the
-  lesson's form. This is worked out for small circuits without measurement or branching before their
-  end, as the state pictures of `qwl_plot` are; where it cannot be worked out, only identical passes.
-* *Different*: with what differs, in words Claude can use: the lesson's circuit measures both qubits
-  and this one measures none; this one has a gate the lesson's has not.
+* *Same*: the same operations in the same order.
+* *Equivalent*: the same gates on the same qubits, written another way: in another order where the
+  order does not matter, with registers named otherwise, with or without a barrier. Two `h` lines where
+  the lesson has one `h` on a list pass this way, and the student is shown the lesson's form.
+* *Different*: with what differs, in words Claude can use: it measures no qubit; it has 1 h gate, and
+  the lesson's circuit has 2; a two-qubit gate has its control and its target the other way round.
 
-**Slips.** A difference of a known kind (no measurement, control and target the other way round, a
-qubit too many or too few) is a slip, and the record keeps which slips a student has met. The first
-time, the companion teaches it: it builds what was asked, shows what QWL says, and asks. After that,
-the verdict says the student has met it before, and the companion gives it one line and offers to fix
-it.
+The circuits are compared as Qiskit compares them, once their registers' names, their barriers and the
+identity of their parameters are set aside. Only the circuits count: whatever tasks the reported
+document has are left out, as `qwl_draw` leaves them out for a document that cannot yet be run.
+
+This design first had *equivalent* mean "preparing the same ideal state", for circuits of up to 8
+qubits. That is wrong: a circuit with no gate at all prepares the state that two H gates prepare, and
+would have passed lesson 1's second experiment. Comparing the gates has no such fault and needs no
+limit on size.
+
+**Slips.** A difference of a known kind is a slip, and the record keeps which slips a student has
+met: no measurement, another number of qubits, control and target the other way round. The first time,
+the companion teaches it: it shows what was built and asks a question that lets the student find what
+is missing. After that, the verdict says the student has met it before, and the companion gives it one
+line and offers to put it right.
+
+**When a student does not get there.** After three tries the instruction changes, so that nobody is
+held at a step for good: for a circuit, Claude says plainly what differs; for a typed check, it
+explains the answer and has the student say it back; for a challenge, it gives one hint. The record
+keeps the tries.
 
 **Place and progress.** One record per student and course: the lesson and step in hand, and for each
-step done, the tries, the prediction given and the slips met. It is a file in the student's
-repository, so it survives the session's machine, which is temporary. The server writes it; committing
-it is the student's and Claude's, as for any file of theirs. Coming back, in a new session or after a
-restart, `qwl_course` reads it and gives the step in hand. The record is an honest learner's place,
-not a lock: a student can edit it, as they can ask Claude anything directly.
+step done, the tries, the prediction given and the answers typed, with the slips met. It is a file,
+`.qwl-course/COURSE.json`, in the folder the server runs in, which is the student's repository in a
+session that has one, so it survives the session's machine. `QWL_COURSE_RECORDS` names another folder.
+The server writes it at every change; committing it is the student's and Claude's, and the end of a
+lesson says to offer that. Coming back, in a new session or after a restart, `qwl_course` reads it and
+gives the step in hand, in the phase it was left in. The record is an honest learner's place, not a
+lock: a student can edit it, as they can ask Claude anything directly.
+
+A course can change between sessions, since it is fetched on its own. The record keeps a fingerprint
+of the script it was made with. Where the script is no longer that one, the lesson in hand starts
+again, and the lessons that are done stay done.
+
+**Where courses are found.** In the folders `QWL_COURSES` names, or else in `courses/` where the server
+runs and in `~/.qwl/courses`. A course whose script is not sound is listed with the reason and not
+taught. So is one whose workloads name code, unless the server was started with
+`--allow-course-code`.
 
 **`qwl_draw` draws a circuit that cannot yet be run** (built). It used to refuse a document that does
 not validate, so a circuit that a `sample` task is refused for, having no measurement, had no picture,
@@ -281,9 +315,9 @@ of it:
 
 | Step | Uses |
 |---|---|
-| `experiment` | `qwl_validate` and `qwl_draw` for the circuit, the clickable question for the prediction, `qwl_simulate` and `qwl_plot` for the run |
+| `experiment` | `qwl_draw` for the circuit, the clickable question for the prediction, `qwl_plot` for the run, which the engine makes |
 | `check` | The clickable question, or the conversation |
-| `challenge` | `qwl_validate`, `qwl_draw`, `qwl_simulate`, `qwl_plot`; the server evaluates the expectations |
+| `challenge` | `qwl_draw` and `qwl_plot`; the engine runs the document and judges the run |
 
 The rules for working with the person apply unchanged: a circuit as a picture, a histogram as a
 picture with its table, a workload as a yaml block.
@@ -348,7 +382,7 @@ they are patch releases.
 1. `qwl_draw` draws a circuit that cannot yet be run. **Built.**
 2. The script format, its schema and `course check`, with lessons 1 and 2 of Part 1 written in it.
    **Built.**
-3. The two tools, the record, the comparison of circuits and the slips.
+3. The two tools, the record, the comparison of circuits and the slips. **Built.**
 4. The teaching instructions, and the owner's first lessons with the real thing.
 5. The scripts of lessons 3 to 6.
 
@@ -387,6 +421,16 @@ them:
 * **The command has a second action**, `course schema`, which prints the script's JSON Schema (item 2).
 * **The check asks before it runs a course's code** (item 2): `--allow-code`. The design had the engine
   refuse such a course; the check runs workloads too, so it needed the same care.
+* **Equivalent is the same gates on the same qubits, not the same state** (item 3), with no limit on
+  the circuit's size. This sets aside one of the owner's decisions below, which had followed the
+  design's first definition; "The engine", above, says why that definition was wrong.
+* **A tell comes with the step that follows it** (item 3), not as a step of its own to report.
+* **The engine runs the circuits** (item 3): the experiment's when the prediction is reported, the
+  challenge's when its document is. The design had Claude run them and report the run.
+* **`begin` starts a lesson** (item 3), so that the next lesson is given only when the student has said
+  to go on.
+* **After three tries the instruction says more** (item 3): see "When a student does not get there".
+* **A server switch for a course with code** (item 3): `qwl mcp --allow-course-code`.
 
 ## Decided
 
@@ -411,7 +455,8 @@ By the owner, on 2026-12-12 and 2026-12-13.
 * The general teaching rules come with the first step of a session, from the package. No second skill
   is installed, and the setup script of `INSTALL.md` gains nothing for them.
 * "Equivalent" reaches circuits of up to 8 qubits with no measurement or branching before their end.
-  Beyond that, only identical passes.
+  Beyond that, only identical passes. *Set aside when item 3 was built: equivalent is the same gates on
+  the same qubits, at any size ("What changed while it was built").*
 * `qwl_draw` draws a circuit that cannot yet be run.
 
 **Courses.**

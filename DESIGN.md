@@ -764,9 +764,10 @@ language:
 * **The operations are plain functions.** `agent` holds what an agent can do
   with a workload, as functions from plain data to plain data. The MCP server,
   the command line and Python all call the same ones.
-* **Ten tools, one of which can spend.** `qwl_card`, `qwl_status`,
-  `qwl_validate`, `qwl_draw`, `qwl_simulate`, `qwl_plan`, `qwl_backends`,
-  `qwl_dry_run`, `qwl_submit` and `qwl_collect`. Only `qwl_submit` uses QPU
+* **Fifteen tools, one of which can spend.** `qwl_card`, `qwl_status`,
+  `qwl_validate`, `qwl_draw`, `qwl_code`, `qwl_plot`, `qwl_simulate`,
+  `qwl_plan`, `qwl_backends`, `qwl_dry_run`, `qwl_submit`, `qwl_templates`,
+  `qwl_collect`, `qwl_course` and `qwl_course_step`. Only `qwl_submit` uses QPU
   time, and section 7 says what it needs.
 * **Nothing waits on the queue.** `qwl_submit` returns a run ID and the IBM
   job ID at once, and `qwl_collect` asks later. An agent's turn does not have
@@ -807,7 +808,7 @@ flowchart TB
 
     subgraph pkg["The qwl package"]
       cli["cli<br/>the qwl commands"]
-      mcp["mcp_server<br/>the same operations as thirteen tools"]
+      mcp["mcp_server<br/>the same operations as fifteen tools"]
       agent["agent<br/>validate, draw, code, plot, simulate, plan,<br/>dry run, submit, collect, status"]
       card["data/card.md<br/>the language card"]
       loader["loader<br/>document, profiles, inputs"]

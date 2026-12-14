@@ -16,7 +16,7 @@ Three pieces make this work:
 
 | Piece | What it is | Where it lives |
 |---|---|---|
-| The tools | `qwl mcp`, an MCP server with thirteen tools | this package (`src/qwl/mcp_server.py`) |
+| The tools | `qwl mcp`, an MCP server with fifteen tools | this package (`src/qwl/mcp_server.py`) |
 | The language card | a short reference that teaches the agent QWL | `qwl card`, or the `qwl_card` tool |
 | The skill | the procedure and the rules the agent follows | `skill/quantum-workload/SKILL.md` |
 
@@ -87,6 +87,7 @@ qwl mcp                    # agents can define, validate, draw, simulate and pla
 qwl mcp --allow-submit     # agents can also submit to IBM QPUs, after your approval in chat
 qwl mcp --allow-templates  # agents can submit runs under templates you approved (below)
 qwl mcp --managed-standin DIR   # agents can also simulate managed workflows, on this machine (below)
+qwl mcp --allow-course-code     # the course tools may teach a course whose workloads name code (below)
 ```
 
 The server speaks MCP over standard input and output. Without `--allow-submit`
@@ -104,6 +105,13 @@ templates and what is left of today's budget; it changes nothing. The two
 switches are separate: `--allow-submit` does not enable templates, and
 `--allow-templates` does not let the agent submit a plan by approval code.
 Agents cannot approve, change or revoke a template.
+
+**Courses.** `qwl_course` and `qwl_course_step` take a student through a course one
+step at a time ([courses/README.md](courses/README.md)). They run circuits on
+the simulator only. Teaching a course runs its workloads, and a workload can
+name Python code or a program to run: such a course is listed with the reason
+and not taught unless you start the server with `--allow-course-code`, having
+read that code.
 
 **Managed workflows** (`runtime: {type: managed_workflow}`) run at IBM. To let
 an agent simulate one first, set up the managed-workflow stand-in once with
@@ -212,7 +220,10 @@ inside a session, which this does not.
 | `qwl_backends` | The machines your account can use: those ready to run a job first, least busy first, each with its processor (family and revision, such as Heron r2), two-qubit gate, speed and dynamic-circuit support; with `details`, also the medians of its latest calibration | yes, read-only | no |
 | `qwl_dry_run` | IBM validates and prices the jobs | yes | no |
 | `qwl_submit` | Submits the first job and stops; returns a `run_id`, the IBM job ID and status `waiting` | yes | **yes** |
+| `qwl_templates` | The approval templates a person approved on this machine, and whether this server may run under them: each one's state, workload, input rules, machines, budget, expiry, and how much of today's budget is used. It approves, changes and submits nothing | no | no |
 | `qwl_collect` | For a waiting run: asks IBM about the job, fetches a finished result, submits the plan's next job if there is one. Also lists runs, and resumes a failed or interrupted one | yes, except when listing | only for the plan's remaining jobs |
+| `qwl_course` | The courses that can be taught here and how far the student is in each; for one course, where the student is and the step in hand with what to do about it. It changes nothing, and it is how a lesson is picked up again in a new session | no | no |
+| `qwl_course_step` | Takes what happened in the step in hand of a course (the circuit built from the student's request, the choice they picked, whether their typed answer met the step's rule) and says whether the circuit is the lesson's, whether the choice was right, or whether a challenge's run reaches its goal; then gives the next step. It runs circuits on the simulator, and keeps the student's place in a file (`.qwl-course/`). What is reported has to fit the step in hand, so a step cannot be skipped | no | no |
 
 ### When IBM rejects the credentials
 

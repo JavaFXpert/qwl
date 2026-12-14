@@ -4,8 +4,15 @@ A course is a folder that the QWL companion takes a student through, one step at
 session. [design/course-companion.md](../design/course-companion.md) has the design and its reasons. This
 page describes a course's folder and the format of its script.
 
-**What is built today:** the format, and the check of a course (`qwl course check`). The tools that teach
-from a course, hand out one step at a time and keep a student's place are not built yet.
+**What is built today:** the format, the check of a course (`qwl course check`), and the two tools that
+take a student through a course one step at a time and keep their place, `qwl_course` and
+`qwl_course_step` ([AGENTS-SETUP.md](../AGENTS-SETUP.md#the-tools)). Not yet: the general teaching rules
+that go with them, and the line of a session's setup that fetches a course.
+
+**Where a session finds courses, and keeps a student's place.** The tools look in the folders `QWL_COURSES`
+names, or else in `courses/` where the QWL server runs and in `~/.qwl/courses`. A student's place is kept
+in `.qwl-course/COURSE.json` where the server runs, which is their repository in a session that has one
+(`QWL_COURSE_RECORDS` names another folder). Commit it to keep it beyond the session.
 
 | Course | Folder | Lessons written |
 |---|---|---|
