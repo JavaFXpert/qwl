@@ -59,6 +59,19 @@ working from an outline, the owner as the student, with the tools of 0.3.9 and n
 Not tried: a challenge attempt that fails, and coming back to a lesson in a new session. Both are to be
 tried by hand once the companion is built, with the rest of its testing by hand.
 
+## The owner's lessons with the companion
+
+From 2026-12-14, in a Claude Code session on the web set up by `INSTALL.md`, with the companion as built.
+
+* **A failed try at lesson 2's challenge** (an X gate before the H on qubit 0). The companion built the
+  change, ran it, said "Not yet" with what the run showed, restated the goal, and asked for another try,
+  without saying what to change. It showed the histogram and the document, and **no drawing of the
+  circuit the student had made**: a challenge's instructions asked only for the histogram. Fixed: a try
+  at a challenge is answered with the circuit first, as its document and its drawing, then its run; and
+  the rules for teaching say so for every step.
+
+Still to try: coming back to a lesson in a new session.
+
 ## The design on one page
 
 QWL already guards a hardware run in two ways: the skill tells Claude to wait for a yes, and the server
