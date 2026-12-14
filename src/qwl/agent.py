@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import pathlib
 import re
@@ -594,11 +595,13 @@ _SHOW_PICTURE = ("Show the person the file in 'image' as a picture they see at o
 
 @_guard
 def plot(kind=None, document=None, path=None, inputs=None, circuit=None, run_id=None, output=None, counts=None,
-         backend=None, videos=None) -> dict:
+         backend=None, videos=None, outcome=None, series=None, x=None, x_label=None) -> dict:
     """One of Qiskit's pictures, saved as a PNG file under the QWL home, whose path is returned for the agent to
     show the person. ``kind``: a picture of the ideal state a circuit prepares (bloch, qsphere, city, hinton,
     paulivec); a histogram of counts (a sweep's list of counts: grouped bars, one color per point), from a
-    finished run (run_id, output) or given (counts); or a machine's
+    finished run (run_id, output) or given (counts); a sweep, QWL's own picture: the numbers of a finished run's
+    sweep against the values swept (run_id, output; for counts, the share of ``outcome``), or of ``series`` given
+    (against ``x``), or both, the given ones drawn beside the run's; or a machine's
     gate_map or error_map (backend: an IBM machine, read from IBM, or a fake device such as fake_manila); or
     'videos', up to three recommended videos' thumbnails side by side, numbered, for a numbered list of links."""
     from . import plots
@@ -611,6 +614,8 @@ def plot(kind=None, document=None, path=None, inputs=None, circuit=None, run_id=
             out = _plot_state(plots, kind, document, path, inputs, circuit, folder)
         elif kind == "histogram":
             out = _plot_counts(plots, run_id, output, counts, folder)
+        elif kind == "sweep":
+            out = _plot_sweep(plots, run_id, output, outcome, series, x, x_label, folder)
         elif kind == "videos":
             image = plots.save_videos(videos, folder / f"videos-{secrets.token_hex(3)}.png", folder)
             out = {"image": str(image), "kind": "videos", "videos": len(videos),
@@ -687,6 +692,170 @@ def _plot_counts(plots, run_id, output, counts, folder) -> dict:
 
 def _is_counts(value) -> bool:
     return isinstance(value, dict) and bool(value) and all(isinstance(c, int) for c in value.values())
+
+
+def _is_numbers(value) -> bool:
+    return (isinstance(value, list) and bool(value)
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value))
+
+
+def _span(start, stop, points=None, step=None, log=False) -> list:
+    """The values of a range, as a generated script works them out (codegen's ``_span``): both ends included."""
+    if step is not None:
+        return [start + step * i for i in range(math.floor((stop - start) / step + 1e-9) + 1)]
+    points = int(points)
+    if points == 1:
+        return [float(start)]
+    if log:
+        return [start * (stop / start) ** (i / (points - 1)) for i in range(points)]
+    return [start + (stop - start) * i / (points - 1) for i in range(points)]
+
+
+def _swept(run_dir, state_dir, output):
+    """What a finished run swept for the task one of its outputs comes from: -> (the parameter's name, its
+    values), or (None, why not, in words) where the picture's points can only be numbered. The workload writes
+    such an output as one reference to a task's result (``${tasks.scan.counts}``)."""
+    from .refs import RefError, whole_ref
+    from .validate import _calc
+
+    try:
+        surface = json.loads((pathlib.Path(run_dir) / "build" / "workload.json").read_text())
+        ref = whole_ref((surface.get("outputs") or {}).get(output))
+    except (OSError, ValueError, RefError, AttributeError):
+        return None, "the run kept no workload to read its sweep from"
+    task = (surface.get("tasks") or {}).get(ref.head) if ref is not None and ref.root == "tasks" else None
+    bind = task.get("bind") if isinstance(task, dict) else None
+    if not isinstance(bind, dict):
+        return None, "the output does not come straight from a task that binds values"
+    given = {**{k: v.get("default") for k, v in (surface.get("inputs") or {}).items() if isinstance(v, dict)},
+             **(_own(state_dir).get("inputs") or {})}
+
+    def number(v):
+        try:
+            at = whole_ref(v)
+        except RefError:
+            return None
+        if at is not None:
+            v = given.get(at.head) if at.root == "inputs" and len(at.path) == 1 else None
+        if isinstance(v, str):
+            v = _calc(v)
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    swept = {}
+    for name, value in bind.items():
+        try:
+            at = whole_ref(value)
+        except RefError:
+            return None, f"the values of '{name}' could not be read"
+        if at is not None and at.root == "inputs" and len(at.path) == 1 and isinstance(given.get(at.head), list):
+            value = given[at.head]
+        if isinstance(value, dict):
+            ends = {k: number(value[k]) for k in ("from", "to", "points", "step") if k in value}
+            if None in ends.values() or "from" not in ends or "to" not in ends:
+                return None, f"the range of '{name}' is only known when the workload runs"
+            try:
+                swept[name] = _span(ends["from"], ends["to"], ends.get("points"), ends.get("step"),
+                                    value.get("spacing") == "log")
+            except (ValueError, ZeroDivisionError, OverflowError):
+                return None, f"the range of '{name}' could not be worked out"
+        elif isinstance(value, list):
+            if any(isinstance(v, list) for v in value):
+                continue                                # a vector of parameters, or a sweep of vectors
+            values = [number(v) for v in value]
+            if None in values:
+                return None, f"the values of '{name}' are only known when the workload runs"
+            swept[name] = values
+    if len(swept) != 1:
+        return None, ("the task binds single values" if not swept else
+                      f"the task sweeps {len(swept)} parameters ({', '.join(swept)})")
+    return next(iter(swept.items()))
+
+
+def _plot_sweep(plots, run_id, output, outcome, series, x, x_label, folder) -> dict:
+    """A sweep's numbers against the values swept: a finished run's (its outputs that are lists of numbers, or
+    the share of one outcome in an output that is a list of counts), series given, or both."""
+    if series is not None and not isinstance(series, list):
+        raise ToolError("'series' is a list, each entry with a 'name' and its 'values'")
+    drawn, out, name, title, note = [], {"kind": "sweep"}, None, None, None
+    if run_id:
+        run_dir, state_dir, recorded = _locate(run_id)
+        found = pathlib.Path(state_dir) / "outputs.json"
+        if not found.is_file():
+            raise ToolError(f"run '{run_id}' has no results here yet; call qwl_collect for it first")
+        outputs = json.loads(found.read_text())
+        numeric = [k for k, v in outputs.items() if _is_numbers(v)]
+        counted = [k for k, v in outputs.items() if isinstance(v, list) and v and all(_is_counts(c) for c in v)]
+        if output is not None:
+            if output not in numeric + counted:
+                raise ToolError(f"output '{output}' of run '{run_id}' is not a sweep's list of numbers or of counts; "
+                                f"the outputs that are: {numeric + counted}")
+            chosen = [output]
+        elif outcome is None and numeric:
+            chosen = [k for k in numeric if len(outputs[k]) == len(outputs[numeric[0]])]
+            if len(chosen) != len(numeric):
+                raise ToolError(f"name the output to draw; the lists of numbers of run '{run_id}' have different "
+                                f"lengths: {numeric}")
+        elif len(counted) == 1:
+            chosen = counted
+        elif counted:
+            raise ToolError(f"name the output to draw; outputs with a sweep's counts are {counted}")
+        else:
+            raise ToolError(f"run '{run_id}' has no output that is a sweep: a list of numbers, or a list of counts")
+        y_label = None
+        if chosen[0] in counted:
+            points = [{k.replace(" ", ""): c for k, c in one.items()} for one in outputs[chosen[0]]]
+            seen = sorted(set().union(*points))
+            if outcome is None:
+                if any(len(k) != 1 for k in seen):
+                    raise ToolError("give 'outcome': the outcome whose share of the shots is drawn at each point; "
+                                    f"the outcomes that occurred are {seen}")
+                outcome = "1"
+            outcome = str(outcome).replace(" ", "")
+            if not re.fullmatch("[01]+", outcome) or len(outcome) != len(seen[0]):
+                raise ToolError(f"'outcome' is one outcome of the run, such as {seen[0]!r}, not {outcome!r}")
+            drawn.append({"name": f"share of {outcome}",
+                          "values": [one.get(outcome, 0) / (sum(one.values()) or 1) for one in points]})
+            y_label = f"share of shots that gave {outcome}"
+            out["outcome"] = outcome
+        else:
+            if outcome is not None:
+                raise ToolError(f"'outcome' goes with an output that is counts; '{chosen[0]}' is a list of numbers")
+            drawn += [{"name": k, "values": outputs[k]} for k in chosen]
+            y_label = chosen[0] if len(chosen) == 1 else None
+        if x is None:
+            name, values = _swept(run_dir, state_dir, chosen[0])
+            if name is None:
+                note = (f"the points are numbered from 0, because {values}; give 'x' with the values swept to have "
+                        "them on the picture")
+            elif len(values) != len(drawn[0]["values"]):
+                name, note = None, "the points are numbered from 0: the run has another number of points than its sweep"
+            else:
+                x = values
+        workload = (recorded or {}).get("name") or _own(state_dir).get("workload") or str(run_id)
+        target = (recorded or {}).get("target")
+        title = f"{workload}: a sweep of {len(drawn[0]['values'])} points" + (f" ({target})" if target else "")
+        out.update(run_id=run_id, outputs=chosen)
+        if any(not isinstance(one, dict) for one in series or []):
+            raise ToolError("each entry of 'series' has a 'name' and its 'values'")
+        drawn += [{**one, "beside": True} for one in series or []]
+    elif series:
+        if outcome is not None or output is not None:
+            raise ToolError("'output' and 'outcome' go with a run; with 'series' alone, the numbers are the ones given")
+        drawn, y_label = series, None
+    else:
+        raise ToolError("a sweep is drawn from a finished run (run_id) or from 'series' given, each with a 'name' "
+                        "and its 'values'")
+    label = f"{run_id}-sweep" + (f"-{output}" if output else "") if run_id else f"sweep-{secrets.token_hex(2)}"
+    image, shown = plots.save_sweep(drawn, folder / f"{re.sub(r'[^A-Za-z0-9_.-]+', '-', label)}.png", x=x,
+                                    x_name=x_label or name, y_label=y_label, title=title,
+                                    shares="outcome" in out)
+    out.update(image=str(image), points=len(shown["x"]),
+               x={"name": x_label or name, "values": shown["x"], "labels": shown["labels"]}, series=shown["series"])
+    if note:
+        out["note"] = note
+    out["then"] = ("Under the picture, give a table with a row for each value swept: the value as 'x.labels' "
+                   "writes it, and each series' number there.")
+    return out
 
 
 def _plot_machine(plots, kind, backend, folder) -> dict:

@@ -8,6 +8,7 @@ contacts IBM Quantum: the submission path is tested up to the point where a proc
 import asyncio
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import re
@@ -473,6 +474,107 @@ def test_a_sweeps_list_of_counts_is_drawn_as_qiskit_draws_a_list(monkeypatch):
     assert pathlib.Path(points["image"]).read_bytes().startswith(PNG)
     assert asked[-1][0] == run["outputs"]["histograms"]                             # the list, as Qiskit takes it
     assert asked[-1][1] == {"legend": ["point 0", "point 1", "point 2", "point 3", "point 4"]}
+
+
+TWO_QUESTIONS = """qwl: "0.3"
+name: two-questions
+circuits:
+  turn:
+    qubits: 1
+    parameters: [theta]
+    ops:
+      - ry(theta): 0
+observables:
+  z: {paulis: {Z: 1.0}}
+  x: {paulis: {X: 1.0}}
+tasks:
+  scan:
+    estimate: turn
+    observables: [z, x]
+    bind:
+      theta: {from: 0, to: pi, points: 5}
+outputs:
+  z: ${tasks.scan.values.z}
+  x: ${tasks.scan.values.x}
+"""
+
+
+@ideal
+def test_a_sweep_is_drawn_as_a_curve_against_the_values_swept(monkeypatch):
+    _pictures()
+    from qwl import plots
+
+    drawn = []
+    real = plots.save_sweep
+    monkeypatch.setattr(plots, "save_sweep", lambda series, path, **kw: drawn.append((series, kw)) or real(series, path, **kw))
+    sweep = (EX / "02-sweep.qwl.yaml").read_text()
+    run = agent.simulate(document=sweep, inputs={"points": 3})
+    out = agent.plot(kind="sweep", run_id=run["run_id"], output="histograms")        # counts: the share of 1
+    assert pathlib.Path(out["image"]).read_bytes().startswith(PNG) and out["kind"] == "sweep" and out["points"] == 3
+    assert out["outcome"] == "1" and out["outputs"] == ["histograms"] and "note" not in out
+    assert out["x"]["name"] == "theta" and out["x"]["labels"] == ["0", "π/2", "π"]   # read from the run, input and all
+    assert out["x"]["values"] == pytest.approx([0, math.pi / 2, math.pi])
+    shares = [c.get("1", 0) / 1000 for c in run["outputs"]["histograms"]]
+    assert out["series"] == [{"name": "share of 1", "values": shares}] and shares[0] == 0 and shares[-1] == 1
+    assert drawn[-1][1]["shares"] and drawn[-1][1]["y_label"] == "share of shots that gave 1"
+    assert "a sweep of 3 points (ideal simulator)" in drawn[-1][1]["title"]
+    assert "table with a row for each value swept" in out["then"] and "displayed" in out["next"]
+    zero = agent.plot(kind="sweep", run_id=run["run_id"], output="histograms", outcome="0")
+    assert zero["series"][0]["values"] == pytest.approx([1 - s for s in shares])
+    with pytest.raises(agent.ToolError, match="'last' of run .* is not a sweep's list of numbers or of counts"):
+        agent.plot(kind="sweep", run_id=run["run_id"], output="last")
+    with pytest.raises(agent.ToolError, match="'outcome' is one outcome of the run, such as '0', not '11'"):
+        agent.plot(kind="sweep", run_id=run["run_id"], output="histograms", outcome="11")
+
+    both = agent.simulate(document=TWO_QUESTIONS)                                    # numbers: every list, one picture
+    out = agent.plot(kind="sweep", run_id=both["run_id"])
+    assert out["outputs"] == ["z", "x"] and [s["name"] for s in out["series"]] == ["z", "x"]
+    assert out["x"]["labels"] == ["0", "π/4", "π/2", "3π/4", "π"] and "outcome" not in out
+    assert out["series"][0]["values"] == pytest.approx([1, 0.7071, 0, -0.7071, -1], abs=1e-3)
+    one = agent.plot(kind="sweep", run_id=both["run_id"], output="x", x_label="the angle")
+    assert one["outputs"] == ["x"] and one["x"]["name"] == "the angle" and drawn[-1][1]["y_label"] == "x"
+    beside = agent.plot(kind="sweep", run_id=both["run_id"], output="z",
+                        series=[{"name": "from counts", "values": [1, 0.7, -0.05, -0.73, -1]}])
+    assert [(s["name"], s.get("beside", False)) for s in drawn[-1][0]] == [("z", False), ("from counts", True)]
+    assert [s["name"] for s in beside["series"]] == ["z", "from counts"]
+    with pytest.raises(agent.ToolError, match="'outcome' goes with an output that is counts"):
+        agent.plot(kind="sweep", run_id=both["run_id"], outcome="1", output="z")
+    with pytest.raises(agent.ToolError, match="different numbers of points .'z': 5, 'short': 2"):
+        agent.plot(kind="sweep", run_id=both["run_id"], output="z", series=[{"name": "short", "values": [1, 2]}])
+
+    grid = TWO_QUESTIONS.replace("theta: {from: 0, to: pi, points: 5}", "theta: [0.1, 0.2, 0.4]")
+    listed = agent.plot(kind="sweep", run_id=agent.simulate(document=grid)["run_id"], output="z")
+    assert listed["x"]["values"] == [0.1, 0.2, 0.4] and listed["x"]["labels"] == ["0.1", "0.2", "0.4"]
+    bell = agent.simulate(document=BELL)
+    with pytest.raises(agent.ToolError, match="has no output that is a sweep"):
+        agent.plot(kind="sweep", run_id=bell["run_id"])
+
+
+def test_a_sweep_of_numbers_given_and_how_angles_are_written():
+    _pictures()
+    from qwl import plots
+
+    given = agent.plot(kind="sweep", series=[{"name": "energy", "values": [0.5, -0.25, -1]}], x=[0, 0.5, 1],
+                       x_label="field")
+    assert pathlib.Path(given["image"]).read_bytes().startswith(PNG) and "run_id" not in given
+    assert given["x"] == {"name": "field", "values": [0.0, 0.5, 1.0], "labels": ["0", "0.5", "1"]}
+    numbered = agent.plot(kind="sweep", series=[{"name": "a", "values": [1, 2]}, {"name": "b", "values": [2, 1]}])
+    assert numbered["x"]["values"] == [0, 1] and numbered["x"]["labels"] == ["0", "1"] and numbered["points"] == 2
+    for wrong, said in (({}, "from a finished run .run_id. or from 'series' given"),
+                        ({"series": [{"name": "a", "values": []}]}, "'a' is a list of numbers"),
+                        ({"series": [{"values": [1]}]}, "series 1 needs a 'name'"),
+                        ({"series": [{"name": "a", "values": [[1, 2], [3, 4]]}]}, "a sweep on a grid"),
+                        ({"series": [{"name": "a", "values": [1, 2]}], "x": [0]}, "'x' has 1 values and the series have 2"),
+                        ({"series": [{"name": "a", "values": [1]}], "outcome": "1"}, "go with a run"),
+                        ({"series": [{"name": str(i), "values": [1]} for i in range(7)]}, "at most 6 lines")):
+        with pytest.raises(agent.ToolError, match=said):
+            agent.plot(kind="sweep", **wrong)
+    assert [plots.pi_label(v) for v in (0, math.pi, -math.pi / 2, 3 * math.pi / 8, 2 * math.pi, 1.0, 0.39)] == \
+        ["0", "π", "-π/2", "3π/8", "2π", None, None]
+    assert plots.sweep_labels([0, 0, 0]) == ["0", "0", "0"] and plots.sweep_labels([0, 1, 2]) == ["0", "1", "2"]
+    assert plots.sweep_labels([math.pi / 3, 1.0]) == ["1.047", "1"]                  # one that is not: none are
+    assert agent._span(0, 1, points=3) == [0, 0.5, 1] and agent._span(1, 100, points=3, log=True) == pytest.approx([1, 10, 100])
+    assert agent._span(0, 1, step=0.25) == [0, 0.25, 0.5, 0.75, 1] and agent._span(2, 9, points=1) == [2.0]
 
 
 def test_recommended_videos_are_one_picture_of_numbered_thumbnails(tmp_path, monkeypatch):

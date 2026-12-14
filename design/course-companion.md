@@ -6,7 +6,8 @@ with lessons 1 and 2 of Part 1 written (courses/README.md); two tools take a stu
 step at a time and keep their place; the rules for teaching, the line of QWL's standing rules that points
 to the tools, and the setup line that fetches Part 1 into a session are in; and the owner has taken the
 lessons with the real thing. Not yet built: lessons 3 to 6. They are designed ("Lessons 3 to 6", below),
-after lessons 3 and 4 were tried by hand on 2026-12-14, and nothing of that design is built. It was written
+after lessons 3 and 4 were tried by hand on 2026-12-14; of that design, the picture of a curve is built
+(item 5) and the rest is not. It was written
 against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner made its
 decisions on 2026-12-12, 2026-12-13 and 2026-12-14; they are at the end.
 
@@ -473,8 +474,8 @@ session, as the release rule already asks.
 
 ## Lessons 3 to 6
 
-Designed with the owner on 2026-12-14, from the reading course's lessons and the trial above. None of it
-is built. The four step kinds stay as they are. What is added is a rule for numbers, a comparison that
+Designed with the owner on 2026-12-14, from the reading course's lessons and the trial above. Of it, the
+picture of a curve is built. The four step kinds stay as they are. What is added is a rule for numbers, a comparison that
 follows the task, hints a student can ask for, a picture of a curve, and rules for writing a lesson.
 
 ### The lessons
@@ -629,6 +630,13 @@ counts it draws the share of one outcome. Like a histogram it can be given the s
 that a second series, such as the averages worked out from earlier counts, can be drawn beside the first.
 It is useful outside a course, and it is an item of its own.
 
+Built (item 5), as designed and with this besides. The values swept are read from the run's own workload,
+where its task binds one range or one list, and are written as multiples of pi where they are. Where they
+cannot be read (two parameters swept together, a range only known when the workload runs), the points are
+numbered and the result says why; `x` gives them. For counts, `outcome` names the outcome whose share is
+drawn, `1` where there is one bit. A sweep on a grid is not drawn. QWL's rules for working with the person
+say to show any sweep this way, in a course or out of one.
+
 A sweep's result is shown as that picture and a table. The table of a sweep of counts has a column for the
 step from each value to the next.
 
@@ -682,7 +690,7 @@ they are patch releases.
 3. The two tools, the record, the comparison of circuits and the slips. **Built.**
 4. The teaching instructions, and the owner's first lessons with the real thing. **Built, and the
    lessons taken** ("The owner's lessons with the companion").
-5. `qwl_plot` draws a sweep ("A curve").
+5. `qwl_plot` draws a sweep ("A curve"). **Built.**
 6. Format 2: the rule for numbers, a list of rules, `hints` and `beside`, with the schema, the check of a
    course (which warns of a window that chance can miss) and `courses/README.md`. Part 1's script moves to
    format 2, with its lessons as they are.
