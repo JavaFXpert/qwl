@@ -115,6 +115,15 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * This is item 4 of the companion's order of work, as far as it can be built: what remains of it is the owner's
   lessons with the real thing. One more test, and the install-guide test holds the new step (622 tests).
 
+### What the owner's lessons with the companion showed
+
+* A try at a challenge now shows the student the circuit their change made. In lesson 2, a try that did not
+  reach the goal was answered with the histogram, the document and the counts, and no drawing of the circuit:
+  the challenge's instructions asked only for the histogram. They now say to show the document and its drawing
+  first, then the run, whether the try reaches the goal, falls short, or cannot be run. The rules for teaching
+  say it for every step: whenever a request of the student's has made or changed a circuit, show them that
+  circuit before anything is said about it or its run.
+
 ## 0.3.9 (2026-12-11)
 
 ### The release

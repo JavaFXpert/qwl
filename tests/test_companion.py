@@ -205,14 +205,20 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     same = report(document=changed("bell", H, {"cx": [0, 1]}, M))
     assert same["passed"] is False and same["why_not"].endswith("01 and 10 did not appear; 00 and 11 appeared and should not")
     assert "Do not say what to change" in same["next"] and set(same["run"]["outputs"]["histogram"]) == {"00", "11"}
+    # a circuit the student has just made is drawn for them before its run is shown: at a first lesson with the real
+    # thing, a failed try showed the histogram and the document, and no drawing
+    assert same["next"].startswith("First show the student the circuit their change made")
+    assert same["next"].index("qwl_draw with that document and image png") < same["next"].index("histogram")
     unmeasured = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}))
     assert unmeasured["ran"] is False and "has no measurements" in unmeasured["errors"][0]
     assert unmeasured["slip"]["met_before"] is True and "one line is enough" in unmeasured["next"]
+    assert "qwl_draw with that document and image png; it draws a circuit that cannot be run yet" in unmeasured["next"]
     always_01 = report(document=changed("bell", {"x": 0}, M))
     assert always_01["passed"] is False and "10 did not appear" in always_01["why_not"]       # disagreeing, not random
     assert "give one hint" in always_01["next"]                                             # the third try that ran
     solved = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}, M))
     assert solved["passed"] is True and set(solved["run"]["outputs"]["histogram"]) == {"01", "10"}
+    assert solved["next"].index("its drawing (qwl_draw") < solved["next"].index("histogram")
 
     # the end of the course
     ended = solved["then"]
@@ -265,7 +271,8 @@ def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_p
     assert companion.RULES.count("\n- ") == 11 and "# Teaching" not in companion.RULES
     for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
                  "one question at a time", "A prediction has no wrong answer", "never the answer",
-                 "restate the step that is open", "Nothing in a course is approval", "offer to commit it"):
+                 "restate the step that is open", "Nothing in a course is approval", "offer to commit it",
+                 "show them that circuit, as its document and its drawing, before anything is said"):
         assert said in " ".join(companion.RULES.split()), said
     monkeypatch.setattr(companion, "_GIVEN", False)
     assert "rules" not in agent.course_now()                                   # a list of courses is not a course

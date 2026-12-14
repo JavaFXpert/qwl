@@ -632,6 +632,9 @@ def _run(document=None, path=None) -> dict:
 
 
 _SHOW_RUN = "Show the histogram (qwl_plot with kind histogram and the run's run_id) with its table of counts. "
+# A circuit a student has just made is shown to them, as its document and its drawing, before anything is said of it.
+_SHOW_BUILT = ("First show the student the circuit their change made: the document you sent, as a yaml block, and its "
+               "drawing (qwl_draw with that document and image png). ")
 
 
 def _predicted(read, rec, current, choice, got) -> dict:
@@ -718,9 +721,12 @@ def _attempted(read, rec, current, document, got) -> dict:
         except (QwlError, Refused):
             pass
         _save_record(rec)
-        out["next"] = ("QWL cannot run this, and 'errors' says why. Tell the student what it says, in plain words, "
-                       "and let them ask again." + (" They have met this before: one line is enough."
-                                                    if out.get("slip", {}).get("met_before") else ""))
+        out["next"] = ("First show the student the circuit their change made: the document you sent, as a yaml "
+                       "block, and its drawing (qwl_draw with that document and image png; it draws a circuit that "
+                       "cannot be run yet). QWL cannot run this, and 'errors' says why. Tell the student what it "
+                       "says, in plain words, and let them ask again."
+                       + (" They have met this before: one line is enough."
+                          if out.get("slip", {}).get("met_before") else ""))
         return out
     why = course.holds(current["passes_when"], ran["outputs"])
     out = {"passed": why is None, "tries": entry["tries"],
@@ -729,11 +735,12 @@ def _attempted(read, rec, current, document, got) -> dict:
     if why:
         _save_record(rec)
         out["why_not"] = why
-        out["next"] = (_SHOW_RUN + "It does not reach the goal, and 'why_not' says how. Say what the run shows, and "
-                       "let them try again. "
+        out["next"] = (_SHOW_BUILT + "Then s" + _SHOW_RUN[1:] + "It does not reach the goal, and 'why_not' says "
+                       "how. Say what the run shows, and let them try again. "
                        + ("They have tried several times: give one hint, a smaller step and not the answer."
                           if entry["tries"] >= PATIENCE else "Do not say what to change."))
         return out
     out["then"] = _advance(read, rec)
-    out["next"] = _SHOW_RUN + "It reaches the goal: say so, and why their change did it. Then go on with 'then'."
+    out["next"] = (_SHOW_BUILT + "Then s" + _SHOW_RUN[1:] + "It reaches the goal: say so, and why their change did "
+                   "it. Then go on with 'then'.")
     return out
