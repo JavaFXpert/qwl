@@ -123,7 +123,13 @@ TOOLS = [
      "description": "Draw one of Qiskit's pictures as a PNG file on the server's machine (the result's 'image' "
                     "gives the path). Of counts: 'histogram', the usual way to show the counts of a run, from a "
                     "finished run (run_id, and output where it has several) or from 'counts'; a sweep's list of "
-                    "counts is drawn as Qiskit draws a list, grouped bars with a legend. When the person asks for it, of the ideal "
+                    "counts is drawn as Qiskit draws a list, grouped bars with a legend. Of a sweep: 'sweep', "
+                    "QWL's own picture of a curve, the usual way to show what a sweep gave: a finished run's numbers "
+                    "against the values swept (run_id; every output that is a list of numbers in one picture, or "
+                    "the one named by output; for an output that is a list of counts, the share of the shots that "
+                    "gave 'outcome'), or 'series' you give, or both, yours drawn as crosses beside the run's. Its "
+                    "result has the numbers and how the values swept are written, for the table under the picture. "
+                    "When the person asks for it, of the ideal "
                     "state a workload's circuit prepares, final measurements left out: 'bloch' (Bloch spheres, up "
                     "to 8 qubits), 'qsphere' (up to 6), 'city', 'hinton' or 'paulivec' (up to 4). Of a machine: "
                     "'gate_map' or "
@@ -132,14 +138,37 @@ TOOLS = [
                     "numbered, for the numbered list of links you write under the picture. Show the person the "
                     "picture, displayed rather than attached.",
      "inputSchema": _schema({"kind": {"type": "string", "enum": ["bloch", "qsphere", "city", "hinton", "paulivec",
-                                                                 "histogram", "gate_map", "error_map", "videos"]},
+                                                                 "histogram", "sweep", "gate_map", "error_map",
+                                                                 "videos"]},
                              **_DOC,
                              "circuit": {"type": "string", "description": "For a state: the circuit; needed "
                                                                           "when the workload has more than one."},
-                             "run_id": {"type": "string", "description": "For a histogram: a finished run."},
+                             "run_id": {"type": "string", "description": "For a histogram or a sweep: a "
+                                                                         "finished run."},
                              "output": {"type": "string", "description": "For a histogram: the run's output "
                                                                          "with the counts (or a sweep's list of "
-                                                                         "counts), when it has several."},
+                                                                         "counts), when it has several. For a "
+                                                                         "sweep: one output to draw, in place of "
+                                                                         "every list of numbers the run has."},
+                             "outcome": {"type": "string", "pattern": "^[01 ]+$",
+                                         "description": "For a sweep of counts: the outcome whose share of the "
+                                                        "shots is drawn at each point. Default '1' for one bit."},
+                             "series": {"type": "array", "minItems": 1, "maxItems": 6,
+                                        "description": "For a sweep: numbers to draw, instead of a run or beside "
+                                                       "one (such as averages you worked out from earlier counts), "
+                                                       "each with a name and one value for each point.",
+                                        "items": {"type": "object", "required": ["name", "values"],
+                                                  "additionalProperties": False,
+                                                  "properties": {"name": {"type": "string"},
+                                                                 "values": {"type": "array", "minItems": 1,
+                                                                            "items": {"type": "number"}}}}},
+                             "x": {"type": "array", "minItems": 1, "items": {"type": "number"},
+                                   "description": "For a sweep: the values swept, when 'series' is given without "
+                                                  "a run or the run's own cannot be read. Without them the "
+                                                  "points are numbered."},
+                             "x_label": {"type": "string", "description": "For a sweep: what the values swept "
+                                                                          "are, for the picture's axis; default "
+                                                                          "the parameter's name."},
                              "counts": {"type": "object", "additionalProperties": {"type": "integer"},
                                         "description": "For a histogram: counts by outcome, instead of a run."},
                              "backend": {"type": "string", "description": "For a map: an IBM machine such as "

@@ -14,6 +14,23 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   `qwl_plot`, and rules for writing a lesson. None of it is built, and nothing a session does has changed.
   The additions will be a new format of a course's script, which QWL 0.3.10 will not read.
 
+### A sweep as a curve
+
+* `qwl_plot` has a new kind, `sweep`: the numbers of a sweep against the values that were swept, as a
+  curve. From a finished run it draws every output that is a list of numbers in one picture (the
+  expectation values of Z and of X, say), or the one named by `output`; for an output that is a list of
+  counts it draws the share of the shots that gave `outcome` (`1` for one bit). The values swept are read
+  from the run's own workload, a range or a list, and written as multiples of pi where they are
+  (`π/8`, `3π/4`). `series` gives numbers to draw instead of a run, or beside one as crosses, such as
+  averages worked out from earlier counts; `x` gives the values swept where the run's cannot be read, and
+  without them the points are numbered. The result has the numbers and the values as written, for a table.
+  It is QWL's own picture, drawn with matplotlib; the other kinds are Qiskit's. A sweep on a grid is not drawn.
+* QWL's rules for working with the person, which the server's instructions, the skill and a session's
+  `CLAUDE.md` carry, say to show what a sweep gave as this curve with a table under it. The grouped bars of
+  `histogram` for a sweep's counts are unchanged.
+* This is item 5 of the course companion's order of work (`design/course-companion.md`), and it is useful
+  outside a course. No approval code changes.
+
 ## 0.3.10 (2026-12-14)
 
 ### The release

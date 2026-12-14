@@ -54,7 +54,8 @@ and stop.
    numbers, and show the QWL document so the run can be repeated. Format it as
    the server instructions say: a histogram as a `qwl_plot` picture (`kind:
    histogram`), displayed, with a table of counts under it, bitstrings in
-   binary order (a Mermaid bar chart where pictures cannot be shown). Use
+   binary order (a Mermaid bar chart where pictures cannot be shown), and a
+   sweep as a `qwl_plot` curve (`kind: sweep`) with a table under it. Use
    `qwl_draw` with `image: png` if they want to see the circuit, and show them
    the picture displayed, not as an attachment to open, where they can see
    files (its text drawing otherwise). If they only asked for a simulation,
@@ -193,7 +194,9 @@ does not always pass a server's instructions on. They are the same text as
   most frequent and the others as 'rest', and its result says so. Where this client cannot show the picture, chart
   the counts as a Mermaid bar chart (xychart-beta) instead. In the table, and in a Mermaid chart: up to 4 qubits,
   include the outcomes that never occurred, as 0; with more, only the outcomes that occurred, and from 6 qubits
-  only the 16 most frequent, still in binary order, and say so. Elsewhere, prefer a table for things compared on the same points (backends, runs side by
+  only the 16 most frequent, still in binary order, and say so. Show what a sweep gave as a curve: call qwl_plot
+  with kind "sweep" and the run's run_id, and show the picture displayed rather than attached, with a table under
+  it that has a row for each value swept. Elsewhere, prefer a table for things compared on the same points (backends, runs side by
   side), a short list for steps and for expectations (passed or failed), and a yaml code block for a workload.
   Write mathematics as LaTeX ($...$ inline, $$...$$ for a display): states, expectation values and formulas such
   as $|\Phi^+\rangle = (|00\rangle + |11\rangle)/\sqrt{2}$ or $\langle ZZ\rangle$, not Unicode approximations. Use $...$

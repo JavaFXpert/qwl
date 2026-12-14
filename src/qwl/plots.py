@@ -1,4 +1,5 @@
-"""Qiskit's pictures of states, counts and machines, saved as PNG files (the qwl_plot tool).
+"""Qiskit's pictures of states, counts and machines, and QWL's own picture of a sweep, saved as PNG files (the
+qwl_plot tool).
 
 Nothing here contacts IBM: a real machine's gate or error map is drawn by ``python -m qwl.ibm map``, which
 reads the machine and calls ``save_map`` here, in its own process.
@@ -12,7 +13,7 @@ import pathlib
 # too large to read (city, Hinton and Pauli vector grow as 4**n) or, for the Q-sphere, too crowded.
 STATE_KINDS = {"bloch": 8, "qsphere": 6, "city": 4, "hinton": 4, "paulivec": 4}
 MAP_KINDS = ("gate_map", "error_map")
-KINDS = (*STATE_KINDS, "histogram", *MAP_KINDS, "videos")
+KINDS = (*STATE_KINDS, "histogram", "sweep", *MAP_KINDS, "videos")
 MOST_VIDEOS = 3          # thumbnails in one picture: the videos recommended first
 
 STATE_NAMES = {"bloch": "Bloch spheres", "qsphere": "Q-sphere", "city": "state city", "hinton": "Hinton diagram",
@@ -128,6 +129,113 @@ def save_histogram(counts, path) -> tuple:
     _pyplot()
     image = _save(plot_histogram(data, **options), path)
     return image, {"outcomes": outcomes, **({"kept": 16} if "number_to_keep" in options else {})}
+
+
+MOST_SERIES = 6        # lines in one picture of a sweep: more cannot be told apart
+MOST_LABELLED = 12     # points whose values are written beside them, when the picture has one line
+
+
+def pi_label(value, most=16):
+    """A number as a multiple of pi, the way angles are written ('0', 'π/8', '3π/4', '-π', '2π'), or None where it
+    is not a whole number of pi/n for some n up to ``most``."""
+    import fractions
+    import math
+
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        return None
+    part = fractions.Fraction(value / math.pi).limit_denominator(most)
+    if abs(float(part) * math.pi - value) > 1e-9:
+        return None
+    if part == 0:
+        return "0"
+    sign, top, bottom = "-" if part < 0 else "", abs(part.numerator), part.denominator
+    return f"{sign}{'' if top == 1 else top}π" + (f"/{bottom}" if bottom != 1 else "")
+
+
+def sweep_labels(x) -> list:
+    """How the swept values are written on the picture's axis and in a table: as multiples of pi where every one
+    of them is one (and they are not all 0), otherwise as the numbers they are."""
+    as_pi = [pi_label(v) for v in x]
+    if all(as_pi) and any(v != 0 for v in x):
+        return as_pi
+    return [f"{v:.4g}" for v in x]
+
+
+def _numbers(values, what) -> list:
+    if not isinstance(values, list) or not values:
+        raise PlotError(f"{what} is a list of numbers, one for each value swept")
+    try:
+        found = [float(v) for v in values]
+    except (TypeError, ValueError):
+        raise PlotError(f"{what} is a list of numbers, one for each value swept; a sweep on a grid has a list of "
+                        "lists, which this picture does not draw") from None
+    if any(isinstance(v, bool) for v in values) or not all(f == f and abs(f) != float("inf") for f in found):
+        raise PlotError(f"{what} is a list of numbers, one for each value swept")
+    return found
+
+
+def save_sweep(series, path, x=None, x_name=None, y_label=None, title=None, shares=False) -> tuple:
+    """Draw the numbers of a sweep against the values that were swept: one line for each of ``series``
+    ({"name", "values"}; with "beside": True, crosses with no line, for numbers to compare the lines with).
+    ``x`` is the values swept (without it, the points are numbered from 0). -> (the file's path, {"x": the
+    values, "labels": how they are written, "series": [{"name", "values"}]})."""
+    if not isinstance(series, list) or not series:
+        raise PlotError("there are no numbers to draw")
+    if len(series) > MOST_SERIES:
+        raise PlotError(f"at most {MOST_SERIES} lines go in one picture of a sweep; this would have {len(series)}")
+    drawn = []
+    for i, one in enumerate(series, 1):
+        if not isinstance(one, dict) or not str(one.get("name") or "").strip():
+            raise PlotError(f"series {i} needs a 'name' and its 'values'")
+        drawn.append({"name": str(one["name"]).strip(), "values": _numbers(one.get("values"), f"'{one['name']}'"),
+                      "beside": bool(one.get("beside"))})
+    n = len(drawn[0]["values"])
+    for one in drawn:
+        if len(one["values"]) != n:
+            raise PlotError(f"the series have different numbers of points ('{drawn[0]['name']}': {n}, "
+                            f"'{one['name']}': {len(one['values'])}); they are drawn against the same values")
+    numbered = x is None
+    x = list(range(n)) if numbered else _numbers(x, "'x'")
+    if len(x) != n:
+        raise PlotError(f"'x' has {len(x)} values and the series have {n} points")
+    labels = [str(i) for i in x] if numbered else sweep_labels(x)
+    pyplot = _pyplot()
+    figure, ax = pyplot.subplots(figsize=(7, 4.2))
+    colors = ("#1f4e9c", "#c0392b", "#2e8b57", "#8e44ad", "#d68910", "#566573")
+    lines = [one for one in drawn if not one["beside"]]
+    if any(v < 0 for one in drawn for v in one["values"]):
+        ax.axhline(0, color="#999999", linewidth=0.8, zorder=0)
+    for one, color in zip(drawn, colors):
+        if one["beside"]:
+            ax.plot(x, one["values"], "x", color=color, markersize=7, markeredgewidth=1.6, zorder=2, label=one["name"])
+        else:
+            ax.plot(x, one["values"], "-", color=color, linewidth=1, alpha=0.45, zorder=1)
+            ax.plot(x, one["values"], "o", color=color, markersize=6, zorder=3, label=one["name"])
+    if len(lines) == 1 and n <= MOST_LABELLED:
+        for at, value in zip(x, lines[0]["values"]):
+            ax.annotate(f"{value:.3f}", (at, value), textcoords="offset points", xytext=(0, 9), ha="center", fontsize=8)
+    if n <= 17:
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels)
+    low = min(v for one in drawn for v in one["values"])
+    high = max(v for one in drawn for v in one["values"])
+    if shares:
+        low, high = min(low, 0.0), max(high, 1.0)
+    pad = (high - low) * 0.12 or 0.5
+    ax.set_ylim(low - pad * 0.6, high + pad)
+    ax.set_xlabel(x_name or ("point of the sweep" if numbered else "value swept"))
+    if y_label:
+        ax.set_ylabel(y_label)
+    if title:
+        ax.set_title(title, fontsize=10)
+    ax.grid(True, color="#e6e6e6", linewidth=0.6)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    if len(drawn) > 1:
+        ax.legend(frameon=False, fontsize=8, loc="best")
+    shown = {"x": x, "labels": labels, "series": [{"name": one["name"], "values": one["values"]} for one in drawn]}
+    return _save(figure, path), shown
 
 
 def fake_backend(name):
