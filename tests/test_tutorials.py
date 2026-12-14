@@ -143,6 +143,11 @@ def test_the_install_guide_matches_the_package():
     assert "src/qwl/data/working-with-the-person.md" in script and '"$HOME/.claude/CLAUDE.md"' in script
     assert (ROOT / "src" / "qwl" / "data" / "working-with-the-person.md").read_text().startswith(
         "# Working with the person (QWL)\n")                     # the heading the script checks for
+    # the course is fetched on its own, from the main branch and not from QWL_REF, to where QWL looks for courses
+    fetch = script[script.index("git clone"):script.index("# Give each checked-out repository")]
+    assert "--sparse https://github.com/JavaFXpert/qwl " in fetch and "sparse-checkout set courses" in fetch
+    assert "QWL_REF" not in fetch and '"$HOME/.qwl/courses/"' in fetch and fetch.rstrip().endswith("|| true")
+    assert (ROOT / "courses" / "foundations" / "course.yaml").is_file()     # what the script copies is there
     for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", guide):
         if not target.startswith("http"):
             assert (ROOT / target).exists(), target

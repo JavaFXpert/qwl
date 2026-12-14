@@ -62,8 +62,8 @@ Click **Done** to return to the dialog. Keep it open for Steps 2 and 3.
 ## Step 2: Add the setup script
 
 In the same dialog, open **Setup script** and paste this script into the editor. It runs when a new
-session starts, before Claude Code launches. It installs QWL and the skill, and gives each
-checked-out repository an untracked `.mcp.json` that starts the QWL server.
+session starts, before Claude Code launches. It installs QWL, the skill and the course, and gives
+each checked-out repository an untracked `.mcp.json` that starts the QWL server.
 
 ```bash
 #!/bin/bash
@@ -83,6 +83,13 @@ curl -fsSL -o /tmp/qwl-rules.md \
   "https://raw.githubusercontent.com/JavaFXpert/qwl/$QWL_REF/src/qwl/data/working-with-the-person.md" \
   && { grep -qx '# Working with the person (QWL)' "$HOME/.claude/CLAUDE.md" 2>/dev/null \
        || cat /tmp/qwl-rules.md >> "$HOME/.claude/CLAUDE.md"; } || true
+# The course Part 1: Foundations, which Claude takes you through step by step. It is fetched from the
+# repository's main branch, apart from QWL_REF, so the course can change without a new version of QWL
+rm -rf /tmp/qwl-course-src
+git clone -q --depth 1 --filter=blob:none --sparse https://github.com/JavaFXpert/qwl /tmp/qwl-course-src \
+  && git -C /tmp/qwl-course-src sparse-checkout set courses >/dev/null 2>&1 \
+  && mkdir -p "$HOME/.qwl/courses" && rm -rf "$HOME/.qwl/courses/foundations" \
+  && cp -r /tmp/qwl-course-src/courses/foundations "$HOME/.qwl/courses/" || true
 # Give each checked-out repository an untracked .mcp.json for the qwl server
 for d in */; do
   if [ -d "$d.git" ] && [ ! -e "$d.mcp.json" ]; then
@@ -108,6 +115,10 @@ a repository start QWL only from `.mcp.json`, and sessions without one only from
 The `CLAUDE.md` step adds QWL's rules for working with you (following up on runs, explaining, formatting answers)
 to the instructions Claude Code reads at the start of every session, so they apply to any question in this
 environment.
+
+The course step fetches the folder of Part 1 of the course, and nothing else of the repository, into
+`~/.qwl/courses`, where QWL looks for courses. It takes the course as it is on the repository's main
+branch, so a correction to a lesson reaches you at your next session without a new version of QWL.
 
 A failed step never stops a session from starting. If GitHub cannot be reached, the session starts
 without QWL, and Step 4 says so.
@@ -222,8 +233,13 @@ message box, to the right of the repository menu.
 
 ## Where next
 
-* [The course](tutorials/README.md): quantum computing from the first qubit, one request to Claude at
-  a time.
+* **Take the course with Claude as your companion.** In a session in this environment, say
+  `Start the Foundations course`. Claude takes you through it one step at a time: you ask for each
+  circuit, predict what it will do, and see it run. Your place is kept in a file in your repository;
+  ask Claude to commit it, and `Continue the course` picks it up in a later session.
+  [courses/](courses/README.md) says which lessons are written so far.
+* [The course](tutorials/README.md), to read: quantum computing from the first qubit, one request to
+  Claude at a time.
 * [TUTORIAL.md](TUTORIAL.md): the QWL language itself, for people who want to write it by hand.
 * [AGENTS-SETUP.md](AGENTS-SETUP.md): QWL on your own computer or from another agent, the tools in
   full, and what protects you.

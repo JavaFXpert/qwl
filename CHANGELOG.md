@@ -94,6 +94,27 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   course are item 4. The language is unchanged, and no approval code changes. Six tests, in which a scripted
   student takes both lessons through the tools (621 tests).
 
+### Taking the course in a session
+
+* `INSTALL.md`'s setup script has a new step, which fetches Part 1 of the course into `~/.qwl/courses`, where the
+  course tools look. Changing `QWL_REF` alone does not add it: replace the whole setup script with the one in
+  `INSTALL.md`, as "Updating QWL" says. The step takes the course from the repository's main branch, apart from
+  `QWL_REF`, so a lesson can be corrected without a release of QWL, and it fetches the course's folder only. There
+  are no new domains.
+* To take the course, say "Start the Foundations course" in a session; "Continue the course" comes back to it in
+  a later one. `INSTALL.md`'s "Where next" and `courses/README.md` say so.
+* QWL's rules for working with the person (the server instructions, the skill and `CLAUDE.md`) gain one line:
+  when a person asks to take, start or continue a course, call `qwl_course` and take it one step at a time as the
+  tools say, and in a course build exactly what the student asked for and report it, without validating,
+  repairing or running it first.
+* The rules that hold for every step of a course are one file, `src/qwl/data/teaching.md`: one step at a time
+  and nothing ahead of it; the lesson's own words; build only what was asked; one question at a time; a
+  prediction has no wrong answer; a hint is never the answer; a student's own question is answered in full and
+  the open step restated; nothing in a course is approval. The tools give them with the first answer about a
+  course, and again when a lesson begins or a student comes back. No skill is installed for them.
+* This is item 4 of the companion's order of work, as far as it can be built: what remains of it is the owner's
+  lessons with the real thing. One more test, and the install-guide test holds the new step (622 tests).
+
 ## 0.3.9 (2026-12-11)
 
 ### The release
