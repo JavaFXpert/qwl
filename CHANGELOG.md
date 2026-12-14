@@ -31,6 +31,27 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * This is item 5 of the course companion's order of work (`design/course-companion.md`), and it is useful
   outside a course. No approval code changes.
 
+### A course's script: format 2
+
+* A course's script is now written in format 2 (`companion: "2"`), which is format 1 with more in it.
+  **Format 1 is no longer read:** a script that says `companion: "1"` is refused with the line to change.
+  Part 1's script moves to format 2 with its two lessons as they were. A session that installs QWL 0.3.10
+  fetches Part 1 from the main branch and is told that a newer QWL is needed for it; there are no users
+  yet, and 0.3.10 is not supported for the course.
+* **What a run shows can be a number.** `shows` and a challenge's `passes_when` have a second rule, `near`
+  with `within`, for an output that is a number, or for a sweep a list of numbers with one `near` for each
+  value. With `share_of`, the number is the share of the shots that gave one outcome, for counts or a
+  sweep's list of counts. A step can give a list of rules, and then all of them hold. The rule for counts
+  is unchanged.
+* **`hints`** on an experiment, a check or a challenge: smaller steps for a student who asks for one.
+  **`beside`** on an experiment: an earlier experiment whose run is shown again with the new one. The check
+  reads both; the two tools use them from the next item on.
+* `qwl course check` holds numbers and sweeps to the ideal simulator as it holds counts, and notes a rule
+  about a share of the shots whose `within` is under three times what chance alone moves it, since a right
+  answer would then fail now and then. A rule that is not well formed is told in its own terms.
+* The schema file is `schema/companion-2.schema.json`; `schema/companion-1.schema.json` is gone.
+  `courses/README.md` describes the format. This is item 6 of the course companion's order of work.
+
 ## 0.3.10 (2026-12-14)
 
 ### The release

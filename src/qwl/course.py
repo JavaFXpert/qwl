@@ -6,7 +6,7 @@ the companion (design/course-companion.md; courses/README.md describes the forma
 
 This module reads a folder and checks it: the script is well formed, every workload validates, and what the
 script says a run shows is what the ideal simulator gives. Teaching from a course (the tools that hand out
-one step at a time and keep a student's place) is not built yet.
+one step at a time and keep a student's place) is ``companion.py``.
 
 The engine knows nothing of any course. Nothing here contacts IBM, and nothing is left behind: the check runs
 its simulations with a QWL home of its own, which it removes. A course whose workloads name code or a program to
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import math
 import os
 import pathlib
 import shutil
@@ -27,7 +28,7 @@ import yaml
 
 from .loader import QwlError, _Loader
 
-FORMAT = "1"
+FORMAT = "2"                                # format 1 with more in it: numbers, lists of rules, hints, beside
 SCRIPT = "course.yaml"
 SEED = 7                                    # the check's simulations repeat: the same seed every time
 _NAME = {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"}
@@ -37,7 +38,7 @@ _CHOICES = {"type": "array", "items": _TEXT, "minItems": 2, "maxItems": 4, "uniq
 _BITS = {"type": "string", "pattern": "^[01]+$"}
 
 # What a run's counts must show: exactly these outcomes, each in at least this share of the shots.
-RULE = {
+COUNTS_RULE = {
     "type": "object", "additionalProperties": False, "required": ["outcomes"],
     "properties": {
         "of": {**_NAME, "description": "The output that holds the counts; needed when the workload has several."},
@@ -47,6 +48,23 @@ RULE = {
                           "description": "The share of the shots each of them has at least."},
     },
 }
+# What a run's number must be: near this, or for a sweep near each of these, and no further off than 'within'.
+NUMBER_RULE = {
+    "type": "object", "additionalProperties": False, "required": ["near", "within"],
+    "properties": {
+        "of": {**_NAME, "description": "The output that holds the number; needed when the workload has several."},
+        "share_of": {**_BITS, "description": "For an output that is counts, or a sweep's list of counts: the outcome "
+                                             "whose share of the shots is the number."},
+        "near": {"oneOf": [{"type": "number"}, {"type": "array", "items": {"type": "number"}, "minItems": 1}],
+                 "description": "The number the output is near, or the list of numbers, one for each value of a sweep."},
+        "within": {"type": "number", "exclusiveMinimum": 0, "description": "How far from it still passes."},
+    },
+}
+_ONE_RULE = {"oneOf": [COUNTS_RULE, NUMBER_RULE]}
+# What a step says of a run: one rule, or a list of rules that all hold.
+RULE = {"oneOf": [COUNTS_RULE, NUMBER_RULE, {"type": "array", "items": _ONE_RULE, "minItems": 1}]}
+_HINTS = {**_TEXTS, "description": "Smaller steps, each smaller than the last, handed out one at a time when the "
+                                   "student asks for a hint."}
 
 _TELL = {"type": "object", "additionalProperties": False, "required": ["tell"],
          "properties": {"tell": {**_TEXT, "description": "An idea, in the words the student is shown."}}}
@@ -62,10 +80,13 @@ _EXPERIMENT = {
         "from": {**_NAME, "description": "The workload it starts from: the request is then a change to that "
                                          "circuit. Without it the circuit is new."},
         "reading": {**_TEXTS, "description": "Said when the circuit is shown, before it is run."},
+        "hints": _HINTS,
+        "beside": {**_NAME, "description": "An earlier experiment whose run is given again with this one's, to "
+                                           "compare the two."},
         "predict": {**_TEXT, "description": "Asked once the circuit is shown and before it is run."},
         "choices": _CHOICES,
         "outcome": {**_TEXT, "description": "The choice the simulator gives."},
-        "shows": {**RULE, "description": "What the run's counts show, which makes 'outcome' the right choice."},
+        "shows": {**RULE, "description": "What the run shows, which makes 'outcome' the right choice."},
         "notice": {**_TEXTS, "description": "Said after the run."},
     },
     "if": {"properties": {"wording": {"const": "given"}}}, "then": {"required": ["send"]},
@@ -77,6 +98,7 @@ _CHECK = {
         "choices": _CHOICES,
         "answer": {**_TEXT, "description": "With choices: the right one."},
         "passes_when": {**_TEXT, "description": "Without choices: what a passing answer has to contain."},
+        "hints": _HINTS,
     },
     "oneOf": [{"required": ["choices", "answer"], "not": {"required": ["passes_when"]}},
               {"required": ["passes_when"], "not": {"anyOf": [{"required": ["choices"]}, {"required": ["answer"]}]}}],
@@ -86,7 +108,8 @@ _CHALLENGE = {
     "properties": {
         "challenge": {**_TEXT, "description": "The result to reach, as the student is told it."},
         "from": {**_NAME, "description": "The workload whose circuit the student starts from."},
-        "passes_when": {**RULE, "description": "What a run's counts have to show to pass."},
+        "hints": _HINTS,
+        "passes_when": {**RULE, "description": "What a run has to show to pass."},
         "solution": {**_NAME, "description": "A workload that passes, for the check of the course."},
     },
 }
@@ -94,15 +117,15 @@ KINDS = {"tell": _TELL, "experiment": _EXPERIMENT, "check": _CHECK, "challenge":
 
 SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "urn:qwl:schema:companion:1",
-    "title": "A course for the QWL companion, format 1",
+    "$id": "urn:qwl:schema:companion:2",
+    "title": "A course for the QWL companion, format 2",
     "type": "object", "additionalProperties": False,
     "required": ["companion", "course", "title", "lessons"],
     "properties": {
         "companion": {"const": FORMAT, "description": "The format this script is written in."},
         "course": _NAME,
         "title": _TEXT,
-        "needs": {"enum": ["simulator"], "description": "What the course runs on. Format 1: simulators only."},
+        "needs": {"enum": ["simulator"], "description": "What the course runs on. Format 2: simulators only."},
         "lessons": {
             "type": "array", "minItems": 1,
             "items": {
@@ -147,6 +170,9 @@ def read(folder) -> dict:
         raise QwlError(f"{file}: not valid YAML: {e}") from None
     if not isinstance(script, dict):
         raise QwlError(f"{file}: a course's script must be a YAML mapping")
+    if "companion" in script and str(script["companion"]) == "1":
+        raise QwlError(f"{file}: this script is written in format '1' of the companion, which this QWL no longer "
+                       f"reads. Format {FORMAT} is format 1 with more in it: write companion: \"{FORMAT}\"")
     if "companion" in script and str(script["companion"]) != FORMAT:
         raise QwlError(f"{file}: this script is written in format {script['companion']!r} of the companion, and "
                        f"this QWL reads format {FORMAT!r}; a newer QWL is needed for it")
@@ -182,6 +208,39 @@ def _found(schema, value) -> list:
     return [(".".join(str(p) for p in e.absolute_path), e) for e in errors]
 
 
+_RULE_AT = {"experiment": "shows", "challenge": "passes_when"}       # where a step of each kind says what a run shows
+
+
+def _kind_schema(k):
+    """A kind's schema with its rule allowed to be anything: the rule is checked by ``rule_problems``."""
+    schema = copy.deepcopy(KINDS[k])
+    if k in _RULE_AT:
+        schema["properties"][_RULE_AT[k]] = {}
+    return schema
+
+
+def rule_problems(rule) -> list:
+    """What is wrong with a rule for what a run shows, each in words: [] when it is well formed."""
+    if isinstance(rule, list):
+        if not rule:
+            return ["a list of rules has at least one rule"]
+        if any(isinstance(one, list) for one in rule):
+            return ["a list of rules holds rules, not lists"]
+        return [f"rule {i}: {m}" for i, one in enumerate(rule, 1) for m in rule_problems(one)]
+    if not isinstance(rule, dict):
+        return ["a rule is a mapping: {outcomes, each_at_least} for counts, or {near, within} for a number"]
+    numbers, counts = {"near", "within", "share_of"} & set(rule), {"outcomes", "each_at_least"} & set(rule)
+    if numbers and counts:
+        return [f"a rule is about counts ({', '.join(sorted(counts))}) or about a number "
+                f"({', '.join(sorted(numbers))}), not both; give two rules in a list"]
+    out = [(f"{path}: " if path else "") + e.message for path, e in _found(NUMBER_RULE if numbers else COUNTS_RULE, rule)]
+    if numbers and not out and "share_of" in rule:
+        near = rule["near"] if isinstance(rule["near"], list) else [rule["near"]]
+        if any(not 0 <= v <= 1 for v in near):
+            out.append("near: a share of the shots is between 0 and 1")
+    return out
+
+
 def script_problems(script, workloads=()) -> list:
     """Everything wrong with a script that can be told without running anything; -> [(where, message)]."""
     out = [(path or "(script)", e.message) for path, e in _found(_loose(), script)]
@@ -194,7 +253,9 @@ def script_problems(script, workloads=()) -> list:
                 out.append((_at(lesson["id"], n), f"a step is one of {', '.join(KINDS)}; this one has "
                             + ("more than one of them" if any(key in step for key in KINDS) else "none of them")))
                 continue
-            for path, e in _found(KINDS[k], step):
+            if k in _RULE_AT and _RULE_AT[k] in step:
+                out += [(_at(lesson["id"], n, step) + f".{_RULE_AT[k]}", m) for m in rule_problems(step[_RULE_AT[k]])]
+            for path, e in _found(_kind_schema(k), step):
                 message = e.message
                 if e.validator == "oneOf":
                     message = ("a check has either 'choices' with 'answer' (a clickable question) or 'passes_when' "
@@ -204,7 +265,7 @@ def script_problems(script, workloads=()) -> list:
                 out.append((_at(lesson["id"], n, step) + (f".{path}" if path else ""), message))
     if out:
         return out
-    seen = []
+    seen, run_before = [], []
     for lesson in script["lessons"]:
         name = lesson["id"]
         if name in seen:
@@ -224,6 +285,9 @@ def script_problems(script, workloads=()) -> list:
                     out.append((at, "send goes with wording: given; with wording: own the student words the request"))
                 if step.get("from") == step["experiment"]:
                     out.append((at, "from names the experiment's own workload; it is the one the student starts from"))
+                if "beside" in step and step["beside"] not in run_before:
+                    out.append((at, f"beside: '{step['beside']}' is not an experiment that comes before this one"))
+                run_before.append(step["experiment"])
             if k == "check" and "answer" in step and step["answer"] not in step["choices"]:
                 out.append((at, f"answer: '{step['answer']}' is not one of the choices"))
             if k == "challenge" and step.get("from") == step["solution"]:
@@ -233,7 +297,12 @@ def script_problems(script, workloads=()) -> list:
 
 # ----------------------------------------------------------------- what a run shows
 def holds(rule, outputs) -> str | None:
-    """Whether a run's outputs show what ``rule`` says: None when they do, otherwise why not, in words."""
+    """Whether a run's outputs show what ``rule`` says: None when they do, otherwise why not, in words. A list of
+    rules holds when every one of them does."""
+    if isinstance(rule, list):
+        return "; ".join(why for why in (holds(one, outputs) for one in rule) if why) or None
+    if "near" in rule:
+        return _near(rule, outputs)
     names = [n for n, v in outputs.items() if _is_counts(v)]
     name = rule.get("of")
     if name is None:
@@ -263,6 +332,103 @@ def holds(rule, outputs) -> str | None:
 def _is_counts(value) -> bool:
     return (isinstance(value, dict) and bool(value)
             and all(isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) for k, v in value.items()))
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_sweep(value, of) -> bool:
+    return isinstance(value, list) and bool(value) and all(of(v) for v in value)
+
+
+def _say(value, share) -> str:
+    """A number as a student is told it: a share of the shots as a percentage, any other number as it is."""
+    if share:
+        return f"{100 * value:.1f}".rstrip("0").rstrip(".") + "%"
+    return "0" if abs(value) < 5e-13 else f"{value:.4g}"
+
+
+def window(rule, at=None) -> str:
+    """The numbers that pass a rule with ``near``, in words: '55% to 65%', '0.48 to 0.52'. For a sweep, ``at`` is
+    the point (from 0)."""
+    near = rule["near"][at or 0] if isinstance(rule["near"], list) else rule["near"]
+    share = "share_of" in rule
+    low, high = near - rule["within"], near + rule["within"]
+    if share:
+        low, high = max(low, 0.0), min(high, 1.0)
+    return f"{_say(low, share)} to {_say(high, share)}"
+
+
+def measured(rule, outputs):
+    """What a run gave for a rule with ``near``: -> (the number, or for a sweep the list of numbers, what it is in
+    words, None), or (None, None, why there is no such number)."""
+    share = rule.get("share_of")
+    one = _is_counts if share else _is_number
+    names = [n for n, v in outputs.items() if one(v) or _is_sweep(v, one)]
+    kind_of = "counts" if share else "a number"
+    name = rule.get("of")
+    if name is None:
+        if len(names) != 1:
+            return None, None, (f"the run has {len(names)} outputs that are {kind_of} ({', '.join(names)}); the rule "
+                                "has to name one with 'of'" if names else f"the run has no output that is {kind_of}")
+        name = names[0]
+    elif name not in names:
+        return None, None, f"the run has no output '{name}' that is {kind_of}"
+    value = outputs[name]
+    if not share:
+        return value, f"'{name}'", None
+
+    def portion(counts):
+        counts = {k.replace(" ", ""): v for k, v in counts.items()}
+        if any(len(k) != len(share) for k in counts):
+            raise ValueError
+        return counts.get(share, 0) / (sum(counts.values()) or 1)
+
+    try:
+        return ([portion(c) for c in value] if isinstance(value, list) else portion(value),
+                f"the share of {share}", None)
+    except ValueError:
+        return None, None, f"share_of: '{share}' has another number of bits than the outcomes of '{name}'"
+
+
+def _near(rule, outputs) -> str | None:
+    value, what, why = measured(rule, outputs)
+    if why:
+        return why
+    near, within, share = rule["near"], rule["within"], "share_of" in rule
+    if isinstance(near, list) != isinstance(value, list):
+        return (f"the run gave {len(value)} numbers for {what}, a sweep, and the rule is about one number"
+                if isinstance(value, list) else
+                f"the run gave one number for {what}, and the rule is about a sweep of {len(near)}")
+    if not isinstance(near, list):
+        if abs(value - near) <= within + 1e-12:
+            return None
+        return f"the run gave {_say(value, share)} for {what}, and {window(rule)} passes"
+    if len(near) != len(value):
+        return f"the run gave {len(value)} numbers for {what}, and the rule is about a sweep of {len(near)}"
+    off = [i for i, (v, n) in enumerate(zip(value, near)) if abs(v - n) > within + 1e-12]
+    if not off:
+        return None
+    told = [f"{_say(value[i], share)} at point {i}, where {window(rule, i)} passes" for i in off[:3]]
+    return (f"the run gave, for {what}, " + "; ".join(told)
+            + (f"; and {len(off) - 3} more points are off" if len(off) > 3 else ""))
+
+
+def scatter(rule, outputs):
+    """For a rule about a share of the shots: -> (the largest scatter a share has by chance at the rule's numbers,
+    the shots), or None where the rule is not about a share. A share p from n shots scatters by about
+    sqrt(p(1-p)/n), so a rule whose ``within`` is under three times that fails now and then by chance alone."""
+    if "share_of" not in rule:
+        return None
+    name = rule.get("of") or next((n for n, v in outputs.items() if _is_counts(v) or _is_sweep(v, _is_counts)), None)
+    counts = outputs.get(name)
+    counts = counts[0] if isinstance(counts, list) and counts else counts
+    if not _is_counts(counts):
+        return None
+    shots = sum(counts.values())
+    near = rule["near"] if isinstance(rule["near"], list) else [rule["near"]]
+    return max(math.sqrt(max(p * (1 - p), 0) / shots) for p in near), shots
 
 
 CODE = ("python", "compute", "launch")       # the keys under which a workload names code or a program to run
@@ -331,8 +497,8 @@ def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
         except (OSError, yaml.YAMLError):
             continue                            # validating it says what is wrong with it
         if _names(doc, OUTSIDE):
-            E(f"workloads/{workloads[name].name}", "it calls a service at IBM (invoke); a course's workloads in "
-              "format 1 run on this machine only")
+            E(f"workloads/{workloads[name].name}", "it calls a service at IBM (invoke); a course's workloads "
+              "run on this machine only")
         elif _runs_code(doc):
             runs_code.append(name)
             if not allow_code:
@@ -365,6 +531,15 @@ def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
                       + str(ran.get("error") or ran.get("errors") or ran)[:300])
             return outputs.get(name)
 
+        def narrow(at, rule, ran):
+            """Note a rule about a share whose window chance alone can miss."""
+            for one in rule if isinstance(rule, list) else [rule]:
+                found = scatter(one, ran) if ran is not None and "near" in one else None
+                if found and one["within"] < 3 * found[0] - 1e-12:
+                    out["notes"].append(
+                        f"{at}: within: {one['within']:g} is less than three times the scatter of a share from "
+                        f"{found[1]} shots ({3 * found[0]:.3f}), so a right answer would fail now and then by chance")
+
         for lesson in script["lessons"]:
             for n, step in enumerate(lesson["steps"], 1):
                 at, k = _at(lesson["id"], n, step), kind(step)
@@ -376,12 +551,14 @@ def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
                     why = holds(step["shows"], ran) if ran is not None else None
                     if why:
                         E(at, f"the run does not show the outcome '{step['outcome']}': {why}")
+                    narrow(at, step["shows"], ran)
                 elif k == "challenge":
                     name, start = step["solution"], step.get("from")
                     ran = run(name)
                     why = holds(step["passes_when"], ran) if ran is not None else None
                     if why:
                         E(at, f"the solution, {name}, does not pass: {why}")
+                    narrow(at, step["passes_when"], ran)
                     if start:
                         ran = run(start)
                         if ran is not None and holds(step["passes_when"], ran) is None:

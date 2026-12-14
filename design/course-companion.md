@@ -6,8 +6,8 @@ with lessons 1 and 2 of Part 1 written (courses/README.md); two tools take a stu
 step at a time and keep their place; the rules for teaching, the line of QWL's standing rules that points
 to the tools, and the setup line that fetches Part 1 into a session are in; and the owner has taken the
 lessons with the real thing. Not yet built: lessons 3 to 6. They are designed ("Lessons 3 to 6", below),
-after lessons 3 and 4 were tried by hand on 2026-12-14; of that design, the picture of a curve is built
-(item 5) and the rest is not. It was written
+after lessons 3 and 4 were tried by hand on 2026-12-14; of that design, the picture of a curve (item 5)
+and format 2 with its check (item 6) are built, and the engine's part and the lessons are not. It was written
 against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner made its
 decisions on 2026-12-12, 2026-12-13 and 2026-12-14; they are at the end.
 
@@ -475,7 +475,7 @@ session, as the release rule already asks.
 ## Lessons 3 to 6
 
 Designed with the owner on 2026-12-14, from the reading course's lessons and the trial above. Of it, the
-picture of a curve is built. The four step kinds stay as they are. What is added is a rule for numbers, a comparison that
+picture of a curve and format 2 are built. The four step kinds stay as they are. What is added is a rule for numbers, a comparison that
 follows the task, hints a student can ask for, a picture of a curve, and rules for writing a lesson.
 
 ### The lessons
@@ -693,7 +693,7 @@ they are patch releases.
 5. `qwl_plot` draws a sweep ("A curve"). **Built.**
 6. Format 2: the rule for numbers, a list of rules, `hints` and `beside`, with the schema, the check of a
    course (which warns of a window that chance can miss) and `courses/README.md`. Part 1's script moves to
-   format 2, with its lessons as they are.
+   format 2, with its lessons as they are. **Built.**
 7. The engine: the comparison that follows the task, open angles, a challenge's window, hints on request
    and the earlier run, with the tool's new `hint`.
 8. The script of all six lessons in format 2, their workloads, the rules for teaching that are added, and
@@ -742,6 +742,10 @@ them:
 * **A tell comes with the step that follows it** (item 3), not as a step of its own to report.
 * **The engine runs the circuits** (item 3): the experiment's when the prediction is reported, the
   challenge's when its document is. The design had Claude run them and report the run.
+* **A rule is checked in its own terms** (item 6). A rule that is not well formed is told as what it is
+  (a rule about counts, or about a number, or a list of them), not as a step that fits no schema. A rule
+  cannot be about counts and about a number at once: two rules go in a list. `beside` has to name an
+  experiment that comes earlier in the course. `hints` can be carried by a check as well.
 * **`begin` starts a lesson** (item 3), so that the next lesson is given only when the student has said
   to go on.
 * **After three tries the instruction says more** (item 3): see "When a student does not get there".

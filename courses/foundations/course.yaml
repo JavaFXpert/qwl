@@ -4,7 +4,7 @@
 #
 # Check this folder with:   qwl course check courses/foundations
 # The format is described in courses/README.md.
-companion: "1"
+companion: "2"
 course: foundations
 title: "Part 1: Foundations"
 needs: simulator
