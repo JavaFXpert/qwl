@@ -111,7 +111,10 @@ step at a time ([courses/README.md](courses/README.md)). They run circuits on
 the simulator only. Teaching a course runs its workloads, and a workload can
 name Python code or a program to run: such a course is listed with the reason
 and not taught unless you start the server with `--allow-course-code`, having
-read that code.
+read that code. The tools find a course in `courses/` where the server runs or
+in `~/.qwl/courses` (or the folders `QWL_COURSES` names): on your own computer,
+copy a course's folder, such as `courses/foundations` of this repository, to
+one of them. The rules for teaching reach the agent with the tools' answers.
 
 **Managed workflows** (`runtime: {type: managed_workflow}`) run at IBM. To let
 an agent simulate one first, set up the managed-workflow stand-in once with

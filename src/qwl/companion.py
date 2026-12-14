@@ -47,6 +47,22 @@ class Refused(Exception):
     """What was reported does not fit the step in hand, or there is no such course. Said as it is."""
 
 
+_TEACHING = (pathlib.Path(__file__).parent / "data" / "teaching.md").read_text(encoding="utf-8")
+RULES = "- " + _TEACHING.split("\n- ", 1)[1].rstrip()          # the bullets, without the heading and the note
+_GIVEN = False                                                  # whether this server process has given them yet
+
+
+def _with_rules(out, always=False) -> dict:
+    """The rules that hold for every step: with the first answer about a course that this process gives, and with
+    every answer that begins a lesson or brings a student back, since a session can have lost them by then."""
+    global _GIVEN
+    if (always or not _GIVEN) and "next" in out and "courses" not in out:
+        _GIVEN = True
+        out["rules"] = RULES
+        out["next"] += " The 'rules' hold for every step of a course: read them now."
+    return out
+
+
 # ----------------------------------------------------------------- where courses and records are
 def places() -> list:
     """The folders courses are looked for in: QWL_COURSES (several, as PATH is written), or the 'courses' folder
@@ -456,13 +472,13 @@ def now(name=None) -> dict:
     if rec is None or (not rec.get("finished") and rec["step"] == 0):
         ahead = lessons[0] if rec is None else next(x for x in lessons if x["id"] == rec["lesson"])
         lesson = _lesson(read, ahead["id"])
-        return {"course": name, "title": found["title"], "lessons": lessons,
+        return _with_rules({"course": name, "title": found["title"], "lessons": lessons,
                 "waiting_to_begin": {"id": lesson["id"], "title": lesson["title"], "goal": lesson["goal"]},
                 **({"record": _kept(rec)} if rec else {}), **({"note": note} if note else {}),
                 "next": ("Tell the student what this course is and what its " + ("first" if rec is None else "next")
                          + " lesson is about, in a line or two, and ask whether to begin. When they say yes, call "
                            "qwl_course_step with begin=true. You have none of the lesson yet: do not teach it "
-                           "from what you know.")}
+                           "from what you know.")}, always=True)
     if rec.get("finished"):
         return {"course": name, "title": found["title"], "lessons": lessons, "course_done": True,
                 "record": _kept(rec), "next": "The student has finished this course. Say so."}
@@ -470,7 +486,7 @@ def now(name=None) -> dict:
     out.update(title=found["title"], record=_kept(rec), asides=_lesson(read, rec["lesson"]).get("asides", []))
     if note:
         out["note"] = note
-    return out
+    return _with_rules(out, always=True)
 
 
 def _changed(read, rec):
@@ -516,14 +532,16 @@ def step(name, begin=False, document=None, choice=None, met=None, answer=None) -
     current = lesson["steps"][rec["step"] - 1]
     k = course.kind(current)
     if k == "experiment" and rec.get("phase") != "predict":
-        return _requested(read, rec, current, document, given[0])
-    if k == "experiment":
-        return _predicted(read, rec, current, choice, given[0])
-    if k == "check" and "choices" in current:
-        return _chosen(read, rec, current, choice, given[0])
-    if k == "check":
-        return _judged(read, rec, current, met, answer, given[0])
-    return _attempted(read, rec, current, document, given[0])
+        out = _requested(read, rec, current, document, given[0])
+    elif k == "experiment":
+        out = _predicted(read, rec, current, choice, given[0])
+    elif k == "check" and "choices" in current:
+        out = _chosen(read, rec, current, choice, given[0])
+    elif k == "check":
+        out = _judged(read, rec, current, met, answer, given[0])
+    else:
+        out = _attempted(read, rec, current, document, given[0])
+    return _with_rules(out)
 
 
 def _begin(read, rec, name) -> dict:
@@ -543,7 +561,7 @@ def _begin(read, rec, name) -> dict:
     out.update(asides=lesson.get("asides", []), record=_kept(rec))
     out["next"] += (" The 'asides' are material you may use when a question of the student's calls for it; they are "
                     "not steps.")
-    return out
+    return _with_rules(out, always=True)
 
 
 def _expects(what, got):

@@ -1,12 +1,13 @@
 # A course companion: the design
 
-Status: agreed, and being built in its order of implementation. Items 1 to 3 are built: `qwl_draw` draws
-a circuit that cannot yet be run; a course's script has its format and its check, with lessons 1 and 2 of
-Part 1 written (courses/README.md); and the two tools take a student through a course one step at a time
-and keep their place. The general teaching rules, the line that fetches a course into a session, and the
-owner's lessons with the real thing are item 4. It is written against `main` at 0.3.9, after two lessons
-were tried by hand on 2026-12-12 (below). The owner made its decisions on 2026-12-12 and 2026-12-13; they
-are at the end.
+Status: agreed, and built as far as item 4 of its order of implementation, except for what only the owner
+can do. `qwl_draw` draws a circuit that cannot yet be run; a course's script has its format and its check,
+with lessons 1 and 2 of Part 1 written (courses/README.md); two tools take a student through a course one
+step at a time and keep their place; and the rules for teaching, the line of QWL's standing rules that
+points to the tools, and the setup line that fetches Part 1 into a session are in. Not yet done: the
+owner's lessons with the real thing, with the two cases not tried by hand, and lessons 3 to 6. It is
+written against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner
+made its decisions on 2026-12-12 and 2026-12-13; they are at the end.
 
 ## The problem
 
@@ -298,11 +299,12 @@ and neither had a document with no task yet. It now draws the circuits of such a
 are sound, and says beside the drawing that the document is not valid and why. This is a change to a
 tool, not to the language, and it is useful outside a course.
 
-**The teaching instructions.** Most arrive with the step, in `next`, as a plan's and a waiting run's
-do: this is the text, show it; ask this, wait; do not run before the prediction. The few rules that
-hold for every step come with the first step of a session, from one file in the package, so that
-nothing is added to the setup script of `INSTALL.md` and a session that takes no course carries none
-of it:
+**The teaching instructions** (built, item 4). Most arrive with the step, in `next`, as a plan's and a
+waiting run's do: this is the text, show it; ask this, wait; do not run before the prediction. The
+rules that hold for every step are one file in the package, `src/qwl/data/teaching.md`. The tools give
+them with the first answer about a course that a server process gives, and again whenever a lesson
+begins or a student comes back, since a long session can have lost them by then. No skill is installed
+for them, and a session that takes no course carries none of them. They say, among other things:
 
 * one step at a time, and only when the tool gives it;
 * build only what the student asked for, and report it;
@@ -310,6 +312,14 @@ of it:
 * a hint is a smaller step, never the answer;
 * answer the student's own question in full, then restate the open step;
 * say what is a simulator's result, as always.
+
+One line is carried by every session: QWL's rules for working with the person, which reach Claude by
+the server's instructions, the skill and `CLAUDE.md`, say to call `qwl_course` when a person asks to
+take, start or continue a course, and that in a course the tools' answers come before the usual order
+of work. Without it a session has the tools and no reason to reach for them.
+
+**How a course reaches a session** (built, item 4). The setup script of `INSTALL.md` fetches the folder
+of Part 1, and nothing else of the repository, from the main branch into `~/.qwl/courses`.
 
 **What each step uses of today's tools.**
 
@@ -383,7 +393,8 @@ they are patch releases.
 2. The script format, its schema and `course check`, with lessons 1 and 2 of Part 1 written in it.
    **Built.**
 3. The two tools, the record, the comparison of circuits and the slips. **Built.**
-4. The teaching instructions, and the owner's first lessons with the real thing.
+4. The teaching instructions, and the owner's first lessons with the real thing. **The instructions
+   are built; the lessons are the owner's to take.**
 5. The scripts of lessons 3 to 6.
 
 A guide, "Writing a course", comes with item 5, when writing four more lessons has shown what it needs
@@ -431,6 +442,10 @@ them:
   to go on.
 * **After three tries the instruction says more** (item 3): see "When a student does not get there".
 * **A server switch for a course with code** (item 3): `qwl mcp --allow-course-code`.
+* **One line of QWL's standing rules points to the course tools** (item 4). The design had every
+  instruction arrive with the tools' answers. A session has to call the first one for that to start.
+* **The rules for teaching come again when a lesson begins and when a student comes back** (item 4), not
+  only with the first step of a session.
 
 ## Decided
 

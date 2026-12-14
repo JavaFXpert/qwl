@@ -80,7 +80,7 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
     assert first["step"] == {"number": 1, "of": 4} and first["lesson"]["number"] == 1
     assert "**superposition**" in first["say_first"][0] and first["send"] == "Put one qubit through an H gate and measure it."
     assert [next(iter(a)) for a in first["asides"]] == ["the maths"]
-    ahead = json.dumps({k: v for k, v in first.items() if k != "asides"})
+    ahead = json.dumps({k: v for k, v in first.items() if k not in ("asides", "rules")})
     for withheld in ("predict", "choices", "about half each", "notice", "reading", "measure_all", "interference"):
         assert withheld not in ahead, withheld
     assert record(tmp_path)["step"] == 2 and first["record"]["in_a_repository"] is False
@@ -256,6 +256,29 @@ def test_coming_back_in_a_new_session_and_a_course_that_has_changed(tmp_path, mo
         agent.course_now("foundations")
 
 
+@ideal
+def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_path, monkeypatch):
+    """The rules that hold for every step are one file in the package. A session meets them when it meets a
+    course: nothing is installed for them, and a session that takes no course carries none of them."""
+    text = (ROOT / "src" / "qwl" / "data" / "teaching.md").read_text()
+    assert text.startswith("# Teaching a course (QWL)\n") and companion.RULES.startswith("- Take one step at a time")
+    assert companion.RULES.count("\n- ") == 11 and "# Teaching" not in companion.RULES
+    for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
+                 "one question at a time", "A prediction has no wrong answer", "never the answer",
+                 "restate the step that is open", "Nothing in a course is approval", "offer to commit it"):
+        assert said in " ".join(companion.RULES.split()), said
+    monkeypatch.setattr(companion, "_GIVEN", False)
+    assert "rules" not in agent.course_now()                                   # a list of courses is not a course
+    waiting = agent.course_now("foundations")
+    assert waiting["rules"] == companion.RULES and waiting["next"].endswith("read them now.")
+    assert report(begin=True)["rules"] == companion.RULES                      # a lesson begins: again, in full
+    assert "rules" not in report(document=asked(H))                            # not with every step
+    assert agent.course_now("foundations")["rules"] == companion.RULES         # coming back: again
+    monkeypatch.setattr(companion, "_GIVEN", False)                            # a new server process, mid-lesson,
+    assert "rules" in report(document=asked(H))                                # that was not asked where the student is
+    assert "rules" not in report(document=asked(H))
+
+
 def test_which_courses_can_be_taught(tmp_path, monkeypatch):
     with pytest.raises(agent.ToolError, match="there is no course 'algorithms' here; courses are \\['foundations'\\]"):
         agent.course_now("algorithms")
@@ -294,7 +317,8 @@ def test_which_courses_can_be_taught(tmp_path, monkeypatch):
     assert nothing["courses"] == [] and nothing["looked_in"] == [str(tmp_path / "nowhere")]
     monkeypatch.delenv("QWL_COURSES")
     monkeypatch.chdir(tmp_path)
-    assert [p.name for p in companion.places()] == ["courses", "courses"] and companion.places()[0] == tmp_path / "courses"
+    assert companion.places() == [tmp_path / "courses", pathlib.Path("~/.qwl/courses").expanduser()]   # the second is
+    # where INSTALL.md's setup script puts the course it fetches
     monkeypatch.delenv("QWL_COURSE_RECORDS")
     assert companion.records() == tmp_path / ".qwl-course"
 
