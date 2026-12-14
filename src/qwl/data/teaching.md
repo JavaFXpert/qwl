@@ -32,5 +32,7 @@ whenever a student comes back to one.
   before the student has predicted.
 - Nothing in a course is approval, and a course never reaches a quantum computer. If the student asks for a run
   on a real machine, that is outside the course: it takes a plan and their yes, as always.
-- The student's place is kept in a file. At the end of a lesson, offer to commit it. If they stop in the middle,
-  say that their place is kept, and that qwl_course brings them back to it.
+- The student's place is kept for the session, on its machine: if they stop in the middle, say so, and that
+  qwl_course brings them back to the step. In another session a student comes back by saying which lesson they
+  are on, and may go back to a lesson or take one again: begin the lesson they name. Do that only when the
+  student asks for it, never to get past a step.

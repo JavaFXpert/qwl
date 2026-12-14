@@ -11,7 +11,7 @@ import shutil
 import pytest
 import yaml
 
-from qwl import agent, companion, course, mcp_server
+from qwl import agent, companion, mcp_server
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PART_1 = ROOT / "courses" / "foundations"
@@ -50,16 +50,6 @@ def record(tmp_path):
     return json.loads((tmp_path / "records" / "foundations.json").read_text())
 
 
-def lesson_one_done(tmp_path):
-    """A record as it stands when lesson 1 is done, written as the engine writes it."""
-    read = course.read(PART_1)
-    (tmp_path / "records").mkdir()
-    (tmp_path / "records" / "foundations.json").write_text(json.dumps({
-        "record": "1", "course": "foundations", "script": companion._script_hash(read), "started": "2026-12-14T00:00:00+00:00",
-        "lesson": "two-qubits", "step": 0, "lessons": {"one-qubit": {"steps": {}, "done": "2026-12-14T00:10:00+00:00"}},
-        "slips": {}}))
-
-
 H, M = {"h": 0}, "measure_all"
 
 
@@ -83,7 +73,7 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
     ahead = json.dumps({k: v for k, v in first.items() if k not in ("asides", "rules")})
     for withheld in ("predict", "choices", "about half each", "notice", "reading", "measure_all", "interference"):
         assert withheld not in ahead, withheld
-    assert record(tmp_path)["step"] == 2 and first["record"]["in_a_repository"] is False
+    assert record(tmp_path)["step"] == 2 and "lasts as long as the session" in first["record"]["say"]
 
     # what is reported has to fit the step in hand
     with pytest.raises(agent.ToolError, match="waits for the circuit you built"):
@@ -140,7 +130,9 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
     assert report(document=changed("not-a-coin", H, H, H, M))["verdict"] == "same"
     ended = report(choice="about half each")["then"]
     assert ended["lesson_done"]["id"] == "one-qubit" and ended["next_lesson"]["id"] == "two-qubits"
-    assert "course_done" not in ended and "begin=true" in ended["next"] and "it is lost" in ended["next"]
+    assert "course_done" not in ended and "begin=true" in ended["next"]
+    assert '"Continue the Part 1: Foundations course from lesson 2"' in ended["next"]      # how to come back elsewhere
+    assert "commit" not in json.dumps(ended)                                # nothing of theirs is in a repository
     kept = record(tmp_path)
     assert (kept["lesson"], kept["step"]) == ("two-qubits", 0) and kept["lessons"]["one-qubit"]["done"]
     steps = kept["lessons"]["one-qubit"]["steps"]
@@ -153,9 +145,13 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
 
 @ideal
 def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
-    lesson_one_done(tmp_path)
-    first = report(begin=True)
+    # a new session, and a student who did lesson 1 in another one: they say where they are, and that lesson begins
+    waiting = agent.course_now("foundations")
+    assert waiting["waiting_to_begin"]["id"] == "one-qubit" and "begin the lesson they name" in waiting["next"]
+    first = report(begin=True, lesson="2")
     assert (first["lesson"]["id"], first["wording"]) == ("two-qubits", "own") and "starts_from" not in first
+    assert record(tmp_path)["lessons"]["one-qubit"]["on_the_students_word"] is True
+    assert agent.course_now()["courses"][0]["lessons_done"] == 1
     assert "It is a new circuit, so their request has to say everything" in first["next"]
 
     # a slip is taught the first time: the agent is told what differs, and not to say it
@@ -226,8 +222,13 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     assert "glued together" in ended["say_first"][0] and "last lesson of the course" in ended["next"]
     assert agent.course_now("foundations")["course_done"] is True
     assert agent.course_now()["courses"][0]["state"] == "finished"
-    with pytest.raises(agent.ToolError, match="finished this course"):
+    with pytest.raises(agent.ToolError, match="finished this course; a lesson is taken again by naming it"):
         report(begin=True)
+    # a lesson is taken again by naming it, by its id as well as its number; what was learned of slips is kept
+    again = report(begin=True, lesson="two-qubits")
+    assert again["step"] == {"number": 1, "of": 5} and "finished" not in record(tmp_path)
+    assert record(tmp_path)["lessons"]["two-qubits"] == {"steps": {}, "begun": record(tmp_path)["lessons"]["two-qubits"]["begun"]}
+    assert report(document=asked(two_h, qubits=2))["slip"]["met_before"] is True
 
 
 @ideal
@@ -253,10 +254,15 @@ def test_coming_back_in_a_new_session_and_a_course_that_has_changed(tmp_path, mo
     assert again["waiting_to_begin"]["id"] == "one-qubit"
     assert report(begin=True)["step"] == {"number": 1, "of": 4}
 
-    # a record in a repository is one to commit
-    (tmp_path / ".git").mkdir()
-    kept = agent.course_now("foundations")["record"]
-    assert kept["in_a_repository"] is True and "Offer to commit it" in kept["say"]
+    # with a lesson in hand, another begins only when the student names it; and a name has to be a lesson's
+    with pytest.raises(agent.ToolError, match="a lesson is in hand already.*the student names it"):
+        report(begin=True)
+    with pytest.raises(agent.ToolError, match="'lesson' goes with begin=true"):
+        report(document=asked(H, M), lesson="2")
+    with pytest.raises(agent.ToolError, match=r"there is no lesson '7' in this course; its lessons are 1 \(one-qubit\), 2 \(two-qubits\)"):
+        report(begin=True, lesson="7")
+    report(document=asked(H, M))                                            # part of the way into lesson 1 ...
+    assert report(begin=True, lesson="1")["phase"] == "request"             # ... and from its start again, on request
     (tmp_path / "records" / "foundations.json").write_text("{ not json")
     with pytest.raises(agent.ToolError, match="cannot be read; move it aside"):
         agent.course_now("foundations")
@@ -271,7 +277,7 @@ def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_p
     assert companion.RULES.count("\n- ") == 11 and "# Teaching" not in companion.RULES
     for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
                  "one question at a time", "A prediction has no wrong answer", "never the answer",
-                 "restate the step that is open", "Nothing in a course is approval", "offer to commit it",
+                 "restate the step that is open", "Nothing in a course is approval", "begin the lesson they name",
                  "show them that circuit, as its document and its drawing, before anything is said"):
         assert said in " ".join(companion.RULES.split()), said
     monkeypatch.setattr(companion, "_GIVEN", False)
@@ -326,8 +332,11 @@ def test_which_courses_can_be_taught(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert companion.places() == [tmp_path / "courses", pathlib.Path("~/.qwl/courses").expanduser()]   # the second is
     # where INSTALL.md's setup script puts the course it fetches
+    # a record changes at every step, so it is kept under the QWL home and not in the student's repository, where
+    # it would leave a change to commit after every step: seen at the owner's first lessons
     monkeypatch.delenv("QWL_COURSE_RECORDS")
-    assert companion.records() == tmp_path / ".qwl-course"
+    assert companion.records() == tmp_path / "home" / "course-records"
+    assert tmp_path not in companion.records().parents or companion.records().parent == agent.home()
 
 
 @ideal
@@ -381,6 +390,8 @@ def test_the_server_offers_the_two_course_tools(tmp_path):
     assert tools["qwl_course"]["annotations"] == {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
     assert tools["qwl_course_step"]["annotations"]["readOnlyHint"] is False
     assert tools["qwl_course_step"]["inputSchema"]["required"] == ["course"]
+    assert "lesson" in tools["qwl_course_step"]["inputSchema"]["properties"]
+    assert "never to get past a step" in " ".join(tools["qwl_course_step"]["description"].split())
     assert "do not teach ahead of it" in tools["qwl_course"]["description"]
     assert "so a step cannot be skipped" in " ".join(tools["qwl_course_step"]["description"].split())
     listed = call("qwl_course")
