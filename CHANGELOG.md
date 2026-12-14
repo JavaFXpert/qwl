@@ -55,6 +55,45 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   a run shows beyond counts (a number, a sweep), which lessons 3 and 4 already need; a challenge that changes
   code; and lessons on a real machine.
 
+### Two tools that take a student through a course
+
+* `qwl_course` says which courses can be taught here and how far the student is in each, and for one course
+  where the student is and the step in hand, with what to do about it. It changes nothing, and it is how a lesson
+  is picked up again in a new session.
+* `qwl_course_step` takes one thing about the step in hand and answers with the verdict and, once the step is
+  done, the next step: `begin` starts the lesson that is waiting; `document` is the circuit built from the
+  student's request (for a challenge, the whole document); `choice` is the one the student picked; `met` says
+  whether their typed answer met the step's rule. What is reported has to fit the step in hand, so a step cannot
+  be skipped.
+* Nothing ahead of the step in hand is given. An experiment's goal is; its document, its question and its
+  choices come when the circuit the student asked for is the lesson's, and its outcome and what to notice when
+  the student has predicted. A check's answer and a challenge's solution are never given. Tests hold this.
+* The engine judges what needs no opinion. Whether a circuit is the lesson's: the same, the same gates on the
+  same qubits written another way, or different, with what differs in words. Which choice was right. Whether a
+  challenge's run reaches its goal. It runs the circuits itself, on the simulator: an experiment's when the
+  prediction is reported and not before, a challenge's when its document is reported.
+* Slips are taught once. No measurement, another number of qubits, and control and target the other way round
+  are noted in the student's record; the first time the agent is told to ask a question that lets the student
+  find it, and after that to name it in a line and offer to put it right. After three tries at a step the
+  instruction says more, so that nobody is held at a step for good.
+* A student's place is a file, `.qwl-course/COURSE.json`, where the server runs, which is the student's
+  repository in a session that has one (`QWL_COURSE_RECORDS` names another folder). It is written at every
+  change, so a session that ends in the middle of a step comes back to that step, and the end of a lesson says to
+  offer to commit it. Where a course's script has changed since, the lesson in hand starts again.
+* Courses are found in the folders `QWL_COURSES` names, or else in `courses/` where the server runs and in
+  `~/.qwl/courses`. One whose script is not sound is listed with the reason and not taught. So is one whose
+  workloads name code or a program to run, unless the server was started with the new `qwl mcp
+  --allow-course-code`.
+* Both tools are free and contact nobody. The server has fifteen tools (README, AGENTS-SETUP.md, DESIGN.md,
+  INSTALL.md's list). `AGENTS-SETUP.md`'s table of tools also gains the row for `qwl_templates`, which it lacked,
+  and `DESIGN.md`'s "Ten tools" is brought up to date.
+* "Equivalent" is the same gates on the same qubits, not the same ideal state as the design first had it: a
+  circuit with no gate at all prepares the state that two H gates prepare. The design is brought up to date,
+  with the other things that changed while this was built.
+* This is item 3 of the companion's order of work. The general teaching rules and a session's way to fetch a
+  course are item 4. The language is unchanged, and no approval code changes. Six tests, in which a scripted
+  student takes both lessons through the tools (621 tests).
+
 ## 0.3.9 (2026-12-11)
 
 ### The release

@@ -654,6 +654,9 @@ def main(argv=None):
     m.add_argument("--allow-templates", action="store_true",
                    help="let agents submit runs under approval templates a person approved here (uses QPU time "
                         "within each template's budget); off unless you turn it on, and not turned on by --allow-submit")
+    m.add_argument("--allow-course-code", action="store_true",
+                   help="let the course tools teach a course whose workloads name code or a program to run, which "
+                        "teaching it runs on this machine; off unless you turn it on, having read that code")
     m.add_argument("--home", metavar="DIR", help="where agent workloads and runs are kept (default ~/.qwl/agent)")
     m.add_argument("--managed-standin", metavar="DIR",
                    help="let qwl_simulate run managed workflows on the managed-workflow stand-in in DIR ('qwl "
@@ -812,7 +815,7 @@ def main(argv=None):
                 args.managed_standin = os.path.abspath(os.path.expanduser(args.managed_standin))
             try:
                 mcp_server.serve(allow_submit=args.allow_submit, allow_templates=args.allow_templates,
-                                 managed_standin=args.managed_standin)
+                                 managed_standin=args.managed_standin, allow_course_code=args.allow_course_code)
             except agent.ToolError as e:
                 raise QwlError(str(e)) from None
             return 0

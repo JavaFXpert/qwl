@@ -10,6 +10,9 @@ dist/
 .qwl/
 build/
 
+# A student's place in a course, when a course is tried from this repository (a student's own repository keeps it)
+.qwl-course/
+
 # The example C++ solver is built locally
 examples/native/tfim_solver
 

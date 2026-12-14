@@ -101,7 +101,7 @@ qwl run hello.qwl.yaml
 ## Use it from an AI agent
 
 QWL is also the step between a request in English and a run on a quantum
-computer. `qwl mcp` serves thirteen tools over the Model Context Protocol, so an
+computer. `qwl mcp` serves fifteen tools over the Model Context Protocol, so an
 agent such as Claude can write a workload, have it checked, simulate
 it, show you the plan, and submit to a QPU only after you approve.
 
@@ -169,7 +169,7 @@ Everywhere: `-f PROFILE` merges a profile, `--set name=value` sets an input,
 
 ## What has been exercised
 
-The test suite (615 tests) runs every local path on simulators: all examples
+The test suite (621 tests) runs every local path on simulators: all examples
 except the catalog call, the ideal and device targets, sweeps, feed-forward,
 the Executor, noise learning, `repeat` (including nested and resumed), file and
 stdin hand-off to external programs, and the dry-run flow. The files generated
@@ -218,8 +218,9 @@ status.
 * [tutorials/](tutorials/README.md) — a course that teaches quantum computing by asking Claude for experiments,
   in eighteen lessons.
 * [courses/](courses/README.md) — the same course as a companion will teach it, one step at a time: the format of
-  a course's script, and how a course is checked. The first two lessons are written; the tools that teach from
-  them are not built yet ([the design](design/course-companion.md)).
+  a course's script, how a course is checked, and the two tools that take a student through it and keep their
+  place. The first two lessons are written; the general teaching rules and a session's way to fetch a course are
+  still to come ([the design](design/course-companion.md)).
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
 * [DESIGN.md](DESIGN.md) — the design: its rules, how the compiler and the tools are built, and the reasons.

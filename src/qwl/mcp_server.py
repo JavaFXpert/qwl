@@ -7,7 +7,9 @@ one tool that uses QPU time, works only when the server was started with
 ``--allow-submit`` (runs with the approval code of a plan the person saw) or
 ``--allow-templates`` (runs under a template a person approved at a terminal).
 With ``--managed-standin DIR``, ``qwl_simulate`` runs a managed workflow on the
-managed-workflow stand-in in DIR, on this machine.
+managed-workflow stand-in in DIR, on this machine. ``qwl_course`` and
+``qwl_course_step`` take a student through a course one step at a time; with
+``--allow-course-code`` also through a course whose workloads name code.
 """
 
 from __future__ import annotations
@@ -237,6 +239,32 @@ TOOLS = [
                     "machines, the budget, the expiry, and how much of today's budget (UTC) is used and left. "
                     "Reads files only; contacts nobody, and approves, changes or submits nothing.",
      "inputSchema": _schema({})},
+    {"name": "qwl_course", "fn": agent.course_now, "read_only": True,
+     "description": "A course is taken one step at a time, with this tool and qwl_course_step. Without 'course': the "
+                    "courses that can be taught here, and how far the student is in each. With it: where the student "
+                    "is, and the step in hand with what to do about it ('next'). It changes nothing, and it is how "
+                    "to pick a lesson up again in a new session. You are given the step in hand and nothing after "
+                    "it: do not teach ahead of it from what you know.",
+     "inputSchema": _schema({"course": {"type": "string", "description": "A course's name, as this tool lists it."}})},
+    {"name": "qwl_course_step", "fn": agent.course_step, "read_only": False,
+     "description": "Report what happened in the step in hand of a course, and be told what follows. Report one "
+                    "thing: begin=true to start the lesson that is waiting; 'document', the circuit you built from "
+                    "the student's request, exactly as they asked for it (for a challenge, the whole document, "
+                    "which is run for you); 'choice', the one the student picked; or 'met', whether their typed "
+                    "answer met the step's rule, with their words as 'answer'. The answer says whether the circuit "
+                    "is the lesson's, whether the choice was right, or whether the run reaches the goal, and gives "
+                    "the next step once this one is done. It runs circuits on the simulator only, keeps the "
+                    "student's place in a file, and never contacts IBM. What is reported has to fit the step in "
+                    "hand; anything else is refused, so a step cannot be skipped.",
+     "inputSchema": _schema({"course": {"type": "string", "description": "The course's name."},
+                             "begin": {"type": "boolean", "description": "Start the lesson that is waiting to begin."},
+                             "document": {"type": "string",
+                                          "description": "The QWL document built from the student's request, as YAML."},
+                             "choice": {"type": "string", "description": "The choice the student picked, as given."},
+                             "met": {"type": "boolean",
+                                     "description": "Whether the student's typed answer met the step's rule."},
+                             "answer": {"type": "string", "description": "With met: the student's words."}},
+                            ["course"])},
     {"name": "qwl_collect", "fn": agent.collect, "read_only": False,
      "description": "Progress and results of a submitted run: the backend it is on (for least_busy, the machine that "
                     "was chosen), IBM job IDs, finished tasks and, once complete, the outputs. For a run that is "
@@ -305,10 +333,12 @@ def handle(message):
     return {"jsonrpc": "2.0", "id": ident, "result": result}
 
 
-def serve(allow_submit=False, stdin=None, stdout=None, allow_templates=False, managed_standin=None):
+def serve(allow_submit=False, stdin=None, stdout=None, allow_templates=False, managed_standin=None,
+          allow_course_code=False):
     """Serve MCP on standard input and output until the client closes the connection."""
     agent.ALLOW_SUBMIT = bool(allow_submit)
     agent.ALLOW_TEMPLATES = bool(allow_templates)
+    agent.ALLOW_COURSE_CODE = bool(allow_course_code)
     agent.MANAGED_STANDIN = None
     if managed_standin:
         agent.MANAGED_STANDIN = str(managed_standin)

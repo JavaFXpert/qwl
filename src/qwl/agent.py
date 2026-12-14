@@ -30,6 +30,7 @@ from .validate import analyze
 
 ALLOW_SUBMIT = False        # set by `qwl mcp --allow-submit`
 ALLOW_TEMPLATES = False     # set by `qwl mcp --allow-templates`: runs under an approved template, and nothing else
+ALLOW_COURSE_CODE = False   # set by `qwl mcp --allow-course-code`: teach a course whose workloads name code
 # The managed-workflow stand-in qwl_simulate runs managed workflows on ('qwl mcp --managed-standin DIR'); None:
 # a managed workflow is not simulated here.
 MANAGED_STANDIN = None
@@ -557,6 +558,33 @@ def code(document=None, path=None, inputs=None, backend=None) -> dict:
                         "estimate, with circuits written as ops or OpenQASM.") from None
     return {"language": "python", "code": text,
             "next": "Show the person this code in full as a python code block, in the conversation."}
+
+
+# ------------------------------------------------------------------ courses
+@_guard
+def course_now(course=None) -> dict:
+    """Where a student is in a course, and the step in hand; without a course, the courses in reach."""
+    from . import companion
+
+    companion.ALLOW_CODE = ALLOW_COURSE_CODE
+    try:
+        return companion.now(course)
+    except companion.Refused as e:
+        raise ToolError(str(e)) from None
+
+
+@_guard
+def course_step(course=None, begin=False, document=None, choice=None, met=None, answer=None) -> dict:
+    """Report what happened in the step in hand of a course, and be told what follows."""
+    from . import companion
+
+    if not course:
+        raise ToolError("name the course; qwl_course lists them")
+    companion.ALLOW_CODE = ALLOW_COURSE_CODE
+    try:
+        return companion.step(course, begin=bool(begin), document=document, choice=choice, met=met, answer=answer)
+    except companion.Refused as e:
+        raise ToolError(str(e)) from None
 
 
 _SHOW_PICTURE = ("Show the person the file in 'image' as a picture they see at once: send it displayed (rendered in "
