@@ -108,9 +108,8 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
     assert second["starts_from"]["workload"] == "coin" and "a change to the circuit you have just shown" in second["next"]
     # the circuit a step starts from is shown again with the step: "the circuit on screen" was some way up the
     # conversation when the owner took lesson 3
-    assert second["next"].startswith("Show the student the circuit they start from, the one in 'starts_from', here "
-                                     "and now: its drawing (qwl_draw with its 'path' and image png) and, under the "
-                                     "drawing, its document as a yaml block")
+    assert ("how the student the circuit they start from, the one in 'starts_from', here and now: its drawing "
+            "(qwl_draw with its 'path' and image png) and, under the drawing, its document as a yaml block") in second["next"]
     assert "The drawing is not to be left out" in second["next"]
     assert second["next"].index("qwl_draw with its 'path' and image png") < second["next"].index("tell the student the goal")
     assert "show the student the circuit they start from" not in first["next"]       # a new circuit starts from none
@@ -129,7 +128,10 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
     assert check["kind"] == "check" and "**interference**" in check["say_first"][0]
     assert "would still give about half each" in check["passes_when"] and "not to be told to them" in check["next"]
     partly = report(met=False, answer="Because it could be either.")
-    assert partly == {"met": False, "tries": 1, "next": partly["next"]} and "Do not give the answer" in partly["next"]
+    assert (partly["met"], partly["tries"]) == (False, 1) and "Do not give the answer" in partly["next"]
+    assert partly["open_with"] == "Not quite yet." and partly["reply"] == [
+        {"say_first_in_bold_on_a_line_of_its_own": "Not quite yet."}]
+    assert "passes_when" not in partly and "answer" not in partly             # nothing more than the verdict
     got = report(met=True, answer="A landed coin would give half each after the second H, but we saw always 0.")
     assert got["met"] is True and got["tries"] == 2
 
@@ -216,7 +218,7 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     # whatever is judged, the reply opens with the verdict: a right prediction was once followed by its curve and
     # its table and never called right
     assert same["open_with"] == "Not yet: this try does not reach the goal."
-    assert same["next"].startswith("Begin your reply with the sentence in 'open_with', as it is and in bold")
+    assert "Begin your reply with the sentence in 'open_with', as it is and in bold" in same["next"]
     assert "passes" not in challenge and "measured" not in same           # a rule about counts is not told
     unmeasured = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}))
     assert unmeasured["ran"] is False and "has no measurements" in unmeasured["errors"][0]
@@ -232,7 +234,7 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     solved = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}, M))
     assert solved["passed"] is True and set(solved["run"]["outputs"]["histogram"]) == {"01", "10"}
     assert solved["next"].index("its drawing (qwl_draw") < solved["next"].index("histogram")
-    assert solved["open_with"] == "That reaches the goal." and solved["next"].startswith("Begin your reply with")
+    assert solved["open_with"] == "That reaches the goal." and "Begin your reply with" in solved["next"]
 
     # the end of the lesson, with the next one waiting
     ended = solved["then"]
@@ -256,7 +258,7 @@ def test_coming_back_in_a_new_session_and_a_course_that_has_changed(tmp_path, mo
     # the session ends here, with the circuit shown and no prediction made. A new one asks where the student is:
     back = agent.course_now("foundations")
     assert (back["kind"], back["phase"]) == ("experiment", "predict") and back["circuit"]["workload"] == "coin"
-    assert back["next"].startswith("The student is coming back to this step") and back["choices"][0] == "always 0"
+    assert "The student is coming back to this step" in back["next"] and back["choices"][0] == "always 0"
     assert back["record"]["file"] == str(tmp_path / "records" / "foundations.json")
     assert report(choice="about half each")["prediction"]["right"] is True
 
@@ -289,10 +291,11 @@ def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_p
     course: nothing is installed for them, and a session that takes no course carries none of them."""
     text = (ROOT / "src" / "qwl" / "data" / "teaching.md").read_text()
     assert text.startswith("# Teaching a course (QWL)\n") and companion.RULES.startswith("- Take one step at a time")
-    assert companion.RULES.count("\n- ") == 16 and "# Teaching" not in companion.RULES
+    assert companion.RULES.count("\n- ") == 17 and "# Teaching" not in companion.RULES
     for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
                  "one question at a time", "do not hint at a prediction", "open your reply with the verdict",
-                 "A circuit is never shown as its document alone", "Point only at what the student can see", "never the answer",
+                 "A circuit is never shown as its document alone", "Point only at what the student can see",
+                 "Build your reply from 'reply'", "never the answer",
                  "restate the step that is open", "Nothing in a course is approval", "begin the lesson they name",
                  "show them that circuit, as its document and its drawing, before anything is said"):
         assert said in " ".join(companion.RULES.split()), said
@@ -461,7 +464,16 @@ def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
                 seen = report(choice=step["answer"])["then"]
             elif "check" in step:
                 assert seen["passes_when"] == step["passes_when"]
-                seen = report(met=True, answer="as the rule says")["then"]
+                judged = report(met=True, answer="as the rule says")
+                # a typed answer that is right is called right, in a sentence the engine gives; and the words that
+                # lead to the next step are parts of the reply, to be said and not announced: at a first lesson
+                # neither happened, and the paragraph that introduces the X gate was never said
+                assert judged["open_with"] == "Yes, that is right."
+                assert judged["reply"][0] == {"say_first_in_bold_on_a_line_of_its_own": "Yes, that is right."}
+                assert judged["next"].startswith("Your reply is made of the parts in 'reply', in that order, with none left out.")
+                told = [part["say"] for part in judged["reply"] if "say" in part]
+                assert told[:len(judged["then"].get("say_first", []))] == judged["then"].get("say_first", [])
+                seen = judged["then"]
             else:
                 assert seen["goal"] == step["challenge"] and step["solution"] not in json.dumps(seen)
                 rule = step["passes_when"]
@@ -476,6 +488,8 @@ def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
             assert seen["next_lesson"]["id"] == script["lessons"][number]["id"]
             seen = report(begin=True)
     assert seen["course_done"] is True and "last lesson of the course" in seen["next"]
+    x_gate = next(s for s in script["lessons"][1]["steps"] if "tell" in s and "is the gate that flips" in s["tell"])
+    assert "**X** is the gate that flips a qubit" in x_gate["tell"]
     assert "That is the end of Part 1" in seen["say_first"][-1]
     assert dict(shown) == {
         "coin": "histogram", "not-a-coin": "histogram", "three-h": "histogram", "two-coins": "histogram",
@@ -615,8 +629,8 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     ran = say(choice="about half each")
     assert "Show the histogram" in ran["next"] and "curve" not in ran["next"]
     assert ran["open_with"] == 'Your prediction was right: "about half each".'
-    assert ran["next"].startswith("Begin your reply with the sentence in 'open_with', as it is and in bold, on a "
-                                  "line of its own, before any picture or table.") and "a word of praise" in ran["next"]
+    assert ("Begin your reply with the sentence in 'open_with', as it is and in bold, on a line of its own, before "
+            "any picture or table.") in ran["next"] and "a word of praise" in ran["next"]
     entry = json.loads((tmp_path / "records" / "angles.json").read_text())["lessons"]["dial"]["steps"]["2"]
     assert (entry["tries"], entry["hints"], entry["hints_asked_beyond"]) == (2, 2, 2)
 
@@ -657,7 +671,7 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     # a wrong click is followed by a smaller question in the student's words, and a check can have a hint
     wrong = say(choice="0.88")
     assert wrong["right"] is False and "do not show the same choices again at once" in wrong["next"]
-    assert wrong["open_with"] == 'Not that one: "0.88" is not it.' and wrong["next"].startswith("Begin your reply with")
+    assert wrong["open_with"] == 'Not that one: "0.88" is not it.' and "Begin your reply with" in wrong["next"]
     assert say(hint=True)["hint"] == "Each 0 scores +1 and each 1 scores -1."
     asked = say(choice="0.76")["then"]
 
@@ -673,7 +687,7 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     other = say(document=opened(**estimate(["a", "b"], {"a": {"paulis": {"X": 1}}, "b": {"paulis": {"Z": 1.0}}})))
     assert other["differs"] == ["it asks X and Z, and the lesson's experiment asks Z"] and "slip" not in other
     kept = say(document=opened("angle", **estimate(["up"], {"up": {"sparse": [["Z", [0], 1]], "num_qubits": 1}})))
-    assert kept["verdict"] == "equivalent" and kept["next"].startswith("What they asked for is the lesson's experiment, written another way")
+    assert kept["verdict"] == "equivalent" and "What they asked for is the lesson's experiment, written another way" in kept["next"]
     exact = say(choice="1 and -1")
     assert exact["beside"]["run_id"] == dial_run and exact["beside"]["whose"] == "the student's own run of it"
     assert exact["beside"]["outputs"] == swept["run"]["outputs"] and "'beside' has the run of the earlier experiment 'dial'" in exact["next"]

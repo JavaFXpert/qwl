@@ -287,7 +287,9 @@ TOOLS = [
                     "try. The answer says whether the circuit is the lesson's (and, where the lesson estimates, "
                     "whether the questions asked are), whether the choice was right, or whether the run reaches the "
                     "goal, and gives "
-                    "the next step once this one is done. It runs circuits on the simulator only, keeps the "
+                    "the next step once this one is done. Each answer lists the parts of your reply in order "
+                    "('reply'), with the lesson's own words in it: say or do every part, in that order. "
+                    "It runs circuits on the simulator only, keeps the "
                     "student's place on this machine for the session, and never contacts IBM. What is reported has "
                     "to fit the step in hand; anything else is refused, so a step cannot be skipped.",
      "inputSchema": _schema({"course": {"type": "string", "description": "The course's name."},
