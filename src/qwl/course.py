@@ -65,6 +65,10 @@ _ONE_RULE = {"oneOf": [COUNTS_RULE, NUMBER_RULE]}
 RULE = {"oneOf": [COUNTS_RULE, NUMBER_RULE, {"type": "array", "items": _ONE_RULE, "minItems": 1}]}
 _HINTS = {**_TEXTS, "description": "Smaller steps, each smaller than the last, handed out one at a time when the "
                                    "student asks for a hint."}
+_RECALL = {"oneOf": [_NAME, {"type": "array", "items": _NAME, "minItems": 1, "uniqueItems": True}],
+           "description": "What this step leans on: a workload, or a list of them, whose circuit and run are shown to "
+                          "the student with the step. An earlier experiment's is the student's own run of it, shown "
+                          "again, since they may have to scroll far to find it; any other is run for the step."}
 
 _TELL = {"type": "object", "additionalProperties": False, "required": ["tell"],
          "properties": {"tell": {**_TEXT, "description": "An idea, in the words the student is shown."}}}
@@ -81,6 +85,7 @@ _EXPERIMENT = {
                                          "circuit. Without it the circuit is new."},
         "reading": {**_TEXTS, "description": "Said when the circuit is shown, before it is run."},
         "hints": _HINTS,
+        "recall": _RECALL,
         "beside": {**_NAME, "description": "An earlier experiment whose run is given again with this one's, to "
                                            "compare the two."},
         "predict": {**_TEXT, "description": "Asked once the circuit is shown and before it is run."},
@@ -99,6 +104,7 @@ _CHECK = {
         "answer": {**_TEXT, "description": "With choices: the right one."},
         "passes_when": {**_TEXT, "description": "Without choices: what a passing answer has to contain."},
         "hints": _HINTS,
+        "recall": _RECALL,
     },
     "oneOf": [{"required": ["choices", "answer"], "not": {"required": ["passes_when"]}},
               {"required": ["passes_when"], "not": {"anyOf": [{"required": ["choices"]}, {"required": ["answer"]}]}}],
@@ -109,6 +115,7 @@ _CHALLENGE = {
         "challenge": {**_TEXT, "description": "The result to reach, as the student is told it."},
         "from": {**_NAME, "description": "The workload whose circuit the student starts from."},
         "hints": _HINTS,
+        "recall": _RECALL,
         "passes_when": {**RULE, "description": "What a run has to show to pass."},
         "solution": {**_NAME, "description": "A workload that passes, for the check of the course."},
     },
@@ -241,6 +248,11 @@ def rule_problems(rule) -> list:
     return out
 
 
+def names_of(value) -> list:
+    """A key that takes one name or a list of names, as a list."""
+    return [] if value is None else list(value) if isinstance(value, list) else [value]
+
+
 def script_problems(script, workloads=()) -> list:
     """Everything wrong with a script that can be told without running anything; -> [(where, message)]."""
     out = [(path or "(script)", e.message) for path, e in _found(_loose(), script)]
@@ -275,6 +287,9 @@ def script_problems(script, workloads=()) -> list:
         seen.append(name)
         for n, step in enumerate(lesson["steps"], 1):
             at, k = _at(name, n, step), kind(step)
+            for recalled in names_of(step.get("recall")):
+                if recalled not in workloads:
+                    out.append((at, f"recall: there is no workloads/{recalled}.qwl.yaml"))
             for key in {"experiment": ("experiment", "from"), "challenge": ("from", "solution")}.get(k, ()):
                 if key in step and step[key] not in workloads:
                     out.append((at, f"{key}: there is no workloads/{step[key]}.qwl.yaml"))
@@ -292,6 +307,38 @@ def script_problems(script, workloads=()) -> list:
                 out.append((at, f"answer: '{step['answer']}' is not one of the choices"))
             if k == "challenge" and step.get("from") == step["solution"]:
                 out.append((at, "the solution is the workload the challenge starts from, so there is nothing to do"))
+    return out
+
+
+# ----------------------------------------------------------------- how a lesson reads
+MOST_WORDS = 130       # said before one step, in one go: more than this is a wall of text in a conversation
+
+
+def reading_notes(script) -> list:
+    """What a script's words do that a student trips on, for an author to look at: [(where, note)]. A step whose
+    words name another lesson while the step shows nothing of it, and a step with a long lead-in. These are notes
+    and not errors: both were found by a student taking the lessons, and neither can be judged without one."""
+    import re
+
+    out = []
+    for lesson in script["lessons"]:
+        told = []
+        for n, step in enumerate(lesson["steps"], 1):
+            k = kind(step)
+            if k == "tell":
+                told.append(step["tell"])
+                continue
+            own = [str(step[key]) for key in ("request", "send", "check", "challenge", "predict") if key in step]
+            said = " ".join(told + own + list(step.get("hints", [])))
+            if re.search(r"\blessons? \d", said, re.I) and not any(key in step for key in ("recall", "from", "beside")):
+                out.append((_at(lesson["id"], n, step), "its words name another lesson, and the step shows nothing "
+                            "of it: a student may have taken that lesson days ago. Show what the step leans on "
+                            "(recall), or say it here"))
+            lead = sum(len(re.findall(r"\S+", text)) for text in told)
+            if lead > MOST_WORDS:
+                out.append((_at(lesson["id"], n, step), f"{lead} words are said before this step, in one go; past "
+                            f"{MOST_WORDS} a student stops reading. Say less, or let an experiment say it"))
+            told = []
     return out
 
 
@@ -486,10 +533,12 @@ def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
     E = lambda where, message: errors.append({"where": where, "message": message})   # noqa: E731
     used = [s[key] for lesson in script["lessons"] for s in lesson["steps"]
             for key in ("experiment", "from", "solution") if key in s and kind(s) in ("experiment", "challenge")]
-    used = list(dict.fromkeys(used))
+    shown = [name for lesson in script["lessons"] for s in lesson["steps"] for name in names_of(s.get("recall"))]
+    used = list(dict.fromkeys(used + shown))
     out["workloads"] = used
     for name in sorted(set(workloads) - set(used)):
         out["notes"].append(f"workloads/{name}.qwl.yaml is not named by any step")
+    out["notes"] += [f"{where}: {note}" for where, note in reading_notes(script)]
     circuits, outputs, runs_code = {}, {}, []
     for name in used:                           # read, not run: what would checking this course run?
         try:
@@ -551,6 +600,8 @@ def check(folder, seed=SEED, timeout_seconds=300, allow_code=False) -> dict:
         for lesson in script["lessons"]:
             for n, step in enumerate(lesson["steps"], 1):
                 at, k = _at(lesson["id"], n, step), kind(step)
+                for name in names_of(step.get("recall")):          # what a step shows has to run
+                    run(name)
                 if k == "experiment":
                     name, start = step["experiment"], step.get("from")
                     if start and circuits.get(start) and circuits.get(start) == circuits.get(name) \

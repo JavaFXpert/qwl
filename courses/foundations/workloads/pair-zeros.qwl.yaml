@@ -1,0 +1,13 @@
+qwl: "0.3"
+name: pair-zeros
+circuits:
+  pair:
+    qubits: 2
+    ops:
+      - measure_all
+tasks:
+  readout:
+    sample: pair
+    shots: 500
+outputs:
+  histogram: ${tasks.readout.counts}

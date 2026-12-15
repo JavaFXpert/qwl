@@ -1,0 +1,17 @@
+qwl: "0.3"
+name: z-then-x
+circuits:
+  turn:
+    qubits: 1
+    clbits: 2
+    ops:
+      - ry(pi/2): 0
+      - measure: {0: 0}
+      - h: 0
+      - measure: {0: 1}
+tasks:
+  ask:
+    sample: turn
+    shots: 1000
+outputs:
+  answers: ${tasks.ask.counts}

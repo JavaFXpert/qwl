@@ -1,0 +1,15 @@
+qwl: "0.3"
+name: one-flipped
+circuits:
+  coin:
+    qubits: 1
+    ops:
+      - x: 0
+      - h: 0
+      - measure_all
+tasks:
+  toss:
+    sample: coin
+    shots: 1000
+outputs:
+  histogram: ${tasks.toss.counts}

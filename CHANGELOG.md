@@ -69,7 +69,7 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   that a hint can be asked for.
 * **A challenge on a number says what passes.** With the goal the student is told the window ("55% to 65%"),
   and each try is answered with the number the run gave beside it. A try that changes the task alone, such
-  as one angle in place of nine, is shown as its document, with no drawing of a circuit that did not change.
+  as one angle in place of nine, is said to have left the circuit as it was.
 * **The earlier run.** An experiment with `beside` is given the run of the earlier experiment it names: the
   student's own, from the record, or a fresh run where this session has none of theirs.
 * **How a result is shown follows what it is**: counts as a histogram, a sweep as the curve of `qwl_plot`
@@ -82,22 +82,60 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 ### Part 1 of the course: all six lessons
 
 * **Lessons 3 to 6 are written** (`courses/foundations/`): "A dial, not a switch" (an angle, a sweep and its
-  curve), "From a histogram to one number" (an average, and `estimate`), "Two questions you cannot both
-  settle" (Z and X, the uncertainty principle, and a measurement that changes a qubit) and "Is it really
-  entangled?" (a glove pair and a Bell pair, told apart by a second question). Twelve workloads come with
-  them; five are the reading course's own.
+  curve), "From a histogram to one number" (an average, and `estimate`), "A second question to ask a
+  qubit" (the X question, the uncertainty principle, and a measurement that changes a qubit) and "Is it
+  really entangled?" (an ordinary pair and a Bell pair, told apart by an H gate on each qubit). Fourteen
+  workloads come with them; three are the reading course's own.
 * **Lessons 1 and 2 gain hints** for every step a student words or works out. Their steps are otherwise as
   they were.
 * **The rules for teaching** (`src/qwl/data/teaching.md`) gain what the trial of lessons 3 and 4 showed: a
   choice is shown in the script's words alone; after a wrong click the student is asked a smaller question
   in their own words; a hint asked for comes from the tool; a sweep is shown as a curve with its table; a
-  number that is judged is said with what it had to fall in; a change to the task alone has no new drawing.
-* **A guide, `courses/writing-a-course.md`**: what to put in each kind of step, six rules for writing a
+  number that is judged is said with what it had to fall in.
+* **A guide, `courses/writing-a-course.md`**: what to put in each kind of step, rules for writing a
   lesson, how to choose a number's window, and how to take a lesson by hand before it is released.
 * `qwl course check` passes an experiment that estimates and starts from a workload with the same circuit,
   where the questions asked differ: the change a student makes is then to the question.
 * This is item 8 of the course companion's order of work. Lessons 3 to 6 have not yet been taken by the
   owner with the real thing, which comes before a release.
+
+### What the owner's lessons 3 to 6 showed
+
+* **A step that starts from an earlier circuit shows that circuit again.** Such a step said "the circuit on
+  screen", and the circuit was some way up the conversation, or in an earlier lesson. `qwl_course` and
+  `qwl_course_step` now tell Claude to show the starting circuit, as its document and its drawing, before
+  the goal, and the lessons say "the circuit shown above".
+* **A reply opens with the verdict.** A right prediction had been followed by its curve and never called
+  right. Whatever of the student's is judged, a prediction, a choice, a typed answer or a try at a challenge,
+  the reply now begins with the verdict, in bold, on a line of its own, before any picture or table. The
+  tools give the sentence as `open_with` where the engine knows it ("Your prediction was right: ...", "Not
+  that one: ...", "That reaches the goal."), and the rules for teaching say it for every step. The rule that
+  a prediction is "not corrected" now says what it meant: no hint before the run, and a plain word after it.
+* **A circuit is never shown as its document alone.** A step that started from an earlier circuit had shown
+  it as YAML with no drawing, which is hard to picture. Whenever a circuit's document is shown, or a student
+  is asked to look at a circuit, change it or start from it, its drawing is shown too, and first where the
+  step starts from it. That holds for a circuit seen before and for a try that left the circuit as it was.
+* **A step shows what it leans on.** A check had pointed at "your table of averages" from three steps
+  before, which had scrolled away. A course's script has a new key, `recall`, on an experiment, a check or
+  a challenge: the workload, or the list of workloads, whose circuit and run the step leans on. The tools
+  give each with the step and tell Claude to show it before the question, as its drawing and its result.
+  An earlier experiment's is the student's own run, or a fresh one where the session has none; any other
+  workload of the course is run for the step, so a lesson can show a circuit the student has not built.
+* **Lessons 5 and 6 are rewritten.** The owner found lesson 6 "really hard to follow": it cited lesson 5
+  where it should have shown a fact, spoke in shorthand of the author's, and asked for a circuit of four
+  parts from scratch. Lesson 6 was redrafted, played by hand with the owner, and both lessons were then
+  read cold by a fresh reader given only what a student is shown. Lesson 5 now opens with the X question
+  as something a circuit does, and runs the fact its last check rests on (a qubit measured twice gives the
+  same answer twice). Lesson 6 shows its ordinary pair as two circuits and a toss, has the student add
+  the same H gates to it and to the Bell pair, and ends with questions about a box that hands over only
+  results. Its second half, the scores ZZ and XX, is taken out and kept as an aside.
+* **`qwl course check` notes two things a student trips on**: a step whose words name another lesson while
+  the step shows nothing of it, and more than 130 words said before one step. They are notes, not errors.
+* **The guide to writing a course has eleven rules**, four of them new: show a fact and do not cite a
+  lesson; say it in the words of what the student did, with one word for one thing; one change at a time,
+  to a circuit that is shown; and do not conclude more than was run. It also describes a cold read to do
+  before a student's time is spent.
+* The schema file and `courses/README.md` have the new key and the notes.
 
 ## 0.3.10 (2026-12-14)
 

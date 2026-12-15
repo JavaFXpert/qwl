@@ -61,14 +61,14 @@ def test_part_1_is_sound_and_its_check_leaves_nothing_behind(tmp_path, capsys):
     assert found["valid"] is True and found["errors"] == [] and found["notes"] == []
     assert (found["course"], found["format"], found["seed"]) == ("foundations", "2", 7)
     assert [(x["id"], x["steps"]) for x in found["lessons"]] == [
-        ("one-qubit", 6), ("two-qubits", 9), ("a-dial", 6), ("one-number", 8), ("two-questions", 8),
-        ("really-entangled", 11)]
+        ("one-qubit", 6), ("two-qubits", 9), ("a-dial", 6), ("one-number", 8), ("two-questions", 11),
+        ("really-entangled", 10)]
     assert found["lessons"][1]["experiments"] == 2 and found["lessons"][1]["challenges"] == 1
     assert sorted(found["workloads"]) == [
-        "agree", "agree-disagree", "ask-x", "average", "average-half", "bell", "bell-disagree", "bell-x", "coin",
-        "dial", "dial-sixty", "disturbed", "gloves-x", "not-a-coin", "quarter-turn", "three-h", "two-coins",
-        "two-questions"]
-    assert len(list((PART_1 / "workloads").glob("*.qwl.yaml"))) == 18             # and none that no step names
+        "ask-x", "average", "average-half", "bell", "bell-disagree", "bell-x", "coin", "dial", "dial-sixty",
+        "measure-twice", "not-a-coin", "one-flipped", "ones-then-h", "pair-ones", "pair-zeros", "quarter-turn",
+        "three-h", "two-coins", "two-questions", "z-then-x"]
+    assert len(list((PART_1 / "workloads").glob("*.qwl.yaml"))) == 20             # and none that no step names
     assert found["runs_code"] == []
     assert not (tmp_path / "home").exists()                      # its simulations ran in a home of their own
     assert agent.home() == tmp_path / "home"                     # and this process's home is as it was
@@ -235,9 +235,12 @@ def test_a_rule_that_is_not_well_formed_and_the_keys_format_2_adds(tmp_path):
         "lesson two-qubits, step 8 (challenge).hints: [] should be non-empty"]
     one[5]["shows"], two[7]["passes_when"] = {"outcomes": ["0", "1"]}, {"outcomes": ["01", "10"]}
     del two[7]["hints"]
+    two[2]["recall"] = "nowhere"                                  # no such workload
+    two[7]["recall"] = ["two-coins", "bell-disagree"]             # several, one of them a circuit they never ran
     assert [f"{where}: {message}" for where, message in course.script_problems(script, names)] == [
         "lesson one-qubit, step 2 (experiment coin): beside: 'not-a-coin' is not an experiment that comes before this one",
-        "lesson one-qubit, step 3 (experiment not-a-coin): beside: 'bell-disagree' is not an experiment that comes before this one"]
+        "lesson one-qubit, step 3 (experiment not-a-coin): beside: 'bell-disagree' is not an experiment that comes before this one",
+        "lesson two-qubits, step 3 (check): recall: there is no workloads/nowhere.qwl.yaml"]
 
 
 DIAL = """qwl: "0.3"
@@ -343,6 +346,24 @@ def test_the_check_holds_numbers_and_sweeps_to_the_simulator_and_notes_a_window_
                               "share from 1000 shots (0.046), so a right answer would fail now and then by chance"]
 
 
+def test_the_check_notes_words_a_student_trips_on():
+    """Two faults a student found taking the lessons, which the check can see without one: words that lean on
+    another lesson while the step shows nothing of it, and a long lead-in before a step."""
+    script = yaml.safe_load((PART_1 / "course.yaml").read_text())
+    assert course.reading_notes(script) == []                     # Part 1 has neither
+    one, two = steps(script, "one-qubit"), steps(script, "two-qubits")
+    del two[1]["recall"]                                          # "as the single qubit did in lesson 1", unshown
+    two[4]["request"] = "The pair of lesson 1 again."             # an experiment that starts from nothing
+    two[7]["challenge"] += " As in lesson 1."                     # a challenge that starts from a circuit: shown
+    one[0]["tell"] += " word" * 140
+    found = course.reading_notes(script)
+    assert [where for where, _ in found] == ["lesson one-qubit, step 2 (experiment coin)",
+                                             "lesson two-qubits, step 2 (experiment two-coins)",
+                                             "lesson two-qubits, step 5 (experiment bell)"]
+    assert "words are said before this step, in one go; past 130 a student stops reading" in found[0][1]
+    assert found[1][1].startswith("its words name another lesson, and the step shows nothing of it")
+
+
 @ideal
 def test_the_check_holds_a_script_to_the_simulator(tmp_path):
     """What a script says a run shows is run, not taken on trust."""
@@ -430,8 +451,7 @@ def test_part_1_and_the_reading_course_share_their_workloads():
         if doc["name"] in printed:
             assert doc == printed[doc["name"]], doc["name"]
             shared.append(doc["name"])
-    assert shared == ["agree", "average", "bell", "coin", "dial", "disturbed", "not-a-coin", "two-coins",
-                      "two-questions"]
+    assert shared == ["average", "bell", "coin", "dial", "not-a-coin", "two-coins", "two-questions"]
 
 
 def test_the_course_command_says_what_it_found(tmp_path, capsys):
@@ -447,5 +467,5 @@ def test_the_course_command_says_what_it_found(tmp_path, capsys):
     shown = capsys.readouterr().out
     assert "foundations: Part 1: Foundations  (format 2)" in shown
     assert "two-qubits        Two qubits: separate, then entangled: 4 tells, 2 experiments, 2 checks, 1 challenge" in shown
-    assert "really-entangled  Is it really entangled?: 5 tells, 3 experiments, 2 checks, 1 challenge" in shown
+    assert "really-entangled  Is it really entangled?: 4 tells, 3 experiments, 3 checks" in shown
     assert shown.endswith("the course is sound\n")
