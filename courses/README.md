@@ -150,7 +150,7 @@ has been run.
 | `request` | The goal the student is told, in concepts. Leave out what the student should think of: neither request of lesson 2 mentions measuring. |
 | `wording` | `own`: the student words the request. `given`: they send `send` as written, which suits the first experiment of a course. |
 | `send` | With `wording: given`, the request to send. |
-| `from` | The workload the experiment starts from: the request is then a change to that circuit, and everything else in it is kept. Without it the circuit is new and the request has to say everything. |
+| `from` | The workload the experiment starts from: the request is then a change to that circuit, and everything else in it is kept. The companion shows that circuit again with the step, as its document and its drawing. Without `from` the circuit is new and the request has to say everything. |
 | `reading` | Said when the document and the drawing are shown, before the run. |
 | `predict`, `choices` | The question asked before the run, and two to four answers to choose from. Any answer moves on. |
 | `outcome` | The choice the simulator gives. |
@@ -193,7 +193,7 @@ when a run passes. Where the rule is about a number, the student is told what pa
 | Key | Meaning |
 |---|---|
 | `challenge` | The result to reach, as the student is told it. Say all of it: "always disagree" alone is met by a circuit with no superposition in it. |
-| `from` | The workload whose circuit the student starts from. |
+| `from` | The workload whose circuit the student starts from. The companion shows it again with the challenge. |
 | `passes_when` | What a run has to show (below). |
 | `solution` | A workload that passes, for the check of a course. |
 | `hints` | Smaller steps for a student who asks for a hint (below). |

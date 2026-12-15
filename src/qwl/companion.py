@@ -459,6 +459,12 @@ _BUILD_ASKED = ("Build only what they ask for, as a whole QWL document: the circ
                 "(observables) they asked for, and nothing they did not ask for. Do not validate it, repair it or "
                 "run it. Call qwl_course_step with it as 'document'; you are told whether it is the lesson's "
                 "experiment: its circuit, and the questions it asks.")
+# A step that starts from a circuit shows it again: the student last saw it some way up the conversation, or in
+# an earlier lesson, and "the circuit on screen" was not on their screen.
+_SHOW_START = ("show the student the circuit they start from, the one in 'starts_from', here and now: its document as "
+               "a yaml block and its drawing (qwl_draw with its 'path' and image png), with a line that says which "
+               "circuit it is. They may last have seen it some way up the conversation, or in an earlier lesson. "
+               "Then ")
 _HINT = (" If they do not know how to ask, they can ask for a hint: tell them so. When they do, call "
          "qwl_course_step with hint=true.")
 
@@ -509,12 +515,16 @@ def _presented(read, rec, back) -> dict:
             out["starts_from"] = _workload(read, start)
         if step["wording"] == "given":
             out["send"] = step["send"]
-            out["next"] = (opening + "tell the student the goal in 'request', and give them the request in 'send' to "
-                           "send to you as it is written. " + build)
+            out["next"] = (opening + (_SHOW_START if start else "")
+                           + "tell the student the goal in 'request', and give them the request in 'send' to "
+                           "send to you as it is written. "
+                           + ("It is a change to the circuit you have just shown: make only that change and keep "
+                              "everything else in it. " if start else "") + build)
         elif start:
-            out["next"] = (opening + "tell the student the goal in 'request' and ask them to ask you for it in their "
-                           "own words. The circuit on screen is the one in 'starts_from', and their request is a "
-                           "change to it: make only the change they ask for and keep everything else in it. "
+            out["next"] = (opening + _SHOW_START
+                           + "tell the student the goal in 'request' and ask them to ask you for it in their "
+                           "own words. Their request is a change to the circuit you have just shown: make only the "
+                           "change they ask for and keep everything else in it. "
                            + build + _HINT)
         else:
             out["next"] = (opening + "tell the student the goal in 'request' and ask them to ask you for the circuit "
@@ -538,12 +548,12 @@ def _presented(read, rec, back) -> dict:
         passes = _windows(step["passes_when"])
         if passes:
             out["passes"] = passes
-        out["next"] = (opening + "tell the student the goal in 'goal'"
+        out["next"] = (opening + (_SHOW_START if "from" in step else "") + "tell the student the goal in 'goal'"
                        + (", and with it what passes, as 'passes' gives it, so that a result is plainly inside it or "
                           "not. " if passes else ". ")
                        + "They work out what to ask for; do not suggest it. "
-                       + ("The document on screen is the one in 'starts_from', and their request is a change "
-                          "to it: make only that change, keeping the rest of the document, its task included. "
+                       + ("Their request is a change to the document you have just shown: make only that change, "
+                          "keeping the rest of the document, its task included. "
                           if "from" in step else "Build what they ask for as a whole QWL document. ")
                        + "Call qwl_course_step with the whole document as 'document': it is run for you, and you are "
                          "told whether the run reaches the goal." + _HINT.replace("how to ask", "where to start"))

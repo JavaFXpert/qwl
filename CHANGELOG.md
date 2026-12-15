@@ -99,6 +99,13 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * This is item 8 of the course companion's order of work. Lessons 3 to 6 have not yet been taken by the
   owner with the real thing, which comes before a release.
 
+### What the owner's lessons 3 to 6 showed
+
+* **A step that starts from an earlier circuit shows that circuit again.** Such a step said "the circuit on
+  screen", and the circuit was some way up the conversation, or in an earlier lesson. `qwl_course` and
+  `qwl_course_step` now tell Claude to show the starting circuit, as its document and its drawing, before
+  the goal, and the lessons say "the circuit shown above".
+
 ## 0.3.10 (2026-12-14)
 
 ### The release

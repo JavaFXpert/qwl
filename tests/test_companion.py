@@ -37,7 +37,7 @@ def asked(*ops, qubits=1):
 
 
 def changed(name, *ops):
-    """A lesson's workload with its circuit's operations replaced: a change to the circuit on screen."""
+    """A lesson's workload with its circuit's operations replaced: a change to the circuit the step starts from."""
     doc = yaml.safe_load((PART_1 / "workloads" / f"{name}.qwl.yaml").read_text())
     next(iter(doc["circuits"].values()))["ops"] = list(ops)
     return yaml.safe_dump(doc, sort_keys=False)
@@ -105,7 +105,12 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
     assert "close to half and half" in ran["notice"][0] and "was not what happened" in ran["next"]
     second = ran["then"]
     assert (second["kind"], second["wording"], second["step"]["number"]) == ("experiment", "own", 2)
-    assert second["starts_from"]["workload"] == "coin" and "a change to it" in second["next"]
+    assert second["starts_from"]["workload"] == "coin" and "a change to the circuit you have just shown" in second["next"]
+    # the circuit a step starts from is shown again with the step: "the circuit on screen" was some way up the
+    # conversation when the owner took lesson 3
+    assert second["next"].startswith("Show the student the circuit they start from, the one in 'starts_from', here and now")
+    assert second["next"].index("qwl_draw with its 'path' and image png") < second["next"].index("tell the student the goal")
+    assert "show the student the circuit they start from" not in first["next"]       # a new circuit starts from none
     assert "say_first" not in second and "always 0" not in json.dumps(second)
 
     # the same circuit again is not the second experiment's; two H gates are

@@ -87,6 +87,13 @@ From 2026-12-14, in a Claude Code session on the web set up by `INSTALL.md`, wit
 With both fixed, the owner took lesson 2 again on 2026-12-14 and reported that it passed. That was the
 test before the release of 0.3.10.
 
+**"The circuit on screen" was not on the screen** (2026-12-15, the owner taking lesson 3 with the real
+thing). A step that starts from an earlier circuit said "the circuit on screen", in the lesson's words and
+in the engine's. The circuit was the last one shown, some way up the conversation, and for some steps one
+from an earlier lesson; the owner: "They may have to scroll back a little bit to see it, so it's a little
+misleading." Fixed: a step that starts from a circuit shows it again, as its document and its drawing,
+before the goal is told, and the lessons say "the circuit shown above".
+
 ## Lessons 3 and 4, tried by hand
 
 On 2026-12-14, after the release of 0.3.10, lessons 3 and 4 were played by hand as lessons 1 and 2 had been:

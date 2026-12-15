@@ -73,8 +73,10 @@ Say the idea, then stop. A `tell` is shown with the step that follows it, so rea
 * **What the student asks for.** For a workload that samples, the circuit, measurement included. For one
   that estimates, the question as well. The values of a sweep and the number of shots are yours, and arrive
   with the lesson's document; `reading` explains them.
-* **`from`.** Start from the workload the student last had on screen where you can, so that the request is
-  one change. Say which circuit it is when it is not the last one ("your first circuit of lesson 3").
+* **`from`.** Start from a workload the student has already made where you can, so that the request is one
+  change. The companion shows that circuit again with the step, as its document and its drawing, so write
+  "the circuit shown above", and say which circuit it is when it is not the last one ("your first circuit of
+  lesson 3"). Do not write "the circuit on screen": the student last saw it some way up the conversation.
 * **`reading`** explains what is new in the document and in the drawing, a line or two each. It is said
   before the run, so it says nothing of the result.
 * **`predict` and `choices`.** Put what the student already knows into the question, since the question may

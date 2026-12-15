@@ -54,7 +54,7 @@ lessons:
         request: The same circuit with a second H gate before the measurement.
         wording: own
         hints:
-          - The circuit on screen has one H gate. Say what to add to it, and where.
+          - The circuit shown above has one H gate. Say what to add to it, and where.
           - "Ask: add a second H gate before the measurement."
         reading:
           - The only change from your first document is one more line for the second H gate.
@@ -239,7 +239,7 @@ lessons:
 
       - experiment: dial
         from: quarter-turn
-        request: The circuit on screen with its angle left open, as a parameter, in place of π/2.
+        request: The circuit shown above, with its angle left open as a parameter in place of π/2.
         wording: given
         send: Leave the angle of the RY gate open, as a parameter.
         reading:
@@ -458,7 +458,7 @@ lessons:
         request: "Your first circuit of lesson 3, the qubit at π/2, asked the X question: an H gate just before its measurement."
         wording: own
         hints:
-          - The circuit on screen has an RY gate and a measurement. What goes between them?
+          - The circuit shown above has an RY gate and a measurement. What goes between them?
           - "Ask: add an H gate after the RY gate, before the measurement."
         reading:
           - >-
@@ -573,7 +573,7 @@ lessons:
         request: "The Bell pair, with both qubits asked X: an H gate on each qubit after the CX."
         wording: own
         hints:
-          - The circuit on screen is the Bell pair of lesson 2. Where does the X question go?
+          - The circuit shown above is the Bell pair of lesson 2. Where does the X question go?
           - "Ask: add an H gate on each qubit after the CX, before the measurement."
         reading:
           - It is the Bell circuit of lesson 2 with one H added on each line before the measurement.
