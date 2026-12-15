@@ -174,6 +174,17 @@ whose words name another lesson while the step shows nothing of it, and more tha
 one step. The guide to writing a course has four more rules, and a cold read before a student takes a
 lesson.
 
+**The fix for the verdict was half a fix, and a paragraph of the lesson was dropped** (2026-12-15, the owner
+taking lesson 2 again with the fixes). A typed answer that was right was not called right, and the reply
+said "Next comes a short lesson on the X gate" and never gave it: the paragraph that introduces the gate
+the next challenge needs. The owner: "I wasn't told whether my answer was correct or not. I thought you
+fixed that." The engine had written the opening sentence for a prediction, a click and a try, and for a
+typed answer had only told Claude to open with a yes. Both faults have one cause: an instruction in prose
+gets summed up. Fixed: every answer of the tools carries its reply as a list of parts in order (`reply`):
+the verdict, the step's result and what the lesson says of it, the paragraphs that lead to the next step,
+what is shown, and the question. The lesson's own words are in the list, to be said and not announced. The
+engine writes the opening sentence for a typed answer too.
+
 ## Lessons 3 and 4, tried by hand
 
 On 2026-12-14, after the release of 0.3.10, lessons 3 and 4 were played by hand as lessons 1 and 2 had been:

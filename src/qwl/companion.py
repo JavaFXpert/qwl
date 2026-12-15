@@ -617,6 +617,72 @@ def _advance(read, rec) -> dict:
     return out
 
 
+# ----------------------------------------------------------------- the parts of a reply, in order
+# An instruction in prose gets summed up. At a first lesson with the real thing a typed answer was not called
+# right, and the paragraph that introduces the X gate was announced ("next comes a short lesson on the X gate")
+# and never said. So each answer also carries its reply as a list of parts, in order, with the lesson's own
+# words in it: 'next' says how to do each part, and 'reply' is what may not be left out.
+_ORDER = ("Your reply is made of the parts in 'reply', in that order, with none left out. A part with 'say' is said "
+          "to the student in its own words, all of it: never announced ('next comes...'), summed up or skipped. "
+          "Write nothing to the student before those parts. How to do each part: ")
+
+
+def _step_parts(shown) -> list:
+    """The parts of presenting a step (or the end of a lesson), in the order they are given to the student."""
+    parts = [{"say": text} for text in shown.get("say_first", [])]
+    if "lesson_done" in shown:
+        return parts + [{"tell": "that the lesson is done and what they can now do, and what 'next' says of going on"}]
+    for entry in shown.get("recall", []):
+        parts.append({"show": f"the circuit '{entry['workload']}' and its run, from 'recall': its drawing, then its "
+                              "result"})
+    if "starts_from" in shown:
+        parts.append({"show": f"the circuit '{shown['starts_from']['workload']}' that the step starts from: its "
+                              "drawing, then its document"})
+    k = shown.get("kind")
+    if k == "experiment" and shown.get("phase") == "predict":
+        parts.append({"show": "the circuit in 'circuit': its document and its drawing"})
+        parts += [{"say": text} for text in shown.get("reading", [])]
+        parts.append({"ask_as_a_clickable_question": shown["predict"], "choices": shown["choices"]})
+    elif k == "experiment":
+        parts.append({"say": shown["request"], "as": "the goal"})
+        parts.append({"say": shown["send"], "as": "the request for them to send, exactly as written"}
+                     if shown.get("wording") == "given" else
+                     {"ask": "them to ask you for it in their own words, and say that they can ask for a hint"})
+    elif k == "check" and "choices" in shown:
+        parts.append({"ask_as_a_clickable_question": shown["question"], "choices": shown["choices"]})
+    elif k == "check":
+        parts.append({"ask": shown["question"], "then": "wait for their own words"})
+    elif k == "challenge":
+        parts.append({"say": shown["goal"], "as": "the challenge"})
+        if "passes" in shown:
+            parts.append({"say": "what passes, as 'passes' gives it"})
+        parts.append({"ask": "what change to make, and say that they can ask for a hint"})
+    return parts
+
+
+def _ordered(out) -> dict:
+    """Give an answer its reply as parts in order: the verdict, this step's result and what the lesson says of
+    it, then the step that follows. An answer with nothing of the kind is left as it is."""
+    parts = []
+    if "open_with" in out:
+        parts.append({"say_first_in_bold_on_a_line_of_its_own": out["open_with"]})
+    if "hint" in out and out["hint"]:
+        parts.append({"say": out["hint"], "as": "the hint"})
+    if "run" in out:
+        parts.append({"show": "this step's run, as 'next' says" + (", with the earlier run in 'beside'"
+                                                                    if "beside" in out else "")})
+    if "measured" in out:
+        parts.append({"say": "each number the run gave beside what passes, as 'measured' has them"})
+    parts += [{"say": text} for text in out.get("notice", [])]
+    following = out.get("then") or (out if "kind" in out or "lesson_done" in out else None)
+    if following:
+        parts += _step_parts(following)
+    if parts and "next" in out:
+        out["reply"] = parts
+        out["next"] = _ORDER + out["next"]
+    return out
+
+
 # ----------------------------------------------------------------- the two operations
 def now(name=None) -> dict:
     """Where a student is in a course, and the step in hand. Without a name: the courses in reach. Changes
@@ -660,7 +726,7 @@ def now(name=None) -> dict:
     out.update(title=found["title"], record=_kept(rec), asides=_lesson(read, rec["lesson"]).get("asides", []))
     if note:
         out["note"] = note
-    return _with_rules(out, always=True)
+    return _with_rules(_ordered(out), always=True)
 
 
 def _changed(read, rec):
@@ -711,7 +777,7 @@ def step(name, begin=False, document=None, choice=None, met=None, answer=None, l
     current = lesson["steps"][rec["step"] - 1]
     k = course.kind(current)
     if hint:
-        return _with_rules(_hinted(rec, current, k))
+        return _with_rules(_ordered(_hinted(rec, current, k)))
     if k == "experiment" and rec.get("phase") != "predict":
         out = _requested(read, rec, current, document, given[0])
     elif k == "experiment":
@@ -722,7 +788,7 @@ def step(name, begin=False, document=None, choice=None, met=None, answer=None, l
         out = _judged(read, rec, current, met, answer, given[0])
     else:
         out = _attempted(read, rec, current, document, given[0])
-    return _with_rules(out)
+    return _with_rules(_ordered(out))
 
 
 def _named(read, said) -> dict:
@@ -768,7 +834,7 @@ def _begin(read, rec, name, named=None) -> dict:
     out.update(asides=lesson.get("asides", []), record=_kept(rec))
     out["next"] += (" The 'asides' are material you may use when a question of the student's calls for it; they are "
                     "not steps.")
-    return _with_rules(out, always=True)
+    return _with_rules(_ordered(out), always=True)
 
 
 def _hinted(rec, current, k) -> dict:
@@ -1023,19 +1089,19 @@ def _judged(read, rec, current, met, answer, got) -> dict:
     if not met:
         _save_record(rec)
         if entry["tries"] >= PATIENCE:
-            return {"met": False, "tries": entry["tries"],
-                    "next": "They have tried several times. Explain the answer plainly now, with the run that shows "
-                            "it, and ask them to say it back in their own words. When they have, report met=true."}
-        return {"met": False, "tries": entry["tries"],
-                "next": "Begin by saying plainly that the answer is not there yet, in a line of its own. Then say "
-                        "what is right in it. Then ask one smaller question that leads toward what is "
+            return {"met": False, "tries": entry["tries"], "open_with": "Not quite, so here it is plainly.",
+                    "next": _OPEN + "They have tried several times. Explain the answer plainly now, with the run "
+                            "that shows it, and ask them to say it back in their own words. When they have, report "
+                            "met=true."}
+        return {"met": False, "tries": entry["tries"], "open_with": "Not quite yet.",
+                "next": _OPEN + "Then say "
+                        "what is right in their answer. Then ask one smaller question that leads toward what is "
                         "missing, and wait. Do not give the answer. Judge their next answer as before."}
     if entry["tries"] > PATIENCE:
         entry["explained"] = True
-    out = {"met": True, "tries": entry["tries"]}
+    out = {"met": True, "tries": entry["tries"], "open_with": "Yes, that is right."}
     out["then"] = _advance(read, rec)
-    out["next"] = ("Begin by saying plainly that they have it, in bold, on a line of its own. Then put their answer "
-                   "together in a sentence. Then go on with 'then'.")
+    out["next"] = _OPEN + "Then put their answer together in a sentence. Then go on with 'then'."
     return out
 
 

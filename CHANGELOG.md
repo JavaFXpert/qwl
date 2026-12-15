@@ -129,6 +129,12 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   same answer twice). Lesson 6 shows its ordinary pair as two circuits and a toss, has the student add
   the same H gates to it and to the Bell pair, and ends with questions about a box that hands over only
   results. Its second half, the scores ZZ and XX, is taken out and kept as an aside.
+* **The tools give a reply as parts in order.** With the first fixes in, a typed answer that was right was
+  still not called right, and a paragraph of the lesson was announced ("next comes a short lesson on the X
+  gate") and never said. Each answer of `qwl_course` and `qwl_course_step` now has `reply`: the parts of
+  Claude's reply in order, with the lesson's own words in it, from the verdict to the next question. The
+  engine writes the opening sentence for a typed answer as it does for the rest ("Yes, that is right.").
+  The rules for teaching say to build the reply from that list and to leave no part out.
 * **`qwl course check` notes two things a student trips on**: a step whose words name another lesson while
   the step shows nothing of it, and more than 130 words said before one step. They are notes, not errors.
 * **The guide to writing a course has eleven rules**, four of them new: show a fact and do not cite a
