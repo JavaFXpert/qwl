@@ -221,7 +221,8 @@ status.
   a course's script, how a course is checked, and the two tools that take a student through it and keep their
   place. In a session set up by INSTALL.md, say "Start the Foundations course". All six lessons of Part 1 are
   written ([the design](design/course-companion.md)), and [courses/writing-a-course.md](courses/writing-a-course.md)
-  says how to write a lesson.
+  says how to write a lesson. The companion is experimental: [courses/](courses/README.md) says where it
+  stands.
 * [TUTORIAL.md](TUTORIAL.md) — learn the language step by step.
 * [SPEC.md](SPEC.md) — the reference.
 * [DESIGN.md](DESIGN.md) — the design: its rules, how the compiler and the tools are built, and the reasons.

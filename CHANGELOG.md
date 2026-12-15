@@ -6,13 +6,37 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.11 (2026-12-15)
+
+### The release
+
+* Version 0.3.11. `INSTALL.md` installs tag `v0.3.11`, and the web service's pins move to qwl 0.3.11.
+* **The course companion is experimental, and this release does not say otherwise.** It has all six
+  lessons of Part 1 and what came of the owner taking them, and it is released to leave the repository in
+  a consistent state, not because those lessons went well: they did not. Claude has summed up or left out
+  parts of a lesson; the last fix for that, a reply given as parts in order, has not been seen in a
+  session; and lessons 5 and 6 have not been taken by a student since they were rewritten. A different way
+  of presenting a lesson is being considered. `courses/README.md` and the last section of
+  `design/course-companion.md` say where it stands.
+* **To take the course, a session needs this version.** The course is fetched from the main branch, and its
+  script is now in a format that 0.3.10 does not read: a session on 0.3.10 is told that a newer QWL is
+  needed.
+* The setup script of `INSTALL.md` has no new step since 0.3.10, so changing `QWL_REF` is enough there. A
+  script from before 0.3.10 has no step that fetches the course: replace the whole script, as "Updating
+  QWL" says. There are no new domains.
+* What is new outside the course: `qwl_plot` draws a sweep as a curve.
+* Approval codes: a managed workflow's code covers its generated entrypoint, which names the QWL version, so
+  plans of managed workflows made with 0.3.10 must be made again. Other codes and templates are unaffected.
+
 ### The course companion: lessons 3 to 6 are designed
 
 * `design/course-companion.md` has the design of lessons 3 to 6 of Part 1, after lessons 3 and 4 were tried
   by hand: the four lessons, a rule for what a run shows when it is a number or a sweep, a comparison that
   takes in the question an `estimate` asks, hints a student can ask for, a picture of a curve for
-  `qwl_plot`, and rules for writing a lesson. None of it is built, and nothing a session does has changed.
-  The additions will be a new format of a course's script, which QWL 0.3.10 will not read.
+  `qwl_plot`, and rules for writing a lesson. The sections below are that design as it was built. Its
+  additions are a new format of a course's script, which QWL 0.3.10 does not read.
 
 ### A sweep as a curve
 
@@ -96,8 +120,8 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   lesson, how to choose a number's window, and how to take a lesson by hand before it is released.
 * `qwl course check` passes an experiment that estimates and starts from a workload with the same circuit,
   where the questions asked differ: the change a student makes is then to the question.
-* This is item 8 of the course companion's order of work. Lessons 3 to 6 have not yet been taken by the
-  owner with the real thing, which comes before a release.
+* This is item 8 of the course companion's order of work. The owner took lessons 3 to 6 with the real thing
+  after it; the next section has what that showed.
 
 ### What the owner's lessons 3 to 6 showed
 
