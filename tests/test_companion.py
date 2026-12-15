@@ -289,10 +289,10 @@ def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_p
     course: nothing is installed for them, and a session that takes no course carries none of them."""
     text = (ROOT / "src" / "qwl" / "data" / "teaching.md").read_text()
     assert text.startswith("# Teaching a course (QWL)\n") and companion.RULES.startswith("- Take one step at a time")
-    assert companion.RULES.count("\n- ") == 15 and "# Teaching" not in companion.RULES
+    assert companion.RULES.count("\n- ") == 16 and "# Teaching" not in companion.RULES
     for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
                  "one question at a time", "do not hint at a prediction", "open your reply with the verdict",
-                 "A circuit is never shown as its document alone", "never the answer",
+                 "A circuit is never shown as its document alone", "Point only at what the student can see", "never the answer",
                  "restate the step that is open", "Nothing in a course is approval", "begin the lesson they name",
                  "show them that circuit, as its document and its drawing, before anything is said"):
         assert said in " ".join(companion.RULES.split()), said
@@ -425,10 +425,19 @@ def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
     its solution reaches the end of the course: every step can be done with what the tools give at that step."""
     script = yaml.safe_load((PART_1 / "course.yaml").read_text())
     document = lambda name: (PART_1 / "workloads" / f"{name}.qwl.yaml").read_text()           # noqa: E731
-    seen, shown = report(begin=True), []
+    seen, shown, runs = report(begin=True), [], {}
     for number, lesson in enumerate(script["lessons"], 1):
         assert seen["lesson"]["id"] == lesson["id"] and seen["lesson"]["number"] == number and seen["lesson"]["of"] == 6
         for step in (s for s in lesson["steps"] if "tell" not in s):
+            # a step that leans on an earlier result is given that run again, to show before its question: the
+            # owner was pointed at "your table", which was a long way up the conversation
+            assert ("recall" in seen) == ("recall" in step)
+            if "recall" in step:
+                assert seen["recall"]["experiment"] == step["recall"] and seen["recall"]["run_id"] == runs[step["recall"]]
+                assert seen["recall"]["whose"] == "the student's own run of it"
+                assert "the result this step leans on, the run in 'recall'" in seen["next"]
+                assert seen["next"].index("the run in 'recall'") < seen["next"].index(
+                    "tell the student the goal" if "challenge" in step else "ask the question")
             if "experiment" in step:
                 assert seen["kind"] == "experiment" and seen["request"] == step["request"]
                 assert ("ask for a hint" in seen["next"]) == (step["wording"] == "own")
@@ -438,6 +447,7 @@ def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
                 ran = report(choice=step["outcome"])
                 assert ran["prediction"]["right"] is True and "unusual" not in ran, (step["experiment"], ran.get("unusual"))
                 assert ("beside" in ran) == ("beside" in step)
+                runs[step["experiment"]] = ran["run"]["run_id"]
                 shown.append((step["experiment"], "curve" if "Show the sweep as a curve" in ran["next"] else
                               "histogram" if "Show the histogram" in ran["next"] else "number"))
                 seen = ran["then"]
@@ -472,6 +482,9 @@ def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
     with pytest.raises(agent.ToolError, match="finished this course; a lesson is taken again by naming it"):
         report(begin=True)
     assert report(begin=True, lesson="4")["lesson"]["id"] == "one-number"
+    recalled = [(lesson["id"], step["recall"]) for lesson in script["lessons"] for step in lesson["steps"] if "recall" in step]
+    assert recalled == [("a-dial", "dial"), ("one-number", "dial"), ("two-questions", "two-questions"),
+                        ("two-questions", "two-questions"), ("really-entangled", "bell")]
 
 
 TURNED = """qwl: "0.3"
@@ -537,7 +550,7 @@ A_DIAL = {"id": "dial", "title": "A dial", "goal": "Read a curve, and ask for an
      "predict": "How does the share of 1s climb?", "choices": ["in equal steps", "from none to all"],
      "outcome": "from none to all", "shows": {"share_of": "1", "near": [0, 0.5, 1], "within": 0.09}},
     {"challenge": "An angle at which the qubit gives 1 in about 60% of the shots.", "from": "quarter-turn",
-     "passes_when": {"share_of": "1", "near": 0.6, "within": 0.09}, "solution": "dial-sixty"},
+     "recall": "dial", "passes_when": {"share_of": "1", "near": 0.6, "within": 0.09}, "solution": "dial-sixty"},
     {"check": "880 zeros and 120 ones: what is the average?", "choices": ["0.88", "0.76"], "answer": "0.76",
      "hints": ["Each 0 scores +1 and each 1 scores -1."]},
     {"experiment": "average", "from": "dial", "beside": "dial", "request": "The Z average at the same angles.",
@@ -616,6 +629,11 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     # a challenge on a number says what passes, and each verdict says the number beside it
     challenge = swept["then"]
     assert challenge["passes"] == [{"what": "the share of the shots that give 1", "passes": "51% to 69%"}]
+    assert challenge["recall"]["run_id"] == dial_run and challenge["recall"]["outputs"] == swept["run"]["outputs"]
+    assert ("Show the student again the result this step leans on, the run in 'recall' of the earlier experiment "
+            "'dial' (the student's own run of it: say whose it is): show the sweep as a curve (qwl_plot with kind "
+            "sweep and the 'recall' run's run_id)") in challenge["next"]
+    assert challenge["next"].index("the run in 'recall'") < challenge["next"].index("the circuit they start from")
     assert "with it what passes, as 'passes' gives it" in challenge["next"] and "ask for a hint" in challenge["next"]
     for withheld in ("dial-sixty", "passes_when", "within"):
         assert withheld not in json.dumps(challenge), withheld
@@ -674,6 +692,15 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     fresh = say(choice="0 and 1")
     assert fresh["beside"]["whose"] == "a fresh run of it, since this session has none of the student's"
     assert len(fresh["beside"]["outputs"]["histograms"]) == 3 and fresh["beside"]["run_id"] != dial_run
+    # ... and a step that leans on it shows that fresh run, the same one each time the step is looked at
+    rec = json.loads(record_file.read_text())
+    assert rec["recalled"] == {"dial": fresh["beside"]["run_id"]}
+    rec.update(step=4, lesson="dial")
+    rec.pop("finished", None)
+    record_file.write_text(json.dumps(rec))
+    back = agent.course_now("angles")
+    assert back["recall"]["whose"].startswith("a fresh run of it") and back["recall"]["run_id"] == fresh["beside"]["run_id"]
+    assert agent.course_now("angles")["recall"]["run_id"] == fresh["beside"]["run_id"]
 
 
 def test_the_server_offers_the_two_course_tools(tmp_path):

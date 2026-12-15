@@ -273,10 +273,11 @@ lessons:
 
       - challenge: >-
           Go back to your first circuit of this lesson, the one with a fixed angle. Set its angle so that the
-          qubit gives 1 in about 60% of the shots. Your curve has what you need.
+          qubit gives 1 in about 60% of the shots. Your curve, shown again above, has what you need.
         from: quarter-turn
+        recall: dial
         hints:
-          - Your curve has the share of 1s at nine angles. Between which two of them does 60% fall?
+          - The curve above has the share of 1s at nine angles. Between which two of them does 60% fall?
           - 60% falls between π/2, which gave about half, and 5π/8, which gave about 70%. Try an angle between those two.
         passes_when: {share_of: "1", near: 0.6, within: 0.05}
         solution: dial-sixty
@@ -366,11 +367,12 @@ lessons:
 
       - challenge: >-
           Find the angle at which the Z average is 0.5. Two things you already have will get you there: the
-          pair above, and your curve from lesson 3, which shows the share of 1s at each angle. Ask in this
-          form, with an angle of your choosing: "Estimate Z at an angle of ...".
+          pair above, and your curve from lesson 3, shown again above, which gives the share of 1s at each
+          angle. Ask in this form, with an angle of your choosing: "Estimate Z at an angle of ...".
         from: average
+        recall: dial
         hints:
-          - An average of 0.5 is 1 in a quarter of the shots. Where is a quarter on your curve from lesson 3?
+          - An average of 0.5 is 1 in a quarter of the shots. Where is a quarter on the curve from lesson 3, shown above?
           - A quarter lies between two of your points, the angles π/4 and 3π/8. Try an angle between those two.
         passes_when: {of: z, near: 0.5, within: 0.02}
         solution: average-half
@@ -432,7 +434,10 @@ lessons:
             would get its likelier answer about 85 times in 100.
           - At no angle are both averages 1.
 
-      - check: Pick any one angle from your table. Square its two averages and add them. What do you get?
+      - check: >-
+          Pick any one angle from your table of the two averages, shown again above. Square its two averages
+          and add them. What do you get?
+        recall: two-questions
         choices: ["1, whichever angle you pick", "a different number at each angle", "0, whichever angle you pick"]
         answer: 1, whichever angle you pick
         hints:
@@ -470,7 +475,7 @@ lessons:
         shows: {outcomes: ["0"]}
         notice:
           - One state, prepared the same way each time. Asked Z, it tosses a coin. Asked X, it gives the same answer every time.
-          - "That is your table again: at π/2 the Z average was 0 and the X average was 1."
+          - "That is what your table of the two averages said: at π/2 the Z average was 0 and the X average was 1."
 
       - experiment: disturbed
         from: ask-x
@@ -499,13 +504,16 @@ lessons:
             All four answers appear, about a quarter each. The X answer is now 0 in about half of the shots
             and 1 in the other half. The only change was asking Z first.
 
-      - check: Why is the X answer no longer certain? Your table of averages has what you need.
+      - check: >-
+          Why is the X answer no longer certain? Your table of the two averages, shown again above, has what
+          you need.
+        recall: two-questions
         passes_when: >-
           Says that the first measurement left the qubit definitely 0 or definitely 1, and that a qubit which
           is definitely 0 or 1 has an X average of 0, a coin toss about X.
         hints:
           - After the first measurement has given its answer, what state is the qubit in?
-          - In your table, what is the X average of a qubit that is definitely 0?
+          - In the table above, an angle of 0 is a qubit that is definitely 0. What is its X average?
 
       - tell: |
           Measuring is not a passive look. It leaves the qubit in a state that fits the answer it gave, and
@@ -540,7 +548,8 @@ lessons:
 
       - check: >-
           A machine makes a glove pair: 00 on half of its runs and 11 on the other half. Could the histogram
-          of lesson 2 tell this pair from a Bell pair? Say why.
+          of the Bell pair from lesson 2, shown again above, tell this pair from a Bell pair? Say why.
+        recall: bell
         passes_when: >-
           Says no: both give only 00 and 11, about half each, so that histogram cannot tell them apart.
         hints:

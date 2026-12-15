@@ -235,9 +235,12 @@ def test_a_rule_that_is_not_well_formed_and_the_keys_format_2_adds(tmp_path):
         "lesson two-qubits, step 8 (challenge).hints: [] should be non-empty"]
     one[5]["shows"], two[7]["passes_when"] = {"outcomes": ["0", "1"]}, {"outcomes": ["01", "10"]}
     del two[7]["hints"]
+    two[2]["recall"] = "bell"                                     # a result the student has not seen yet
+    two[7]["recall"] = "two-coins"                                # one they have
     assert [f"{where}: {message}" for where, message in course.script_problems(script, names)] == [
         "lesson one-qubit, step 2 (experiment coin): beside: 'not-a-coin' is not an experiment that comes before this one",
-        "lesson one-qubit, step 3 (experiment not-a-coin): beside: 'bell-disagree' is not an experiment that comes before this one"]
+        "lesson one-qubit, step 3 (experiment not-a-coin): beside: 'bell-disagree' is not an experiment that comes before this one",
+        "lesson two-qubits, step 3 (check): recall: 'bell' is not an experiment that comes before this step"]
 
 
 DIAL = """qwl: "0.3"

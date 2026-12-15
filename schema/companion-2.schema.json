@@ -144,6 +144,11 @@
                       "minItems": 1,
                       "description": "Smaller steps, each smaller than the last, handed out one at a time when the student asks for a hint."
                     },
+                    "recall": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "description": "An earlier experiment whose result this step leans on: its run is shown to the student again with the step, since they may have to scroll far to find it."
+                    },
                     "beside": {
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_-]*$",
@@ -385,6 +390,11 @@
                       },
                       "minItems": 1,
                       "description": "Smaller steps, each smaller than the last, handed out one at a time when the student asks for a hint."
+                    },
+                    "recall": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "description": "An earlier experiment whose result this step leans on: its run is shown to the student again with the step, since they may have to scroll far to find it."
                     }
                   },
                   "oneOf": [
@@ -447,6 +457,11 @@
                       },
                       "minItems": 1,
                       "description": "Smaller steps, each smaller than the last, handed out one at a time when the student asks for a hint."
+                    },
+                    "recall": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "description": "An earlier experiment whose result this step leans on: its run is shown to the student again with the step, since they may have to scroll far to find it."
                     },
                     "passes_when": {
                       "oneOf": [

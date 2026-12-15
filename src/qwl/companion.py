@@ -512,6 +512,7 @@ def _presented(read, rec, back) -> dict:
         out.update(phase="request", request=step["request"], wording=step["wording"])
         start = step.get("from")
         build = _BUILD_ASKED if _estimates(read, step["experiment"]) else _BUILD
+        opening += _recalled(read, rec, step, out)
         if start:
             out["starts_from"] = _workload(read, start)
         if step["wording"] == "given":
@@ -533,17 +534,20 @@ def _presented(read, rec, back) -> dict:
                            "them so. " + build + _HINT)
     elif k == "check" and "choices" in step:
         out.update(question=step["check"], choices=step["choices"])
+        opening += _recalled(read, rec, step, out)
         out["next"] = (opening + "ask the question as a clickable question with exactly these choices, and wait. Call "
                        "qwl_course_step with the one they pick as 'choice'. You are not told the answer: do not "
                        "say which you think it is.")
     elif k == "check":
         out.update(question=step["check"], passes_when=step["passes_when"])
+        opening += _recalled(read, rec, step, out)
         out["next"] = (opening + "ask the question, and wait for the student's own words. 'passes_when' is for you "
                        "and is not to be told to them: it says what a passing answer has to contain. Judge their "
                        "answer against it. Call qwl_course_step with met=true if it meets the rule, met=false if "
                        "not, and their words as 'answer'.")
     else:
         out.update(goal=step["challenge"])
+        opening += _recalled(read, rec, step, out)
         if "from" in step:
             out["starts_from"] = _workload(read, step["from"])
         passes = _windows(step["passes_when"])
@@ -871,42 +875,66 @@ _OPEN = ("Begin your reply with the sentence in 'open_with', as it is and in bol
 _SHOW_RUN = "Show the histogram (qwl_plot with kind histogram and the run's run_id) with its table of counts. "
 
 
-def _show(outputs) -> str:
-    """How to show a run, by what it gave: counts as a histogram, a sweep as a curve, a number as itself."""
+def _show(outputs, run="the run's") -> str:
+    """How to show a run, by what it gave: counts as a histogram, a sweep as a curve, a number as itself.
+    ``run`` says whose run_id the pictures are drawn from."""
     swept = [v for v in outputs.values() if isinstance(v, list) and v]
     said = []
     if any(course._is_counts(v) for v in outputs.values()):
-        said.append(_SHOW_RUN)
+        said.append(_SHOW_RUN.replace("the run's", run))
     if swept:
-        said.append("Show the sweep as a curve (qwl_plot with kind sweep and the run's run_id), with a table under "
+        said.append(f"Show the sweep as a curve (qwl_plot with kind sweep and {run} run_id), with a table under "
                     "it that has a row for each value swept"
                     + (" and a column for the step from each value to the next. "
                        if any(course._is_sweep(v, course._is_counts) for v in swept) else ". "))
     if any(course._is_number(v) for v in outputs.values()):
         said.append("Say the number the run gave ('outputs'), rounded as a person would say it"
                     + (", in a small table. " if sum(course._is_number(v) for v in outputs.values()) > 1 else ". "))
-    return "".join(said) or _SHOW_RUN
+    return "".join(said) or _SHOW_RUN.replace("the run's", run)
 
 
 def _earlier(read, rec, name) -> dict:
-    """The run of an earlier experiment, to show beside a new one: the student's own, from the record, or where
-    this session has none of theirs (they came back by naming the lesson) a fresh run of that workload."""
+    """The run of an earlier experiment, to show beside a new one or again with a step that leans on it: the
+    student's own, from the record, or where this session has none of theirs (they came back by naming the
+    lesson) a fresh run of that workload, which the record then keeps so that it is the one shown each time."""
     from . import agent
+
+    def kept(run_id):
+        try:
+            return json.loads((pathlib.Path(agent._locate(run_id)[1]) / "outputs.json").read_text())
+        except (agent.ToolError, OSError, ValueError):
+            return None                         # the run is gone from this machine: run it again
 
     for lesson in read["script"]["lessons"]:
         for n, one in enumerate(lesson["steps"], 1):
             run_id = (rec["lessons"].get(lesson["id"], {}).get("steps", {}).get(str(n), {}).get("run_id")
                       if course.kind(one) == "experiment" and one["experiment"] == name else None)
-            if run_id:
-                try:
-                    kept = pathlib.Path(agent._locate(run_id)[1]) / "outputs.json"
-                    return {"experiment": name, "run_id": run_id, "outputs": json.loads(kept.read_text()),
-                            "whose": "the student's own run of it"}
-                except (agent.ToolError, OSError, ValueError):
-                    pass                        # the run is gone from this machine: run it again
-    ran = _run(path=str(read["workloads"][name]))
-    return {"experiment": name, "run_id": ran["run_id"], "outputs": ran["outputs"],
-            "whose": "a fresh run of it, since this session has none of the student's"}
+            outputs = kept(run_id) if run_id else None
+            if outputs is not None:
+                return {"experiment": name, "run_id": run_id, "outputs": outputs,
+                        "whose": "the student's own run of it"}
+    fresh = "a fresh run of it, since this session has none of the student's"
+    run_id = rec.get("recalled", {}).get(name)
+    outputs = kept(run_id) if run_id else None
+    if outputs is None:
+        ran = _run(path=str(read["workloads"][name]))
+        run_id, outputs = ran["run_id"], ran["outputs"]
+        rec.setdefault("recalled", {})[name] = run_id
+        _save_record(rec)
+    return {"experiment": name, "run_id": run_id, "outputs": outputs, "whose": fresh}
+
+
+def _recalled(read, rec, step, out) -> str:
+    """A step that leans on an earlier result shows it again: the instruction for it, with the run in
+    ``out['recall']``. '' for a step that recalls nothing."""
+    if "recall" not in step:
+        return ""
+    out["recall"] = _earlier(read, rec, step["recall"])
+    shown = _show(out["recall"]["outputs"], run="the 'recall' run's")
+    return ("show the student again the result this step leans on, the run in 'recall' of the earlier experiment "
+            f"'{step['recall']}' ({out['recall']['whose']}: say whose it is): " + shown[0].lower() + shown[1:]
+            + "Say in a line which result it is. It is not to be left out: they would have to scroll a long way to "
+              "find it. Then ")
 # A circuit a student has just made is shown to them, as its document and its drawing, before anything is said of it.
 _SHOW_BUILT = ("First show the student the circuit their change made: the document you sent, as a yaml block, and its "
                "drawing (qwl_draw with that document and image png). ")

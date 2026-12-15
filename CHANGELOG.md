@@ -92,7 +92,7 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   choice is shown in the script's words alone; after a wrong click the student is asked a smaller question
   in their own words; a hint asked for comes from the tool; a sweep is shown as a curve with its table; a
   number that is judged is said with what it had to fall in.
-* **A guide, `courses/writing-a-course.md`**: what to put in each kind of step, six rules for writing a
+* **A guide, `courses/writing-a-course.md`**: what to put in each kind of step, rules for writing a
   lesson, how to choose a number's window, and how to take a lesson by hand before it is released.
 * `qwl course check` passes an experiment that estimates and starts from a workload with the same circuit,
   where the questions asked differ: the change a student makes is then to the question.
@@ -115,6 +115,13 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   it as YAML with no drawing, which is hard to picture. Whenever a circuit's document is shown, or a student
   is asked to look at a circuit, change it or start from it, its drawing is shown too, and first where the
   step starts from it. That holds for a circuit seen before and for a try that left the circuit as it was.
+* **A step that leans on an earlier result shows it again.** A check had pointed at "your table of averages"
+  from three steps before, which had scrolled away. A course's script has a new key, `recall`, on an
+  experiment, a check or a challenge: the earlier experiment whose result the step leans on. The tools give
+  that run with the step, the student's own or a fresh one where the session has none, and tell Claude to
+  show it before the question. Five steps of lessons 3 to 6 name one, and say "shown again above". The
+  schema file and `courses/README.md` have the key, and the guide to writing a course has a seventh rule:
+  point only at what the student can see.
 
 ## 0.3.10 (2026-12-14)
 

@@ -65,6 +65,8 @@ _ONE_RULE = {"oneOf": [COUNTS_RULE, NUMBER_RULE]}
 RULE = {"oneOf": [COUNTS_RULE, NUMBER_RULE, {"type": "array", "items": _ONE_RULE, "minItems": 1}]}
 _HINTS = {**_TEXTS, "description": "Smaller steps, each smaller than the last, handed out one at a time when the "
                                    "student asks for a hint."}
+_RECALL = {**_NAME, "description": "An earlier experiment whose result this step leans on: its run is shown to the "
+                                   "student again with the step, since they may have to scroll far to find it."}
 
 _TELL = {"type": "object", "additionalProperties": False, "required": ["tell"],
          "properties": {"tell": {**_TEXT, "description": "An idea, in the words the student is shown."}}}
@@ -81,6 +83,7 @@ _EXPERIMENT = {
                                          "circuit. Without it the circuit is new."},
         "reading": {**_TEXTS, "description": "Said when the circuit is shown, before it is run."},
         "hints": _HINTS,
+        "recall": _RECALL,
         "beside": {**_NAME, "description": "An earlier experiment whose run is given again with this one's, to "
                                            "compare the two."},
         "predict": {**_TEXT, "description": "Asked once the circuit is shown and before it is run."},
@@ -99,6 +102,7 @@ _CHECK = {
         "answer": {**_TEXT, "description": "With choices: the right one."},
         "passes_when": {**_TEXT, "description": "Without choices: what a passing answer has to contain."},
         "hints": _HINTS,
+        "recall": _RECALL,
     },
     "oneOf": [{"required": ["choices", "answer"], "not": {"required": ["passes_when"]}},
               {"required": ["passes_when"], "not": {"anyOf": [{"required": ["choices"]}, {"required": ["answer"]}]}}],
@@ -109,6 +113,7 @@ _CHALLENGE = {
         "challenge": {**_TEXT, "description": "The result to reach, as the student is told it."},
         "from": {**_NAME, "description": "The workload whose circuit the student starts from."},
         "hints": _HINTS,
+        "recall": _RECALL,
         "passes_when": {**RULE, "description": "What a run has to show to pass."},
         "solution": {**_NAME, "description": "A workload that passes, for the check of the course."},
     },
@@ -275,6 +280,8 @@ def script_problems(script, workloads=()) -> list:
         seen.append(name)
         for n, step in enumerate(lesson["steps"], 1):
             at, k = _at(name, n, step), kind(step)
+            if "recall" in step and step["recall"] not in run_before:
+                out.append((at, f"recall: '{step['recall']}' is not an experiment that comes before this step"))
             for key in {"experiment": ("experiment", "from"), "challenge": ("from", "solution")}.get(k, ()):
                 if key in step and step[key] not in workloads:
                     out.append((at, f"{key}: there is no workloads/{step[key]}.qwl.yaml"))

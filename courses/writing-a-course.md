@@ -30,7 +30,7 @@ Outline it first as a table of steps, one line each, and play it by hand with so
 out: you as the companion, working only from the outline. Both lessons that were first written without
 that had to be changed after it.
 
-## Six rules
+## Seven rules
 
 **1. The first request of a new kind is given.** A request that needs words the student has never put in a
 request (a parameter, an estimate) is `wording: given`, with the sentence to send. The next of its kind is
@@ -56,6 +56,12 @@ curve from lesson 3"), and give the form of the request where that form is new (
 
 **6. A number has a window.** A challenge on a number tells the student what passes, and the engine says it
 for you from the rule. Choose the number and the window as "Numbers and chance" below says.
+
+**7. Point only at what the student can see.** A conversation scrolls. By the time a step asks about "your
+table" or "the circuit", that table or circuit is a long way up, or in another lesson. A step that starts
+from a circuit has it shown again by `from`. A step that leans on an earlier result names it with `recall`,
+and the companion shows it again before the question. Write "shown again above", and say which it is ("your
+curve from lesson 3"). A hint that points at a table points at one the step has just shown.
 
 ## Writing each kind of step
 

@@ -157,6 +157,7 @@ has been run.
 | `shows` | What the run shows, which makes `outcome` the right choice (below). The check of a course runs the workload and holds the script to this. |
 | `notice` | Said after the run. |
 | `hints` | Smaller steps for a student who asks for a hint (below). |
+| `recall` | An earlier experiment whose result this step leans on (below). |
 | `beside` | An earlier experiment whose run is given again with this one's, so that the two can be compared: lesson 4's exact averages beside the averages worked out from lesson 3's counts. |
 
 ### `check`
@@ -173,7 +174,7 @@ has been run.
 A question with a right answer, of one of two kinds. With `choices` and `answer` it is a clickable
 question, and no judgement is needed. With `passes_when` the student types an answer, and Claude judges it
 against the rule, which says what a passing answer has to contain. How strict the check is depends on how
-the rule is written. Done when the answer is right. A check can carry `hints` (below). After a wrong
+the rule is written. Done when the answer is right. A check can carry `hints` and `recall` (below). After a wrong
 click the companion does not show the same choices again at once: it asks a smaller question, for the
 student to answer in their own words.
 
@@ -197,6 +198,7 @@ when a run passes. Where the rule is about a number, the student is told what pa
 | `passes_when` | What a run has to show (below). |
 | `solution` | A workload that passes, for the check of a course. |
 | `hints` | Smaller steps for a student who asks for a hint (below). |
+| `recall` | An earlier experiment whose result this step leans on (below). |
 
 What a student needs to know and cannot work out, such as a gate they have not met, goes in a `tell`
 before the challenge.
@@ -268,6 +270,25 @@ challenge no hint is the change to make.
 A step the student words themselves, and a challenge, say that a hint can be asked for. The hints are
 handed out one at a time, and asking is not a try. Where a step has none left, or none written, the
 companion gives a smaller step of its own, which is never the request, the answer or the change to make.
+
+### An earlier result, shown again
+
+```yaml
+- check: >-
+    Pick any one angle from your table of the two averages, shown again above. Square its two averages
+    and add them. What do you get?
+  recall: two-questions
+  choices: ["1, whichever angle you pick", "a different number at each angle", "0, whichever angle you pick"]
+  answer: 1, whichever angle you pick
+```
+
+A step that leans on the result of an earlier experiment names it with `recall`. The companion then shows
+that result again before the question or the goal: the histogram, the curve with its table, or the
+numbers. It is the student's own run where this session has it, and a fresh run of the same workload
+where it does not. By the time a step asks about "your table", the table is a long way up the conversation,
+or in another lesson; write "shown again above", and never point at what the student would have to scroll
+to find. `recall` goes on an experiment, a check or a challenge, and names an experiment that comes before
+the step.
 
 ### What the student asks for
 

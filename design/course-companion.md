@@ -112,6 +112,15 @@ circuit is never shown as its document alone. The step that starts from a circui
 first and the document under it, and the one place the engine had said to leave a drawing out, a try at a
 challenge that changes the task alone, now asks for it too.
 
+**"Your table" had scrolled off the page** (2026-12-15, the owner taking lesson 5). A check and its hints
+leaned on "your table of averages" from three steps earlier, and the owner had to ask to be shown it: "We
+need to make sure that we're referring to things that they can see, whether we recreate it or reference it
+better." It is the fault of "the circuit on screen" again, for a result. Fixed in the format: a step can
+name the earlier experiment it leans on (`recall`), and the engine gives that run with the step, to be
+shown again before the question: the student's own run, or a fresh one where the session has none, which
+the record then keeps so that the same one is shown each time. Five steps of lessons 3 to 6 name one. The
+rules for teaching say it in general: point only at what the student can see.
+
 ## Lessons 3 and 4, tried by hand
 
 On 2026-12-14, after the release of 0.3.10, lessons 3 and 4 were played by hand as lessons 1 and 2 had been:
