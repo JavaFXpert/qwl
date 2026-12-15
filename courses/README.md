@@ -4,6 +4,15 @@ A course is a folder that the QWL companion takes a student through, one step at
 session. [design/course-companion.md](../design/course-companion.md) has the design and its reasons. This
 page describes a course's folder and the format of its script.
 
+**Where the companion stands (QWL 0.3.11): experimental.** All six lessons of Part 1 are written and the
+tools teach them, and the owner's lessons with it in December 2026 did not go well. Three things are
+known. Claude, which speaks the lesson, has summed up or left out parts of it (a verdict, a paragraph, a
+drawing); the tools now give each reply as a list of parts in order, and whether that holds has not been
+seen in a session. Lessons 5 and 6 were rewritten after those lessons and have not been taken by a
+student since. And a conversation scrolls, so what a step leans on has to be shown again each time. A
+different way of presenting a lesson, as a page beside the conversation, is being considered; the
+[design](../design/course-companion.md) has the findings.
+
 **What is built today:** the format, the check of a course (`qwl course check`), the two tools that take a
 student through a course one step at a time and keep their place, `qwl_course` and `qwl_course_step`
 ([AGENTS-SETUP.md](../AGENTS-SETUP.md#the-tools)), the rules for teaching that go with them, and the line

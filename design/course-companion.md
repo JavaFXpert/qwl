@@ -1,17 +1,12 @@
 # A course companion: the design
 
-Status: agreed, and built and tried as far as item 4 of its order of implementation; released in QWL
-0.3.10. `qwl_draw` draws a circuit that cannot yet be run; a course's script has its format and its check,
-with lessons 1 and 2 of Part 1 written (courses/README.md); two tools take a student through a course one
-step at a time and keep their place; the rules for teaching, the line of QWL's standing rules that points
-to the tools, and the setup line that fetches Part 1 into a session are in; and the owner has taken the
-lessons with the real thing. Not yet built: lessons 3 to 6. They are designed ("Lessons 3 to 6", below),
-after lessons 3 and 4 were tried by hand on 2026-12-14; of that design, the picture of a curve (item 5),
-format 2 with its check (item 6), the engine's part (item 7) and the lessons themselves, with the guide
-"Writing a course" (item 8), are built. What remains is the owner's taking of lessons 3 to 6 with the real
-thing, which comes before a release. It was written
-against `main` at 0.3.9, after two lessons were tried by hand on 2026-12-12 (below). The owner made its
-decisions on 2026-12-12, 2026-12-13 and 2026-12-14; they are at the end.
+Status (2026-12-15, QWL 0.3.11): built as designed here, released as **experimental**, and under
+reconsideration. All six lessons of Part 1 are written and the two tools teach them. The owner took the
+lessons with the real thing on 2026-12-14 and 2026-12-15, and the testing did not go well: "The owner's
+lessons with the companion", below, has each finding in the owner's words and what was done about it. The
+last section, "Where this stands", says what is known, what is not, and what is being considered in its
+place. The owner made the design's decisions on 2026-12-12, 2026-12-13 and 2026-12-14; they are near the
+end.
 
 ## The problem
 
@@ -939,3 +934,36 @@ By the owner, on 2026-12-12 and 2026-12-13.
   and a check runs forwards before backwards: the changes with which lesson 4 was played a second time.
 * One script in a course's folder, in format 2. QWL 0.3.10 is not supported once the format is built:
   there are no users yet ("Format 2").
+
+## Where this stands
+
+Written on 2026-12-15, at the release of QWL 0.3.11.
+
+**What worked.** The engine keeps a student's place, hands out one step at a time and holds a step until
+it is done. It judges circuits, choices and runs, and gives nothing ahead of the step in hand. The check of
+a course holds a script to the simulator. None of the owner's findings was about these.
+
+**What did not.** The findings fall into three kinds.
+
+* **The lessons.** Four of the six were written without being played first, and two had to be rewritten
+  after a student took them. That is a fault of how they were written, and "Writing a course" has what was
+  learned.
+* **Claude speaks the lesson, and does not always speak all of it.** A right prediction was not called
+  right; a circuit was shown as its document alone; a paragraph the next step needed was announced and
+  never said. Each was answered with a firmer instruction, and the last with a list of the reply's parts
+  in order. The owner met the fault again after the first of those fixes. Whether the list holds has not
+  been seen in a session.
+* **A conversation scrolls.** A circuit or a table a step leans on is out of sight by the time it is
+  needed, so the engine now has it shown again each time, which makes each reply longer.
+
+**Not known.** Whether Claude follows a reply's parts in order; how lessons 5 and 6 read to a student as
+rewritten; how long a lesson takes with everything shown again.
+
+**What is being considered.** The second and third kinds have one root: the lesson is re-voiced by a model
+into a conversation. A lesson shown as a page beside the conversation would say its words exactly, keep
+the circuit in view, and answer a click at once, with Claude there to build circuits from requests, give
+hints and answer questions. The same script and engine could drive it. The owner also raised the standards
+for packaged courses (SCORM, and its successors xAPI, cmi5 and LTI): those are for launching a course from
+a learning management system and reporting progress to it, which is a separate question from how a lesson
+is presented, and would matter if the courses are to be taken and tracked there. Nothing is decided,
+including who the students are and where they will take a course.

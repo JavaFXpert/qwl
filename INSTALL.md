@@ -67,8 +67,8 @@ each checked-out repository an untracked `.mcp.json` that starts the QWL server.
 
 ```bash
 #!/bin/bash
-# QWL version: a branch (main) or a release tag such as v0.3.10
-QWL_REF=v0.3.10
+# QWL version: a branch (main) or a release tag such as v0.3.11
+QWL_REF=v0.3.11
 export PATH="$HOME/.local/bin:$PATH"
 uv tool install "qwl[ibm] @ git+https://github.com/JavaFXpert/qwl@$QWL_REF" || true
 # Graphviz, which draws machine maps (a quantum computer's gate map or error map)
@@ -233,12 +233,13 @@ message box, to the right of the repository menu.
 
 ## Where next
 
-* **Take the course with Claude as your companion.** In a session in this environment, say
+* **Take the course with Claude as your companion (experimental).** In a session in this environment, say
   `Start the Foundations course`. Claude takes you through it one step at a time: you ask for each
   circuit, predict what it will do, and see it run. Your place is kept for as long as the session
   lasts. In a later session, say where you are, such as `Continue the Foundations course from
   lesson 2`, and that lesson begins. The same words take a lesson again.
-  Part 1 has six lessons, each about fifteen minutes; [courses/](courses/README.md) has more.
+  Part 1 has six lessons, each about fifteen minutes. The companion is unfinished: it can drop or sum up
+  parts of a lesson, and its later lessons are new. [courses/](courses/README.md) says where it stands.
 * [The course](tutorials/README.md), to read: quantum computing from the first qubit, one request to
   Claude at a time.
 * [TUTORIAL.md](TUTORIAL.md): the QWL language itself, for people who want to write it by hand.
