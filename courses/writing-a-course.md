@@ -27,10 +27,10 @@ A lesson is about fifteen minutes and one idea, with three or four new words. It
 5. a closing `tell` that says what was just learned.
 
 Outline it first as a table of steps, one line each, and play it by hand with someone before writing it
-out: you as the companion, working only from the outline. Both lessons that were first written without
-that had to be changed after it.
+out: you as the companion, working only from the outline. Every lesson of Part 1 that was written without
+that had to be rewritten after a student took it.
 
-## Seven rules
+## Eleven rules
 
 **1. The first request of a new kind is given.** A request that needs words the student has never put in a
 request (a parameter, an estimate) is `wording: given`, with the sentence to send. The next of its kind is
@@ -59,9 +59,25 @@ for you from the rule. Choose the number and the window as "Numbers and chance" 
 
 **7. Point only at what the student can see.** A conversation scrolls. By the time a step asks about "your
 table" or "the circuit", that table or circuit is a long way up, or in another lesson. A step that starts
-from a circuit has it shown again by `from`. A step that leans on an earlier result names it with `recall`,
-and the companion shows it again before the question. Write "shown again above", and say which it is ("your
+from a circuit has it shown again by `from`. A step that leans on a circuit or a result names it with
+`recall`, and the companion shows it before the question. Write "shown above", and say which it is ("your
 curve from lesson 3"). A hint that points at a table points at one the step has just shown.
+
+**8. Show a fact; do not cite a lesson.** "Lesson 5 gives a way to find out" hands a student a conclusion
+from another day. Where a step needs a fact from an earlier lesson, show the circuit and the run that
+established it (`recall`), or have the student run a thirty-second experiment that shows it again.
+
+**9. Say it in the words of what the student did.** "An H gate just before the measurement" is something a
+student has done. "Asked X" and "a glove pair of the 11 kind" are an author's shorthand, each defined once
+and then used as if everyday. Name a thing after the student has seen it, and keep one word for one
+thing: in Part 1 a *shot* is one go and a *run* is a thousand of them, and a lesson that called a shot a
+run lost its student.
+
+**10. One change at a time, to a circuit that is shown.** No step asks for a circuit of several parts from
+scratch after the first lessons. Each starts from a circuit drawn with the step and changes one thing.
+
+**11. Run it before you conclude from it.** "That is true of every state" does not follow from nine
+angles. Say what the student saw, and say plainly when the rest is to be taken on trust for now.
 
 ## Writing each kind of step
 
@@ -148,6 +164,15 @@ is true and interesting and not needed for the next step.
 * A workload is a whole QWL document with its task and its output, named as the file is.
 * Keep to circuits and counts until a lesson needs more. A workload that names code is checked and taught
   only where the person who runs QWL allows it ([README.md](README.md), "Checking a course").
+
+## A cold read
+
+Before a student's time is spent, have the lesson read by someone who has not seen it: a person, or a
+fresh AI agent given nothing but what a student is shown, in order (the words, and a note of each picture
+that appears), after the lessons before it. Ask them, as a beginner, for every word used as if known,
+everything pointed at that is not shown at that moment, every place they could not tell what to type,
+every conclusion that goes further than what was run, and every answer given away before its question.
+A cold read of lessons 5 and 6 of Part 1 found a dozen such faults in each, and changed the order of both.
 
 ## Check it, then take it
 

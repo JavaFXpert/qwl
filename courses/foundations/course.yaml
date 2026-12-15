@@ -116,9 +116,11 @@ lessons:
     steps:
       - tell: |
           Two qubits give two-character answers: `00`, `01`, `10` or `11`. If the two qubits have nothing to
-          do with each other, each behaves as the single qubit did in lesson 1.
+          do with each other, each behaves as the single qubit did in lesson 1. That circuit and a run of it
+          are shown below.
 
       - experiment: two-coins
+        recall: coin
         request: Two qubits that have nothing to do with each other, each put through an H gate.
         wording: own
         hints:
@@ -390,80 +392,29 @@ lessons:
           to the last digit a computer keeps.
 
   - id: two-questions
-    title: Two questions you cannot both settle
+    title: A second question to ask a qubit
     after: one-number
-    goal: Say what the uncertainty principle is, and show that a measurement changes a qubit.
-    new_words: [X, uncertainty principle]
+    goal: Ask a qubit two different questions, and show that asking one changes the answer to the other.
+    new_words: [Z question, X question, uncertainty principle]
     steps:
       - tell: |
-          Every measurement so far has put the same question to a qubit: "are you 0 or 1?" That question is Z.
-          It is not the only one a qubit can be asked.
+          Every measurement so far has asked a qubit the same question: "are you 0 or 1?" Call that question
+          **Z**.
 
-          Another is called **X**. Like Z it has two possible answers, and like Z its average runs from +1 to
-          −1. A qubit is *sure* of a question when that average is +1 or −1: it gives the same answer every
-          time.
+          There is a second question a qubit can be asked, called **X**. It shares its letter with the X gate
+          of lesson 2, the flip, and it is a different thing. You ask X by putting an H gate just before the
+          measurement. The meter still prints 0 or 1, and they are then the two answers to X.
 
-          Is there a state that is sure of both? The dial from lesson 3 passes through every state between
-          always-0 and always-1, so we can look.
-
-      - experiment: two-questions
-        from: average
-        request: The averages of both questions, Z and X, for the dial at the same nine angles.
-        wording: own
-        hints:
-          - Your request in lesson 4 estimated one question, Z. This one names two.
-          - "Ask: estimate the expectation values of Z and of X for the dial, at the same nine angles."
-        reading:
-          - >-
-            `observables` has two entries now, and the task lists both: `observables: [z, x]`. One task asks
-            two questions of the same circuit, and the result has a list for each.
-        predict: >-
-          At an angle of 0 the qubit gives 0 every time, so it is sure of Z. Among the nine angles, is there
-          one at which it is sure of both Z and X?
-        choices: ["yes, at π/4", "yes, at π/2", "no, at none of them"]
-        outcome: no, at none of them
-        shows:
-          - {of: z, near: [1, 0.924, 0.707, 0.383, 0, -0.383, -0.707, -0.924, -1], within: 0.001}
-          - {of: x, near: [0, 0.383, 0.707, 0.924, 1, 0.924, 0.707, 0.383, 0], within: 0.001}
-        notice:
-          - >-
-            At an angle of 0 the qubit is sure of Z and has nothing to say about X: the averages are 1 and 0.
-            At π/2 it is the other way round.
-          - >-
-            In between it is partly sure of each. At π/4 both averages are 0.707, which means either question
-            would get its likelier answer about 85 times in 100.
-          - At no angle are both averages 1.
-
-      - check: >-
-          Pick any one angle from your table of the two averages, shown again above. Square its two averages
-          and add them. What do you get?
-        recall: two-questions
-        choices: ["1, whichever angle you pick", "a different number at each angle", "0, whichever angle you pick"]
-        answer: 1, whichever angle you pick
-        hints:
-          - "Try the angle π/4: both averages are 0.707, and 0.707 × 0.707 is 0.5."
-
-      - tell: |
-          Certainty is a fixed budget, and the dial only moves it from one question to the other. This is the
-          **uncertainty principle**, and it is worth being exact about what it says.
-
-          * **It is not about clumsy instruments.** These numbers come from a perfect simulator. Nothing was
-            disturbed, blurred or misread. There is no state of a qubit that answers both questions with
-            certainty, so no instrument could find one.
-          * **It is not about hidden answers.** Lesson 1 already spoke against that: a state that gives a coin
-            toss to Z is not secretly 0 or secretly 1, or two H gates could not bring it back to 0 every time.
-          * **It is about pairs of questions.** Z and X are such a pair. In 1927 Werner Heisenberg found the
-            first: where a particle is, and how fast it is moving.
-
-          Those averages were calculated. To see the same thing in counts, you need a way to ask X in a
-          circuit. It takes one extra gate: an H just before the measurement.
+          Try it on a state you know: your first circuit of lesson 3, shown below with a run of it. Measured
+          directly, which is asking Z, it gave about half each.
 
       - experiment: ask-x
         from: quarter-turn
-        request: "Your first circuit of lesson 3, the qubit at π/2, asked the X question: an H gate just before its measurement."
+        recall: quarter-turn
+        request: "The circuit shown above, asked X in place of Z: an H gate just before the measurement."
         wording: own
         hints:
-          - The circuit shown above has an RY gate and a measurement. What goes between them?
+          - The circuit above has an RY gate and a measurement. The new gate goes between them.
           - "Ask: add an H gate after the RY gate, before the measurement."
         reading:
           - >-
@@ -474,61 +425,147 @@ lessons:
         outcome: 0 every time
         shows: {outcomes: ["0"]}
         notice:
-          - One state, prepared the same way each time. Asked Z, it tosses a coin. Asked X, it gives the same answer every time.
-          - "That is what your table of the two averages said: at π/2 the Z average was 0 and the X average was 1."
+          - The same state, prepared the same way each time. Asked Z, it tosses a coin. Asked X, it gives the same answer every time.
+          - "Call that being *sure* of a question. This state is sure of X, and a coin toss on Z."
 
-      - experiment: disturbed
-        from: ask-x
-        request: >-
-          Both questions put to the same qubit, one after the other: a measurement right after the RY gate as
-          well, into a bit of its own, before the H and the last measurement.
+      - tell: |
+          Now the other way round. A qubit left at 0 is sure of Z: measured directly it gives 0 every time.
+          What does it say to X?
+
+          You have already run that. Asking X is an H gate and then the measurement, and on a qubit left at 0
+          that is the very first circuit you made, in lesson 1. It is shown below with a run of it.
+
+      - check: The circuit shown above asks X of a qubit that is simply 0. What does that qubit answer?
+        recall: coin
+        choices: ["0 every time", "about half 0 and half 1", "1 every time"]
+        answer: about half 0 and half 1
+        hints:
+          - Look at the run shown with the circuit. How many of its 1000 shots gave 0?
+
+      - tell: |
+          So here are two states. One is sure of Z and a coin toss on X. The other is sure of X and a coin
+          toss on Z. Is there a state that is sure of both?
+
+          Your dial from lesson 3 passes through the states in between, so we can look. To compare them, use
+          the average of lesson 4: score an answer of 0 as +1 and an answer of 1 as −1. A qubit that is sure
+          of a question has an average of +1 or −1 for it, and a coin toss has an average of 0. `estimate`
+          works out both averages for you.
+
+      - experiment: two-questions
+        from: average
+        request: "The circuit shown above estimates the Z average at nine angles. The goal is the X average as well, at the same angles."
         wording: own
         hints:
-          - The circuit asks X at its end. Where does a Z question go so that it comes first?
-          - "Ask: measure the qubit right after the RY gate too, into its own bit, and keep the H and the last measurement."
+          - The task above names one question, Z. Yours names two.
+          - "Ask: estimate X as well as Z."
+        reading:
+          - >-
+            `observables` has two entries now, and the task lists both: `observables: [z, x]`. One task asks
+            two questions of the same circuit, and the result has a list for each.
+        predict: >-
+          At an angle of 0 the qubit is sure of Z, and at π/2 it is sure of X. Among the nine angles, is there
+          one at which it is sure of both: both averages 1?
+        choices: ["yes, at π/4", "yes, at π/2", "no, at none of them"]
+        outcome: no, at none of them
+        shows:
+          - {of: z, near: [1, 0.924, 0.707, 0.383, 0, -0.383, -0.707, -0.924, -1], within: 0.001}
+          - {of: x, near: [0, 0.383, 0.707, 0.924, 1, 0.924, 0.707, 0.383, 0], within: 0.001}
+        notice:
+          - "At an angle of 0 the averages are 1 for Z and 0 for X: sure of Z, a coin toss on X. At π/2 it is the other way round."
+          - >-
+            In between, the qubit is partly sure of each. At π/4 both averages are 0.707, which is the +1
+            answer in about 85 shots of 100.
+          - >-
+            None of your nine angles is sure of both, and no angle between them is either. That is true of
+            every state a qubit can be in. This run does not prove it; take it on trust for now.
+          - "The more sure a qubit is of one question, the less sure it is of the other. That is the **uncertainty principle**."
+
+      - tell: |
+          One more thing about measuring, which the rest of this lesson needs. A measurement does not have to
+          come last in a circuit. Each measurement writes its answer into a bit, and a circuit with two
+          measurements needs two bits.
+
+      - experiment: measure-twice
+        from: quarter-turn
+        request: "Your first circuit of lesson 3, shown above, with its qubit measured twice in a row, each measurement into a bit of its own."
+        wording: own
+        hints:
+          - The circuit above ends with one measurement. Ask for one more after it.
+          - "Ask: measure the qubit a second time, into a second bit."
         reading:
           - >-
             `clbits: 2` gives the circuit two bits to write answers into. `measure: {0: 0}` writes qubit 0
-            into bit 0, and `measure: {0: 1}`, after the H, writes it into bit 1.
+            into bit 0, and `measure: {0: 1}` then writes it into bit 1.
           - >-
             Read each answer right to left, as in lesson 2. The right-hand character is the first
-            measurement, the Z question, and the left-hand one is the second, the X question.
+            measurement and the left-hand one is the second.
+        predict: The first measurement of this qubit is a coin toss. What will the second one give?
+        choices: ["a new coin toss, whatever the first gave", "the same as the first, every time", "the opposite of the first, every time"]
+        outcome: the same as the first, every time
+        shows: {outcomes: ["00", "11"], each_at_least: 0.4}
+        notice:
+          - Only `00` and `11` appear. The second measurement repeats the first, every time.
+          - >-
+            So a measurement is not a passive look. It leaves the qubit as the answer it gave: after answering
+            0, the qubit simply is 0.
+
+      - experiment: z-then-x
+        from: measure-twice
+        request: "The circuit shown above with an H gate between its two measurements, so that the first asks Z and the second asks X."
+        wording: own
+        hints:
+          - An H gate just before a measurement makes that measurement ask X. Which of the two measurements should it come before?
+          - "Ask: add an H gate between the two measurements."
+        reading:
+          - The first measurement asks Z. The H and the second measurement together ask X, of the same qubit.
         predict: >-
-          A moment ago this state answered X with 0 every time. Now Z is asked first. What will the X answer,
-          the left-hand character, be?
-        choices: ["0 every time, as before", "about half 0 and half 1", "the same as the Z answer every time"]
-        outcome: about half 0 and half 1
+          Asked X alone, this state answered 0 every time. Now Z is asked first. What will the X answer, the
+          left-hand character, be?
+        choices: ["0 every time, as before", "a coin toss, whatever the Z answer was", "a copy of the Z answer"]
+        outcome: a coin toss, whatever the Z answer was
         shows: {outcomes: ["00", "01", "10", "11"], each_at_least: 0.15}
         notice:
           - >-
-            All four answers appear, about a quarter each. The X answer is now 0 in about half of the shots
-            and 1 in the other half. The only change was asking Z first.
+            All four answers appear, about a quarter each. So the X answer, the left-hand character, is 0 in
+            about half of the shots and 1 in the other half, whichever answer Z gave.
+          - The only change from the circuit that was sure of X is that Z was asked first.
 
       - check: >-
-          Why is the X answer no longer certain? Your table of the two averages, shown again above, has what
-          you need.
-        recall: two-questions
+          Asked X alone, this state was sure. Asking Z first left it a coin toss on X. Why? The two runs shown
+          again above have what you need.
+        recall: [measure-twice, coin]
         passes_when: >-
-          Says that the first measurement left the qubit definitely 0 or definitely 1, and that a qubit which
-          is definitely 0 or 1 has an X average of 0, a coin toss about X.
+          Says that the first measurement left the qubit simply 0 or simply 1, and that a qubit which is
+          simply 0 or 1 gives a coin toss when asked X.
         hints:
-          - After the first measurement has given its answer, what state is the qubit in?
-          - In the table above, an angle of 0 is a qubit that is definitely 0. What is its X average?
+          - The first run shown above measured twice. What did it show about the state a measurement leaves the qubit in?
+          - The second run shown above asked X of a qubit that is simply 0. What did it answer?
 
       - tell: |
-          Measuring is not a passive look. It leaves the qubit in a state that fits the answer it gave, and
-          the certainty about the other question is gone.
+          Measuring leaves the qubit in a state that fits the answer it gave, so asking Z first changed what
+          X had to say.
 
-          It matters in practice. A circuit has to choose which question to ask at its end, and a good part of
-          designing an algorithm is arranging for the answer you want to be the one the final question can
-          read. And the fact that looking changes things is what lets two parties detect an eavesdropper on a
-          quantum link.
+          That matters in practice. A circuit has to choose which question to ask at its end, and a good part
+          of designing an algorithm is arranging for the answer you want to be one that the last measurement
+          can read.
 
     asides:
       - the maths: >-
-          For this circuit ⟨Z⟩ = cos θ and ⟨X⟩ = sin θ, and cos² + sin² = 1. A qubit has a third question of
-          the same kind, Y, and in general ⟨X⟩² + ⟨Y⟩² + ⟨Z⟩² can be at most 1. The RY dial keeps ⟨Y⟩ at 0, so
-          here the other two share the whole budget.
+          For the dial ⟨Z⟩ = cos θ and ⟨X⟩ = sin θ, and cos² + sin² = 1: square the two averages at any angle
+          and add them, and you get 1. A qubit has a third question of the same kind, Y, and in general
+          ⟨X⟩² + ⟨Y⟩² + ⟨Z⟩² can be at most 1. The RY dial keeps ⟨Y⟩ at 0, so here the other two share the
+          whole budget.
+      - not about clumsy instruments: >-
+          The averages came from a perfect simulator. Nothing was disturbed, blurred or misread. No state of
+          a qubit answers both questions with certainty, so no instrument could find one.
+      - not about hidden answers: >-
+          It is tempting to think the qubit really has an answer to both questions, which we cannot see
+          together. Lesson 1 spoke against that: a state that gives a coin toss to Z is not secretly 0 or
+          secretly 1, or two H gates in a row could not bring it back to 0 every time.
+      - where it comes from: >-
+          Z and X are one pair of questions that cannot both be settled. In 1927 Werner Heisenberg found the
+          first such pair: where a particle is, and how fast it is moving. The qubit version is the same law
+          in its smallest form, with two answers in place of a continuous range.
       - a picture: >-
           Plot each of the nine states with its X average across and its Z average up. The nine points lie on
           a circle of radius 1, and no point of a circle is at the top and at the far right at once.
@@ -536,150 +573,178 @@ lessons:
   - id: really-entangled
     title: Is it really entangled?
     after: two-questions
-    goal: Tell an entangled pair from a pair that only looks like one, with two questions.
-    new_words: [ZZ, XX]
+    goal: Tell an entangled pair from an ordinary pair that gives the same histogram.
+    new_words: [ordinary pair]
     steps:
       - tell: |
-          Lesson 2 left a question open. A Bell pair always gives `00` or `11`. But so would a much duller
-          pair: one that was simply made as `00` on some runs and as `11` on others.
+          In lesson 2 you made a pair of qubits that always agree: the Bell pair. It is the first circuit
+          shown below, with a run of it: only `00` and `11`. But two coins glued together would always agree
+          too.
 
-          Think of a pair of gloves posted in two boxes. Open one box, find the left glove, and you know the
-          other holds the right. Nothing strange has happened: each box had its glove all along.
+          So here is something much duller that gives the same answers. It uses the other two circuits shown
+          below. One leaves both qubits at 0, and gives `00` on every shot. The other flips both to 1 with X
+          gates, the flip gate of lesson 2, and gives `11` on every shot. For each shot, a heads-or-tails
+          toss decides which circuit is used: heads the first, tails the second.
+
+          Call that an **ordinary pair**. On every shot, each of its qubits simply is 0, or simply is 1.
 
       - check: >-
-          A machine makes a glove pair: 00 on half of its runs and 11 on the other half. Could the histogram
-          of the Bell pair from lesson 2, shown again above, tell this pair from a Bell pair? Say why.
-        recall: bell
-        passes_when: >-
-          Says no: both give only 00 and 11, about half each, so that histogram cannot tell them apart.
+          The ordinary pair is used for 1000 shots, with a toss choosing the circuit each time. What do the
+          1000 answers show?
+        recall: [bell, pair-zeros, pair-ones]
+        choices: ["only 00 and 11, about half each", "all four answers, about a quarter each", "only 00"]
+        answer: only 00 and 11, about half each
         hints:
-          - What would the glove pair's histogram look like over 1000 runs?
+          - Take one shot at a time. On a heads shot both qubits are left at 0. What two characters does measuring them give?
+          - Heads shots give 00 and tails shots give 11, and the toss lands each way about half the time.
 
       - tell: |
-          Lesson 5 gives a way to find out. A qubit that is definitely 0, or definitely 1, is clueless about
-          the X question. So ask X of both qubits: an H on each, just before the measurement.
+          Heads shots give `00` and tails shots give `11`, about 500 of each: the same histogram as your Bell
+          pair's. Measured directly, with no gates added, the two cannot be told apart.
 
-          Start with the gloves.
+          A circuit you build from gates alone, and measure only at its end, is entangled if it gives only
+          `00` and `11`. An ordinary pair is not one circuit: it is two, and a toss. How can results alone
+          tell them apart?
 
-      - experiment: gloves-x
-        request: "A glove pair of the 11 kind, asked X: two qubits, each flipped to 1 with an X gate, then an H gate on each."
+          The plan: add the same gates to both, and see whether they still match. Start with one qubit.
+          Lesson 1's first circuit, shown below with a run of it, put a qubit that is simply 0 through an H
+          gate: a coin toss. What does an H gate do to one that is simply 1?
+
+      - experiment: one-flipped
+        from: coin
+        recall: coin
+        request: "The circuit shown above for a qubit that is simply 1: an X gate, the flip, before the H gate."
         wording: own
         hints:
-          - "This is a new circuit. Three things in order: the gates that set the pair to 11, the gates that ask X, and what a circuit needs at its end."
-          - "Ask: two qubits with an X gate on each, then an H gate on each, and measure both."
+          - Every qubit starts as 0, and an X gate flips it to 1. Where does the X gate go so that the qubit is 1 when it reaches the H?
+          - "Ask: add an X gate before the H gate."
         reading:
-          - Read the drawing left to right. The X gates set the pair to 11, and the H gates then ask each qubit the X question.
-        predict: Each qubit of this pair is definitely 1 before the H gates. Which answers will appear in 1000 shots?
-        choices: [only 11, only 00 and 11, all four about equally]
+          - The X gate comes first, so the qubit simply is 1 when it reaches the H gate.
+        predict: >-
+          A qubit that is simply 0 gave a coin toss after an H gate. This qubit simply is 1 when it reaches
+          the H gate. It will be run for 1000 shots. What will it give?
+        choices: [always 1, always 0, about half each]
+        outcome: about half each
+        shows: {outcomes: ["0", "1"], each_at_least: 0.4}
+        notice:
+          - A qubit that is simply 1 gives a coin toss after an H gate, just as a qubit that is simply 0 did.
+          - "Keep that in one line: simply 0 or simply 1 in, a coin toss out."
+
+      - experiment: ones-then-h
+        from: pair-ones
+        beside: two-coins
+        request: "The tails circuit of the ordinary pair, shown above, with an H gate on each qubit just before the measurement."
+        wording: own
+        hints:
+          - The circuit above has an X gate on each qubit and then the measurement. The new gates go between them.
+          - "Ask: add an H gate on each qubit before the measurement."
+        reading:
+          - Two lines, each with its own X, its own H and its own meter. Nothing joins the two lines.
+        predict: >-
+          Each qubit simply is 1 when it reaches its H gate, and nothing joins the two. Which answers will
+          appear in 1000 shots?
+        choices: [only 00 and 11, all four about equally, only 11]
         outcome: all four about equally
         shows: {outcomes: ["00", "01", "10", "11"], each_at_least: 0.15}
         notice:
-          - All four answers appear, about a quarter each. Each qubit tossed its own coin, and the two coins had no reason to agree.
-          - "The 00 kind of glove pair does the same. You ran it in lesson 2: two qubits with an H on each."
+          - All four answers appear, about a quarter each. Each qubit tossed its own coin, and the two had no reason to agree.
+          - >-
+            That was the tails circuit. The heads circuit with the same two H gates is two qubits left at 0
+            with an H gate on each: your second circuit of lesson 2, whose run is shown beside this one. It
+            gave all four answers as well.
+          - "So whichever way the toss lands: an ordinary pair, with an H gate on each qubit, gives all four answers."
 
       - experiment: bell-x
         from: bell
-        request: "The Bell pair, with both qubits asked X: an H gate on each qubit after the CX."
+        beside: ones-then-h
+        request: >-
+          Your Bell pair, shown above, with the same two gates: an H gate on each qubit, after the CX and just
+          before the measurement.
         wording: own
         hints:
-          - The circuit shown above is the Bell pair of lesson 2. Where does the X question go?
-          - "Ask: add an H gate on each qubit after the CX, before the measurement."
+          - The Bell pair is made by the H and the CX. The two new H gates go after those, one on each qubit.
+          - "Ask: add an H gate on each qubit after the CX."
         reading:
-          - It is the Bell circuit of lesson 2 with one H added on each line before the measurement.
-        predict: The glove pair gave all four answers when asked X. Which answers will the Bell pair give?
+          - "The one new line is `h: [0, 1]`: an H gate on qubit 0 and on qubit 1, after the pair is made."
+        predict: >-
+          If each qubit of your Bell pair were simply 0 or simply 1 on every shot, like the ordinary pair, the
+          two H gates would give all four answers. Which answers do you expect from it, in 1000 shots?
         choices: [all four about equally, only 00 and 11, only 01 and 10]
         outcome: only 00 and 11
         shows: {outcomes: ["00", "11"], each_at_least: 0.4}
         notice:
-          - Only `00` and `11` appear. The two qubits agree about X as firmly as they agreed about Z.
+          - Still only `00` and `11`.
           - >-
-            A glove pair cannot do that. Each of its qubits is definitely 0 or definitely 1, so each tosses
-            its own coin when asked X.
+            The same two H gates turned the ordinary pair into two separate coin tosses, and left your pair
+            agreeing on every shot. The two runs are side by side above.
 
       - tell: |
-          Now the same thing as numbers. Score a shot +1 when the two answers agree and −1 when they differ,
-          and average: the idea of lesson 4, for a pair. For the Z question this score is written ⟨ZZ⟩, and
-          for the X question ⟨XX⟩. An observable on two qubits is written with one letter for each qubit.
+          Here is what that means. If each qubit of your Bell pair were simply 0, or simply 1, before the H
+          gates, each would have tossed its own coin, as you saw twice in this lesson. That did not happen.
+          So the qubits of a Bell pair are not each simply 0 or simply 1.
 
-      - experiment: agree
-        from: bell
-        request: The two agreement scores of the Bell pair, ZZ and XX, estimated.
-        wording: own
+          Nor is each in a superposition of its own: two separate qubits in superposition gave all four
+          answers, in lesson 2. The pair as a whole has a definite state, and its parts do not. That is what
+          **entangled** means.
+
+          The two runs are shown again below.
+
+      - check: >-
+          A box you cannot see inside is measured directly, with no gates added, for 1000 shots. The answers
+          are only 00 and 11, about half each. Is the pair in the box entangled?
+        recall: [ones-then-h, bell-x]
+        choices: ["it must be entangled", "it cannot be entangled", "cannot tell: a Bell pair and an ordinary pair both give this"]
+        answer: "cannot tell: a Bell pair and an ordinary pair both give this"
         hints:
-          - It is your request of lesson 5, with ZZ and XX in place of Z and X, and the Bell pair in place of the dial.
-          - "Ask: estimate the expectation values of ZZ and XX for the Bell pair."
-        reading:
-          - >-
-            The observables are `ZZ` and `XX`, one letter for each qubit. The circuit has no measurement and
-            no H gates at its end: `estimate` works out how to ask each question.
-        predict: What will the two scores of the Bell pair be?
-        choices: ["ZZ is 1 and XX is 0", "ZZ is 1 and XX is 1", "ZZ is 0 and XX is 0"]
-        outcome: ZZ is 1 and XX is 1
-        shows:
-          - {of: zz, near: 1, within: 0.001}
-          - {of: xx, near: 1, within: 0.001}
-        notice:
-          - Both scores are 1, exactly. The pair agrees every time, whichever of the two questions is asked.
-          - >-
-            A glove pair scores 1 for ZZ and 0 for XX. It agrees about Z, and about X its two coins agree only
-            by chance.
+          - At the start of this lesson, what did the two circuits and a toss give when measured directly?
 
-      - challenge: >-
-          Change the Bell pair so that its two qubits always disagree when asked Z: a ZZ score of −1.
-        from: agree
-        hints:
-          - You made this pair in lesson 2, with one gate.
-          - Which gate turns a 0 into a 1? Flipping both qubits would leave them agreeing, so it goes on one qubit only.
-        passes_when: {of: zz, near: -0.975, within: 0.025}
-        solution: agree-disagree
-
-      - tell: |
-          Look at the XX score of the pair you just made. It did not drop to 0: the pair is still sure
-          about X as well.
-
-          Here is the rule this lesson has been building to. Take the size of each score and leave its sign
-          aside. Two qubits that each have a state of their own can never total more than 1, however their
-          states were chosen, and even if a shared coin chose them. It is lesson 5's budget again: a qubit
-          sure about Z has nothing left for X.
-
-          The Bell pair totals 2, and so does the pair you just made. So their qubits do not each have a state
-          of their own. The pair has a state; the parts do not. That is what **entangled** means.
-
-      - check: Two qubits give only 00 and 11 when measured. Are they entangled? Say how you would find out.
+      - check: >-
+          The box from the last question gives only 00 and 11 when measured directly. You may add gates just
+          before its measurement and use it again. Which gates would you add? What would an entangled pair
+          then give, and what would an ordinary pair give?
         passes_when: >-
-          Says that this alone cannot tell, because a glove pair gives the same; and that asking X of both
-          qubits settles it, with an H on each before measuring or with the XX score: agreeing every time
-          means entangled, and all four answers, or a score near 0, means not.
+          Says an H gate on each qubit before the measurement; that an entangled pair then still gives only
+          00 and 11; and that an ordinary pair then gives all four answers.
         hints:
-          - Which pair gave only 00 and 11 without being entangled?
-          - Which second question told that pair from the Bell pair?
+          - Which gates did you add to both pairs in this lesson?
+          - With those gates added, what did the tails circuit give, and what did your Bell pair give?
 
       - tell: |
-          This pair of measurements is how you will check, in Part 2, that a real machine made the state you
-          asked for.
+          That is how you will check, in Part 2, that a real machine made the pair you asked for. You can
+          always read your own circuit. You cannot read what a real machine did with it, and this test works
+          from the results alone.
 
           That is the end of Part 1. Everything in it ran on a perfect simulator. Part 2 moves to real
-          machines: noise on a simulated device, your first run on an IBM quantum computer, and how results
-          worsen as entangled states grow.
+          machines: noise, which is the mistakes a real machine makes, your first run on an IBM quantum
+          computer, and how results worsen as entangled states grow.
 
     asides:
+      - the X question again: >-
+          An H gate just before a measurement is what lesson 5 called asking X. So this lesson asked both
+          qubits X. The Bell pair agrees about X as firmly as it agrees about Z, and an ordinary pair, sure
+          of Z, has nothing left for X.
+      - an ordinary pair in one circuit: >-
+          Put a measurement in the middle of the Bell circuit: an H on qubit 0, measure qubit 0, then the CX.
+          The measurement leaves qubit 0 simply 0 or simply 1, as lesson 5 showed, and the CX copies that
+          onto qubit 1. The answers are still only 00 and 11, and the pair is an ordinary one: with an H gate
+          on each qubit at the end it gives all four answers. Looking in the middle undid the entanglement.
+      - where the toss can hide: >-
+          The toss does not have to be a person's. Put an H on a spare third qubit and copy it onto each of
+          the other two with CX gates, then look at those two only. They behave as an ordinary pair. The
+          three qubits together are entangled; looking at only part of an entangled group is what makes that
+          part look ordinary.
       - the same histogram, another state: >-
-          Put an X gate before the H of a Bell pair. Its histogram is the Bell pair's: only 00 and 11. Its
-          ZZ score is 1 and its XX score is −1: asked X, its qubits always disagree. One question could not
-          tell it from the Bell pair, and the second does. It is just as entangled: the sizes of its two
-          scores total 2.
-      - where a glove pair comes from: >-
-          From a third qubit that nobody looks at. Put an H on a spare qubit and copy it onto each of the
-          other two with CX gates, then ask about those two only: ZZ is 1 and XX is 0, a glove pair. The three
-          qubits together are entangled. Looking at only part of an entangled group is what makes that part
-          look like ordinary gloves.
-      - cleverer gloves: >-
-          This lesson leaned on lesson 5: it took for granted that a qubit cannot carry a ready answer to both
-          Z and X. Someone who doubts that could imagine gloves that carry a ready answer to every question.
-          In 1964 John Bell showed that even those cannot copy an entangled pair once the two qubits are asked
-          questions in between Z and X. Experiments have confirmed it many times, and the 2022 Nobel Prize in
+          Put an X gate before the H of a Bell pair. Its histogram is the Bell pair's, only 00 and 11. With an
+          H gate on each qubit before the measurement it gives only 01 and 10: the two qubits now always
+          disagree. That is not an ordinary pair either, since an ordinary pair gives all four. Always
+          disagreeing is as strong a tie as always agreeing, and this pair is just as entangled.
+      - as two numbers: >-
+          Score a shot +1 when the two answers agree and −1 when they differ, and average. Measured directly,
+          that score is written ⟨ZZ⟩; with an H gate on each qubit first, it is written ⟨XX⟩. The Bell pair
+          scores 1 and 1. An ordinary pair scores 1 and about 0. Two qubits that are not entangled can never
+          total more than 1, counting sizes and not signs.
+      - cleverer ordinary pairs: >-
+          Could an ordinary pair carry a ready answer to every experiment, not only to this one? In 1964 John
+          Bell showed that even that cannot copy an entangled pair, once the two qubits are measured in ways
+          between the two used here. Experiments have confirmed it many times, and the 2022 Nobel Prize in
           Physics was given for that work. Part 3 of the course runs the test.
-      - the maths: >-
-          The Bell state is (|00⟩ + |11⟩)/√2. It is left unchanged when H is applied to both qubits, which is
-          why ⟨XX⟩ = 1. For any two qubits that are not entangled, |⟨ZZ⟩| + |⟨XX⟩| is at most 1; a pair that
-          beats 1 is entangled. A test of this kind is called an entanglement witness.

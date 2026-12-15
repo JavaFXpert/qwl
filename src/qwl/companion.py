@@ -913,7 +913,10 @@ def _earlier(read, rec, name) -> dict:
             if outputs is not None:
                 return {"experiment": name, "run_id": run_id, "outputs": outputs,
                         "whose": "the student's own run of it"}
-    fresh = "a fresh run of it, since this session has none of the student's"
+    taken = any(course.kind(one) == "experiment" and one["experiment"] == name
+                for lesson in read["script"]["lessons"] for one in lesson["steps"])
+    fresh = ("a fresh run of it, since this session has none of the student's" if taken
+             else "a run of it made for this step: the student has not run this circuit")
     run_id = rec.get("recalled", {}).get(name)
     outputs = kept(run_id) if run_id else None
     if outputs is None:
@@ -925,16 +928,27 @@ def _earlier(read, rec, name) -> dict:
 
 
 def _recalled(read, rec, step, out) -> str:
-    """A step that leans on an earlier result shows it again: the instruction for it, with the run in
-    ``out['recall']``. '' for a step that recalls nothing."""
-    if "recall" not in step:
+    """A step that leans on earlier circuits and results shows them, there and then: the instruction for it,
+    with each of them in ``out['recall']``. '' for a step that recalls nothing."""
+    names = course.names_of(step.get("recall"))
+    if not names:
         return ""
-    out["recall"] = _earlier(read, rec, step["recall"])
-    shown = _show(out["recall"]["outputs"], run="the 'recall' run's")
-    return ("show the student again the result this step leans on, the run in 'recall' of the earlier experiment "
-            f"'{step['recall']}' ({out['recall']['whose']}: say whose it is): " + shown[0].lower() + shown[1:]
-            + "Say in a line which result it is. It is not to be left out: they would have to scroll a long way to "
-              "find it. Then ")
+    out["recall"], each = [], []
+    for name in names:
+        found = {"workload": name, "path": str(read["workloads"][name]), **_earlier(read, rec, name)}
+        found.pop("experiment", None)
+        out["recall"].append(found)
+        result = _show(found["outputs"], run="that entry's")
+        drawn = ("its circuit is the one in 'starts_from', which you show next; here, "
+                 if name == step.get("from") else
+                 "the drawing of its circuit (qwl_draw with that entry's 'path' and image png), then ")
+        each.append(f"'{name}' ({found['whose']}): {drawn}its result: {result[0].lower()}{result[1:]}")
+    return ("show the student, here and now, what this step leans on, each entry of 'recall' in turn, with a line "
+            "that says which circuit it is and whose run. " + " ".join(each)
+            + "None of it is to be left out: they would have to scroll a long way to find it, or have never seen "
+              "it. Then ")
+
+
 # A circuit a student has just made is shown to them, as its document and its drawing, before anything is said of it.
 _SHOW_BUILT = ("First show the student the circuit their change made: the document you sent, as a yaml block, and its "
                "drawing (qwl_draw with that document and image png). ")

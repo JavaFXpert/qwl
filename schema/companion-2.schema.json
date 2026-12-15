@@ -145,9 +145,22 @@
                       "description": "Smaller steps, each smaller than the last, handed out one at a time when the student asks for a hint."
                     },
                     "recall": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
-                      "description": "An earlier experiment whose result this step leans on: its run is shown to the student again with the step, since they may have to scroll far to find it."
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                          },
+                          "minItems": 1,
+                          "uniqueItems": true
+                        }
+                      ],
+                      "description": "What this step leans on: a workload, or a list of them, whose circuit and run are shown to the student with the step. An earlier experiment's is the student's own run of it, shown again, since they may have to scroll far to find it; any other is run for the step."
                     },
                     "beside": {
                       "type": "string",
@@ -392,9 +405,22 @@
                       "description": "Smaller steps, each smaller than the last, handed out one at a time when the student asks for a hint."
                     },
                     "recall": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
-                      "description": "An earlier experiment whose result this step leans on: its run is shown to the student again with the step, since they may have to scroll far to find it."
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                          },
+                          "minItems": 1,
+                          "uniqueItems": true
+                        }
+                      ],
+                      "description": "What this step leans on: a workload, or a list of them, whose circuit and run are shown to the student with the step. An earlier experiment's is the student's own run of it, shown again, since they may have to scroll far to find it; any other is run for the step."
                     }
                   },
                   "oneOf": [
@@ -459,9 +485,22 @@
                       "description": "Smaller steps, each smaller than the last, handed out one at a time when the student asks for a hint."
                     },
                     "recall": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
-                      "description": "An earlier experiment whose result this step leans on: its run is shown to the student again with the step, since they may have to scroll far to find it."
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                          },
+                          "minItems": 1,
+                          "uniqueItems": true
+                        }
+                      ],
+                      "description": "What this step leans on: a workload, or a list of them, whose circuit and run are shown to the student with the step. An earlier experiment's is the student's own run of it, shown again, since they may have to scroll far to find it; any other is run for the step."
                     },
                     "passes_when": {
                       "oneOf": [

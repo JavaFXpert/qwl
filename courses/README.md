@@ -41,7 +41,7 @@ a person asks for a course. Nothing else is installed for a course.
 
 | Course | Folder | Lessons |
 |---|---|---|
-| Part 1: Foundations | [foundations/](foundations/course.yaml) | All six: one qubit; two qubits; a dial; from a histogram to one number; two questions; is it really entangled? |
+| Part 1: Foundations | [foundations/](foundations/course.yaml) | All six: one qubit; two qubits; a dial; from a histogram to one number; a second question to ask a qubit; is it really entangled? |
 
 The reading version of the same lessons is [tutorials/](../tutorials/README.md). The companion's words are
 written for it. The two share the workloads that the reading course prints, and a test holds them to that;
@@ -82,7 +82,9 @@ It contacts nobody and leaves nothing behind. It checks that:
 * each challenge's solution passes, and the circuit the challenge starts from does not.
 
 It notes a workload that no step names, and a rule about a share of the shots whose window chance alone can
-miss ("What a run shows", below). `--json` gives the result as data. `qwl course schema` prints the
+miss ("What a run shows", below). It also notes two things in a script's words that a student trips on:
+a step whose words name another lesson while the step shows nothing of it, and more than 130 words said
+before one step. `--json` gives the result as data. `qwl course schema` prints the
 script's JSON Schema, which is also in [schema/companion-2.schema.json](../schema/companion-2.schema.json).
 
 **A course with code is checked only when told to.** Checking a course runs its workloads, so a workload that
@@ -157,7 +159,7 @@ has been run.
 | `shows` | What the run shows, which makes `outcome` the right choice (below). The check of a course runs the workload and holds the script to this. |
 | `notice` | Said after the run. |
 | `hints` | Smaller steps for a student who asks for a hint (below). |
-| `recall` | An earlier experiment whose result this step leans on (below). |
+| `recall` | The circuits and results this step leans on, shown with it (below). |
 | `beside` | An earlier experiment whose run is given again with this one's, so that the two can be compared: lesson 4's exact averages beside the averages worked out from lesson 3's counts. |
 
 ### `check`
@@ -198,7 +200,7 @@ when a run passes. Where the rule is about a number, the student is told what pa
 | `passes_when` | What a run has to show (below). |
 | `solution` | A workload that passes, for the check of a course. |
 | `hints` | Smaller steps for a student who asks for a hint (below). |
-| `recall` | An earlier experiment whose result this step leans on (below). |
+| `recall` | The circuits and results this step leans on, shown with it (below). |
 
 What a student needs to know and cannot work out, such as a gate they have not met, goes in a `tell`
 before the challenge.
@@ -271,24 +273,30 @@ A step the student words themselves, and a challenge, say that a hint can be ask
 handed out one at a time, and asking is not a try. Where a step has none left, or none written, the
 companion gives a smaller step of its own, which is never the request, the answer or the change to make.
 
-### An earlier result, shown again
+### What a step leans on, shown with it
 
 ```yaml
 - check: >-
-    Pick any one angle from your table of the two averages, shown again above. Square its two averages
-    and add them. What do you get?
-  recall: two-questions
-  choices: ["1, whichever angle you pick", "a different number at each angle", "0, whichever angle you pick"]
-  answer: 1, whichever angle you pick
+    The ordinary pair is used for 1000 shots, with a toss choosing the circuit each time. What do the
+    1000 answers show?
+  recall: [bell, pair-zeros, pair-ones]
+  choices: ["only 00 and 11, about half each", "all four answers, about a quarter each", "only 00"]
+  answer: only 00 and 11, about half each
 ```
 
-A step that leans on the result of an earlier experiment names it with `recall`. The companion then shows
-that result again before the question or the goal: the histogram, the curve with its table, or the
-numbers. It is the student's own run where this session has it, and a fresh run of the same workload
-where it does not. By the time a step asks about "your table", the table is a long way up the conversation,
-or in another lesson; write "shown again above", and never point at what the student would have to scroll
-to find. `recall` goes on an experiment, a check or a challenge, and names an experiment that comes before
-the step.
+A step names with `recall` the circuits and results it leans on: one workload, or a list. The companion
+shows each of them before the question or the goal, as the drawing of its circuit and then its result
+(the histogram, the curve with its table, or the numbers), with a line that says which it is.
+
+* **An earlier experiment** is shown as the student's own run of it, where this session has it, and as a
+  fresh run of the same workload where it does not.
+* **Any other workload of the course** is run for the step: a circuit the lesson wants the student to
+  look at without having built it.
+
+By the time a step asks about "your table" or "the Bell pair", that table or circuit is a long way up the
+conversation, or in another lesson. A tell before the step says "shown below", and the step's own words
+say "shown above"; never point at what the student would have to scroll to find. `recall` goes on an
+experiment, a check or a challenge.
 
 ### What the student asks for
 

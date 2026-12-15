@@ -82,10 +82,10 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 ### Part 1 of the course: all six lessons
 
 * **Lessons 3 to 6 are written** (`courses/foundations/`): "A dial, not a switch" (an angle, a sweep and its
-  curve), "From a histogram to one number" (an average, and `estimate`), "Two questions you cannot both
-  settle" (Z and X, the uncertainty principle, and a measurement that changes a qubit) and "Is it really
-  entangled?" (a glove pair and a Bell pair, told apart by a second question). Twelve workloads come with
-  them; five are the reading course's own.
+  curve), "From a histogram to one number" (an average, and `estimate`), "A second question to ask a
+  qubit" (the X question, the uncertainty principle, and a measurement that changes a qubit) and "Is it
+  really entangled?" (an ordinary pair and a Bell pair, told apart by an H gate on each qubit). Fourteen
+  workloads come with them; three are the reading course's own.
 * **Lessons 1 and 2 gain hints** for every step a student words or works out. Their steps are otherwise as
   they were.
 * **The rules for teaching** (`src/qwl/data/teaching.md`) gain what the trial of lessons 3 and 4 showed: a
@@ -115,13 +115,27 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   it as YAML with no drawing, which is hard to picture. Whenever a circuit's document is shown, or a student
   is asked to look at a circuit, change it or start from it, its drawing is shown too, and first where the
   step starts from it. That holds for a circuit seen before and for a try that left the circuit as it was.
-* **A step that leans on an earlier result shows it again.** A check had pointed at "your table of averages"
-  from three steps before, which had scrolled away. A course's script has a new key, `recall`, on an
-  experiment, a check or a challenge: the earlier experiment whose result the step leans on. The tools give
-  that run with the step, the student's own or a fresh one where the session has none, and tell Claude to
-  show it before the question. Five steps of lessons 3 to 6 name one, and say "shown again above". The
-  schema file and `courses/README.md` have the key, and the guide to writing a course has a seventh rule:
-  point only at what the student can see.
+* **A step shows what it leans on.** A check had pointed at "your table of averages" from three steps
+  before, which had scrolled away. A course's script has a new key, `recall`, on an experiment, a check or
+  a challenge: the workload, or the list of workloads, whose circuit and run the step leans on. The tools
+  give each with the step and tell Claude to show it before the question, as its drawing and its result.
+  An earlier experiment's is the student's own run, or a fresh one where the session has none; any other
+  workload of the course is run for the step, so a lesson can show a circuit the student has not built.
+* **Lessons 5 and 6 are rewritten.** The owner found lesson 6 "really hard to follow": it cited lesson 5
+  where it should have shown a fact, spoke in shorthand of the author's, and asked for a circuit of four
+  parts from scratch. Lesson 6 was redrafted, played by hand with the owner, and both lessons were then
+  read cold by a fresh reader given only what a student is shown. Lesson 5 now opens with the X question
+  as something a circuit does, and runs the fact its last check rests on (a qubit measured twice gives the
+  same answer twice). Lesson 6 shows its ordinary pair as two circuits and a toss, has the student add
+  the same H gates to it and to the Bell pair, and ends with questions about a box that hands over only
+  results. Its second half, the scores ZZ and XX, is taken out and kept as an aside.
+* **`qwl course check` notes two things a student trips on**: a step whose words name another lesson while
+  the step shows nothing of it, and more than 130 words said before one step. They are notes, not errors.
+* **The guide to writing a course has eleven rules**, four of them new: show a fact and do not cite a
+  lesson; say it in the words of what the student did, with one word for one thing; one change at a time,
+  to a circuit that is shown; and do not conclude more than was run. It also describes a cold read to do
+  before a student's time is spent.
+* The schema file and `courses/README.md` have the new key and the notes.
 
 ## 0.3.10 (2026-12-14)
 

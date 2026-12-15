@@ -121,6 +121,59 @@ shown again before the question: the student's own run, or a fresh one where the
 the record then keeps so that the same one is shown each time. Five steps of lessons 3 to 6 name one. The
 rules for teaching say it in general: point only at what the student can see.
 
+**Lesson 6 was really hard to follow** (2026-12-15, the owner taking lesson 6). At a step that began "Lesson
+5 gives a way to find out", the owner: "This is really hard to follow. First of all, it references lesson
+5 ... that lesson may not be anywhere on the screen or even have been done by the user today. Also, the
+content of this particular blurb is extremely hard to follow ... it needs to improve a lot." Lessons 5 and
+6 had been written straight from the reading course's prose and never played by hand; lessons 3 and 4,
+which were, drew no such word. Four faults were in that one step: a fact cited from another lesson and not
+shown; shorthand the author had coined ("a glove pair of the 11 kind, asked X"); an argument with its
+middle left out; and a circuit of four parts to be composed from scratch.
+
+**Lesson 6, played by hand** (2026-12-15). A new outline was played with the owner as the student: the
+ordinary pair in place of the gloves, the needed fact run as a thirty-second experiment, and every request
+one change to a circuit shown on the spot.
+
+* The three requests each took one sentence, and a wrong prediction at the Bell pair was the lesson
+  working.
+* The first check was missed. The ordinary pair had been introduced as "a machine" in two sentences.
+* The last check asked whether "a circuit you have never seen" that gives only 00 and 11 is entangled. The
+  owner answered yes, and then asked how a circuit could give only 00 and 11 without being entangled
+  "unless the circuit was run twice". The owner was right: one circuit of gates alone cannot. The
+  ordinary pair is two circuits and a toss, which the lesson had not shown, and the question
+  contradicted itself. Fixed: the two circuits are shown and run at the start, and the last checks are
+  about a box that hands over results.
+
+**A cold read of lessons 5 and 6** (2026-12-15). Before the owner's time was spent again, each lesson was
+read by a fresh agent given only what a student is shown, in order, after the lessons before it. Each
+came back with a dozen findings. Those acted on:
+
+* Lesson 5 opened with its most abstract material: X as a name with no meaning, a table of calculated
+  averages, a squaring exercise and a named principle. It now opens with X as something a circuit does.
+* The fact lesson 5's last check rests on, that a measurement leaves the qubit as the answer it gave, was
+  never run or said before it was asked for. It is now an experiment: the qubit measured twice.
+* The X question shares its letter with the X gate, and nothing said so.
+* Lesson 5's title, "Two questions you cannot both settle", answered its own prediction, and the workload
+  named `disturbed` answered another.
+* The revised lesson 6 called one circuit "the ordinary pair" a step after saying an ordinary pair is two
+  circuits. The student now adds the H gates to the tails circuit, shown again, and lesson 2's two-coins
+  run stands for the heads circuit.
+* "Run" meant a thousand shots in lessons 1 to 5 and one shot in lesson 6, which is where "run twice" came
+  from. A single go is a shot throughout.
+* "A definite qubit" in lesson 6 contradicted lesson 1, which calls a superposition a definite state. It
+  is "simply 0 or simply 1".
+* A sentence that a single circuit giving only 00 and 11 is entangled was false as written: a measurement
+  in the middle makes an ordinary pair in one circuit. It now says a circuit of gates alone, measured
+  only at its end.
+* Several conclusions went further than what had been run. The lesson now says what was seen, and says
+  when the rest is taken on trust.
+
+**What came of it for the format and the check.** `recall` takes a list, and any workload of the course:
+a circuit the student has not built is drawn and run for the step. The check of a course notes a step
+whose words name another lesson while the step shows nothing of it, and more than 130 words said before
+one step. The guide to writing a course has four more rules, and a cold read before a student takes a
+lesson.
+
 ## Lessons 3 and 4, tried by hand
 
 On 2026-12-14, after the release of 0.3.10, lessons 3 and 4 were played by hand as lessons 1 and 2 had been:
@@ -539,41 +592,48 @@ Each is some fifteen minutes. `given` and `own` are the wording of an experiment
 | check, clickable | 750 zeros and 250 ones: what is the average? |
 | challenge, from `average` | The angle at which the average is 0.5; 0.48 to 0.52 passes. The challenge names what to use (the check just answered, and the curve of lesson 3) and the form of the request. |
 
-**Lesson 5, "Two questions you cannot both settle"** (X, uncertainty principle).
+**Lesson 5, "A second question to ask a qubit"** (Z question, X question, uncertainty principle). Reworked
+after the owner's lessons and a cold read; its first outline is in this document's history.
 
 | Step | What happens |
 |---|---|
-| tell | Z is one question a qubit can be asked; X is another, with an average of its own. |
-| experiment `two-questions`, from `average`, own | Both averages at the nine angles. Predict: is there an angle at which both are 1? |
-| check, clickable | Square the two averages at any one angle and add them. |
-| tell | The uncertainty principle, and what it does not say. In practice an H before the measurement asks X. |
-| experiment `ask-x`, from `quarter-turn`, own | The qubit at $\pi/2$, asked X. Asked Z it gave about half each. Predict what it gives now. |
-| experiment `disturbed`, from `ask-x`, own | The same qubit measured, then asked X. Predict the X answer now. |
-| check, typed | Why did the X answer stop being certain? |
+| tell | Z is the question every measurement has asked. X is a second one, asked by an H gate just before the measurement. |
+| experiment `ask-x`, from `quarter-turn`, own | The qubit at $\pi/2$, which is a coin toss asked Z, is asked X. Predict what it gives. |
+| check, clickable | Lesson 1's first circuit, shown again, asks X of a qubit that is simply 0. What does it answer? |
+| tell | Two states, each sure of one question and a coin toss on the other. Is any state sure of both? |
+| experiment `two-questions`, from `average`, own | Both averages at the nine angles. Predict whether any angle is sure of both. The principle is named in one sentence. |
+| tell | A measurement does not have to come last, and each writes into a bit of its own. |
+| experiment `measure-twice`, from `quarter-turn`, own | The qubit measured twice in a row. Predict the second answer: it repeats the first. |
+| experiment `z-then-x`, from `measure-twice`, own | An H between the two measurements. Predict the X answer now. |
+| check, typed | Why did asking Z first leave the qubit a coin toss on X? The two runs it rests on are shown again. |
 
-**Lesson 6, "Is it really entangled?"** (ZZ, XX).
+**Lesson 6, "Is it really entangled?"** (ordinary pair). Reworked after the owner's lessons, a trial by
+hand and a cold read.
 
 | Step | What happens |
 |---|---|
-| tell | Gloves in two boxes: a pair made as 00 on some runs and as 11 on others. |
-| check, typed | Can the histogram of lesson 2 tell such a pair from a Bell pair? |
-| experiment `gloves-x`, own | A pair set to 11, both qubits asked X. Predict which answers appear. |
-| experiment `bell-x`, from `bell`, own | The Bell pair, both asked X. Predict which answers appear. |
-| tell | Score a shot +1 when the two answers agree and −1 when they differ: ZZ and XX. |
-| experiment `agree`, from `bell`, own | Both scores of the Bell pair, estimated. Predict them. |
-| challenge, from `agree` | A pair whose ZZ score is −1; −1 to −0.95 passes. |
-| tell | Two qubits that each have a state of their own score at most 1 in total; the Bell pair scores 2. |
-| check, typed | Two qubits give only 00 and 11. Are they entangled? |
-| tell | What Part 2 does next. |
+| tell | The Bell pair of lesson 2, shown again. An ordinary pair: two circuits, one leaving both qubits at 0 and one flipping both to 1, and a toss that picks one for each shot. |
+| check, clickable | What do 1000 shots of the ordinary pair show? All three circuits are shown with it. |
+| tell | The same histogram. A circuit of gates alone that gives it is entangled; two circuits and a toss are not; results alone cannot say which. The plan: add the same gates to both. |
+| experiment `one-flipped`, from `coin`, own | A qubit that is simply 1, through an H gate. Predict: a coin toss, as for one that is simply 0. |
+| experiment `ones-then-h`, from `pair-ones`, own | The tails circuit with an H gate on each qubit. Predict: all four answers. Lesson 2's two-coins run, the heads circuit with the same gates, is shown beside it. |
+| experiment `bell-x`, from `bell`, own | The Bell pair with the same two H gates. Predict: still only 00 and 11, shown beside the ordinary pair's run. |
+| tell | What that means: the qubits of a Bell pair are not each simply 0 or 1, nor each in a superposition of its own. |
+| check, clickable | A box measured directly gives only 00 and 11. Is its pair entangled? |
+| check, typed | Which gates would you add to the box, and what would each kind of pair then give? |
+| tell | What Part 2 does with this. |
 
-The reading course's "Check yourself" questions are the checks above, and its optional sections are asides.
-One aside of lesson 6 is the circuit the owner tried at lesson 2's challenge, an X before the H of a Bell
-pair: its histogram is the Bell pair's, and its XX score is −1.
+The second half of lesson 6's first outline, the same test as two numbers (the scores ZZ and XX, and
+a challenge), is taken out. It is a second idea with notation of its own, and is kept as an aside until
+it is designed as a lesson.
+
+The reading course's "Check yourself" questions are checks in the lessons, and its optional sections are
+asides.
 
 **One circuit to a step.** The reading course samples two or three circuits in one document in lessons 5
 and 6. Here each is a step of its own, so a step's document still has one circuit. A task that samples a
-list of circuits is not taught by the companion. Five workloads are shared with the reading course (`dial`,
-`average`, `two-questions`, `disturbed`, `agree`).
+list of circuits is not taught by the companion. Three workloads of lessons 3 to 6 are the reading course's
+own (`dial`, `average`, `two-questions`).
 
 ### What a run shows: numbers
 
@@ -736,7 +796,8 @@ they are patch releases.
    and the earlier run, with the tool's new `hint`. **Built.**
 8. The script of all six lessons in format 2, their workloads, the rules for teaching that are added, and
    the guide "Writing a course". **Built.** Then the owner takes lessons 3 to 6 with the real thing, before
-   a release. **Not yet done.**
+   a release. **Begun on 2026-12-15**: the owner's findings are in "The owner's lessons with the
+   companion"; lessons 5 and 6 were rewritten after them and are to be taken again.
 
 Items 5 to 7 leave lessons 1 and 2 as they are taught today. Item 8 is where a student first sees a
 change. From item 6, a session needs the QWL of the main branch, or the release that follows, to take the

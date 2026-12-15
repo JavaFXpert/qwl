@@ -433,11 +433,16 @@ def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
             # owner was pointed at "your table", which was a long way up the conversation
             assert ("recall" in seen) == ("recall" in step)
             if "recall" in step:
-                assert seen["recall"]["experiment"] == step["recall"] and seen["recall"]["run_id"] == runs[step["recall"]]
-                assert seen["recall"]["whose"] == "the student's own run of it"
-                assert "the result this step leans on, the run in 'recall'" in seen["next"]
-                assert seen["next"].index("the run in 'recall'") < seen["next"].index(
-                    "tell the student the goal" if "challenge" in step else "ask the question")
+                assert [r["workload"] for r in seen["recall"]] == course.names_of(step["recall"])
+                for r in seen["recall"]:
+                    if r["workload"] in runs:                  # an experiment they have run: their own run of it
+                        assert r["run_id"] == runs[r["workload"]] and r["whose"] == "the student's own run of it"
+                    else:                                      # a circuit of the lesson's that they never ran
+                        assert r["whose"] == "a run of it made for this step: the student has not run this circuit"
+                    assert r["path"].endswith(f"{r['workload']}.qwl.yaml") and r["outputs"]
+                assert "what this step leans on, each entry of 'recall' in turn" in seen["next"]
+                assert seen["next"].index("each entry of 'recall'") < seen["next"].index(
+                    "ask the question" if "check" in step else "tell the student the goal")
             if "experiment" in step:
                 assert seen["kind"] == "experiment" and seen["request"] == step["request"]
                 assert ("ask for a hint" in seen["next"]) == (step["wording"] == "own")
@@ -475,16 +480,19 @@ def test_all_six_lessons_of_part_1_are_taken_through_the_tools(tmp_path):
     assert dict(shown) == {
         "coin": "histogram", "not-a-coin": "histogram", "three-h": "histogram", "two-coins": "histogram",
         "bell": "histogram", "quarter-turn": "histogram", "dial": "curve", "average": "curve",
-        "two-questions": "curve", "ask-x": "histogram", "disturbed": "histogram", "gloves-x": "histogram",
-        "bell-x": "histogram", "agree": "number"}
+        "ask-x": "histogram", "two-questions": "curve", "measure-twice": "histogram", "z-then-x": "histogram",
+        "one-flipped": "histogram", "ones-then-h": "histogram", "bell-x": "histogram"}
     assert agent.course_now("foundations")["course_done"] is True
     assert agent.course_now()["courses"][0]["state"] == "finished"
     with pytest.raises(agent.ToolError, match="finished this course; a lesson is taken again by naming it"):
         report(begin=True)
     assert report(begin=True, lesson="4")["lesson"]["id"] == "one-number"
     recalled = [(lesson["id"], step["recall"]) for lesson in script["lessons"] for step in lesson["steps"] if "recall" in step]
-    assert recalled == [("a-dial", "dial"), ("one-number", "dial"), ("two-questions", "two-questions"),
-                        ("two-questions", "two-questions"), ("really-entangled", "bell")]
+    assert recalled == [("two-qubits", "coin"), ("a-dial", "dial"), ("one-number", "dial"),
+                        ("two-questions", "quarter-turn"), ("two-questions", "coin"),
+                        ("two-questions", ["measure-twice", "coin"]),
+                        ("really-entangled", ["bell", "pair-zeros", "pair-ones"]), ("really-entangled", "coin"),
+                        ("really-entangled", ["ones-then-h", "bell-x"])]
 
 
 TURNED = """qwl: "0.3"
@@ -629,11 +637,13 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     # a challenge on a number says what passes, and each verdict says the number beside it
     challenge = swept["then"]
     assert challenge["passes"] == [{"what": "the share of the shots that give 1", "passes": "51% to 69%"}]
-    assert challenge["recall"]["run_id"] == dial_run and challenge["recall"]["outputs"] == swept["run"]["outputs"]
-    assert ("Show the student again the result this step leans on, the run in 'recall' of the earlier experiment "
-            "'dial' (the student's own run of it: say whose it is): show the sweep as a curve (qwl_plot with kind "
-            "sweep and the 'recall' run's run_id)") in challenge["next"]
-    assert challenge["next"].index("the run in 'recall'") < challenge["next"].index("the circuit they start from")
+    (again,) = challenge["recall"]
+    assert again["workload"] == "dial" and again["run_id"] == dial_run and again["outputs"] == swept["run"]["outputs"]
+    assert ("Show the student, here and now, what this step leans on, each entry of 'recall' in turn, with a line that "
+            "says which circuit it is and whose run. 'dial' (the student's own run of it): the drawing of its circuit "
+            "(qwl_draw with that entry's 'path' and image png), then its result: show the sweep as a curve (qwl_plot "
+            "with kind sweep and that entry's run_id)") in challenge["next"]
+    assert challenge["next"].index("each entry of 'recall'") < challenge["next"].index("the circuit they start from")
     assert "with it what passes, as 'passes' gives it" in challenge["next"] and "ask for a hint" in challenge["next"]
     for withheld in ("dial-sixty", "passes_when", "within"):
         assert withheld not in json.dumps(challenge), withheld
@@ -699,8 +709,8 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     rec.pop("finished", None)
     record_file.write_text(json.dumps(rec))
     back = agent.course_now("angles")
-    assert back["recall"]["whose"].startswith("a fresh run of it") and back["recall"]["run_id"] == fresh["beside"]["run_id"]
-    assert agent.course_now("angles")["recall"]["run_id"] == fresh["beside"]["run_id"]
+    assert back["recall"][0]["whose"].startswith("a fresh run of it") and back["recall"][0]["run_id"] == fresh["beside"]["run_id"]
+    assert agent.course_now("angles")["recall"][0]["run_id"] == fresh["beside"]["run_id"]
 
 
 def test_the_server_offers_the_two_course_tools(tmp_path):
