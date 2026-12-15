@@ -69,7 +69,7 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   that a hint can be asked for.
 * **A challenge on a number says what passes.** With the goal the student is told the window ("55% to 65%"),
   and each try is answered with the number the run gave beside it. A try that changes the task alone, such
-  as one angle in place of nine, is shown as its document, with no drawing of a circuit that did not change.
+  as one angle in place of nine, is said to have left the circuit as it was.
 * **The earlier run.** An experiment with `beside` is given the run of the earlier experiment it names: the
   student's own, from the record, or a fresh run where this session has none of theirs.
 * **How a result is shown follows what it is**: counts as a histogram, a sweep as the curve of `qwl_plot`
@@ -91,7 +91,7 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
 * **The rules for teaching** (`src/qwl/data/teaching.md`) gain what the trial of lessons 3 and 4 showed: a
   choice is shown in the script's words alone; after a wrong click the student is asked a smaller question
   in their own words; a hint asked for comes from the tool; a sweep is shown as a curve with its table; a
-  number that is judged is said with what it had to fall in; a change to the task alone has no new drawing.
+  number that is judged is said with what it had to fall in.
 * **A guide, `courses/writing-a-course.md`**: what to put in each kind of step, six rules for writing a
   lesson, how to choose a number's window, and how to take a lesson by hand before it is released.
 * `qwl course check` passes an experiment that estimates and starts from a workload with the same circuit,
@@ -111,6 +111,10 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   tools give the sentence as `open_with` where the engine knows it ("Your prediction was right: ...", "Not
   that one: ...", "That reaches the goal."), and the rules for teaching say it for every step. The rule that
   a prediction is "not corrected" now says what it meant: no hint before the run, and a plain word after it.
+* **A circuit is never shown as its document alone.** A step that started from an earlier circuit had shown
+  it as YAML with no drawing, which is hard to picture. Whenever a circuit's document is shown, or a student
+  is asked to look at a circuit, change it or start from it, its drawing is shown too, and first where the
+  step starts from it. That holds for a circuit seen before and for a try that left the circuit as it was.
 
 ## 0.3.10 (2026-12-14)
 

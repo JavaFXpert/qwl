@@ -461,10 +461,11 @@ _BUILD_ASKED = ("Build only what they ask for, as a whole QWL document: the circ
                 "experiment: its circuit, and the questions it asks.")
 # A step that starts from a circuit shows it again: the student last saw it some way up the conversation, or in
 # an earlier lesson, and "the circuit on screen" was not on their screen.
-_SHOW_START = ("show the student the circuit they start from, the one in 'starts_from', here and now: its document as "
-               "a yaml block and its drawing (qwl_draw with its 'path' and image png), with a line that says which "
-               "circuit it is. They may last have seen it some way up the conversation, or in an earlier lesson. "
-               "Then ")
+_SHOW_START = ("show the student the circuit they start from, the one in 'starts_from', here and now: its drawing "
+               "(qwl_draw with its 'path' and image png) and, under the drawing, its document as a yaml block, with "
+               "a line that says which circuit it is. The drawing is not to be left out: a document alone is hard "
+               "to picture, and they may last have seen this circuit some way up the conversation, or in an earlier "
+               "lesson. Then ")
 _HINT = (" If they do not know how to ask, they can ask for a hint: tell them so. When they do, call "
          "qwl_course_step with hint=true.")
 
@@ -1034,8 +1035,9 @@ def _attempted(read, rec, current, document, got) -> dict:
         except (QwlError, Refused):
             same = False
         if same:
-            built = ("First show the student the document their change made, as a yaml block. Its circuit is the one "
-                     "they started from, so there is no new drawing to show. ")
+            built = ("First show the student the document their change made, as a yaml block, and the drawing of its "
+                     "circuit (qwl_draw with that document and image png). The circuit is the one they started "
+                     "from: say so, and that their change is to the task. ")
     shown = _show(ran["outputs"])
     shown = built + "Then s" + shown[1:] + ("Say each number the run gave beside what passes, as 'measured' has "
                                             "them. " if gave else "")

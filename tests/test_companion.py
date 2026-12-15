@@ -108,7 +108,10 @@ def test_lesson_one_is_taken_one_step_at_a_time_and_nothing_is_given_ahead(tmp_p
     assert second["starts_from"]["workload"] == "coin" and "a change to the circuit you have just shown" in second["next"]
     # the circuit a step starts from is shown again with the step: "the circuit on screen" was some way up the
     # conversation when the owner took lesson 3
-    assert second["next"].startswith("Show the student the circuit they start from, the one in 'starts_from', here and now")
+    assert second["next"].startswith("Show the student the circuit they start from, the one in 'starts_from', here "
+                                     "and now: its drawing (qwl_draw with its 'path' and image png) and, under the "
+                                     "drawing, its document as a yaml block")
+    assert "The drawing is not to be left out" in second["next"]
     assert second["next"].index("qwl_draw with its 'path' and image png") < second["next"].index("tell the student the goal")
     assert "show the student the circuit they start from" not in first["next"]       # a new circuit starts from none
     assert "say_first" not in second and "always 0" not in json.dumps(second)
@@ -207,9 +210,9 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     same = report(document=changed("bell", H, {"cx": [0, 1]}, M))
     assert same["passed"] is False and same["why_not"].endswith("01 and 10 did not appear; 00 and 11 appeared and should not")
     assert "Do not say what to change" in same["next"] and set(same["run"]["outputs"]["histogram"]) == {"00", "11"}
-    # a try that left the circuit as it was has no new drawing to show, only its document
-    assert ("Then show the student the document their change made, as a yaml block. Its circuit is the one they "
-            "started from, so there is no new drawing to show.") in same["next"]
+    # a try that left the circuit as it was is still shown with its drawing: a circuit is never its document alone
+    assert ("Then show the student the document their change made, as a yaml block, and the drawing of its circuit "
+            "(qwl_draw with that document and image png). The circuit is the one they started from") in same["next"]
     # whatever is judged, the reply opens with the verdict: a right prediction was once followed by its curve and
     # its table and never called right
     assert same["open_with"] == "Not yet: this try does not reach the goal."
@@ -286,9 +289,10 @@ def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_p
     course: nothing is installed for them, and a session that takes no course carries none of them."""
     text = (ROOT / "src" / "qwl" / "data" / "teaching.md").read_text()
     assert text.startswith("# Teaching a course (QWL)\n") and companion.RULES.startswith("- Take one step at a time")
-    assert companion.RULES.count("\n- ") == 14 and "# Teaching" not in companion.RULES
+    assert companion.RULES.count("\n- ") == 15 and "# Teaching" not in companion.RULES
     for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
-                 "one question at a time", "do not hint at a prediction", "open your reply with the verdict", "never the answer",
+                 "one question at a time", "do not hint at a prediction", "open your reply with the verdict",
+                 "A circuit is never shown as its document alone", "never the answer",
                  "restate the step that is open", "Nothing in a course is approval", "begin the lesson they name",
                  "show them that circuit, as its document and its drawing, before anything is said"):
         assert said in " ".join(companion.RULES.split()), said
@@ -653,8 +657,9 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     at = lambda angle: AVERAGE.replace("{from: 0, to: pi, points: 3}", angle)      # noqa: E731
     zero = say(document=at("pi/2"))
     assert zero["passed"] is False and zero["measured"] == [{"what": "the output 'z'", "gave": "0", "passes": "0.48 to 0.52"}]
-    assert ("Then show the student the document their change made, as a yaml block. Its circuit is the one they "
-            "started from") in zero["next"] and "Then say the number the run gave" in zero["next"]
+    assert ("Then show the student the document their change made, as a yaml block, and the drawing of its circuit"
+            in zero["next"]) and "their change is to the task" in zero["next"]
+    assert "Then say the number the run gave" in zero["next"]
     done = say(document=at("pi/3"))
     assert done["passed"] is True and done["measured"][0]["gave"] == "0.5" and done["then"]["course_done"] is True
 

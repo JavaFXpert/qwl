@@ -104,6 +104,14 @@ a choice, a typed answer or a try at a challenge, the reply opens with the verdi
 its own, before any picture. The engine writes that sentence where it knows the verdict (`open_with`), and
 the rules say it for every step.
 
+**A circuit was shown as its document alone** (2026-12-15, the owner taking lesson 5). At a step that
+starts from an earlier circuit, the companion showed that circuit as its YAML and no drawing. The owner:
+"that's pretty hard for the reader to visualize. Anytime we're asking the user to refer to a circuit, we
+should give them a drawing of the circuit, not only the YAML." Fixed, as a rule with no exception: a
+circuit is never shown as its document alone. The step that starts from a circuit asks for the drawing
+first and the document under it, and the one place the engine had said to leave a drawing out, a try at a
+challenge that changes the task alone, now asks for it too.
+
 ## Lessons 3 and 4, tried by hand
 
 On 2026-12-14, after the release of 0.3.10, lessons 3 and 4 were played by hand as lessons 1 and 2 had been:
@@ -610,9 +618,10 @@ experiment asks Z and X; it counts answers, and the lesson's experiment estimate
 lesson's is open, or the other way round, is said in those words, where today the verdict is "the lesson's
 gates, on other qubits or in another order". Fixed angles are compared by their value.
 
-**A challenge that leaves the circuit alone.** The instruction to show the student's circuit first, as its
-document and its drawing, asks for the drawing only when the circuit is not the one the challenge started
-from.
+**A challenge that leaves the circuit alone.** The student's document is shown with its circuit's drawing
+all the same, and the companion says that the circuit is the one they started from and that the change is
+to the task. This design first asked for the drawing only when the circuit had changed; the owner's lessons
+set that aside (below, "A circuit was shown as its document alone").
 
 ### Hints a student can ask for
 
@@ -668,7 +677,8 @@ To `src/qwl/data/teaching.md`:
   choice they then name is the one reported;
 * a number that is judged is said with the window it had to fall in;
 * a sweep is shown as its curve and its table;
-* the drawing of a student's circuit is shown when the circuit changed.
+* a circuit is never shown as its document alone (first written as "the drawing of a student's circuit is
+  shown when the circuit changed", and widened after the owner's lessons).
 
 ### Rules for writing a lesson
 

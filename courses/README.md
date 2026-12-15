@@ -150,7 +150,7 @@ has been run.
 | `request` | The goal the student is told, in concepts. Leave out what the student should think of: neither request of lesson 2 mentions measuring. |
 | `wording` | `own`: the student words the request. `given`: they send `send` as written, which suits the first experiment of a course. |
 | `send` | With `wording: given`, the request to send. |
-| `from` | The workload the experiment starts from: the request is then a change to that circuit, and everything else in it is kept. The companion shows that circuit again with the step, as its document and its drawing. Without `from` the circuit is new and the request has to say everything. |
+| `from` | The workload the experiment starts from: the request is then a change to that circuit, and everything else in it is kept. The companion shows that circuit again with the step, as its drawing and its document. Without `from` the circuit is new and the request has to say everything. |
 | `reading` | Said when the document and the drawing are shown, before the run. |
 | `predict`, `choices` | The question asked before the run, and two to four answers to choose from. Any answer moves on. |
 | `outcome` | The choice the simulator gives. |
