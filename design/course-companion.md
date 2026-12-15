@@ -94,6 +94,16 @@ from an earlier lesson; the owner: "They may have to scroll back a little bit to
 misleading." Fixed: a step that starts from a circuit shows it again, as its document and its drawing,
 before the goal is told, and the lessons say "the circuit shown above".
 
+**A right prediction was never called right** (2026-12-15, the owner taking lesson 4). The reply to a right
+prediction showed the curve and said what it showed, and did not say that the prediction was right. The
+owner: there should be clear, positive word when a student gets it right, and it should be clear when they
+did not. Two things had caused it. The rules for teaching said of a prediction "do not correct it", which
+was meant for before the run and was read as for after it too; and the engine's "say so" stood in the
+middle of a long instruction, after the pictures. Fixed: whatever of the student's is judged, a prediction,
+a choice, a typed answer or a try at a challenge, the reply opens with the verdict, in bold, on a line of
+its own, before any picture. The engine writes that sentence where it knows the verdict (`open_with`), and
+the rules say it for every step.
+
 ## Lessons 3 and 4, tried by hand
 
 On 2026-12-14, after the release of 0.3.10, lessons 3 and 4 were played by hand as lessons 1 and 2 had been:

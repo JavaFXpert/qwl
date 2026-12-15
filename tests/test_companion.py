@@ -208,8 +208,12 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     assert same["passed"] is False and same["why_not"].endswith("01 and 10 did not appear; 00 and 11 appeared and should not")
     assert "Do not say what to change" in same["next"] and set(same["run"]["outputs"]["histogram"]) == {"00", "11"}
     # a try that left the circuit as it was has no new drawing to show, only its document
-    assert same["next"].startswith("First show the student the document their change made, as a yaml block. Its "
-                                   "circuit is the one they started from, so there is no new drawing to show.")
+    assert ("Then show the student the document their change made, as a yaml block. Its circuit is the one they "
+            "started from, so there is no new drawing to show.") in same["next"]
+    # whatever is judged, the reply opens with the verdict: a right prediction was once followed by its curve and
+    # its table and never called right
+    assert same["open_with"] == "Not yet: this try does not reach the goal."
+    assert same["next"].startswith("Begin your reply with the sentence in 'open_with', as it is and in bold")
     assert "passes" not in challenge and "measured" not in same           # a rule about counts is not told
     unmeasured = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}))
     assert unmeasured["ran"] is False and "has no measurements" in unmeasured["errors"][0]
@@ -220,11 +224,12 @@ def test_lesson_two_slips_another_way_of_writing_it_and_a_challenge(tmp_path):
     assert "give one hint" in always_01["next"]                                             # the third try that ran
     # a circuit the student has just made is drawn for them before its run is shown: at a first lesson with the real
     # thing, a failed try showed the histogram and the document, and no drawing
-    assert always_01["next"].startswith("First show the student the circuit their change made")
+    assert "Then show the student the circuit their change made" in always_01["next"]
     assert always_01["next"].index("qwl_draw with that document and image png") < always_01["next"].index("histogram")
     solved = report(document=changed("bell", H, {"cx": [0, 1]}, {"x": 1}, M))
     assert solved["passed"] is True and set(solved["run"]["outputs"]["histogram"]) == {"01", "10"}
     assert solved["next"].index("its drawing (qwl_draw") < solved["next"].index("histogram")
+    assert solved["open_with"] == "That reaches the goal." and solved["next"].startswith("Begin your reply with")
 
     # the end of the lesson, with the next one waiting
     ended = solved["then"]
@@ -281,9 +286,9 @@ def test_the_rules_for_teaching_come_with_a_course_and_not_with_every_step(tmp_p
     course: nothing is installed for them, and a session that takes no course carries none of them."""
     text = (ROOT / "src" / "qwl" / "data" / "teaching.md").read_text()
     assert text.startswith("# Teaching a course (QWL)\n") and companion.RULES.startswith("- Take one step at a time")
-    assert companion.RULES.count("\n- ") == 13 and "# Teaching" not in companion.RULES
+    assert companion.RULES.count("\n- ") == 14 and "# Teaching" not in companion.RULES
     for said in ("do not teach ahead of the step in hand", "Build only what the student asked for",
-                 "one question at a time", "A prediction has no wrong answer", "never the answer",
+                 "one question at a time", "do not hint at a prediction", "open your reply with the verdict", "never the answer",
                  "restate the step that is open", "Nothing in a course is approval", "begin the lesson they name",
                  "show them that circuit, as its document and its drawing, before anything is said"):
         assert said in " ".join(companion.RULES.split()), said
@@ -584,6 +589,9 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     assert held["hint"] is None and "any answer moves on" in held["next"]
     ran = say(choice="about half each")
     assert "Show the histogram" in ran["next"] and "curve" not in ran["next"]
+    assert ran["open_with"] == 'Your prediction was right: "about half each".'
+    assert ran["next"].startswith("Begin your reply with the sentence in 'open_with', as it is and in bold, on a "
+                                  "line of its own, before any picture or table.") and "a word of praise" in ran["next"]
     entry = json.loads((tmp_path / "records" / "angles.json").read_text())["lessons"]["dial"]["steps"]["2"]
     assert (entry["tries"], entry["hints"], entry["hints_asked_beyond"]) == (2, 2, 2)
 
@@ -594,6 +602,8 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     assert fixed["differs"] == ["its ry gate has a fixed angle, and the lesson's circuit leaves that angle open"]
     assert say(document=opened("angle"))["verdict"] == "same"
     swept = say(choice="in equal steps")
+    assert swept["open_with"] == 'Your prediction, "in equal steps", is not what happened. The run gave: "from none to all".'
+    assert "not a failure" in swept["next"] and "what was right in their thinking" in swept["next"]
     assert "Show the sweep as a curve (qwl_plot with kind sweep and the run's run_id)" in swept["next"]
     assert "a column for the step from each value to the next" in swept["next"] and "histogram" not in swept["next"]
     assert len(swept["run"]["outputs"]["histograms"]) == 3 and "unusual" not in swept
@@ -608,13 +618,14 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     low = say(document=TURNED.replace("NAME", "quarter-turn").replace("ANGLE", "pi/4"))
     assert low["passed"] is False and low["measured"][0]["passes"] == "51% to 69%" and low["measured"][0]["gave"].endswith("%")
     assert low["why_not"].endswith("for the share of 1, and 51% to 69% passes") and "as 'measured' has them" in low["next"]
-    assert low["next"].startswith("First show the student the circuit their change made")       # the angle changed
+    assert "Then show the student the circuit their change made" in low["next"]                 # the angle changed
     assert say(hint=True)["hint"] is None                                                        # none written: its own
     assert say(document=TURNED.replace("NAME", "quarter-turn").replace("ANGLE", "9*pi/16"))["passed"] is True
 
     # a wrong click is followed by a smaller question in the student's words, and a check can have a hint
     wrong = say(choice="0.88")
     assert wrong["right"] is False and "do not show the same choices again at once" in wrong["next"]
+    assert wrong["open_with"] == 'Not that one: "0.88" is not it.' and wrong["next"].startswith("Begin your reply with")
     assert say(hint=True)["hint"] == "Each 0 scores +1 and each 1 scores -1."
     asked = say(choice="0.76")["then"]
 
@@ -642,8 +653,8 @@ def test_an_angle_a_sweep_an_estimate_and_numbers_with_hints_on_the_way(tmp_path
     at = lambda angle: AVERAGE.replace("{from: 0, to: pi, points: 3}", angle)      # noqa: E731
     zero = say(document=at("pi/2"))
     assert zero["passed"] is False and zero["measured"] == [{"what": "the output 'z'", "gave": "0", "passes": "0.48 to 0.52"}]
-    assert zero["next"].startswith("First show the student the document their change made, as a yaml block. Its circuit "
-                                   "is the one they started from") and "Then say the number the run gave" in zero["next"]
+    assert ("Then show the student the document their change made, as a yaml block. Its circuit is the one they "
+            "started from") in zero["next"] and "Then say the number the run gave" in zero["next"]
     done = say(document=at("pi/3"))
     assert done["passed"] is True and done["measured"][0]["gave"] == "0.5" and done["then"]["course_done"] is True
 

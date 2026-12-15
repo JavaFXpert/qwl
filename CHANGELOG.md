@@ -105,6 +105,12 @@ listed here: documents that were valid stay valid. A release is a tag `vX.Y.Z` o
   screen", and the circuit was some way up the conversation, or in an earlier lesson. `qwl_course` and
   `qwl_course_step` now tell Claude to show the starting circuit, as its document and its drawing, before
   the goal, and the lessons say "the circuit shown above".
+* **A reply opens with the verdict.** A right prediction had been followed by its curve and never called
+  right. Whatever of the student's is judged, a prediction, a choice, a typed answer or a try at a challenge,
+  the reply now begins with the verdict, in bold, on a line of its own, before any picture or table. The
+  tools give the sentence as `open_with` where the engine knows it ("Your prediction was right: ...", "Not
+  that one: ...", "That reaches the goal."), and the rules for teaching say it for every step. The rule that
+  a prediction is "not corrected" now says what it meant: no hint before the run, and a plain word after it.
 
 ## 0.3.10 (2026-12-14)
 

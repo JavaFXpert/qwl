@@ -863,6 +863,10 @@ def _run(document=None, path=None) -> dict:
     return ran
 
 
+# Whatever of the student's is judged, the reply opens with the verdict: at a first lesson with the real thing a
+# right prediction was followed by its curve and its table, and never called right.
+_OPEN = ("Begin your reply with the sentence in 'open_with', as it is and in bold, on a line of its own, before any "
+         "picture or table. ")
 _SHOW_RUN = "Show the histogram (qwl_plot with kind histogram and the run's run_id) with its table of counts. "
 
 
@@ -924,17 +928,23 @@ def _predicted(read, rec, current, choice, got) -> dict:
         out["unusual"] = unusual
     if "beside" in current:
         out["beside"] = _earlier(read, rec, current["beside"])
+    if not unusual:
+        out["open_with"] = (f"Your prediction was right: \"{choice}\"." if right else
+                            f"Your prediction, \"{choice}\", is not what happened. The run gave: "
+                            f"\"{current['outcome']}\".")
     then = _advance(read, rec)
     out["then"] = then
-    out["next"] = (_show(ran["outputs"])
+    out["next"] = (("" if unusual else _OPEN) + _show(ran["outputs"])
                    + (f"'beside' has the run of the earlier experiment '{current['beside']}', "
                       f"{out['beside']['whose']}: say whose it is, and show the two together, as 'notice' speaks of "
                       "them (numbers you work out from it can be drawn beside a curve, as 'series' of qwl_plot). "
                       if "beside" in current else "")
                    + ("This run came out unusually ('unusual'): say so, and that another run would differ. " if unusual
-                      else "Their prediction was what happened: say so. " if right
-                      else "Their prediction was not what happened. That is what a prediction is for: say what they "
-                           "got right in it, and let the run be the answer. ")
+                      else "Their prediction was right, and they have been told so first: you may add a word of "
+                           "praise, and nothing that plays it down. " if right
+                      else "Their prediction was not what happened, and they have been told so first, plainly. That "
+                           "is what a prediction is for, not a failure: once the run is shown, say what was right "
+                           "in their thinking, and let the run be the answer. ")
                    + "Say what is in 'notice', in its words. Then go on with 'then'.")
     return out
 
@@ -948,14 +958,15 @@ def _chosen(read, rec, current, choice, got) -> dict:
     entry["tries"] += 1
     if choice != current["answer"]:
         _save_record(rec)
-        return {"right": False, "tries": entry["tries"],
-                "next": "That is not it. Do not give the answer, and do not show the same choices again at once. "
+        return {"right": False, "tries": entry["tries"], "open_with": f"Not that one: \"{choice}\" is not it.",
+                "next": _OPEN + "Do not give the answer, and do not show the same choices again at once. "
                         "Point them back to what the lesson showed that settles it, ask one smaller question that "
                         "leads toward the answer, and wait for their own words. When what they say is one of the "
                         "choices, report it as 'choice'."}
     out = {"right": True, "tries": entry["tries"]}
     out["then"] = _advance(read, rec)
-    out["next"] = "That is right: say so, in a line, with why. Then go on with 'then'."
+    out["open_with"] = f"That is right: \"{choice}\"."
+    out["next"] = _OPEN + "Then say why it is right, in a line. Then go on with 'then'."
     return out
 
 
@@ -973,13 +984,15 @@ def _judged(read, rec, current, met, answer, got) -> dict:
                     "next": "They have tried several times. Explain the answer plainly now, with the run that shows "
                             "it, and ask them to say it back in their own words. When they have, report met=true."}
         return {"met": False, "tries": entry["tries"],
-                "next": "Say what is right in their answer. Then ask one smaller question that leads toward what is "
+                "next": "Begin by saying plainly that the answer is not there yet, in a line of its own. Then say "
+                        "what is right in it. Then ask one smaller question that leads toward what is "
                         "missing, and wait. Do not give the answer. Judge their next answer as before."}
     if entry["tries"] > PATIENCE:
         entry["explained"] = True
     out = {"met": True, "tries": entry["tries"]}
     out["then"] = _advance(read, rec)
-    out["next"] = "Say that they have it, and put their answer together in a sentence. Then go on with 'then'."
+    out["next"] = ("Begin by saying plainly that they have it, in bold, on a line of its own. Then put their answer "
+                   "together in a sentence. Then go on with 'then'.")
     return out
 
 
@@ -1026,6 +1039,8 @@ def _attempted(read, rec, current, document, got) -> dict:
     shown = _show(ran["outputs"])
     shown = built + "Then s" + shown[1:] + ("Say each number the run gave beside what passes, as 'measured' has "
                                             "them. " if gave else "")
+    out["open_with"] = "That reaches the goal." if why is None else "Not yet: this try does not reach the goal."
+    shown = _OPEN + "Then s" + shown[len("First s"):]            # the verdict comes before the circuit
     if why:
         _save_record(rec)
         out["why_not"] = why
@@ -1035,7 +1050,7 @@ def _attempted(read, rec, current, document, got) -> dict:
                           if entry["tries"] >= PATIENCE else "Do not say what to change."))
         return out
     out["then"] = _advance(read, rec)
-    out["next"] = shown + "It reaches the goal: say so, and why their change did it. Then go on with 'then'."
+    out["next"] = shown + "It reaches the goal: say why their change did it. Then go on with 'then'."
     return out
 
 
